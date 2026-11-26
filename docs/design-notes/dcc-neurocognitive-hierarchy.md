@@ -263,6 +263,14 @@ Correcting the extraction sentence while leaving unimplemented roles described a
 current capabilities does not pass O02. Record those sentence-level comparisons
 in the same ledger entry. A task entry alone does not complete this reconciliation.
 
+**Retired (2026-11-26, author).** O02 covered only the Manifesto and no longer applies.
+The Manifesto is a declaration of vision; the implementation status of each promise
+lives in the ledger's §9.1 table. The first-anniversary draft keeps the first edition's
+present-tense sentences (the landscape introduction, bottom-up emergence and
+micro-level emergence) and drops the September 2026 status notes added under O02.
+The sentence-level comparison with §9.1 is recorded in ledger §9.3.143. The technote
+still states implemented behavior only.
+
 ### 3.1 Adopted circuit and embodied-affordance interpretation (2026-09-12)
 
 The author adopted the following functional interpretation. Brain regions constrain
@@ -5929,7 +5937,7 @@ universal full-hierarchy dependencies below; the ledger records the active bound
 | ID | Memo source and required obligation | Owner | Blocks until recorded/passed |
 |---|---|---|---|
 | O01 | §7–8: hash the actual worktree, settings, existing assays and accepted audition conditions | I0; 各Iの変更時 | Comparable implementation baseline |
-| O02 | §3: all present-tense temporal capabilities throughout the Manifesto, including the landscape introduction, 時間軸 mechanisms and 個体/創発 entrainment; sweep other agent-behavior claims, four numbered clauses and source ledger | I0; A4 | Public-document reconciliation |
+| O02 | §3: all present-tense temporal capabilities throughout the Manifesto, including the landscape introduction, 時間軸 mechanisms and 個体/創発 entrainment; sweep other agent-behavior claims, four numbered clauses and source ledger | I0; A4 | Retired 2026-11-26 (§3; ledger §9.3.143) |
 | O03 | §8.1, §9.1: feature/proposal manifest, formulas, units, masks, scaling, inventories, freezes, sensitivity decisions and model replacement boundaries/version map | I0–I13; R1; R4 | Missing replacement contract or any fit with missing or changed inputs |
 | O04 | §9.1, §9.6: hardware/channel baseline and complete tuple/grouping/timing-history/worker/Voice-decision numerical preflight with CPU headroom | R2 | Stage-1 human collection and fitting investment |
 | O05 | §10.2–3: controlled material, idioms/textures, 20–90 s/3–5 min lengths (30 min and 2/10 min returns for optional T7 research), source/participant splits, ethics/consent/compensation and response-data protocol | R1 | All human collection including pilots; approval/determination and protocol must precede collection |

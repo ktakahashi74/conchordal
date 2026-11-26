@@ -12836,6 +12836,27 @@ Records are in `.orchestration/units/` TDEMO-1 to TDEMO-3 and FB-1 to FB-16.
 
 **Harmonic body, Phase 2 (2026-11-21).** Adopted the generation-wide pitch-motion repair and `attack_noise(db)`. After effective Off, sustained harmonics cease and a previously struck burst finishes on its source generation (draft A2). The author did not hear the fixed resonance bands in the blind comparison. Those bands, the proposed motion setter and the inheritance assay remain on `work/body-phase2-20261121` at `bbeb9bf9`. In the finite inheritance panel, the spectral and temporal routes were deferred and the hitchhiking route was closed. All 896 birth-candidate evaluations used the fundamental-only fallback.
 
+### 9.3.143 2026-11-23 to 11-26: The Manifesto's first-anniversary edition keeps the first edition's sentences (O02 retired)
+
+**Author decision (11-23).** The anniversary edition stays with the first edition (2025-12-25, `42551df0`). The M1 issue notes (`docs/roadmap/manifesto-v2-notes.md`) misread the Manifesto's "gravity" (the craving for and expectation of tonal resolution) as consonance; the M2 and M3 drafts built on that reading are not used.
+
+**Draft (branch `work/manifesto-20261123`).** Starting from the first edition, three places changed, in both languages.
+- Temporal axis: the four-band list and the implementation-status notes added in September 2026 were replaced by a statement of principle (the affordance between neural rhythms and the body's natural frequencies, multiple time scales, the aim of modelling them as a temporal landscape).
+- Individual: "synchronizes with neural rhythms along the time axis" became "chooses when to sound based on its intrinsic period and the flow of recent sounds".
+- Scenario: "shifting emphasis among rhythm layers" became "shifting the period, duration, and synchronization of sounding".
+- The two phrases presupposed the four bands. Both match the implementation recorded in §9.1 under "temporal terrain" and "scenario as macro direction".
+
+**Author adoption (11-26).** The first edition's three present-tense sentences stay. The Manifesto declares a vision; the implementation status of each promise lives in the §9.1 table. O02 (reconcile every present-tense temporal claim in the Manifesto, `dcc-neurocognitive-hierarchy.md` §3), which drove the September 2026 edits (`dbb74933`, `8a819658`), covered only the Manifesto and is retired. The technote still states implemented behavior only.
+
+The three sentences and their §9.1 status (check SIMP-M4-20261126):
+- "constructing this internal topography across two dimensions: frequency and time": the temporal terrain is partial, and grounding time structure in auditory cognition includes unmet parts.
+- "musical structures—harmony, melody, rhythm—emerge bottom-up": adaptation and expectation are partial and long time structure is unmet. No mechanism generates melody (record of 2026-10-10 in §9.3).
+- "harmony and rhythm at the micro level emerge autonomously": the absence of a central conductor is implemented. This is a short-scale claim.
+
+**English aligned with the Japanese (11-26, author adoption).** The last sentence of the temporal-axis section read "結びつけていく" (an ongoing aim) in Japanese and "the system links" (a present capability) in English. The English now reads "is meant to link".
+
+**Publication.** Publication is on 2026-12-25 (M5 of the directive), with the author's permission. Until then the draft stays off main, because a web/ change on main deploys to the site.
+
 <a id="sustained-colony-cfr1-20261129"></a>
 ### 9.3.144 2026-11-28 to 11-29: A sustained colony for the demo (CFR-1)
 

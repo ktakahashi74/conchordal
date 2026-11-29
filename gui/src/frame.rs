@@ -8,6 +8,8 @@ pub const RHYTHM_HISTORY_SEC: f64 = 30.;
 pub struct WaveFrame {
     pub fs: f32,
     pub samples: Arc<[f32]>,
+    /// Gain the host applies to these samples before its limiter; displays show the product.
+    pub gain: f32,
 }
 
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -151,6 +153,7 @@ impl Default for WaveFrame {
         Self {
             fs: 0.0,
             samples: Arc::from(Vec::<f32>::new()),
+            gain: 1.0,
         }
     }
 }

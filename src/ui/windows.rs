@@ -558,6 +558,7 @@ fn draw_listener_dashboard(
                                         "Current Hop Wave",
                                         frame.wave.fs as f64,
                                         frame.wave.samples.as_ref(),
+                                        frame.wave.gain,
                                         audio_height,
                                         false,
                                     );

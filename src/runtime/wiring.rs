@@ -718,6 +718,7 @@ pub(super) fn prepare_runtime(
         )
     });
     let felt = crate::core::felt_config::FeltConfig::from_scene(config, &scenario);
+    let output_gain = config.output_gain(scenario.output_gain_db, !scenario.sites.is_empty());
     let mut conductor =
         Conductor::from_scenario(scenario, crate::core::timebase::Timebase { fs, hop });
 
@@ -737,6 +738,7 @@ pub(super) fn prepare_runtime(
         temporal_config: TemporalConfig::from_config(config),
         onset: super::onset_ports::OnsetConfig::from_config(config, deterministic_footprints),
         scenario_name: scenario_label,
+        output_gain,
         wait_user_exit,
         start_flag: start_flag.clone(),
         exiting: stop_flag,

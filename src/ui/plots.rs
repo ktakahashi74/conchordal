@@ -175,13 +175,14 @@ pub fn time_plot(
     title: &str,
     fs: f64,
     samples: &[f32],
+    gain: f32,
     height: f32,
     show_y_axis: bool,
 ) {
     let points: PlotPoints = samples
         .iter()
         .enumerate()
-        .map(|(i, s)| [i as f64 / fs, *s as f64])
+        .map(|(i, s)| [i as f64 / fs, (*s * gain) as f64])
         .collect();
     let line = Line::new("wave", points);
 

@@ -11,6 +11,8 @@ pub(super) struct WorkerConfig {
     pub(super) temporal_config: TemporalConfig,
     pub(super) onset: super::onset_ports::OnsetConfig,
     pub(super) scenario_name: String,
+    /// Gain the host applies before its limiter; reported levels include it.
+    pub(super) output_gain: f32,
     pub(super) wait_user_exit: bool,
     pub(super) start_flag: Arc<AtomicBool>,
     pub(super) exiting: Arc<AtomicBool>,
@@ -780,6 +782,8 @@ pub(super) fn process_hop(
             #[cfg(feature = "native")]
             recycle: state.loo_recycle.0.clone(),
         });
+    // Levels are reported as the host outputs them, after its gain.
+    let max_abs = max_abs * cfg.output_gain;
     let channel_peak = [max_abs, max_abs];
 
     temporal_ports::send_before_meter(state, channels, cfg, &habitat_chunk, &mut loo_chunk);

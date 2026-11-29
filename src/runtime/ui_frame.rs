@@ -9,6 +9,7 @@ pub(super) struct RuntimeUiFrameInput<'a> {
     pub(super) current_landscape: &'a Landscape,
     pub(super) log_space: &'a Log2Space,
     pub(super) presentation_chunk: Arc<[f32]>,
+    pub(super) output_gain: f32,
     pub(super) listener_fast_state: Option<ListenerFastState>,
     pub(super) listener_state: Option<ListenerState>,
     pub(super) current_time: f64,
@@ -36,6 +37,7 @@ pub(super) fn build_initial_ui_frame(
         wave: WaveFrame {
             fs,
             samples: Arc::from(Vec::<f32>::new()),
+            gain: 1.0,
         },
         spec: SpecFrame {
             spec_hz: current_landscape.acoustic.space.centers_hz.clone(),
@@ -80,6 +82,7 @@ pub(super) fn build_runtime_ui_frame(input: RuntimeUiFrameInput<'_>) -> UiFrame 
     let wave = WaveFrame {
         fs: input.fs,
         samples: input.presentation_chunk,
+        gain: input.output_gain,
     };
     let spec = SpecFrame {
         spec_hz: input.log_space.centers_hz.clone(),
@@ -288,6 +291,7 @@ pub(super) fn send_runtime_ui_frame(
         current_landscape: &state.current_landscape,
         log_space: &state.log_space,
         presentation_chunk,
+        output_gain: cfg.output_gain,
         listener_fast_state: state.listener.latest_listener_fast_state,
         listener_state: state.listener.latest_listener_state,
         current_time: state.current_time(),

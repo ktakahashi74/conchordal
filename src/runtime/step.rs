@@ -348,7 +348,7 @@ impl StepEngine {
         for _ in self.ui.try_iter() {}
         #[cfg(not(feature = "native"))]
         for _ in runtime.channels.ui_tx.as_ref()?.try_iter() {}
-        let peak = left.iter().fold(0.0f32, |p, x| p.max(x.abs()));
+        let peak = left.iter().fold(0.0f32, |p, x| p.max(x.abs())) * runtime.cfg.output_gain;
         let now = runtime
             .state
             .timebase
@@ -855,6 +855,32 @@ mod strict_room_readers {
                 );
             }
         }
+    }
+
+    #[test]
+    fn displayed_levels_include_the_output_gain() {
+        // The shown peak and the wave follow the gain the host applies, not the raw mix.
+        let mut engine = StepEngine::new(
+            "output_gain(-10); place(sine().sustain().amp(0.5), at(330)); wait(0.5);",
+            "",
+            Some(21),
+            48_000,
+        )
+        .unwrap();
+        let gain = engine.output_gain();
+        assert!(gain < 1.0);
+        let mut output = vec![0.; engine.hop_len()];
+        let mut audible = 0;
+        for _ in 0..40 {
+            assert!(!matches!(engine.step(&mut output), StepStatus::Error(_)));
+            let raw = output.iter().fold(0.0f32, |p, x| p.max(x.abs()));
+            let frame = engine.ui_frame().unwrap();
+            assert_eq!(frame.wave.gain, gain);
+            assert_eq!(frame.meta.channel_peak, [raw * gain; 2]);
+            assert_eq!(frame.meta.peak_level, raw * gain);
+            audible += usize::from(raw > 0.0);
+        }
+        assert!(audible > 10);
     }
 
     #[test]

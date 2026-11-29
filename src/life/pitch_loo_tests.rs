@@ -428,6 +428,7 @@ fn harmonic_opportunity_uses_the_same_separate_pitch_view() {
             ArticulationCoreConfig::Drone {
                 sway: None,
                 breath_gain_init: None,
+                lifecycle: None,
             },
             1,
             0,

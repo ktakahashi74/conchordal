@@ -133,6 +133,11 @@ impl ArticulationWrapper {
         self.core.apply_phonation_onset(consonance, strength);
     }
 
+    /// True once a mortal drone has spent its energy; the community then fades it out.
+    pub fn drone_depleted(&self) -> bool {
+        matches!(&self.core, AnyArticulationCore::Drone(core) if core.metabolism.is_some() && core.energy <= 0.0)
+    }
+
     pub fn vitality_scalar(&self) -> f32 {
         match &self.core {
             AnyArticulationCore::Entrain(core) => sanitize01(core.vitality_level),
@@ -694,17 +699,27 @@ impl ArticulationCore for SequencedCore {
 pub struct DroneCore {
     pub phase: f32,
     pub sway_rate: f32,
+    /// Continuous energy economy; the amplitude does not follow it.
+    pub metabolism: Option<MetabolismPolicy>,
+    pub energy: f32,
 }
 
 impl ArticulationCore for DroneCore {
     fn process(
         &mut self,
-        _consonance_level: f32,
-        _selection_score: f32,
+        consonance_level: f32,
+        selection_score: f32,
         rhythms: &NeuralRhythms,
         dt: f32,
         _global_coupling: f32,
     ) -> ArticulationSignal {
+        if let Some(metabolism) = &self.metabolism
+            && self.energy > 0.0
+        {
+            let delta = metabolism.basal_delta(dt, consonance_level)
+                + metabolism.continuous_recharge_delta(dt, consonance_level, selection_score);
+            self.energy = (self.energy + delta).clamp(0.0, 1.0);
+        }
         let omega = 2.0 * PI * self.sway_rate.max(0.01);
         self.phase = (self.phase + omega * dt).rem_euclid(2.0 * PI);
         let lfo = 0.5 * (self.phase.sin() + 1.0);
@@ -853,12 +868,16 @@ impl AnyArticulationCore {
                     env_level: 0.0,
                 })
             }
-            ArticulationCoreConfig::Drone { sway, .. } => {
+            ArticulationCoreConfig::Drone {
+                sway, lifecycle, ..
+            } => {
                 let sway_rate = sway.unwrap_or(0.05);
                 let sway_rate = if sway_rate <= 0.0 { 0.05 } else { sway_rate };
                 AnyArticulationCore::Drone(DroneCore {
                     phase: rng.random_range(0.0..std::f32::consts::TAU),
                     sway_rate,
+                    metabolism: lifecycle.as_ref().map(MetabolismPolicy::from_lifecycle),
+                    energy: 1.0,
                 })
             }
         }
@@ -1463,6 +1482,37 @@ mod tests {
     }
 
     #[test]
+    fn drone_with_lifecycle_spends_energy_without_changing_its_amplitude() {
+        let lifecycle = LifecycleConfig::Sustain {
+            endurance_sec: Some(1.0),
+            recovery_sec: None,
+            attack_cost_fraction: None,
+            attack_recharge_fraction: None,
+            continuous_recharge_score_low: None,
+            continuous_recharge_score_high: None,
+            selection_environment: false,
+            dissonance_penalty: 0.0,
+            envelope: crate::scenario::EnvelopeConfig::default(),
+        };
+        let drone = |metabolism| DroneCore {
+            phase: 0.0,
+            sway_rate: 0.05,
+            metabolism,
+            energy: 1.0,
+        };
+        let mut mortal = drone(Some(MetabolismPolicy::from_lifecycle(&lifecycle)));
+        let mut immortal = drone(None);
+        let rhythms = NeuralRhythms::default();
+        for _ in 0..300 {
+            let a = mortal.process(0.0, 0.0, &rhythms, 0.01, 0.0);
+            let b = immortal.process(0.0, 0.0, &rhythms, 0.01, 0.0);
+            assert_eq!(a.amplitude, b.amplitude);
+        }
+        assert_eq!(mortal.energy, 0.0);
+        assert_eq!(immortal.energy, 1.0);
+    }
+
+    #[test]
     fn brain_axis_contract_assay_rejects_exact_unification() {
         let mut entrain = AnyArticulationCore::Entrain(test_core(1.0));
         let mut seq = AnyArticulationCore::Seq(SequencedCore {
@@ -1473,6 +1523,8 @@ mod tests {
         let mut drone = AnyArticulationCore::Drone(DroneCore {
             phase: 0.0,
             sway_rate: 0.05,
+            metabolism: None,
+            energy: 1.0,
         });
 
         entrain.apply_phonation_onset(1.0, 1.0);

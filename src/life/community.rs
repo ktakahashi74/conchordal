@@ -81,6 +81,9 @@ impl PredGateAccum {
 pub struct Community {
     pub(crate) harmonic_rhythm: bool,
     pub(crate) harmonic_ticks: Vec<u64>,
+    /// Replacements waiting for a shared opportunity (population ids) and the last one used.
+    pending_entries: std::collections::VecDeque<u64>,
+    shared_entry_tick: Option<u64>,
     pub(crate) expression: Option<crate::scenario::expression::Expression>,
     pub(crate) rest_enabled: bool,
     pub(crate) onset_habituation_config: Option<(crate::core::habituation::HabituationParams, f64)>,
@@ -253,6 +256,8 @@ impl Community {
         Self {
             harmonic_rhythm: false,
             harmonic_ticks: Vec::new(),
+            pending_entries: std::collections::VecDeque::new(),
+            shared_entry_tick: None,
             expression: None,
             body_metabolism: Default::default(),
             spawn_support: SpawnSupportScratch::default(),
@@ -1336,6 +1341,11 @@ impl Community {
     }
 
     fn apply_background_turnover(&mut self, dt_step_sec: f32, substep_idx: usize) {
+        for voice in &mut self.voices {
+            if voice.articulation.drone_depleted() && !voice.release.remove_pending {
+                voice.start_remove_fade(0.0);
+            }
+        }
         if !dt_step_sec.is_finite() || dt_step_sec <= 0.0 {
             return;
         }

@@ -104,7 +104,7 @@ pub(super) const CONTROLS: &[FnDoc] = &[
         patch: Patch::Initial,
         usage: &["brain(name)"],
         summary: "Articulation life: `\"entrain\"` (default), `\"seq\"`, or `\"drone\"`.",
-        details: "Selects articulation life independently of onset timing. `entrain` responds to consonance and metabolism. `seq` holds for 1 second, ignoring metabolic controls. `drone` lives until release, with a 0.05 Hz sway whose base amplitude multiplier ranges from 0.3 to 1.0 before rhythm relaxation gain. Explicit metabolic and articulation-rhythm controls ignored by seq/drone produce warnings.",
+        details: "Selects articulation life independently of onset timing. `entrain` responds to consonance and metabolism. `seq` holds for 1 second, ignoring metabolic controls. `drone` lives until release, with a 0.05 Hz sway whose base amplitude multiplier ranges from 0.3 to 1.0 before rhythm relaxation gain. A drone that declares `endurance()` also runs the continuous energy economy (`endurance`, `recovery`, `consonance_viability`) and leaves when its energy is spent; its amplitude does not follow its energy. Other explicit metabolic and articulation-rhythm controls ignored by seq/drone produce warnings.",
     },
     FnDoc {
         name: "sustain",
@@ -816,6 +816,17 @@ the remaining alternatives. Requires a strategy-bearing placement: `consonance()
         usage: &["respawn_min_consonance(level)"],
         summary: "Minimum consonance level for respawn acceptance.",
         details: "Minimum Consonance Field level in [0,1]; omitted means no level threshold. A level is a bounded sigmoid view of a score.",
+    },
+    FnDoc {
+        name: "respawn_spacing",
+        evidence: ECOLOGY,
+        owner: Owner::Population,
+        category: "respawn",
+        style: Style::Method,
+        patch: Patch::Initial,
+        usage: &["respawn_spacing(cents)"],
+        summary: "Keep each replacement at least this many cents from every living Voice.",
+        details: "Applies to `respawn_consonance()`; default 0 disables it. A replacement that would land closer moves to the nearest free frequency on a 0.05-semitone grid within 1.5 semitones, so Voices that gather on one pitch beat against each other instead of fusing. Negative or non-finite values become 0.",
     },
     FnDoc {
         name: "respawn_background_death_rate",

@@ -827,6 +827,7 @@ pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
                 "respawn_background_death_rate",
                 PopulationSpec::set_respawn_background_death_rate,
             ),
+            ("respawn_spacing", PopulationSpec::set_respawn_spacing),
         ],
     );
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();

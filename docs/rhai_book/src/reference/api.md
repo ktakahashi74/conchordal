@@ -691,7 +691,7 @@ brain(name)
 
 Applies to: `PopulationSpec` only. Initial-only: configure the `PopulationSpec` before `place()`.
 
-Articulation life: `"entrain"` (default), `"seq"`, or `"drone"`. Selects articulation life independently of onset timing. `entrain` responds to consonance and metabolism. `seq` holds for 1 second, ignoring metabolic controls. `drone` lives until release, with a 0.05 Hz sway whose base amplitude multiplier ranges from 0.3 to 1.0 before rhythm relaxation gain. Explicit metabolic and articulation-rhythm controls ignored by seq/drone produce warnings.
+Articulation life: `"entrain"` (default), `"seq"`, or `"drone"`. Selects articulation life independently of onset timing. `entrain` responds to consonance and metabolism. `seq` holds for 1 second, ignoring metabolic controls. `drone` lives until release, with a 0.05 Hz sway whose base amplitude multiplier ranges from 0.3 to 1.0 before rhythm relaxation gain. A drone that declares `endurance()` also runs the continuous energy economy (`endurance`, `recovery`, `consonance_viability`) and leaves when its energy is spent; its amplitude does not follow its energy. Other explicit metabolic and articulation-rhythm controls ignored by seq/drone produce warnings.
 
 **Evidence:** Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 
@@ -1241,6 +1241,18 @@ Minimum consonance level for respawn acceptance. Minimum Consonance Field level 
 
 **Evidence:** Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 
+#### `respawn_spacing`
+
+```rhai,ignore
+respawn_spacing(cents)
+```
+
+Applies to: `PopulationSpec` only. Initial-only: configure the `PopulationSpec` before `place()`.
+
+Keep each replacement at least this many cents from every living Voice. Applies to `respawn_consonance()`; default 0 disables it. A replacement that would land closer moves to the nearest free frequency on a 0.05-semitone grid within 1.5 semitones, so Voices that gather on one pitch beat against each other instead of fusing. Negative or non-finite values become 0.
+
+**Evidence:** Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
+
 #### `respawn_background_death_rate`
 
 ```rhai,ignore
@@ -1435,7 +1447,7 @@ Scene-global terrain shaping and research controls. Director verbs are soft prio
 harmonic_rhythm(N)
 ```
 
-Allow background changes on shared opportunities every N beats; zero is neutral. Author rule. Nonnegative integer N is a composer quantity. The last valid declaration is an initial premise for the entire finite scene, even after wait(). Endless scenes require it before time first advances. All Flora and birth-time Once/WhileAlive/Free stepwise Voices with zero rearticulation threshold participate. Pitch choice remains local. Unknown acoustic beats retain the shared prior clock. Release and support loss take priority. Other Voices retain their own timing; this is not perceptual foreground/background classification. No live N setter, chord table, measure alignment or harmonic cue is added.
+Allow background changes on shared opportunities every N beats; zero is neutral. Author rule. Nonnegative integer N is a composer quantity. The last valid declaration is an initial premise for the entire finite scene, even after wait(). Endless scenes require it before time first advances. All Flora and birth-time Once/WhileAlive/Free stepwise Voices with zero rearticulation threshold participate. Respawn replacements enter one per shared opportunity, each after hearing the previous one; departures are not delayed. Pitch choice remains local. Unknown acoustic beats retain the shared prior clock. Release and support loss take priority. Other Voices retain their own timing; this is not perceptual foreground/background classification. No live N setter, chord table, measure alignment or harmonic cue is added.
 
 **Evidence:** Author rule: shared opportunities for background changes. Zero is neutral; N is a composer quantity, not an inferred measure or a perceptual constant.
 

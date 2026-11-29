@@ -20,6 +20,7 @@ pub(super) struct PopulationSpec {
     pub(super) respawn_settle_strategy: Option<SpawnStrategy>,
     pub(super) respawn_capacity: Option<usize>,
     pub(super) respawn_min_c_level: Option<f32>,
+    pub(super) respawn_spacing_cents: f32,
     pub(super) respawn_background_death_rate_per_sec: f32,
     pub(super) brain: BrainKind,
     pub(super) phonation_spec: PhonationSpec,
@@ -94,6 +95,7 @@ impl PopulationSpec {
             respawn_settle_strategy: None,
             respawn_capacity: None,
             respawn_min_c_level: None,
+            respawn_spacing_cents: 0.0,
             respawn_background_death_rate_per_sec: 0.0,
             brain: BrainKind::Entrain,
             phonation_spec: PhonationSpec::default(),
@@ -242,6 +244,10 @@ impl PopulationSpec {
             BrainKind::Drone => ArticulationCoreConfig::Drone {
                 sway: None,
                 breath_gain_init: None,
+                lifecycle: self
+                    .endurance_sec
+                    .is_some()
+                    .then(|| self.lifecycle_config()),
             },
         }
     }
@@ -958,8 +964,22 @@ impl PopulationSpec {
 
     pub(super) fn set_respawn_consonance(&mut self) {
         self.respawn_policy = RespawnPolicy::PeakBiased {
-            config: RespawnPeakBiasConfig::default(),
+            config: RespawnPeakBiasConfig {
+                min_separation_cents: self.respawn_spacing_cents,
+                ..RespawnPeakBiasConfig::default()
+            },
         };
+    }
+
+    pub(super) fn set_respawn_spacing(&mut self, cents: f32) {
+        self.respawn_spacing_cents = if cents.is_finite() {
+            cents.max(0.0)
+        } else {
+            0.0
+        };
+        if let RespawnPolicy::PeakBiased { config } = &mut self.respawn_policy {
+            config.min_separation_cents = self.respawn_spacing_cents;
+        }
     }
 
     pub(super) fn set_respawn_settle_strategy(&mut self, strategy: SpawnStrategy) {

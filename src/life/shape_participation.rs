@@ -257,6 +257,7 @@ mod tests {
             ArticulationCoreConfig::Drone {
                 sway: None,
                 breath_gain_init: None,
+                lifecycle: None,
             },
             2,
             0,

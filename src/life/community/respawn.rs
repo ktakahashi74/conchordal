@@ -451,6 +451,11 @@ impl Community {
             let temporal = if temporal { active.as_ref() } else { None };
             peak_bias_local_search_frequency(landscape, center_hz, lo, hi, config, temporal)
         };
+        let chosen_freq = if config.min_separation_cents > 0.0 {
+            self.spaced_birth_frequency(chosen_freq, lo, hi, config.min_separation_cents)
+        } else {
+            chosen_freq
+        };
 
         if let Some(min_c_level) = population.respawn_min_c_level
             && landscape.evaluate_pitch_level(chosen_freq) < min_c_level
@@ -463,6 +468,27 @@ impl Community {
             None => (None, None),
         };
         Some((chosen_freq, parent_id, parent_gen))
+    }
+
+    /// The nearest frequency on a 0.05-semitone grid, within 1.5 semitones, that keeps a
+    /// replacement at least `min_cents` from every living voice. Voices
+    /// drawn to one peak then sit a few cents apart instead of on one identical frequency.
+    fn spaced_birth_frequency(&self, freq_hz: f32, lo: f32, hi: f32, min_cents: f32) -> f32 {
+        let clear = |freq: f32| {
+            self.voices
+                .iter()
+                .filter(|v| v.is_alive())
+                .all(|v| (1200.0 * (freq / v.body.base_freq_hz()).log2()).abs() + 1e-6 >= min_cents)
+        };
+        for step in 0..=30i32 {
+            for signed in [step, -step] {
+                let freq = freq_hz * (signed as f32 * 0.05 / 12.0).exp2();
+                if (lo..=hi).contains(&freq) && clear(freq) {
+                    return freq;
+                }
+            }
+        }
+        freq_hz
     }
 
     fn pick_respawn_candidate<R: Rng + Clone>(
@@ -638,7 +664,15 @@ impl Community {
                 new_death = true;
             }
         }
-        if !new_death {
+        // When the scene declares harmonic_rhythm, one replacement enters per shared
+        // opportunity, after hearing the previous one; the others wait.
+        let shared_tick = self.harmonic_ticks.last().copied();
+        let entry_due =
+            self.harmonic_rhythm && shared_tick.is_some() && shared_tick != self.shared_entry_tick;
+        if entry_due {
+            self.shared_entry_tick = shared_tick;
+        }
+        if !new_death && !(entry_due && !self.pending_entries.is_empty()) {
             return;
         }
 
@@ -652,6 +686,9 @@ impl Community {
             if alive {
                 let energy = match &voice.articulation.core {
                     AnyArticulationCore::Entrain(core) => core.energy.max(0.0),
+                    AnyArticulationCore::Drone(core) if core.metabolism.is_some() => {
+                        core.energy.max(0.0)
+                    }
                     _ => 0.0,
                 };
                 alive_by_population
@@ -682,7 +719,25 @@ impl Community {
             .map(|(population_id, members)| (*population_id, members.len()))
             .collect();
 
-        for (_dead_id, population_id) in dead_candidates {
+        let entering: Vec<u64> = if self.harmonic_rhythm {
+            self.pending_entries.extend(
+                dead_candidates
+                    .iter()
+                    .map(|&(_, population_id)| population_id),
+            );
+            let due = if entry_due {
+                self.pending_entries.pop_front()
+            } else {
+                None
+            };
+            due.into_iter().collect()
+        } else {
+            dead_candidates
+                .iter()
+                .map(|&(_, population_id)| population_id)
+                .collect()
+        };
+        for population_id in entering {
             let Some(population) = self.populations.get(&population_id).cloned() else {
                 continue;
             };
@@ -1454,6 +1509,111 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn respawn_spacing_keeps_replacements_apart_from_living_voices() {
+        // One field peak, already occupied by the only living voice.
+        let space = crate::core::log2space::production_space(48000).unwrap();
+        let bin = space.centers_hz.iter().position(|&hz| hz >= 220.0).unwrap();
+        let living_hz = space.centers_hz[bin];
+        let mut landscape = Landscape::new(space);
+        landscape.acoustic.consonance_density_mass_eff.fill(1.0);
+        landscape.acoustic.consonance_field_score_eff.fill(0.0);
+        landscape.acoustic.consonance_field_score_eff[bin] = 1.0;
+        let mut pop = test_pop();
+        pop.apply_action(
+            Action::Spawn {
+                population_id: 1,
+                ids: vec![1].into(),
+                spec: spawn_spec_with_freq(living_hz),
+                strategy: None,
+            },
+            &landscape,
+        );
+        let mut population = pop.populations[&1].clone();
+        let parents = BTreeMap::from([(
+            1,
+            vec![ParentCandidate {
+                id: 1,
+                freq_hz: living_hz,
+                energy: 1.0,
+                generation: 0,
+            }],
+        )]);
+        let mut cents_from_living = |min_separation_cents: f32, seed: u64| {
+            population.respawn_policy = RespawnPolicy::PeakBiased {
+                config: RespawnPeakBiasConfig {
+                    min_separation_cents,
+                    ..RespawnPeakBiasConfig::default()
+                },
+            };
+            let freq = pop
+                .pick_respawn_candidate(
+                    1,
+                    &population,
+                    &parents,
+                    &landscape,
+                    &mut SmallRng::seed_from_u64(seed),
+                    0,
+                )
+                .unwrap()
+                .0;
+            (1200.0 * (freq / living_hz).log2()).abs()
+        };
+        assert!((0..16).all(|seed| cents_from_living(0.0, seed) < 5.0));
+        for seed in 0..16 {
+            let cents = cents_from_living(10.0, seed);
+            assert!((9.99..15.01).contains(&cents), "cents {cents}");
+        }
+    }
+
+    #[test]
+    fn harmonic_rhythm_admits_one_replacement_per_shared_opportunity() {
+        let mut pop = test_pop();
+        pop.set_seed(11);
+        pop.harmonic_rhythm = true;
+        let landscape = runtime_landscape();
+        pop.apply_action(
+            Action::Spawn {
+                population_id: 8,
+                ids: vec![10, 11].into(),
+                spec: spawn_spec_with_freq(220.0),
+                strategy: None,
+            },
+            &landscape,
+        );
+        pop.apply_action(
+            Action::SetRespawnPolicy {
+                population_id: 8,
+                policy: RespawnPolicy::Random,
+                settle_strategy: None,
+                capacity: 2,
+                min_c_level: None,
+                background_death_rate_per_sec: 0.0,
+            },
+            &landscape,
+        );
+        force_dead(&mut pop, 10);
+        force_dead(&mut pop, 11);
+        let mut entered = std::collections::BTreeSet::new();
+        let mut step = |pop: &mut Community, frame: u64, ticks: &[u64]| {
+            pop.harmonic_ticks.clear();
+            pop.harmonic_ticks.extend_from_slice(ticks);
+            step_population(pop, frame, 0.01, &landscape);
+            entered.extend(pop.voices.iter().map(|v| v.id()).filter(|id| *id > 11));
+            entered.len()
+        };
+        // Both founders are gone, but nobody enters without a shared opportunity.
+        for frame in 0..20 {
+            assert_eq!(step(&mut pop, frame, &[]), 0);
+        }
+        assert_eq!(pop.pending_entries.len(), 2);
+        assert_eq!(step(&mut pop, 20, &[1]), 1);
+        assert_eq!(step(&mut pop, 21, &[1]), 1, "one entry per opportunity");
+        assert_eq!(step(&mut pop, 22, &[]), 1);
+        assert_eq!(step(&mut pop, 23, &[2]), 2);
+        assert!(pop.pending_entries.is_empty());
+    }
+
     #[test]
     fn hr2_respawn_keeps_policy_specific_ranges() {
         let space = crate::core::log2space::production_space(48000).unwrap();

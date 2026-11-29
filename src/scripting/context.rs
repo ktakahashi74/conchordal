@@ -729,6 +729,21 @@ impl ScriptContext {
             let mut members = BTreeMap::new();
             let mut targets = 0;
             let mut warnings = Vec::new();
+            // Replacements of a respawning population enter on the shared opportunities.
+            let respawning: Vec<u64> = self
+                .scenario
+                .events
+                .iter()
+                .flat_map(|event| &event.actions)
+                .filter_map(|action| match action {
+                    Action::SetRespawnPolicy {
+                        population_id,
+                        policy,
+                        ..
+                    } if !matches!(policy, RespawnPolicy::None) => Some(*population_id),
+                    _ => None,
+                })
+                .collect();
             for event in &mut self.scenario.events {
                 for action in &mut event.actions {
                     match action {
@@ -739,9 +754,11 @@ impl ScriptContext {
                             ..
                         } => {
                             let supported = spec.control.supports_harmonic_rhythm();
-                            targets += usize::from(supported);
+                            let respawns = respawning.contains(population_id);
+                            targets += usize::from(supported || respawns);
                             members.insert(*population_id, supported);
                             if !supported
+                                && !respawns
                                 && spec.control.pitch.mode == PitchMode::Free
                                 && matches!(
                                     spec.control.phonation.spec.timing,
@@ -943,12 +960,27 @@ impl ScriptContext {
             return Err(EvalAltResult::ErrorRuntime("declare observe_felt_beat() before time advances to use syncopate in an endless scenario".into(), position).into());
         }
         if !matches!(population_spec.spec.brain, BrainKind::Entrain) {
+            let drone = matches!(population_spec.spec.brain, BrainKind::Drone);
             for label in [
                 "endurance",
                 "recovery",
                 "consonance_viability",
                 "viability_scope",
                 "dissonance_penalty",
+            ] {
+                if !specified.contains_key(label) {
+                    continue;
+                }
+                if !drone {
+                    warn_at(label, &format!("{label}() ignored by brain(\"seq\")"));
+                } else if !specified.contains_key("endurance") {
+                    warn_at(
+                        label,
+                        &format!("{label}() ignored by brain(\"drone\") without endurance()"),
+                    );
+                }
+            }
+            for label in [
                 "attack_cost_fraction",
                 "attack_recharge_fraction",
                 "rhythm_freq",

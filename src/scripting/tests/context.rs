@@ -1397,7 +1397,7 @@ fn ignored_controls_are_collected_with_their_input_positions() {
         ),
         ("sine().intrinsic_rate(2)", "intrinsic_rate()"),
         ("sine().rearticulate_above(50)", "rearticulate_above()"),
-        ("harmonic().brain(\"drone\").endurance(2)", "endurance()"),
+        ("harmonic().brain(\"seq\").endurance(2)", "endurance()"),
         ("harmonic().recovery(2).brain(\"seq\")", "recovery()"),
         (
             "harmonic().repeat().pulse(2).rhythm_reward(2, \"attack_phase_match\")",

@@ -243,6 +243,7 @@ mod tests {
             ArticulationCoreConfig::Drone {
                 sway: None,
                 breath_gain_init: None,
+                lifecycle: None,
             }
         };
         let mut v = Voice::spawn_from_control(

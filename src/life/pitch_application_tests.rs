@@ -12,6 +12,7 @@ fn setup(hop: usize, entrain: bool) -> (Voice, Timebase, NeuralRhythms, Phonatio
         ArticulationCoreConfig::Drone {
             sway: None,
             breath_gain_init: None,
+            lifecycle: None,
         }
     };
     let mut voice = Voice::spawn_from_control(

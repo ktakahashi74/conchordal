@@ -318,7 +318,7 @@ pub(super) const DIRECTOR: &[FnDoc] = &[
         patch: Patch::Na,
         usage: &["harmonic_rhythm(N)"],
         summary: "Allow background changes on shared opportunities every N beats; zero is neutral.",
-        details: "Author rule. Nonnegative integer N is a composer quantity. The last valid declaration is an initial premise for the entire finite scene, even after wait(). Endless scenes require it before time first advances. All Flora and birth-time Once/WhileAlive/Free stepwise Voices with zero rearticulation threshold participate. Pitch choice remains local. Unknown acoustic beats retain the shared prior clock. Release and support loss take priority. Other Voices retain their own timing; this is not perceptual foreground/background classification. No live N setter, chord table, measure alignment or harmonic cue is added.",
+        details: "Author rule. Nonnegative integer N is a composer quantity. The last valid declaration is an initial premise for the entire finite scene, even after wait(). Endless scenes require it before time first advances. All Flora and birth-time Once/WhileAlive/Free stepwise Voices with zero rearticulation threshold participate. Respawn replacements enter one per shared opportunity, each after hearing the previous one; departures are not delayed. Pitch choice remains local. Unknown acoustic beats retain the shared prior clock. Release and support loss take priority. Other Voices retain their own timing; this is not perceptual foreground/background classification. No live N setter, chord table, measure alignment or harmonic cue is added.",
     },
     FnDoc {
         name: "meter_stability",

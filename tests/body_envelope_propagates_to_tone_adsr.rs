@@ -76,6 +76,7 @@ fn drone_brain_uses_body_envelope_for_tone_adsr() {
     let articulation = ArticulationCoreConfig::Drone {
         sway: None,
         breath_gain_init: None,
+        lifecycle: None,
     };
     spawn_and_get_adsr(articulation, custom_envelope());
 }

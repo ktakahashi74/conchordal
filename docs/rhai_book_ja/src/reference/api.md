@@ -691,7 +691,7 @@ brain(name)
 
 適用対象：`PopulationSpec`のみ。 初期設定専用：`place()`より前に`PopulationSpec`へ設定する。
 
-Articulation life: `"entrain"` (default), `"seq"`, or `"drone"`. Selects articulation life independently of onset timing. `entrain` responds to consonance and metabolism. `seq` holds for 1 second, ignoring metabolic controls. `drone` lives until release, with a 0.05 Hz sway whose base amplitude multiplier ranges from 0.3 to 1.0 before rhythm relaxation gain. Explicit metabolic and articulation-rhythm controls ignored by seq/drone produce warnings.
+Articulation life: `"entrain"` (default), `"seq"`, or `"drone"`. Selects articulation life independently of onset timing. `entrain` responds to consonance and metabolism. `seq` holds for 1 second, ignoring metabolic controls. `drone` lives until release, with a 0.05 Hz sway whose base amplitude multiplier ranges from 0.3 to 1.0 before rhythm relaxation gain. A drone that declares `endurance()` also runs the continuous energy economy (`endurance`, `recovery`, `consonance_viability`) and leaves when its energy is spent; its amplitude does not follow its energy. Other explicit metabolic and articulation-rhythm controls ignored by seq/drone produce warnings.
 
 **根拠:** 作者規則：発声、参加、持続、再発音の方策（§9.3.57）。既存の基本動作の既定値は維持。
 
@@ -1238,6 +1238,18 @@ respawn_min_consonance(level)
 適用対象：`PopulationSpec`のみ。 初期設定専用：`place()`より前に`PopulationSpec`へ設定する。
 
 Minimum consonance level for respawn acceptance. Minimum Consonance Field level in [0,1]; omitted means no level threshold. A level is a bounded sigmoid view of a score.
+
+**根拠:** 作者規則：代謝、生存可能性、近傍個体との相互作用、生存過程・再生成。感覚入力を使っても、生態則が聴覚モデルになるわけではない（§9.3.57）。
+
+#### `respawn_spacing`
+
+```rhai,ignore
+respawn_spacing(cents)
+```
+
+適用対象：`PopulationSpec`のみ。 初期設定専用：`place()`より前に`PopulationSpec`へ設定する。
+
+Keep each replacement at least this many cents from every living Voice. Applies to `respawn_consonance()`; default 0 disables it. A replacement that would land closer moves to the nearest free frequency on a 0.05-semitone grid within 1.5 semitones, so Voices that gather on one pitch beat against each other instead of fusing. Negative or non-finite values become 0.
 
 **根拠:** 作者規則：代謝、生存可能性、近傍個体との相互作用、生存過程・再生成。感覚入力を使っても、生態則が聴覚モデルになるわけではない（§9.3.57）。
 

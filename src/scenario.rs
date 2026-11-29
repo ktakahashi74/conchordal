@@ -682,6 +682,8 @@ pub enum ArticulationCoreConfig {
     Drone {
         sway: Option<f32>,
         breath_gain_init: Option<f32>,
+        /// Energy economy of a sustained voice; `None` keeps it immortal.
+        lifecycle: Option<LifecycleConfig>,
     },
 }
 
@@ -851,6 +853,8 @@ pub struct RespawnPeakBiasConfig {
     pub local_search_radius_st: f32,
     pub local_search_step_st: f32,
     pub scene_score_exponent: f32,
+    /// Minimum distance in cents between a replacement and every living voice; 0 disables it.
+    pub min_separation_cents: f32,
 }
 
 impl Default for RespawnPeakBiasConfig {
@@ -864,6 +868,7 @@ impl Default for RespawnPeakBiasConfig {
             local_search_radius_st: 0.50,
             local_search_step_st: 0.05,
             scene_score_exponent: 0.35,
+            min_separation_cents: 0.0,
         }
     }
 }

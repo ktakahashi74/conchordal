@@ -255,7 +255,7 @@ fn avoid_neighbors(population_spec: PopulationSpec, strength: i64, sigma_cents: 
 fn avoid_neighbors(population_spec: PopulationSpec, strength: i64, sigma_cents: i64) -> PopulationSpec;
 
 /// Articulation life: `"entrain"` (default), `"seq"`, or `"drone"`.
-/// Selects articulation life independently of onset timing. `entrain` responds to consonance and metabolism. `seq` holds for 1 second, ignoring metabolic controls. `drone` lives until release, with a 0.05 Hz sway whose base amplitude multiplier ranges from 0.3 to 1.0 before rhythm relaxation gain. Explicit metabolic and articulation-rhythm controls ignored by seq/drone produce warnings.
+/// Selects articulation life independently of onset timing. `entrain` responds to consonance and metabolism. `seq` holds for 1 second, ignoring metabolic controls. `drone` lives until release, with a 0.05 Hz sway whose base amplitude multiplier ranges from 0.3 to 1.0 before rhythm relaxation gain. A drone that declares `endurance()` also runs the continuous energy economy (`endurance`, `recovery`, `consonance_viability`) and leaves when its energy is spent; its amplitude does not follow its energy. Other explicit metabolic and articulation-rhythm controls ignored by seq/drone produce warnings.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn brain(population_spec: PopulationSpec, name: String) -> PopulationSpec;
 
@@ -648,7 +648,7 @@ fn harmonic() -> PopulationSpec;
 fn harmonic_modes() -> ModePattern;
 
 /// Allow background changes on shared opportunities every N beats; zero is neutral.
-/// Author rule. Nonnegative integer N is a composer quantity. The last valid declaration is an initial premise for the entire finite scene, even after wait(). Endless scenes require it before time first advances. All Flora and birth-time Once/WhileAlive/Free stepwise Voices with zero rearticulation threshold participate. Pitch choice remains local. Unknown acoustic beats retain the shared prior clock. Release and support loss take priority. Other Voices retain their own timing; this is not perceptual foreground/background classification. No live N setter, chord table, measure alignment or harmonic cue is added.
+/// Author rule. Nonnegative integer N is a composer quantity. The last valid declaration is an initial premise for the entire finite scene, even after wait(). Endless scenes require it before time first advances. All Flora and birth-time Once/WhileAlive/Free stepwise Voices with zero rearticulation threshold participate. Respawn replacements enter one per shared opportunity, each after hearing the previous one; departures are not delayed. Pitch choice remains local. Unknown acoustic beats retain the shared prior clock. Release and support loss take priority. Other Voices retain their own timing; this is not perceptual foreground/background classification. No live N setter, chord table, measure alignment or harmonic cue is added.
 /// Evidence: Author rule: shared opportunities for background changes. Zero is neutral; N is a composer quantity, not an inferred measure or a perceptual constant.
 fn harmonic_rhythm(N: i64);
 
@@ -1208,6 +1208,15 @@ fn respawn_random(population_spec: PopulationSpec) -> PopulationSpec;
 /// The policy's own baseline still supplies one candidate; this Placement supplies the remaining alternatives. Requires a strategy-bearing placement: `consonance()`, `dissonance()`, `edge()`, `gap()`, `random()`, or `line()` (not `at()`).
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn respawn_settle(population_spec: PopulationSpec, placement: Placement) -> PopulationSpec;
+
+/// Keep each replacement at least this many cents from every living Voice.
+/// Applies to `respawn_consonance()`; default 0 disables it. A replacement that would land closer moves to the nearest free frequency on a 0.05-semitone grid within 1.5 semitones, so Voices that gather on one pitch beat against each other instead of fusing. Negative or non-finite values become 0.
+/// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
+fn respawn_spacing(population_spec: PopulationSpec, cents: f64) -> PopulationSpec;
+/// Keep each replacement at least this many cents from every living Voice.
+/// Applies to `respawn_consonance()`; default 0 disables it. A replacement that would land closer moves to the nearest free frequency on a 0.05-semitone grid within 1.5 semitones, so Voices that gather on one pitch beat against each other instead of fusing. Negative or non-finite values become 0.
+/// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
+fn respawn_spacing(population_spec: PopulationSpec, cents: i64) -> PopulationSpec;
 
 /// [experimental] Bring pitch proposals forward while new onsets are heard outside the Voice's own sound (finite nonnegative weight, default 0).
 /// Zero creates no state and reads nothing. Positive weights seed the Voice's external attack detector from the habitat history at its placement. It excludes the Voice's own PCM. A rise rho inside the pitch range owes w*tau*rho proposal-clock seconds (tau = satiation_sec/ln 10), spent at most w seconds per second; one unhabituated onset lends about 0.45*w seconds with a 2 Hz basin. After each pitch change nothing is lent until one ordinary proposal threshold of real time passes. The field still decides whether and where to move; no onset or random draw is added. Requires free seek_consonance(), sustain(), rearticulate, rearticulate_above(0) and no follow_own_sequence()/melodic_continuity(); otherwise warns to 0. Without leave_self_out(true) it warns and has no effect.

@@ -7,6 +7,7 @@ fn test_voice() -> Voice {
         ArticulationCoreConfig::Drone {
             sway: None,
             breath_gain_init: None,
+            lifecycle: None,
         },
         1,
         0,
@@ -32,6 +33,7 @@ fn support_partial_cache_reuses_storage_and_rebuilds_after_body_change() {
             ArticulationCoreConfig::Drone {
                 sway: None,
                 breath_gain_init: None,
+                lifecycle: None,
             },
             1,
             0,
@@ -193,6 +195,7 @@ fn drone_voice_with_control(control: VoiceControl) -> Voice {
         ArticulationCoreConfig::Drone {
             sway: None,
             breath_gain_init: None,
+            lifecycle: None,
         },
         1,
         0,
@@ -577,6 +580,7 @@ mod expression_release_tests {
             ArticulationCoreConfig::Drone {
                 sway: None,
                 breath_gain_init: None,
+                lifecycle: None,
             },
             1,
             0,

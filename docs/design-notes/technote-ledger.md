@@ -12835,3 +12835,39 @@ Records are in `.orchestration/units/` TDEMO-1 to TDEMO-3 and FB-1 to FB-16.
 **Still not reopened.** Voice melody generation (§9.3.127) and grouping above the beat (§9.3.141).
 
 **Harmonic body, Phase 2 (2026-11-21).** Adopted the generation-wide pitch-motion repair and `attack_noise(db)`. After effective Off, sustained harmonics cease and a previously struck burst finishes on its source generation (draft A2). The author did not hear the fixed resonance bands in the blind comparison. Those bands, the proposed motion setter and the inheritance assay remain on `work/body-phase2-20261121` at `bbeb9bf9`. In the finite inheritance panel, the spectral and temporal routes were deferred and the hitchhiking route was closed. All 896 birth-candidate evaluations used the fundamental-only fallback.
+
+<a id="sustained-colony-cfr1-20261129"></a>
+### 9.3.144 2026-11-28 to 11-29: A sustained colony for the demo (CFR-1)
+
+Section 9.3.143 is the Manifesto anniversary record; it lives on its own branch and joins main with it.
+
+**Request.** For the demo the author asked for a sustained piece with a brisk harmonic progression, like the showcase of the ALIFE 2026 paper. Line and Rain do not show that.
+
+**What the ear said, in order (2026-11-29).**
+- A draft with the default economy: more randomness and tension than the paper, perhaps because the attack is strong.
+- Voices that re-strike on every beat: re-attacks are unnatural; only the timing of movement should follow the beat.
+- A6 (the paper's economy, no re-attacks): the timbre is linear compared with the paper.
+- A7 beat (layering, and a room the ecology also hears): at a level that can be adopted. A mechanical tremor of about 3 to 7 Hz was noticed in A6 and A7.
+- A replay moved to just ratios: the sound becomes hard.
+- The same score and seed with replacements kept 10 cents apart: the tremor became less noticeable.
+- Then: add this to the demo, and put it in now.
+
+**Findings from records** (eight seeds, 60 to 120 s, unless stated; `.orchestration/units/CFR-1/report.md`).
+- The strong attack was the energy-driven damping of the Harmonic body (§9.3.142, DR-3): partials 2 to 6 peak 12 to 29 dB above their sustain level at the onset. `sustain_drive(10)` holds the spectral energy at 1 and removes it.
+- With the survival economy matched to the paper's simulation (a steady drain, recharge that grows with the field score, background death 0.03 per second), births are 2.1 per second and the pitch-set similarity four seconds apart is 0.71, inside the paper's 1.2 to 2.3 per second and 0.62 to 0.75.
+- “Linear”: replacements land on the apex of a field peak, so voices that gather there share one frequency exactly (22% of pairs) and nothing beats. The paper's simulation kept each newborn at least 10 cents from every living voice; 21% of its pairs are 8 to 40 cents apart.
+- The tremor: pitches sit on the 96-per-octave grid, so intervals are 1 to 3 cents off just ratios, and many pairs on identical frequencies beat at one rate and phase. Predicted beats 1.99, 1.67, 5.33 and 3.98 Hz; measured envelope lines 2.13, 1.65, 5.37 and 4.02 Hz. Moving the pitches to just ratios removes them, and nothing moves.
+- With the spacing rule the beats move from upper partials (1.0 to 2.8 kHz, four to six pairs at one rate) to fundamentals (250 to 750 Hz, one pair per rate). Fast level fluctuation (4 to 16 Hz modulation) rises from 0.54 to 1.11 dB; the paper's clips read 1.33 to 2.46 dB. Layering, tried first for the same purpose, adds a steady beat to every voice and was dropped.
+- Roughness. A research switch that scaled roughness by total mass over the strongest critical band was needed in the research form. In the piece the existing valuation word `set_roughness_aversion(8)` replaces it: dissonance of the sounding set 0.035 against 0.034, births 1.92 against 1.88 per second, similarity 0.68 against 0.71. Weight 1 gives 0.041, 1.01 per second and 14% semitone pairs. The weight was chosen by rule as the one closest to the form the author heard. Whether roughness should dilute with the number of voices stays an open principle-layer question; the switch is kept as a patch in the unit.
+- A room the ecology also hears: in the two clips the author compared, the sounding set spent 24% of the time above a dissonance of 0.045 against 1% for the output-only room; over eight seeds 22% (0 to 44) against 6% (0 to 27). The direction agrees with the author's impression; the ranges overlap.
+- Withdrawn on the way: conclusions drawn from two seeds (all comparisons now use eight), a beat-profile measure that scored the clip with the tremor like the paper, and two audio regularity measures. No measure yet separates the mechanical tremor from the paper's beating.
+
+**Integrated, as the author's exception to the simplification period.** Three author-rule changes, all neutral unless a score asks for them.
+1. A `brain("drone")` Population that declares `endurance()` runs the continuous energy economy (`endurance`, `recovery`, `consonance_viability`) and leaves when its energy is spent. Its amplitude does not follow its energy. Without `endurance()` a drone is unchanged.
+2. `respawn_spacing(cents)`, default 0: a `respawn_consonance()` replacement that would land closer than this to a living Voice moves to the nearest free frequency on a 0.05-semitone grid within 1.5 semitones. The rule and its grid come from the paper's simulation; the piece uses its 10 cents.
+3. Under `harmonic_rhythm(N)`, respawn replacements enter one per shared opportunity, each after hearing the previous one. Departures are not delayed.
+- Acceptance: the 21 gate pieces are bit-identical in the default and research builds; one test per change shows the causal difference; in headless Chrome the piece's mean hop time is 3.37 ms (Line 4.1, Rain 4.3) with no dropouts over two full-length runs; the author's listening is as listed above.
+
+**The piece.** `samples/demo/colony.rhai` (working title Colony): sixteen sustained Voices from 68 to 824 Hz, replaced under selection, entering on the shared beat clock of a 2 to 3 Hz tempo prior. The page's Room switch adds the output-only room. The author heard the research form in offline clips; the integrated form differs by the roughness word above and was checked against it by records (the births of one seed are identical when only the spelling of the spacing rule changes).
+
+**Open.** A measure for the mechanical tremor; thirds are 28 to 30% of pairs against the paper's 9%; why the upper tail grows when the ecology hears the room; the piece is one stationary process without sections. Found on the same day and not addressed here: the listener's tempo estimate is replaced at almost every onset and does not persist (round 11 of the unit report).

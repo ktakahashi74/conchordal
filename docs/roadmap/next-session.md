@@ -1,6 +1,6 @@
 # 次のセッションの始め方
 
-2026-11-27更新。作者が認めた構成の統合（DR-1）は `3180847b` でmainに入った。2026-11-21からは[簡素化の指示書](simplification-directive-2026-11-21.md)の期間（2026-12-25まで）である。mainへ新しい原理や機構を入れず、研究と不採用分はローカルの研究branchへ退避commitする。
+2026-11-29更新（デモの三曲目Colonyの統合と、テンポの値の件を足した。ほかは11-27の記述）。作者が認めた構成の統合（DR-1）は `3180847b` でmainに入った。2026-11-21からは[簡素化の指示書](simplification-directive-2026-11-21.md)の期間（2026-12-25まで）である。mainへ新しい原理や機構を入れず、研究と不採用分はローカルの研究branchへ退避commitする。
 経過は、2026-11-19の設計の見直しと作者の二つの採択（認められた構成をまとめる、慣れの既定を鳴った所の順応に変える）に、11-21〜11-27の簡素化、11-26の分類Dの決定、v0.6.0の準備を加えた再開点である。
 曲の段の目標はbetaデモ。新しいセッションで、古い「自己除外の比較試聴待ち」「残るのはv0.5.0公開だけ」「方向Bのデモを進める」へ戻さない。
 
@@ -9,8 +9,10 @@
 - **簡素化の主線は終わった。** S0〜S4（11-21〜11-22）、設計レビューと整理R1〜R4（11-23）、S2-cとS3-aの残り（11-27、`99eb51cb`・`b73cb46e`）はmainに入り、pushした（`295972a5`）。レビューの候補R5〜R7は実施しない。残した項目と理由は指示書の追補にある。
 - **分類Dの処遇は11-26に作者が決めた（未実装）。** `research` featureの隔離コードはmainに残す。D-1の候補層9語とD-2の和声拡張の生成側8語は `research` へ隔離する。GUIのHarmonyの円が読む `harmonic_support` の観測層と、D-3の `dcc.coupling_strength` は本体に残す。実装はbetaデモの公開と12/25の後に別単位で行う（指示書の追補「分類 D と `research` 隔離コードの処遇決定」）。
 - **v0.6.0 Alphaは手元で準備した。** branch `release/v0.6.0-prep`（worktree `.worktrees/release-060`）に、版の更新 `45ccd1e9` と公開technoteの同期 `d2222a32`（`.orchestration/units/REL-060-TN/`）がある。pushもtagもしていない。tagと一緒にpushする。
-- **デモページ（conchordal.org/demo/）。** 曲はLineとRainの二曲（11-20に作者が決めた）。11-26にbrowser版GUIの受け渡しの型の食い違いを直し、CIにbrowser GUIのcheckを足した（`5fdd34ce`）。blancheのheadless Chromeで二曲を5回ずつ全長で鳴らし、10回とも自然に終わり、underrunは0だった（`.orchestration/units/DEMO-ACCEPT-20261126/report.md`）。
+- **デモページ（conchordal.org/demo/）。** 曲はLine、Rain、Colonyの三曲。Colonyは11-29に作者の指示で、引き算の期間の例外として足した（台帳§9.3.144、`.orchestration/units/CFR-1/report.md`）。題は仮で、作者は統合した形の全長をbrowserではまだ確かめていない。v0.6.0の準備のbranchは二曲のままなので、この統合の上へ載せ直し、technoteとCHANGELOGにColonyと `respawn_spacing` を足してから三曲で受入をやり直す。以下は二曲の時の記録：LineとRainは11-20に作者が決めた。11-26にbrowser版GUIの受け渡しの型の食い違いを直し、CIにbrowser GUIのcheckを足した（`5fdd34ce`）。blancheのheadless Chromeで二曲を5回ずつ全長で鳴らし、10回とも自然に終わり、underrunは0だった（`.orchestration/units/DEMO-ACCEPT-20261126/report.md`）。
 - **マニフェスト。** 作者は一周年版を初版から変えない方向にし、要求O02を取り下げた（11-26）。草案と記録（台帳§9.3.143、指示書のM系の記録）はローカルbranch `work/manifesto-20261123` にあり、mainには入れない（mainの `web/` はそのままサイトに配備される）。12/25の公開は作者の許可で行う。
+
+- **聴き手のテンポの値が保たれない（11-29、作者の指摘、未修理）。** `core/meter.rs` は、ほぼonsetのたびに、直近4.06秒で最もよく繰り返す間隔へテンポを置き換える。今の拍に有利さが無い。デモの三曲で、3%を越える跳びが1分あたり39〜129回ある。同じ部品をGUI、FloraとRainが読む拍、Voiceの側の拍が使う。周期を状態として持たせる修理は既定の振る舞いを変えるので、時期は作者が決める（`.orchestration/units/CFR-1/report.md` の十一回目）。
 
 ## 作者を待つもの
 

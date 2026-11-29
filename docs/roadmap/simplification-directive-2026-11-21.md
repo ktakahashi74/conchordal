@@ -16,6 +16,8 @@ Conchordal は `origin/main`（`dee5a91d`）時点で `src/` **181,191 行**・R
 3. **純粋リファクタリングは native PCM bit 一致を絶対ゲートにする**：音が変わった場合は即停止して原因を特定する。
 4. **作者判断の領域を越えない**：機能の廃止（分類 C）やマニフェストの文意変更は必ず作者承認を経てから実行する。
 
+**2026-11-29 の例外（作者の指示）**。デモの三曲目 Colony のために、原則 1 の例外として次の三つを main に入れた（作者「これを demo にたそう」「いまいれて」）：`endurance()` を宣言した `brain("drone")` の収支、`respawn_spacing(cents)`（新しい語、既定 0）、`harmonic_rhythm` の下で置き換えが共有の機会ごとに一つずつ入る規則。どれも台本が求めない限り中立で、検査の 21 曲は既定と research の build で bit 一致である。経緯と数値は[台帳 §9.3.144](../design-notes/technote-ledger.ja.md#sustained-colony-cfr1-20261129)。
+
 ---
 
 ## 1. 主線：設計・コード改善の実行単位（Unit S0〜S4）

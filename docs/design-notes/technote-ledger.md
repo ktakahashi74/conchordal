@@ -12871,3 +12871,31 @@ Section 9.3.143 is the Manifesto anniversary record; it lives on its own branch 
 **The piece.** `samples/demo/colony.rhai` (working title Colony): sixteen sustained Voices from 68 to 824 Hz, replaced under selection, entering on the shared beat clock of a 2 to 3 Hz tempo prior. The page's Room switch adds the output-only room. The author heard the research form in offline clips; the integrated form differs by the roughness word above and was checked against it by records (the births of one seed are identical when only the spelling of the spacing rule changes).
 
 **Open.** A measure for the mechanical tremor; thirds are 28 to 30% of pairs against the paper's 9%; why the upper tail grows when the ecology hears the room; the piece is one stationary process without sections. Found on the same day and not addressed here: the listener's tempo estimate is replaced at almost every onset and does not persist (round 11 of the unit report).
+
+<a id="meter-beat-persistence-mt1-20261201"></a>
+### 9.3.145 2026-11-29 to 12-01: The beat period persists (MT-1)
+
+**Request (2026-11-29).** The author: the tempo reading becomes unstable with small changes in the sound and almost never settles. In actual cognition an internal rhythm changes at once when the music means to change it, and otherwise persists through some silence or sustained sound. Is the design of the meter and the listener twin sound? The author then asked for a repair design, review by Astra and Carbon, and implementation.
+
+**Finding.** `core/meter.rs` replaced the period, at almost every onset, with the lag that recurred best in the last 4.06 seconds; the established beat had no advantage. In the three demo pieces the listener's tempo jumped by more than 3% 39 to 129 times per minute and held a value for a median of 0.2 to 0.5 seconds. The same component serves the GUI, the beat that Flora and Rain read, and the Voices' production meter.
+
+**Rules (author rules).** Before a beat exists, acquisition is unchanged. Once one exists:
+- G1: candidates are compared with the beat's own period, not with the last accepted lag.
+- G2: a candidate replaces the beat only when it matches at least 3 more onsets of the retained history than the beat does; 1 more when it lies inside the beat's own window (a refinement of the same beat).
+- G3: its coverage must also exceed chance: at least `max(c0 + 0.5(1 - c0), 2 c0)`, where `c0` is the coverage any lag reaches by chance at the heard onset rate inside the triangular window.
+- G4: when no candidate passes, the beat frequency is left alone; only the phase is corrected.
+- G5: a history of uniform intervals uses its mean interval when that equals the beat or two to four beats (omissions), or when no onset of the history recurs at the beat.
+
+The constants 3, 1, 0.5 and 2 are author-rule constants; the literature describes first acquisition and settling after small perturbations, not a margin over an old period. Window and history length are unchanged. No script vocabulary changes. Design, both reviews and their treatment: `.orchestration/units/MT-1/design.md` §9.
+
+**Measured** (three demo pieces, seeds 1 to 3, 10 to 115 s, listener tempo). Jumps above 3% per minute: Colony 119–129 → 2.9–6.9, Line 39–73 → 2.3–3.4, Rain 43–53 → 0–1.1. Median hold: 6.5 to 105 seconds. Median confidence falls (Colony 0.35–0.39 → 0.20–0.22): irregular sound now lowers confidence instead of moving the beat. Eight new tests cover irregular onsets, alternating deviations, silence, a slow tempo after silence, a clear tempo change, subdivisions, an isolated onset after silence, and the replacement rule itself.
+
+**Changed behaviour.** 16 of the 21 gate pieces change in sound (samples 03–05, 07–10, 12–18, Line and Rain); 01, 02, 06, 11 and the gate's test piece do not. Colony's births change too. Four registered tests were revised:
+- the bit-pinned uniform-stream values; 4 Hz at `meter_stability(1)` now reads a 2.0 Hz beat with confidence 0.9996 instead of 0.05;
+- the accented alternation now asserts a stable 4 Hz beat and a duple measure; the old assertion (accents hold the beat at 2 Hz) had no mechanism and passed on the last point of an oscillating state;
+- the rain test now asserts low confidence over the last 10 seconds on three seeds, not at the final point;
+- the research felt-period guard (FB-8) is no longer distinguishable on its fixtures; its test now requires that it add no jumps or low-confidence time.
+
+**Adoption.** On 2026-12-01 the author replied 「いれてよい」 to the request to integrate; the two listening questions (does the display settle, are Line and Rain still adopted) were not answered separately. It changes default behaviour and is recorded as an author-approved repair during the simplification period.
+
+**Open.** A sparse non-isochronous slow pattern (for example a 0.7-second beat in triple time with the third beat silent) cannot replace an established beat; the history would have to be longer. A step change in tempo is adopted at the 7th to 9th onset (5th to 8th before). The listener meter's onset detector fires 12 to 13 times per second on dense sustained sound; G3 only stops it from moving the beat. In Colony the listener's beat sits at 3.1 to 3.9 Hz, not on the 2.4 Hz entry clock. The basin pull of `temporal_basin` is unchanged.

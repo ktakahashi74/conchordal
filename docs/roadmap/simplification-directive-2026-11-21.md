@@ -18,6 +18,8 @@ Conchordal は `origin/main`（`dee5a91d`）時点で `src/` **181,191 行**・R
 
 **2026-11-29 の例外（作者の指示）**。デモの三曲目 Colony のために、原則 1 の例外として次の三つを main に入れた（作者「これを demo にたそう」「いまいれて」）：`endurance()` を宣言した `brain("drone")` の収支、`respawn_spacing(cents)`（新しい語、既定 0）、`harmonic_rhythm` の下で置き換えが共有の機会ごとに一つずつ入る規則。どれも台本が求めない限り中立で、検査の 21 曲は既定と research の build で bit 一致である。経緯と数値は[台帳 §9.3.144](../design-notes/technote-ledger.ja.md#sustained-colony-cfr1-20261129)。
 
+**2026-12-01 の修理（作者の承認）**。聴き手のテンポの値がほぼ onset のたびに置き換わる不具合を、MT-1 として直して main に入れた（作者 11-29「修理の設計にはいって。astra/carbon のレビューをへて、実装。」、12-01「いれてよい」）。確立した拍の周期を状態として持ち、それより多くの onset を説明する間隔だけが代わる。台本の語は変わらないが、既定の振る舞いが変わり、検査の 21 曲のうち 16 曲の音が変わる。経緯と数値は[台帳 §9.3.145](../design-notes/technote-ledger.ja.md#meter-beat-persistence-mt1-20261201)。
+
 ---
 
 ## 1. 主線：設計・コード改善の実行単位（Unit S0〜S4）

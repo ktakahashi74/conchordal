@@ -194,9 +194,19 @@ for 4.06 seconds: two maximum two-second intervals plus the existing 60 ms
 confirmation tail. Three possibly nonadjacent onsets confirm a lag within
 `min(0.2 * period, 60 ms)`. Candidate coverage is triangular one-to-one
 matching mass divided by the same full-history event count for every lag.
-An accepted period remains in this comparison even without a new confirming
-triple. A history whose adjacent intervals all agree within the existing
-window uses the previous adjacent-interval path unchanged.
+Before a beat exists, an accepted period remains in this comparison even
+without a new confirming triple. A history whose adjacent intervals all agree
+within the existing window uses its mean interval.
+
+Once a beat exists, its own period is the hypothesis to beat (2026-12-01, MT-1,
+ledger §9.3.145). A lag replaces it only when it matches at least three more
+retained onsets than the beat does (one more inside the beat's window) and its
+coverage also exceeds what any lag reaches by chance at the heard onset rate.
+Otherwise the beat keeps its frequency and only its phase is corrected, so
+irregular or dense sound lowers confidence without moving the tempo. A uniform
+history then uses its mean interval only when that is one to four beats or
+when nothing in the history recurs at the beat. These margins are author-rule
+constants.
 
 After first confirmation, each later onset predicts its next recurrence at
 its then-current basic period. Issued targets are immutable; prediction,

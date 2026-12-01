@@ -31,6 +31,7 @@ impl RecurrenceInput {
         start: u64,
         hop: usize,
         fs: f32,
+        beat_period: Option<f32>,
     ) -> Option<f32> {
         match self {
             RecurrenceInput::Continuous(state) => {
@@ -47,6 +48,7 @@ impl RecurrenceInput {
                     .map(|p| p.lag_sec as f32)
             }
             RecurrenceInput::Events(state) => {
+                state.beat_period = beat_period.map(f64::from);
                 state.observe(start, hop, fs, onset.fired, onset.frac)
             }
         }

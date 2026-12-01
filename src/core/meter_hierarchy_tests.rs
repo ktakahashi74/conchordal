@@ -296,6 +296,26 @@ fn an_accepted_period_remains_available_without_a_new_confirming_triple() {
 }
 
 #[test]
+fn an_established_beat_is_replaced_only_by_a_lag_that_explains_more() {
+    // Onsets every 0.5 s.
+    let run = |beat_period: f64| {
+        let mut recurrence = Recurrence::new();
+        recurrence.beat_period = Some(beat_period);
+        let mut selected = None;
+        for i in 0..5 {
+            selected = recurrence.observe(i * 5000, 0, 10000.0, true, 0.0);
+        }
+        (selected, recurrence.kept)
+    };
+    // A 3 Hz beat explains none of them: the heard interval replaces it.
+    assert_eq!(run(1.0 / 3.0), (Some(0.5), false));
+    // A 1 Hz beat explains all but one fewer: its half is a subdivision and stays one.
+    assert_eq!(run(1.0), (None, true));
+    // The beat they already confirm stays without a replacement.
+    assert_eq!(run(0.5), (None, true));
+}
+
+#[test]
 fn confirmation_retains_the_maximum_period_plus_its_window_tail() {
     let mut recurrence = Recurrence::new();
     assert_eq!(recurrence.observe(0, 1, 10000.0, true, 0.0), None);
@@ -343,12 +363,15 @@ fn alternating_and_eight_position_patterns_confirm_the_radiated_period() {
 
 #[test]
 fn uniform_streams_keep_the_registered_native_frequency_and_confidence() {
-    // Immutable T-7/T-12 controls: regular streams retain the adjacent-interval path.
+    // T-7/T-12 controls, re-registered by MT-1 (2026-11-29). A regular stream now refines
+    // its beat with the mean retained interval (the frequencies moved in the last digit),
+    // and the 4 Hz stream at full stability is confirmed by recurrence at its 2 Hz beat
+    // (confidence 0.05 before, when the subdivision interval stayed the accepted lag).
     for (hz, stability, expected_hz, expected_confidence) in [
-        (1.4, 0.0, 1.3986026, 0.7543916),
-        (1.4, 1.0, 1.3986026, 0.99981546),
-        (4.0, 0.0, 4.0, 0.9999992),
-        (4.0, 1.0, 2.0000007, 0.05000431),
+        (1.4, 0.0, 1.3986019, 0.7544466),
+        (1.4, 1.0, 1.3986019, 0.99990886),
+        (4.0, 0.0, 4.0, 0.9999988),
+        (4.0, 1.0, 2.0, 0.9996098),
     ] {
         let net = periodic(hz, stability, false);
         assert!(net.recurrence.events().unwrap().uniform);

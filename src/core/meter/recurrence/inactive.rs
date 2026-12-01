@@ -26,7 +26,9 @@ impl RecurrenceInput {
         start: u64,
         hop: usize,
         fs: f32,
+        beat_period: Option<f32>,
     ) -> Option<f32> {
+        self.0.beat_period = beat_period.map(f64::from);
         self.0.observe(start, hop, fs, onset.fired, onset.frac)
     }
 

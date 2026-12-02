@@ -1,11 +1,20 @@
 [
   {
+    "id": "colony",
+    "score": "colony.rhai",
+    "duration_sec": 120,
+    "title": "Colony",
+    "authored": "The orchestration lead wrote the body (six harmonic partials), the range (68–824 Hz), the colony size (16), the 2–3 Hz tempo prior, a listener that minds roughness strongly, and the entry of one Voice every 0.4 seconds, all on 237 Hz. The survival economy and the 10-cent spacing of newborns follow the simulation of the ALIFE 2026 paper.",
+    "generated": "Each Voice spends energy steadily and regains it by the consonance where it stands; one that runs out leaves. Its replacement is born on a consonance peak in the range at least 10 cents from every living Voice and enters on the shared beat, one per beat. Only the opening unison is written; the chord it opens into is not.",
+    "authored_harmony": null
+  },
+  {
     "id": "line-moss-response",
     "score": "line-moss-response.rhai",
     "duration_sec": 120,
     "title": "Line",
-    "authored": "The orchestration lead chose the line's attack, its struck transient (attack_noise −12 dB, kept after a blind comparison with and without it) and its brightness, its layering (three copies within ±8 cents), its entry range, the moss's response weight (respond_to_onsets 16), the line's two 12-second absences and the sections (about two minutes, shortened from an earlier draft). The line draws no lottery (temperature 0) and its movement cost is 0.125; both were chosen by rule from rendered records.",
-    "generated": "One line (a Voice) enters where the field offers and chooses each new pitch from the consonance field it hears without itself. While the moss hears new onsets from other sounds in its range, its ecological time runs faster; when the line is away, the moss slows and quiets. No pitch or onset time is written for the moss.",
+    "authored": "The orchestration lead wrote the line's body (eight harmonic partials in three layered copies, with a struck attack), how it searches for pitch (greedily, with a small cost for moving), its range, the moss's response to onsets, the line's two 12-second absences, the four sections and that the Voices hear the room as the audience does.",
+    "generated": "The line chooses each new pitch from the consonance field it hears without itself. The moss's ecological time runs faster while it hears new onsets in its range; while the line is away, the moss slows and quiets. No pitch or onset time is written.",
     "authored_harmony": null
   },
   {
@@ -13,17 +22,8 @@
     "score": "rain-moss.rhai",
     "duration_sec": 120,
     "title": "Rain",
-    "authored": "The orchestration lead chose the ranges and amplitudes, the sections (about two minutes, shortened from an earlier draft), the rain's entry (its mean rate rises from 0.5 to 6 impacts per second over the first 46 seconds) and its sway depth (taken from an earlier draft). After the entry the rain's strength changes only by its 1/f sway. The rain's research word follow_meter 2 was chosen by rule from rendered records.",
-    "generated": "The rain hears the beat in the habitat, its own drops included, and leans its drops toward where the beat is expected; drops that gather strengthen that beat, and when the rain thins it loosens. The moss and the lichen (Flora) are born only on beats they hear, on places the field offers, so they ride the same beat. No anchor, beat or drop time is written.",
-    "authored_harmony": null
-  },
-  {
-    "id": "colony",
-    "score": "colony.rhai",
-    "duration_sec": 120,
-    "title": "Colony",
-    "authored": "The orchestration lead chose the body (six harmonic partials, brightness 0.2, no struck transient), the range (68–824 Hz), the colony size (16), the tempo prior (2–3 Hz) and that replacements enter on the shared beat clock. The survival economy (a steady energy drain, recharge that grows with the field score, a background death rate of 0.03 per second) and the 10-cent spacing of replacements were matched to the simulation of the ALIFE 2026 paper. The listener's roughness aversion (8) was chosen by rule from rendered records. The piece has no sections: one process runs for about two minutes.",
-    "generated": "Sixteen sustained Voices start on random pitches. Each spends energy at a steady rate and regains it according to the consonance of the field where it stands; a Voice that runs out leaves at once. Its replacement is born on a peak of the consonance field near a living parent, at least 10 cents from every living Voice, and enters on the next opportunity of the shared beat clock, one per beat. No pitch, chord or entry time is written.",
+    "authored": "The orchestration lead wrote the ranges and levels, the sections, the rain's entry (from 0.5 to 6 impacts per second over the first 46 seconds), its 1/f sway, how strongly it follows the beat and that the Voices hear the room as the audience does.",
+    "generated": "The rain hears the beat in the habitat, its own drops included, and leans its drops toward where the beat is expected; gathered drops strengthen that beat, and when the rain thins it loosens. The moss and the lichen are born only on beats they hear, at places the field offers. No beat or drop time is written.",
     "authored_harmony": null
   }
 ]

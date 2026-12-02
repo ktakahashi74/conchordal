@@ -345,9 +345,11 @@ impl Community {
         member_idx: usize,
         config: RespawnPeakBiasConfig,
     ) -> Option<(f32, Option<u64>, Option<u32>)> {
+        // A settle Placement bounds where replacements are drawn; founders keep their own range.
         let (min_hz, max_hz) = population
-            .strategy
+            .respawn_settle_strategy
             .as_ref()
+            .or(population.strategy.as_ref())
             .map(SpawnStrategy::freq_range_hz)
             .unwrap_or_else(|| landscape.acoustic.space.voice_pitch_bounds());
         let lo = min_hz.clamp(MIN_FREQ_HZ, MAX_FREQ_HZ);
@@ -1679,5 +1681,42 @@ mod tests {
         let local =
             peak_bias_local_search_frequency(&landscape, 10000.0, 3000.0, 11000.0, config, None);
         assert_eq!(local, 10000.0);
+    }
+
+    #[test]
+    fn peak_biased_respawn_draws_within_the_settle_range() {
+        let space = crate::core::log2space::production_space(48000).unwrap();
+        let mut landscape = Landscape::new(space.clone());
+        landscape.acoustic.consonance_density_mass_eff.fill(1.0);
+        for (i, &hz) in space.centers_hz.iter().enumerate() {
+            landscape.acoustic.consonance_field_score_eff[i] =
+                if hz > 1000.0 { 1000.0 } else { 1.0 };
+        }
+        let mut pop = test_pop();
+        pop.apply_action(
+            Action::Spawn {
+                population_id: 1,
+                ids: vec![1].into(),
+                spec: spawn_spec_with_freq(220.0),
+                strategy: None,
+            },
+            &landscape,
+        );
+        let mut population = pop.populations[&1].clone();
+        population.respawn_policy = RespawnPolicy::PeakBiased {
+            config: RespawnPeakBiasConfig::default(),
+        };
+        population.respawn_settle_strategy = Some(SpawnStrategy::Linear {
+            start_freq: 200.0,
+            end_freq: 400.0,
+        });
+        let mut rng = SmallRng::seed_from_u64(5);
+        for _ in 0..8 {
+            let candidate = pop
+                .pick_respawn_candidate(1, &population, &BTreeMap::new(), &landscape, &mut rng, 0)
+                .unwrap()
+                .0;
+            assert!((200.0..=400.0).contains(&candidate), "{candidate}");
+        }
     }
 }

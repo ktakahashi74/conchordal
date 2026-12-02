@@ -1177,7 +1177,7 @@ fn respawn_background_death_rate(population_spec: PopulationSpec, rate: i64) -> 
 fn respawn_capacity(population_spec: PopulationSpec, count: i64) -> PopulationSpec;
 
 /// Respawn from high field-score peaks, biased around an energy-weighted living parent.
-/// When living members exist, one parent is selected by energy. Candidate peaks come from the current Consonance Field and are weighted by scene score and their relation to the parent; without a usable peak, the policy falls back to the parent or original Placement.
+/// When living members exist, one parent is selected by energy. Candidate peaks come from the current Consonance Field within the `respawn_settle()` range, or else the original Placement's range, and are weighted by scene score and their relation to the parent; without a usable peak, the policy falls back to the parent or original Placement.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn respawn_consonance(population_spec: PopulationSpec) -> PopulationSpec;
 
@@ -1204,8 +1204,8 @@ fn respawn_min_consonance(population_spec: PopulationSpec, level: i64) -> Popula
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn respawn_random(population_spec: PopulationSpec) -> PopulationSpec;
 
-/// Add a Placement source to the replacement candidate pool.
-/// The policy's own baseline still supplies one candidate; this Placement supplies the remaining alternatives. Requires a strategy-bearing placement: `consonance()`, `dissonance()`, `edge()`, `gap()`, `random()`, or `line()` (not `at()`).
+/// Name where replacements are drawn.
+/// With `respawn_random()` or `respawn_hereditary()`, the policy's own baseline still supplies one candidate and this Placement supplies the remaining alternatives. With `respawn_consonance()`, peaks are taken within this Placement's range instead of the original Placement's. Requires a strategy-bearing placement: `consonance()`, `dissonance()`, `edge()`, `gap()`, `random()`, or `line()` (not `at()`).
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn respawn_settle(population_spec: PopulationSpec, placement: Placement) -> PopulationSpec;
 

@@ -1,17 +1,102 @@
 //! Finite room responses at 48 kHz. See docs/room-generation.md.
 
 use rustfft::{FftNum, num_complex::Complex};
+use serde::{Deserialize, Serialize};
 
 use std::sync::Arc;
 
 pub(crate) const SAMPLE_RATE: u32 = 48_000;
 const FS: f64 = SAMPLE_RATE as f64;
-const LENGTH: usize = 351_360;
-const DELAY: usize = 121;
 const CENTRES: [f64; 10] = [
     31.5, 63., 125., 250., 500., 1000., 2000., 4000., 8000., 16000.,
 ];
-const DECAY: [f64; 10] = [5.90, 6.88, 7.24, 7.22, 6.92, 6.10, 4.75, 3.26, 1.80, 1.03];
+
+/// A measured room whose reflected field is synthesized. See docs/room-generation.md.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoomKind {
+    MaesHowe,
+    StAndrewsLyddington,
+    R1ReactorHall,
+    #[default]
+    YorkMinster,
+}
+
+struct Measured {
+    /// Octave-band T30 in seconds at `CENTRES`.
+    t30: [f64; 10],
+    /// First reflected sample.
+    delay: usize,
+    /// Response length in samples.
+    length: usize,
+    /// Reflected over direct energy at the measured distance, in dB.
+    reflected_db: f64,
+    /// Source-receiver distance of the measurement in metres.
+    distance_m: f32,
+}
+
+// Neolithic stone chamber, about 100 m^3 (space-net, University of York).
+const MAES_HOWE: Measured = Measured {
+    t30: [0.75, 0.79, 0.87, 0.60, 0.57, 0.51, 0.46, 0.42, 0.37, 0.30],
+    delay: 690,
+    length: 41_760,
+    reflected_db: -5.82,
+    distance_m: 2.0,
+};
+
+// Village church with acoustic jars, about 2600 m^3 (space-net).
+const ST_ANDREWS_LYDDINGTON: Measured = Measured {
+    t30: [2.04, 2.01, 1.44, 1.28, 1.23, 1.49, 1.46, 1.24, 0.86, 0.51],
+    delay: 124,
+    length: 97_920,
+    reflected_db: 3.29,
+    distance_m: 11.5,
+};
+
+// Concrete reactor hall 25 m underground, about 3500 m^3 (OpenAIR, KTH).
+const R1_REACTOR_HALL: Measured = Measured {
+    t30: [6.98, 5.45, 4.49, 5.15, 5.43, 4.78, 3.60, 2.51, 1.45, 0.98],
+    delay: 136,
+    length: 335_040,
+    reflected_db: 10.45,
+    distance_m: 14.88,
+};
+
+// Cathedral, about 140000 m^3 (space-net).
+const YORK_MINSTER: Measured = Measured {
+    t30: [5.90, 6.88, 7.24, 7.22, 6.92, 6.10, 4.75, 3.26, 1.80, 1.03],
+    delay: 121,
+    length: 351_360,
+    reflected_db: 5.16,
+    distance_m: 23.5,
+};
+
+impl RoomKind {
+    pub(crate) const NAMED: [(&'static str, Self); 4] = [
+        ("maes_howe", Self::MaesHowe),
+        ("st_andrews_lyddington", Self::StAndrewsLyddington),
+        ("r1_reactor_hall", Self::R1ReactorHall),
+        ("york_minster", Self::YorkMinster),
+    ];
+
+    fn measured(self) -> &'static Measured {
+        match self {
+            Self::MaesHowe => &MAES_HOWE,
+            Self::StAndrewsLyddington => &ST_ANDREWS_LYDDINGTON,
+            Self::R1ReactorHall => &R1_REACTOR_HALL,
+            Self::YorkMinster => &YORK_MINSTER,
+        }
+    }
+
+    pub(crate) fn as_str(self) -> &'static str {
+        Self::NAMED.iter().find(|(_, k)| *k == self).unwrap().0
+    }
+
+    /// Reflections are scaled by the inverse of this distance, like a direct path.
+    pub(crate) fn distance_m(self) -> f32 {
+        self.measured().distance_m
+    }
+}
 
 struct Radix2<T> {
     reverse: Vec<usize>,
@@ -76,13 +161,21 @@ fn phase(state: &mut u128) -> f64 {
 }
 
 /// Synthesize the complete impulse response, including its unit direct tap.
-pub fn york_response() -> Vec<f32> {
-    synthesize(false)
+pub fn response(kind: RoomKind) -> Vec<f32> {
+    synthesize(kind.measured(), false)
 }
 
 /// Presentation-only right ear, sharing the left ear's direct tap and decay targets.
+pub fn right_response(kind: RoomKind) -> Vec<f32> {
+    synthesize(kind.measured(), true)
+}
+
+pub fn york_response() -> Vec<f32> {
+    response(RoomKind::YorkMinster)
+}
+
 pub fn york_right_response() -> Vec<f32> {
-    synthesize(true)
+    right_response(RoomKind::YorkMinster)
 }
 
 fn coherence(hz: f64) -> f64 {
@@ -93,14 +186,14 @@ fn coherence(hz: f64) -> f64 {
     value(index) + at.fract() * (value(index + 1) - value(index))
 }
 
-fn synthesize(right: bool) -> Vec<f32> {
-    let m = LENGTH.next_power_of_two();
+fn synthesize(room: &Measured, right: bool) -> Vec<f32> {
+    let m = room.length.next_power_of_two();
     let plan = Radix2::new(m);
     let mut spectrum = vec![Complex::default(); m];
-    let mut tail = vec![0.0; LENGTH - DELAY];
+    let mut tail = vec![0.0; room.length - room.delay];
     let mut state = 17;
     let mut independent = 31;
-    for (k, (&centre, &rt)) in CENTRES.iter().zip(&DECAY).enumerate() {
+    for (k, (&centre, &rt)) in CENTRES.iter().zip(&room.t30).enumerate() {
         let low = if k == 0 {
             centre / 2f64.sqrt()
         } else {
@@ -137,10 +230,11 @@ fn synthesize(right: bool) -> Vec<f32> {
     for (i, v) in tail.iter_mut().take(96).enumerate() {
         *v *= 0.5 - 0.5 * (std::f64::consts::PI * (i + 1) as f64 / 96.).cos();
     }
-    let gain = (10f64.powf(5.16 / 10.0) / tail.iter().map(|x| x * x).sum::<f64>()).sqrt();
-    let mut ir = vec![0.; LENGTH];
+    let gain =
+        (10f64.powf(room.reflected_db / 10.0) / tail.iter().map(|x| x * x).sum::<f64>()).sqrt();
+    let mut ir = vec![0.; room.length];
     ir[0] = 1.;
-    for (h, x) in ir[DELAY..].iter_mut().zip(tail) {
+    for (h, x) in ir[room.delay..].iter_mut().zip(tail) {
         *h = (gain * x) as f32;
     }
     ir

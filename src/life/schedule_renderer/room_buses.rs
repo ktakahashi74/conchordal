@@ -1,13 +1,12 @@
 //! Renderer-owned room histories. One source can feed several independent readers.
 use super::{RoomBuses, SelfSound, SourcePcm};
 use crate::config::RoomMode;
-use crate::core::room::{RoomKernel, RoomStream, york_response, york_right_response};
+use crate::core::room::{RoomKernel, RoomKind, RoomStream, response, right_response};
 use crate::core::stream::loo::SourceKind;
 use crate::core::timebase::Tick;
 
 type Owner = (SourceKind, u64, u32);
 
-const REFLECTION_GAIN: f32 = 1. / 23.5;
 const SHARED_SENSITIVITY: f32 = 12.;
 
 pub(super) struct SiteDry {
@@ -276,8 +275,9 @@ impl SiteBuses {
             }
         }
         if let Some(room) = room {
+            let reflection_gain = room.histories.reflection_gain;
             for x in &mut self.wet_p {
-                *x *= REFLECTION_GAIN;
+                *x *= reflection_gain;
             }
             room.presentation.process(&self.wet_p, scratch);
             room.right.process(&self.wet_p, &mut room.right_pcm);
@@ -294,7 +294,7 @@ impl SiteBuses {
             }
             if let Some(stream) = &mut room.habitat {
                 for x in &mut self.wet_h {
-                    *x *= REFLECTION_GAIN;
+                    *x *= reflection_gain;
                 }
                 stream.process(&self.wet_h, scratch);
                 for full in &mut self.full {
@@ -330,6 +330,7 @@ pub(crate) struct RoomStreamCounts {
 
 pub(super) struct Histories {
     spatial: bool,
+    reflection_gain: f32,
     scratch: Vec<f32>,
     own: Vec<OwnStream>,
     active: usize,
@@ -340,6 +341,7 @@ pub(super) struct Histories {
 impl RoomBuses {
     pub(crate) fn prepare(
         mode: RoomMode,
+        kind: RoomKind,
         hop: usize,
         owners: usize,
         spatial: bool,
@@ -347,16 +349,19 @@ impl RoomBuses {
         if mode == RoomMode::Off {
             return Ok(None);
         }
+        let reflection_gain = 1. / kind.distance_m();
+        // Without sites the audience hears every source at 12 m, or at the measured
+        // distance in a room too small for 12 m; the direct tap has unity gain there.
+        let audience = SHARED_SENSITIVITY.min(kind.distance_m());
         let plan = |mut response: Vec<f32>| {
-            // Without sites the direct tap already has unity gain at 12 m.
             if mode == RoomMode::Presentation && !spatial {
                 for tap in &mut response[1..] {
-                    *tap *= SHARED_SENSITIVITY * REFLECTION_GAIN;
+                    *tap *= audience * reflection_gain;
                 }
             }
             RoomKernel::with_direct(&response, hop, if spatial { 0. } else { response[0] })
         };
-        let kernel = plan(york_response());
+        let kernel = plan(response(kind));
         let both = mode == RoomMode::Both;
         let own_count = if both { owners } else { 0 };
         let buses = 2 + usize::from(both);
@@ -383,7 +388,7 @@ impl RoomBuses {
             stream_bytes = kernel.stream_bytes(),
             "room reservation"
         );
-        let right_kernel = plan(york_right_response());
+        let right_kernel = plan(right_response(kind));
         // Linux may promise virtual memory and kill the process when pages are
         // touched. Diagnose a known physical shortfall before constructing slots.
         #[cfg(target_os = "linux")]
@@ -434,6 +439,7 @@ impl RoomBuses {
             habitat,
             histories: Histories {
                 spatial,
+                reflection_gain,
                 scratch: if spatial && both {
                     vec![0.; hop]
                 } else {
@@ -582,7 +588,7 @@ impl Histories {
                 if self.spatial {
                     // Match the shared reflection input scaling before the FIR, including its tail.
                     for (send, &dry) in self.scratch.iter_mut().zip(pcm.iter()) {
-                        *send = REFLECTION_GAIN * dry;
+                        *send = self.reflection_gain * dry;
                     }
                     slot.stream.process(&self.scratch, &mut slot.output);
                     for (wet, &dry) in slot.output.iter_mut().zip(pcm.iter()) {
@@ -606,10 +612,12 @@ mod tests {
     #[test]
     fn drain_ends_on_the_first_hop_covering_all_wet_buses() {
         const HOP: usize = 512;
-        let n = york_response().len();
+        let n = response(RoomKind::YorkMinster).len();
         let aligned = n.next_multiple_of(HOP) - n;
         for mode in [RoomMode::Presentation, RoomMode::Both] {
-            let mut room = RoomBuses::prepare(mode, HOP, 0, false).unwrap().unwrap();
+            let mut room = RoomBuses::prepare(mode, RoomKind::YorkMinster, HOP, 0, false)
+                .unwrap()
+                .unwrap();
             for last_bus_is_p in [true, false] {
                 for s in [aligned - 1, aligned, aligned + 1] {
                     let mut h = [0.; HOP];

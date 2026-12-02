@@ -274,7 +274,7 @@ site(x, y)
 
 Applies to: `Placement`.
 
-Give a placement fixed coordinates in metres in a finite offline score. The audience and shared habitat observer are at (0,0). Any placed site enables distance for the whole score; all other placements use (0,12). With no sites, the audience hears every source at 12 m in presentation and at the original 23.5 m balance in both. Direct amplitude is divided by distance with a one-metre minimum. In both mode distance changes the balance between direct sound and reflections at each ear. See Choosing a room for hearing, output level and restrictions.
+Give a placement fixed coordinates in metres in a finite offline score. The audience and shared habitat observer are at (0,0). Any placed site enables distance for the whole score; all other placements use (0,12). With no sites, the audience hears every source at 12 m in presentation (or at the room's measured distance when that is shorter) and at the measured distance in both. Direct amplitude is divided by distance with a one-metre minimum. In both mode distance changes the balance between direct sound and reflections at each ear. See Choosing a room for hearing, output level and restrictions.
 
 **Evidence:** Principle: free-field direct pressure falls with distance; direct and reflected sound add linearly.<br>Author rule: the one-metre minimum, uniform diffuse send, shared sensitivity and fixed positions are compositional choices.
 
@@ -553,11 +553,12 @@ Run an array of closures on parallel timelines from the current cursor. Each bra
 
 ```rhai,ignore
 room(mode)
+room(mode, kind)
 ```
 
-Select the acoustic room for the whole piece. Use off for dry mono, presentation for stereo reflections at the audience, or both to include reflections in the habitat. Without sites, presentation uses a 12 m audience distance and both keeps the original 23.5 m balance. The last finite declaration overrides [room].mode from the beginning of the piece. Wet modes require 48 kHz. In endless scores declare room before time advances; both requires a finite score.
+Select the acoustic room for the whole piece. Use off for dry mono, presentation for stereo reflections at the audience, or both to include reflections in the habitat. kind names a measured room: maes_howe (stone chamber, T30 about 0.5 s), st_andrews_lyddington (village church, 1.3 s), r1_reactor_hall (concrete hall, 5 s) or york_minster (cathedral, 7 s, default). Without sites, presentation hears every source from 12 m (or the measured distance in a smaller room) and both from the measured distance. The last finite declaration overrides [room].mode (and [room].kind when given) from the start. Without room() or [room], 48 kHz uses presentation and other rates play dry; wet modes require 48 kHz. In endless scores declare room before time advances; both requires a finite score.
 
-**Evidence:** Principle: direct sound and reflections superpose linearly. The fixed responses approximate one measured acoustic setting.<br>Not a mechanism (composition): the composer chooses which buses hear the room.
+**Evidence:** Principle: direct sound and reflections superpose linearly. Each fixed response approximates one measured room.<br>Not a mechanism (composition): the composer chooses the room and which buses hear it.
 
 #### `output_gain`
 

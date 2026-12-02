@@ -11,7 +11,7 @@ pub(super) const PLACEMENTS: &[FnDoc] = &[
         patch: Patch::Na,
         usage: &["site(x, y)"],
         summary: "Give a placement fixed coordinates in metres in a finite offline score.",
-        details: "The audience and shared habitat observer are at (0,0). Any placed site enables distance for the whole score; all other placements use (0,12). With no sites, the audience hears every source at 12 m in presentation and at the original 23.5 m balance in both. Direct amplitude is divided by distance with a one-metre minimum. In both mode distance changes the balance between direct sound and reflections at each ear. See Choosing a room for hearing, output level and restrictions.",
+        details: "The audience and shared habitat observer are at (0,0). Any placed site enables distance for the whole score; all other placements use (0,12). With no sites, the audience hears every source at 12 m in presentation (or at the room's measured distance when that is shorter) and at the measured distance in both. Direct amplitude is divided by distance with a one-metre minimum. In both mode distance changes the balance between direct sound and reflections at each ear. See Choosing a room for hearing, output level and restrictions.",
     },
     FnDoc {
         name: "at",

@@ -13,7 +13,7 @@ fn passive_contour_report_uses_presentation_audio_and_preserves_rendered_samples
     let config = root.join("config.toml");
     fs::write(
         &config,
-        "[psychoacoustics.habituation]\nenabled = false\n[dcc]\ncoupling_strength = 0.0\n",
+        "[psychoacoustics.habituation]\nenabled = false\n[dcc]\ncoupling_strength = 0.0\n[room]\nmode = 'off'\n",
     )
     .unwrap();
     let report = root.join("report.jsonl");

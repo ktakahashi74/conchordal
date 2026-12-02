@@ -1341,10 +1341,15 @@ fn ring(rain_spec: RainSpec, octaves: f64) -> RainSpec;
 fn ring(rain_spec: RainSpec, octaves: i64) -> RainSpec;
 
 /// Select the acoustic room for the whole piece.
-/// Use off for dry mono, presentation for stereo reflections at the audience, or both to include reflections in the habitat. Without sites, presentation uses a 12 m audience distance and both keeps the original 23.5 m balance. The last finite declaration overrides [room].mode from the beginning of the piece. Wet modes require 48 kHz. In endless scores declare room before time advances; both requires a finite score.
-/// Evidence: Principle: direct sound and reflections superpose linearly. The fixed responses approximate one measured acoustic setting.
-/// Evidence: Not a mechanism (composition): the composer chooses which buses hear the room.
+/// Use off for dry mono, presentation for stereo reflections at the audience, or both to include reflections in the habitat. kind names a measured room: maes_howe (stone chamber, T30 about 0.5 s), st_andrews_lyddington (village church, 1.3 s), r1_reactor_hall (concrete hall, 5 s) or york_minster (cathedral, 7 s, default). Without sites, presentation hears every source from 12 m (or the measured distance in a smaller room) and both from the measured distance. The last finite declaration overrides [room].mode (and [room].kind when given) from the start. Without room() or [room], 48 kHz uses presentation and other rates play dry; wet modes require 48 kHz. In endless scores declare room before time advances; both requires a finite score.
+/// Evidence: Principle: direct sound and reflections superpose linearly. Each fixed response approximates one measured room.
+/// Evidence: Not a mechanism (composition): the composer chooses the room and which buses hear it.
 fn room(mode: String);
+/// Select the acoustic room for the whole piece.
+/// Use off for dry mono, presentation for stereo reflections at the audience, or both to include reflections in the habitat. kind names a measured room: maes_howe (stone chamber, T30 about 0.5 s), st_andrews_lyddington (village church, 1.3 s), r1_reactor_hall (concrete hall, 5 s) or york_minster (cathedral, 7 s, default). Without sites, presentation hears every source from 12 m (or the measured distance in a smaller room) and both from the measured distance. The last finite declaration overrides [room].mode (and [room].kind when given) from the start. Without room() or [room], 48 kHz uses presentation and other rates play dry; wet modes require 48 kHz. In endless scores declare room before time advances; both requires a finite score.
+/// Evidence: Principle: direct sound and reflections superpose linearly. Each fixed response approximates one measured room.
+/// Evidence: Not a mechanism (composition): the composer chooses the room and which buses hear it.
+fn room(mode: String, kind: String);
 
 /// Harmonic-body preset with brightness 0.85.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
@@ -1484,22 +1489,22 @@ fn set_support_focus_preference(weight: i64);
 fn sine() -> PopulationSpec;
 
 /// Give a placement fixed coordinates in metres in a finite offline score.
-/// The audience and shared habitat observer are at (0,0). Any placed site enables distance for the whole score; all other placements use (0,12). With no sites, the audience hears every source at 12 m in presentation and at the original 23.5 m balance in both. Direct amplitude is divided by distance with a one-metre minimum. In both mode distance changes the balance between direct sound and reflections at each ear. See Choosing a room for hearing, output level and restrictions.
+/// The audience and shared habitat observer are at (0,0). Any placed site enables distance for the whole score; all other placements use (0,12). With no sites, the audience hears every source at 12 m in presentation (or at the room's measured distance when that is shorter) and at the measured distance in both. Direct amplitude is divided by distance with a one-metre minimum. In both mode distance changes the balance between direct sound and reflections at each ear. See Choosing a room for hearing, output level and restrictions.
 /// Evidence: Principle: free-field direct pressure falls with distance; direct and reflected sound add linearly.
 /// Evidence: Author rule: the one-metre minimum, uniform diffuse send, shared sensitivity and fixed positions are compositional choices.
 fn site(placement: Placement, x: f64, y: f64) -> Placement;
 /// Give a placement fixed coordinates in metres in a finite offline score.
-/// The audience and shared habitat observer are at (0,0). Any placed site enables distance for the whole score; all other placements use (0,12). With no sites, the audience hears every source at 12 m in presentation and at the original 23.5 m balance in both. Direct amplitude is divided by distance with a one-metre minimum. In both mode distance changes the balance between direct sound and reflections at each ear. See Choosing a room for hearing, output level and restrictions.
+/// The audience and shared habitat observer are at (0,0). Any placed site enables distance for the whole score; all other placements use (0,12). With no sites, the audience hears every source at 12 m in presentation (or at the room's measured distance when that is shorter) and at the measured distance in both. Direct amplitude is divided by distance with a one-metre minimum. In both mode distance changes the balance between direct sound and reflections at each ear. See Choosing a room for hearing, output level and restrictions.
 /// Evidence: Principle: free-field direct pressure falls with distance; direct and reflected sound add linearly.
 /// Evidence: Author rule: the one-metre minimum, uniform diffuse send, shared sensitivity and fixed positions are compositional choices.
 fn site(placement: Placement, x: f64, y: i64) -> Placement;
 /// Give a placement fixed coordinates in metres in a finite offline score.
-/// The audience and shared habitat observer are at (0,0). Any placed site enables distance for the whole score; all other placements use (0,12). With no sites, the audience hears every source at 12 m in presentation and at the original 23.5 m balance in both. Direct amplitude is divided by distance with a one-metre minimum. In both mode distance changes the balance between direct sound and reflections at each ear. See Choosing a room for hearing, output level and restrictions.
+/// The audience and shared habitat observer are at (0,0). Any placed site enables distance for the whole score; all other placements use (0,12). With no sites, the audience hears every source at 12 m in presentation (or at the room's measured distance when that is shorter) and at the measured distance in both. Direct amplitude is divided by distance with a one-metre minimum. In both mode distance changes the balance between direct sound and reflections at each ear. See Choosing a room for hearing, output level and restrictions.
 /// Evidence: Principle: free-field direct pressure falls with distance; direct and reflected sound add linearly.
 /// Evidence: Author rule: the one-metre minimum, uniform diffuse send, shared sensitivity and fixed positions are compositional choices.
 fn site(placement: Placement, x: i64, y: f64) -> Placement;
 /// Give a placement fixed coordinates in metres in a finite offline score.
-/// The audience and shared habitat observer are at (0,0). Any placed site enables distance for the whole score; all other placements use (0,12). With no sites, the audience hears every source at 12 m in presentation and at the original 23.5 m balance in both. Direct amplitude is divided by distance with a one-metre minimum. In both mode distance changes the balance between direct sound and reflections at each ear. See Choosing a room for hearing, output level and restrictions.
+/// The audience and shared habitat observer are at (0,0). Any placed site enables distance for the whole score; all other placements use (0,12). With no sites, the audience hears every source at 12 m in presentation (or at the room's measured distance when that is shorter) and at the measured distance in both. Direct amplitude is divided by distance with a one-metre minimum. In both mode distance changes the balance between direct sound and reflections at each ear. See Choosing a room for hearing, output level and restrictions.
 /// Evidence: Principle: free-field direct pressure falls with distance; direct and reflected sound add linearly.
 /// Evidence: Author rule: the one-metre minimum, uniform diffuse send, shared sensitivity and fixed positions are compositional choices.
 fn site(placement: Placement, x: i64, y: i64) -> Placement;

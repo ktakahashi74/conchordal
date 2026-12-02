@@ -1459,9 +1459,15 @@ mod tests {
         };
         let rhythms = NeuralRhythms::default();
         assert!(
-            RoomBuses::prepare(RoomMode::Off, time.hop, 0, false)
-                .unwrap()
-                .is_none()
+            RoomBuses::prepare(
+                RoomMode::Off,
+                crate::core::room::RoomKind::YorkMinster,
+                time.hop,
+                0,
+                false
+            )
+            .unwrap()
+            .is_none()
         );
         for mode in [RoomMode::Presentation, RoomMode::Both] {
             let mut ir = york_response();
@@ -1472,7 +1478,14 @@ mod tests {
             }
             for habitat_first in [true, false] {
                 let mut wet = ScheduleRenderer::new(time);
-                wet.room = RoomBuses::prepare(mode, time.hop, 0, false).unwrap();
+                wet.room = RoomBuses::prepare(
+                    mode,
+                    crate::core::room::RoomKind::YorkMinster,
+                    time.hop,
+                    0,
+                    false,
+                )
+                .unwrap();
                 assert_eq!(
                     wet.room.as_ref().unwrap().habitat.is_some(),
                     mode == RoomMode::Both

@@ -19,6 +19,8 @@ nfft = 2048
 hop_size = 512
 [psychoacoustics.habituation]
 enabled = false
+[room]
+mode = "off"
 "#;
 
 const HABITUATION_CONFIG: &str = r#"
@@ -30,6 +32,8 @@ nfft = 2048
 hop_size = 512
 [psychoacoustics.habituation]
 enabled = true
+[room]
+mode = "off"
 "#;
 
 // The former default drive; its render must keep the pre-change `habituation` hash.
@@ -43,6 +47,8 @@ hop_size = 512
 [psychoacoustics.habituation]
 enabled = true
 drive = "root_projection"
+[room]
+mode = "off"
 "#;
 
 const HABITUATION_SCRIPT: &str = r#"

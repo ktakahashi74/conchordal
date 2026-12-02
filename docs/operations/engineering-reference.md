@@ -579,17 +579,22 @@ We represent frequency-direction terrains as **Log2Space-aligned scans**.
 ## Scene Configuration and Rhai
 
 ### Config Keys
-- The score declaration `room("off" | "presentation" | "both")` overrides TOML `[room].mode`.
+- The score declaration `room("off" | "presentation" | "both")` overrides TOML `[room].mode`;
+  `room(mode, kind)` also overrides `[room].kind` (`maes_howe`, `st_andrews_lyddington`,
+  `r1_reactor_hall` or `york_minster`, the default; see `docs/room-generation.md`).
   The last finite declaration applies from sample zero. In endless scores declare it before time advances.
-  The optional TOML section requires `mode`. Omission of both settings and `"off"` use dry
-  mono output. At 48000 Hz, `"presentation"` and `"both"` produce stereo output
+  The optional TOML section requires `mode`. Without either setting, a 48 kHz run uses
+  `"presentation"` (the native instrument reads the device rate first) and other rates
+  use dry mono, like `"off"`. At 48000 Hz, `"presentation"` and `"both"` produce stereo output
   with common direct sound and distinct reflected responses. `"both"` also
   applies the left room response to the mono habitat and self-return histories.
   The only enabled self-return setting is `self_return = "strict"` (implicit when
   omitted). A score override makes explicit self-return inactive outside both. TOML alone with explicit self-return and `"off"` is invalid. Use `"both"` for offline strict-source research.
-  Without sites, the audience hears sources at 12 m in `presentation` and at the
-  original 23.5 m balance in `both`. The default wet output gain is -5.0 dB
-  for `presentation` and `both` with sites, and -10.5 dB for `both` without sites. Natural endings wait for dry releases
+  Without sites, the audience hears sources at 12 m in `presentation` (or at the
+  measured distance in a smaller room) and at the measured distance in `both`.
+  For York Minster the default wet output gain is -5.0 dB for `presentation` and
+  `both` with sites, and -10.5 dB for `both` without sites; the other rooms use
+  their presentation calibration in both modes (README). Natural endings wait for dry releases
   and the finite tails of all wet output buses.
 - `[analysis.felt_beat]` enables a research-only joint circular-grid beat/no-beat
   observer on the habitat audio-only MeterNetwork. Omission owns no observer.

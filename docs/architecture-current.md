@@ -44,7 +44,7 @@ Rhai 台本 (finite: 一括評価 / endless: 逐次スレッド)
 
 - **解析空間**：既定 48 kHz・hop 512 標本（10.667 ms）・約 20.015 Hz〜12.5 kHz（892 bin / 198 チャンネル）。NSGT は GUI・report・Flora 資源など実利用者がいる時だけ走らせる。
 - **自己音除外（LOO）**：対象 Voice / Flora の実 habitat PCM を捕捉し、混合 habitat PCM から引いて聴覚前段へ通す（`src/core/stream/loo.rs`）。
-- **部屋（`[room]`）**：`off`（D/D・モノラル、既定）、`presentation`（D/W・ステレオ 2ch、Jeub 2011 両耳コヒーレンス）、`both`（W/W・研究用、個体別 strict 自己除去）。`site` により音源距離（12 m 聴衆基準）を設定可能。
+- **部屋（`[room]`）**：`off`（D/D・モノラル）、`presentation`（D/W・ステレオ 2ch、Jeub 2011 両耳コヒーレンス、48 kHz での既定。ほかのレートの既定は off）、`both`（W/W・研究用、個体別 strict 自己除去）。`site` により音源距離（12 m 聴衆基準）を設定可能。
 
 ---
 

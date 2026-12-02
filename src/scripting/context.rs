@@ -138,6 +138,7 @@ impl ScriptContext {
                 seed,
                 output_gain_db: 0.0,
                 room: None,
+                room_kind: None,
                 sites: Vec::new(),
                 output_gain_position: None,
                 temporal_mode: crate::scenario::TemporalMode::Off,

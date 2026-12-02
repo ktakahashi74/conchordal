@@ -116,6 +116,7 @@ fn continuous_runtime_rejects_actual_device_rate_before_spawning() {
             seed: 21,
             output_gain_db: 0.0,
             room: None,
+            room_kind: None,
             sites: Vec::new(),
             output_gain_position: None,
             temporal_mode: Default::default(),

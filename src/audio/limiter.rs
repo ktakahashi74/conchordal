@@ -386,8 +386,9 @@ mod tests {
 
     #[test]
     fn default_output_gain_scales_samples_with_every_guard_mode() {
+        // The 48 kHz default is presentation in York Minster.
         let config = crate::config::AppConfig::default();
-        let gain = 10.0f32.powf(4.0 / 20.0);
+        let gain = 10.0f32.powf(-5.0 / 20.0);
         for mode in [
             LimiterMode::None,
             LimiterMode::SoftClip(SoftClipParams::default()),

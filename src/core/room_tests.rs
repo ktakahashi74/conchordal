@@ -17,14 +17,15 @@ fn spectrum(x: &[f32]) -> Vec<Complex64> {
 }
 
 // Independent zero-phase analysis, with zero padding around the finite input.
-fn decays(x: &[f32], check: bool) {
+// Returns octave-band (T30, R squared).
+fn decays(x: &[f32], label: &str) -> [(f64, f64); 10] {
+    let mut out = [(0., 0.); 10];
     let original = spectrum(x);
     let n = original.len();
     let ifft = FftPlanner::new().plan_fft_inverse(n);
     let centres = [
         31.5_f64, 63., 125., 250., 500., 1000., 2000., 4000., 8000., 16000.,
     ];
-    let expected = [5.90, 6.88, 7.24, 7.22, 6.92, 6.10, 4.75, 3.26, 1.80, 1.03];
     for (k, &hz) in centres.iter().enumerate() {
         let lo = if k == 0 {
             hz / 2f64.sqrt()
@@ -44,12 +45,25 @@ fn decays(x: &[f32], check: bool) {
             }
         }
         ifft.process(&mut band);
+        let band: Vec<_> = band[..x.len()].iter().map(|z| z.re).collect();
+        let (rt, r2, rms, start, stop) = fit(&band);
+        eprintln!(
+            "room band {label} Hz={hz} T30={rt:.4} R2={r2:.6} rms_dB={rms:.4} range={start}..{stop}"
+        );
+        out[k] = (rt, r2);
+    }
+    out
+}
+
+// Schroeder decay curve and its -5 to -35 dB regression: (T30, R squared, rms dB, range).
+fn fit(x: &[f64]) -> (f64, f64, f64, usize, usize) {
+    {
         let mut sum = 0.;
-        let mut edc: Vec<_> = band[..x.len()]
+        let mut edc: Vec<_> = x
             .iter()
             .rev()
             .map(|z| {
-                sum += z.re * z.re;
+                sum += z * z;
                 sum
             })
             .collect();
@@ -76,11 +90,43 @@ fn decays(x: &[f32], check: bool) {
         let rt = -60. / (slope * 48_000.);
         let r2 = xy * xy / (xx * yy);
         let rms = (yy * (1. - r2) / count).sqrt();
-        eprintln!(
-            "room band late={check} Hz={hz} T30={rt:.4} R2={r2:.6} rms_dB={rms:.4} range={start}..{stop}"
-        );
-        if check {
-            assert!((rt / expected[k] - 1.).abs() <= 0.15 && r2 >= 0.95);
+        (rt, r2, rms, start, stop)
+    }
+}
+
+#[test]
+fn every_room_matches_its_measurement() {
+    for (name, kind) in RoomKind::NAMED {
+        let room = kind.measured();
+        for h in [response(kind), right_response(kind)] {
+            assert_eq!(h.len(), room.length, "{name}");
+            assert_eq!(h[0], 1.);
+            assert!(h[1..room.delay].iter().all(|x| x.to_bits() == 0), "{name}");
+            assert!(h[room.delay] != 0. && h[room.length - 1] != 0., "{name}");
+            let reflected = 10. * energy(&h[1..]).log10();
+            assert!(
+                (reflected - room.reflected_db).abs() <= 0.1,
+                "{name} {reflected}"
+            );
+        }
+        // An octave filter's own ringing and a slower neighbour's leakage exceed a short
+        // low band's decay. Each band is therefore synthesized alone, with the other bands
+        // gone within milliseconds and the same draws, and its decay curve read unfiltered.
+        for right in [false, true] {
+            for k in 0..10 {
+                let mut t30 = [1e-3; 10];
+                t30[k] = room.t30[k];
+                let alone = synthesize(&Measured { t30, ..*room }, right);
+                let late: Vec<_> = alone[room.delay + 96..].iter().map(|&x| x.into()).collect();
+                let (rt, r2, ..) = fit(&late);
+                // ISO 3382-2 random error of one T30 decay; octave bandwidth 0.707 f.
+                let sigma = 0.55 * (2.52 / (0.707 * CENTRES[k] * room.t30[k])).sqrt();
+                assert!(
+                    (rt / room.t30[k] - 1.).abs() <= (3. * sigma).max(0.15) && r2 >= 0.95,
+                    "{name} right={right} band {k}: {rt} vs {}",
+                    room.t30[k]
+                );
+            }
         }
     }
 }
@@ -103,7 +149,7 @@ fn impulse_statistics() {
                 .collect::<String>()
         };
         let hash = digest(&h);
-        assert_eq!(digest(&synthesize(right)), hash);
+        assert_eq!(digest(&synthesize(&YORK_MINSTER, right)), hash);
         let de = -10. * energy(&h[1..]).log10();
         let c80 = 10. * (energy(&h[..3840]) / energy(&h[3840..])).log10();
         let peak = spectrum(&h).iter().map(|z| z.norm()).fold(0., f64::max);
@@ -112,8 +158,11 @@ fn impulse_statistics() {
             "room SHA256={hash} D_E={de:.6} C80={c80:.6} Hpeak={peak:.6} first10msRMS={rms:.8}"
         );
         assert!((de + 5.16).abs() <= 0.1);
-        decays(&h[3840..], true);
-        decays(&h, false);
+        let york = [5.90, 6.88, 7.24, 7.22, 6.92, 6.10, 4.75, 3.26, 1.80, 1.03];
+        for ((rt, r2), expected) in decays(&h[3840..], "late").into_iter().zip(york) {
+            assert!((rt / expected - 1.).abs() <= 0.15 && r2 >= 0.95);
+        }
+        decays(&h, "full");
         #[cfg(not(target_arch = "wasm32"))]
         assert_eq!(
             hash,
@@ -340,7 +389,7 @@ fn room_cost() {
         })
         .collect();
     let mut y = [0.; B];
-    for i in 0..LENGTH.div_ceil(B) {
+    for i in 0..YORK_MINSTER.length.div_ceil(B) {
         let x = &pcm[i % pcm.len()];
         run(&mut one, x, &mut y);
         run(&mut nine, x, &mut y);
@@ -386,7 +435,7 @@ fn room_cost() {
         }
         run(&mut nine, x, &mut y);
         edge[0].push(start.elapsed().as_secs_f64() * 1e6);
-        for _ in 1..LENGTH.div_ceil(B) {
+        for _ in 1..YORK_MINSTER.length.div_ceil(B) {
             run(&mut nine, &silence, &mut y);
         }
         let start = Instant::now();

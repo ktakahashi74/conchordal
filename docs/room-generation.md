@@ -1,4 +1,10 @@
-# York Minster research room
+# Room responses
+
+`room(mode, kind)` and `[room].kind` select one of four measured rooms. York
+Minster is the default and is described in full below; the other three follow
+the same synthesis with their own published values ([Other measured rooms](#other-measured-rooms)).
+
+## York Minster
 
 The room approximates one source under the tower and one receiver in the
 nave, 23.5 m apart. The 48 kHz FIR contains a unit impulse at sample zero and
@@ -18,7 +24,9 @@ the run before publishing that hop, preserving earlier complete hops.
 
 The score can select the room with `room("off")`, `room("presentation")` or
 `room("both")`. Its last finite declaration applies to the whole performance.
-Otherwise `[room].mode` supplies the mode, with dry mono as the default.
+Otherwise `[room].mode` supplies the mode. Without either, a 48 kHz performance
+uses `presentation` and other rates play dry mono; the native instrument reads
+the device rate before choosing.
 The two wet modes require a 48 kHz output and use stereo presentation.
 Without explicit sites, the audience in `presentation` hears every source at
 12 m, the distance of the default placement (0, 12). Each ear receives a
@@ -34,7 +42,7 @@ the sources play.
 Only `both` applies the response to the habitat and needs strict source histories.
 The startup diagnostic identifies the mode source and whether self-return is active.
 
-## Measurement and attribution
+### Measurement and attribution
 
 The published octave T30 values come from the [University of York measurement
 record](https://www.space-net.hosted.york.ac.uk/node/54/index.html).
@@ -55,7 +63,7 @@ gives D_E = −5.161637 dB and C80 = −2.414685 dB. The published T30 table doe
 not specify a microphone channel. A fit to the single W channel can differ
 from the published values, especially near the recording noise floor.
 
-## Left response synthesis
+### Left response synthesis
 
 The response has 351,360 taps (7.320 s), 1,405,440 bytes as f32, zero bytes of
 coefficient files. Ten independent octave carriers start together at sample
@@ -79,7 +87,7 @@ The stream uses fixed-order f32 radix-2 butterflies with f64-computed twiddles
 rounded to f32, half-spectrum history and uniform overlap-add. Add the direct
 tap in the time domain. The last nonzero input at s has exclusive end s+N.
 
-## Right presentation response
+### Right presentation response
 
 The receiver uses the three-dimensional diffuse-field head model of Jeub,
 Dörbecker and Vary (2011), IEEE Signal Processing Letters 18, pp. 197–200.
@@ -124,7 +132,7 @@ acceptance test applies the same decay and energy bounds to both ears.
 The published room quantities describe a single receiver. Interaural coherence
 is imposed by the head model.
 
-## Frozen left response at 48 kHz
+### Frozen left response at 48 kHz
 
 The native SHA-256 of little-endian f32 taps is
 `46355804385b9ffbd73a6852b9fe3e2998574be6c42babcc63862f84c8d2710f`.
@@ -148,6 +156,61 @@ magnitude is 42.6740 (+32.60 dB) on a 1,048,576-point FFT grid.
 The W-channel fit at 16 kHz has R² = 0.812. These recording fits describe
 the finite W-channel window with its noise included. The synthesis targets
 are the ten published values.
+
+## Other measured rooms
+
+Each room keeps the York synthesis: ten octave carriers from the same seeds,
+the same 96-sample attack and envelopes from the room's published octave-band
+T30, normalized so that reflected over direct energy equals the room's measured
+value. Only the four `Measured` fields change. The first reflection and the
+energy ratio come from `tests/research/room_measurement.py` on one published
+impulse response, with the York windows expressed in seconds. The response ends
+where the slowest band has decayed by 60 dB, rounded up to 10 ms; the energy
+ratio is measured over the same length. No recorded sample is distributed.
+
+- **Maes Howe** (`maes_howe`), a Neolithic stone chamber in Orkney, about
+  100 m³. T30 from the University of York measurement record
+  ([space-net node 51](https://www.space-net.hosted.york.ac.uk/node/51/index.html)):
+  0.75, 0.79, 0.87, 0.60, 0.57, 0.51, 0.46, 0.42, 0.37, 0.30 s. Source and
+  microphone 2 m apart. W channel of `MH3_000_WX_48k.wav` (SHA-256
+  `6e703035816f007a12bd7da6134faf7de5b61549ec0dc2f8791614269873d135`):
+  first reflection 690 samples (14.4 ms), D_E +5.82 dB. Length 41,760 samples.
+- **St Andrew's Church, Lyddington** (`st_andrews_lyddington`), a village
+  church with acoustic jars, about 2600 m³
+  ([space-net node 53](https://www.space-net.hosted.york.ac.uk/node/53/index.html)):
+  2.04, 2.01, 1.44, 1.28, 1.23, 1.49, 1.46, 1.24, 0.86, 0.51 s. 11.5 m. W
+  channel of `Lyd3_000_WX_48k.wav` (32-bit float; SHA-256
+  `edf07e07dc36cfce15246fd856a0a75906875612fa9a39bdc970dd7b4a21da5f`):
+  first reflection 124 samples, D_E −3.29 dB. Length 97,920 samples.
+- **R1 Nuclear Reactor Hall, KTH Stockholm** (`r1_reactor_hall`), a concrete
+  hall 25 m underground, about 3500 m³. T30 from the OpenAIR data table
+  (`Data Tables/r1-nuclear-reactor-hall.xlsx`, bands printed as 31.25 and
+  62.5 Hz): 6.98, 5.45, 4.49, 5.15, 5.43, 4.78, 3.60, 2.51, 1.45, 0.98 s.
+  14.88 m (the OpenAIR Read Me). `r1_omni_48k.wav` (SHA-256
+  `02a0ba7c1075ec3bb336a907e99bddccae322b835bdba7787645b3eaeef24ef7`):
+  first reflection 136 samples, D_E −10.45 dB. Length 335,040 samples.
+
+The recordings are credited to the OpenAIR library (openairlib.net),
+Audiolab, University of York, under CC BY 4.0 as currently published; the R1
+measurement is KTH's. Spaces without a complete ten-band table and a stated
+source–receiver distance were not used: the concert halls in the same library
+lack one or the other (Jack Lyons Concert Hall's 16 kHz value is a noise
+artefact; Usina del Arte gives no distance).
+
+Without sites, `presentation` places the audience 12 m from every source, or at
+the measured distance in a room where that is shorter (Maes Howe, Lyddington);
+reflections are scaled by that distance over the measured one. `both` keeps the
+measured distance. Sites scale reflections by the inverse of the measured
+distance, like a direct path.
+
+The test `every_room_matches_its_measurement` checks each room's length, first
+reflection, energy ratio (±0.1 dB) and each band's decay. A short low band
+cannot be read through an octave filter: the filter's own ringing and a slower
+neighbour's leakage exceed its decay. Each band is therefore synthesized alone,
+with the other nine at 1 ms and the same random draws, and its Schroeder curve is
+fitted without a filter. The tolerance is three times the ISO 3382-2 random error
+of one T30 decay, 0.55·sqrt(2.52/(B·T)) with octave bandwidth B = 0.707 f, and at
+least 15 %.
 
 ## Reproduction
 

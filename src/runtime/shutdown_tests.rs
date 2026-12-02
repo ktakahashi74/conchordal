@@ -297,6 +297,12 @@ fn fixture(
     opts.score = score;
     let mut config = AppConfig::default();
     config.analysis.nfft = 2048;
+    // The ring fixtures are sized for mono hops.
+    config.room = Some(crate::config::RoomConfig {
+        mode: crate::config::RoomMode::Off,
+        kind: None,
+        self_return: None,
+    });
     #[cfg(feature = "research")]
     {
         config.render_prototype = true;

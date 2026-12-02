@@ -196,6 +196,7 @@ impl Site {
 #[derive(Debug, Clone)]
 pub struct Scenario {
     pub(crate) room: Option<crate::config::RoomMode>,
+    pub(crate) room_kind: Option<crate::core::room::RoomKind>,
     pub(crate) sites: Vec<Site>,
     pub(crate) observe_tonal_context: bool,
     #[cfg(feature = "research")]

@@ -216,6 +216,9 @@ pub(super) fn resolve_effective_room(
     if scenario.room.is_some() {
         config.room = Some(RoomConfig {
             mode,
+            kind: scenario
+                .room_kind
+                .or_else(|| config.room.and_then(|room| room.kind)),
             self_return: strategy.filter(|_| mode == RoomMode::Both),
         });
     }
@@ -233,8 +236,9 @@ pub(super) fn resolve_effective_room(
         (_, None) => "inactive",
     };
     let diagnostic = format!(
-        "room: {} ({source}), self_return: {strategy}, output gain: {gain}",
-        mode.as_str()
+        "room: {} ({source}), self_return: {strategy}, output gain: {gain}, kind: {}",
+        mode.as_str(),
+        config.room_kind().as_str()
     );
     #[cfg(feature = "native")]
     eprintln!("{diagnostic}");

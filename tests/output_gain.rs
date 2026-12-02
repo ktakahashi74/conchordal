@@ -46,7 +46,11 @@ wait(0.5);
         } else {
             format!("[audio]\noutput_gain_db = {gain_db}\n")
         };
-        fs::write(&config, format!("{audio_config}[analysis]\nnfft = 2048\n")).unwrap();
+        fs::write(
+            &config,
+            format!("{audio_config}[analysis]\nnfft = 2048\n[room]\nmode = 'off'\n"),
+        )
+        .unwrap();
         let result = Command::new(env!("CARGO_BIN_EXE_conchordal-render"))
             .arg(&script)
             .args(["--config", config.to_str().unwrap()])

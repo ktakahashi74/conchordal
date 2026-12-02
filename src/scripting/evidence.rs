@@ -54,12 +54,12 @@ pub const SITE: &[EvidenceDoc] = &[
 
 pub const ROOM: &[EvidenceDoc] = &[
     EvidenceDoc {
-        en: "Principle: direct sound and reflections superpose linearly. The fixed responses approximate one measured acoustic setting.",
-        ja: "原理：直接音と反射音の線形重ね合わせ。固定のインパルス応答は特定の測定条件を近似する。",
+        en: "Principle: direct sound and reflections superpose linearly. Each fixed response approximates one measured room.",
+        ja: "原理：直接音と反射音の線形重ね合わせ。固定のインパルス応答は、それぞれ一つの部屋の測定を近似する。",
     },
     EvidenceDoc {
-        en: "Not a mechanism (composition): the composer chooses which buses hear the room.",
-        ja: "該当なし（作曲）：どのバスに部屋の響きを加えるかは作曲者が選ぶ。",
+        en: "Not a mechanism (composition): the composer chooses the room and which buses hear it.",
+        ja: "該当なし（作曲）：部屋と、どのバスにその響きを加えるかは作曲者が選ぶ。",
     },
 ];
 

@@ -78,10 +78,11 @@ impl StepEngine {
         crate::life::modal::register_modal();
         let (scenario, warnings) = ScriptHost::compile_source(script, seed)?;
         validate_scenario(&scenario).map_err(error)?;
+        // The default room depends on the host rate.
+        config.audio.sample_rate = sample_rate;
         let room = resolve_effective_room(&mut config, &scenario, "step scene")?;
         #[cfg(not(test))]
         check_site_host(&scenario)?;
-        config.audio.sample_rate = sample_rate;
         super::temporal_ports::TemporalConfig::validate_step(&config, &scenario)
             .map_err(|message| error(message.into()))?;
         if scenario.harmonic_relation_sources.is_some()
@@ -396,6 +397,10 @@ impl StepEngine {
     }
 }
 
+/// Tests written for mono output declare the dry room; the 48 kHz default is presentation.
+#[cfg(all(test, feature = "native"))]
+const DRY: &str = "[room]\nmode='off'";
+
 #[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
@@ -523,7 +528,7 @@ mod tests {
     fn drops_only_rain_observes_the_silent_field() {
         let mut engine = StepEngine::new(
             "wait(0.5); place(rain().objects(0).rate(100).leave_drops_out(true), consonance(200, 2000)); wait(2);",
-            "",
+            DRY,
             Some(21),
             48_000,
         )
@@ -632,7 +637,7 @@ mod strict_room_readers {
     fn late_site_on_a_mixed_voice_starts_its_field_at_score_start() {
         let script = "place(sine().brain(\"seq\").sustain().amp(0.04),at(375));
             wait(0.45);place(sine().sustain().amp(0).leave_self_out(false),at(500).site(0,36));wait(1);";
-        let mut step = StepEngine::new(script, "", Some(21), 48000).unwrap();
+        let mut step = StepEngine::new(script, DRY, Some(21), 48000).unwrap();
         let (kernel, params) = crate::runtime::body_metabolism_test_core();
         let mut reference =
             crate::core::stream::analysis::AnalysisStream::new(params.clone(), kernel);
@@ -675,7 +680,7 @@ mod strict_room_readers {
                     let a=place(v,at(hz).site({x},0)); wait(0.24);release(a);wait(0.46);
                 }} wait(0.4);"#
             );
-            let mut engine = StepEngine::new(&script, "", Some(21), 48000).unwrap();
+            let mut engine = StepEngine::new(&script, DRY, Some(21), 48000).unwrap();
             let mut hop = vec![0.; engine.hop_len()];
             let mut audience = Vec::new();
             let mut onset = 0.;
@@ -783,7 +788,7 @@ mod strict_room_readers {
     fn site_off_different_sends_split_the_following_listener() {
         let mut step = StepEngine::new(
             "place(sine().sustain().send(presentation_bus),at(375).site(0,1)); wait(1);",
-            "",
+            DRY,
             Some(21),
             48000,
         )
@@ -807,7 +812,7 @@ mod strict_room_readers {
     fn site_last_reader_releases_histories_after_a_later_placement() {
         let script = "let a=place(flora().fade(0.01).respond_to_onsets(2),random(220,880).site(0,0));wait(0.25);release(a);
             wait(0.6);let b=place(rain().fade(0.01).objects(0),consonance(200,900).site(0,0)); wait(0.2);release(b);wait(2);";
-        let mut step = StepEngine::new(script, "", Some(2), 48000).unwrap();
+        let mut step = StepEngine::new(script, DRY, Some(2), 48000).unwrap();
         let mut out = vec![0.; step.hop_len()];
         for n in 0..170 {
             assert_eq!(step.step(&mut out), StepStatus::Running);
@@ -862,7 +867,7 @@ mod strict_room_readers {
         // The shown peak and the wave follow the gain the host applies, not the raw mix.
         let mut engine = StepEngine::new(
             "output_gain(-10); place(sine().sustain().amp(0.5), at(330)); wait(0.5);",
-            "",
+            DRY,
             Some(21),
             48_000,
         )

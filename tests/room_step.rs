@@ -7,7 +7,7 @@ use conchordal::{
 fn room_step_output_gain_includes_scene_gain() {
     let script = "output_gain(2.0); wait(0.1);";
     for (section, default_db) in [
-        ("", 4.0),
+        ("", -5.0),
         ("[room]\nmode='off'", 4.0),
         ("[room]\nmode='presentation'", -5.0),
         ("[room]\nmode='both'", -10.5),
@@ -48,6 +48,31 @@ fn room_step_configuration_uses_the_host_rate() {
             .unwrap();
         assert!(error.message.contains(expected), "{error}");
     }
+}
+
+#[test]
+fn room_kind_selects_its_calibrated_gain() {
+    for (kind, db) in [
+        ("maes_howe", -0.5),
+        ("st_andrews_lyddington", -6.5),
+        ("r1_reactor_hall", -11.0),
+        ("york_minster", -5.0),
+    ] {
+        let scored = format!(r#"room("presentation", "{kind}"); output_gain(2);"#);
+        let configured = format!("[room]\nmode='off'\nkind='{kind}'");
+        for (script, config) in [
+            (scored.as_str(), ""),
+            (
+                r#"room("presentation"); output_gain(2);"#,
+                configured.as_str(),
+            ),
+        ] {
+            let engine = StepEngine::new(script, config, Some(3), 48000).unwrap();
+            assert_eq!(engine.output_channels(), 2);
+            assert_eq!(engine.output_gain(), 10f32.powf((db + 2.0) / 20.0));
+        }
+    }
+    assert!(StepEngine::new(r#"room("presentation", "hall");"#, "", Some(3), 48000).is_err());
 }
 
 #[test]
@@ -107,7 +132,7 @@ fn invalid_room_and_restricted_site_report_the_call_position() {
 #[test]
 fn room_step_presentation_matches_direct_convolution() {
     let script = "wait(0.05); place(sine().amp(0.03).sustain().anchor(), at(220)); wait(0.5);";
-    let mut dry = StepEngine::new(script, "", Some(17), 48000).unwrap();
+    let mut dry = StepEngine::new(script, "[room]\nmode='off'", Some(17), 48000).unwrap();
     let mut wet = StepEngine::new(script, "[room]\nmode='presentation'", Some(17), 48000).unwrap();
     let mut ir = [york_response(), york_right_response()];
     for filter in &mut ir {
@@ -152,7 +177,7 @@ fn wet_step_returns_the_last_supported_samples_with_finished() {
     // No habitat input: the two wet modes hear the same ecology.
     let script = "let v=place(sine().amp(0.05).anchor().sustain().adsr(0,0,1,0.04).send(presentation_bus),at(330)); wait(0.08); release(v); wait(0.3);";
     let ir = [york_response(), york_right_response()];
-    let mut dry = StepEngine::new(script, "", Some(4), 48000).unwrap();
+    let mut dry = StepEngine::new(script, "[room]\nmode='off'", Some(4), 48000).unwrap();
     let hop = dry.hop_len();
     let mut block = vec![0.; hop];
     let mut input = Vec::new();

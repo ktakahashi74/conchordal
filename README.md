@@ -221,7 +221,8 @@ dB and applies the combined gain immediately before the output limiter, includin
 when `limiter = "none"`. The ecology, modeled listener, JSONL bus records and UI
 meters receive the original bus levels.
 
-With the room off or omitted, the default is **+4.0 dB**. At 0 dB, 54 full dry
+Without a room declaration, a 48 kHz performance uses `presentation` (other
+rates play dry). With the room off or dry, the default is **+4.0 dB**. At 0 dB, 54 full dry
 renders of the 18 top-level samples with seeds 21, 22 and 23 gave a maximum
 limiter input peak of 0.6136277318000793 (`14_stone_and_wire.rhai`, seed 22),
 giving 4.066421943023734 dB before rounding.
@@ -237,6 +238,14 @@ The 12 m result before rounding was -4.678773385040718 dB.
 
 In `both`, a score without sites retains the York measurement-distance balance
 at 23.5 m and its **-10.5 dB** default from the original wet calibration.
+
+These are York Minster values. The other rooms (`room(mode, kind)` or
+`[room].kind`) were calibrated by the same procedure in `presentation` on
+2026-12-01: **-0.5 dB** for `maes_howe` (maximum peak 1.0191162), **-6.5 dB** for
+`st_andrews_lyddington` (1.9562916) and **-11.0 dB** for `r1_reactor_hall`
+(3.2897434), each from `14_stone_and_wire.rhai`. `both` uses the same value for
+these rooms. The York control in the same run gave 1.3240182 (-2.6 dB before
+rounding); its adopted default stays -5.0 dB.
 Other scripts, seeds and gain settings can engage the limiter.
 
 The configured and combined gains must each yield a finite, positive `f32`

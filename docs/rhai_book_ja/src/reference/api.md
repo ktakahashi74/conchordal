@@ -274,7 +274,7 @@ site(x, y)
 
 適用対象：`Placement`。
 
-有限の offline 描画で、配置にメートル単位の固定座標を与える。客席と共有の観測点は (0,0)。一つでも地点を使うと曲頭から全配置に距離が効き、無指定の配置は (0,12) になる。全地点を省略すると、客席は presentation では 12 m、both では従来の 23.5 m 相当の響きで聴く。直接音の振幅は 1 m を下限として距離で割る。both では個体の耳に届く直接音と反射音の比も変わる。詳しくは「部屋の響きを選ぶ」を参照。
+有限の offline 描画で、配置にメートル単位の固定座標を与える。客席と共有の観測点は (0,0)。一つでも地点を使うと曲頭から全配置に距離が効き、無指定の配置は (0,12) になる。全地点を省略すると、客席は presentation では 12 m（測定距離がそれより短い部屋では測定距離）、both では部屋の測定距離の響きで聴く。直接音の振幅は 1 m を下限として距離で割る。both では個体の耳に届く直接音と反射音の比も変わる。詳しくは「部屋の響きを選ぶ」を参照。
 
 **根拠:** 原理：自由音場の直接音圧は距離に反比例し、直接音と反射音は線形に重なる。<br>作者規則：距離の下限1 m、一様な残響送り、共有点の感度、固定配置は作曲用の設定。
 
@@ -553,11 +553,12 @@ Run an array of closures on parallel timelines from the current cursor. Each bra
 
 ```rhai,ignore
 room(mode)
+room(mode, kind)
 ```
 
-曲全体の響きを選ぶ。off はモノラルの直接音、presentation は客席にステレオの反射音を加え、both は生態系が聴く音にも反射を加える。地点を一つも指定しない場合、客席から音源までの距離は presentation で 12 m、both で従来の 23.5 m 相当。有限の曲では最後の宣言が曲頭から効き、設定ファイルの [room].mode に優先する。反射音を使う場合は 48 kHz。endless では時刻を進める前に宣言する。both は有限の曲で使える。
+曲全体の響きを選ぶ。off はモノラルの直接音、presentation は客席にステレオの反射音を加え、both は生態系が聴く音にも反射を加える。kind は測定した部屋の名前で、maes_howe（石室、T30 約 0.5 秒）、st_andrews_lyddington（村の教会、1.3 秒）、r1_reactor_hall（コンクリートのホール、5 秒）、york_minster（大聖堂、7 秒、既定）から選ぶ。地点を一つも指定しない場合、客席から音源までの距離は presentation で 12 m（測定距離がそれより短い部屋では測定距離）、both で測定距離。有限の曲では最後の宣言が曲頭から効き、設定ファイルの [room].mode（kind を書いた場合は [room].kind も）に優先する。反射音を使う場合は 48 kHz。room() も [room] も無い場合、48 kHz では presentation、ほかのレートでは直接音だけになる。endless では時刻を進める前に宣言する。both は有限の曲で使える。
 
-**根拠:** 原理：直接音と反射音の線形重ね合わせ。固定のインパルス応答は特定の測定条件を近似する。<br>該当なし（作曲）：どのバスに部屋の響きを加えるかは作曲者が選ぶ。
+**根拠:** 原理：直接音と反射音の線形重ね合わせ。固定のインパルス応答は、それぞれ一つの部屋の測定を近似する。<br>該当なし（作曲）：部屋と、どのバスにその響きを加えるかは作曲者が選ぶ。
 
 #### `output_gain`
 
@@ -1201,7 +1202,7 @@ respawn_consonance()
 
 適用対象：`PopulationSpec`のみ。 初期設定専用：`place()`より前に`PopulationSpec`へ設定する。
 
-Respawn from high field-score peaks, biased around an energy-weighted living parent. When living members exist, one parent is selected by energy. Candidate peaks come from the current Consonance Field and are weighted by scene score and their relation to the parent; without a usable peak, the policy falls back to the parent or original Placement.
+Respawn from high field-score peaks, biased around an energy-weighted living parent. When living members exist, one parent is selected by energy. Candidate peaks come from the current Consonance Field within the `respawn_settle()` range, or else the original Placement's range, and are weighted by scene score and their relation to the parent; without a usable peak, the policy falls back to the parent or original Placement.
 
 **根拠:** 作者規則：代謝、生存可能性、近傍個体との相互作用、生存過程・再生成。感覚入力を使っても、生態則が聴覚モデルになるわけではない（§9.3.57）。
 
@@ -1225,7 +1226,7 @@ respawn_settle(placement)
 
 適用対象：`PopulationSpec`のみ。 初期設定専用：`place()`より前に`PopulationSpec`へ設定する。
 
-Add a Placement source to the replacement candidate pool. The policy's own baseline still supplies one candidate; this Placement supplies the remaining alternatives. Requires a strategy-bearing placement: `consonance()`, `dissonance()`, `edge()`, `gap()`, `random()`, or `line()` (not `at()`).
+Name where replacements are drawn. With `respawn_random()` or `respawn_hereditary()`, the policy's own baseline still supplies one candidate and this Placement supplies the remaining alternatives. With `respawn_consonance()`, peaks are taken within this Placement's range instead of the original Placement's. Requires a strategy-bearing placement: `consonance()`, `dissonance()`, `edge()`, `gap()`, `random()`, or `line()` (not `at()`).
 
 **根拠:** 作者規則：代謝、生存可能性、近傍個体との相互作用、生存過程・再生成。感覚入力を使っても、生態則が聴覚モデルになるわけではない（§9.3.57）。
 

@@ -143,11 +143,17 @@ document.querySelector('a[href="#demo-sent"]').onclick = () => { byId('sent').op
 
 // ---- Room ----
 // The toggle edits the shown scores, so the score on the page stays the score performed.
-const ROOM_LINE = 'room("presentation");\n';
+// Presentation is the default room; turning it off replaces the score's room line or adds one below the title comment.
+const ROOM_LINE = 'room("off");\n';
+const ROOM_CALL = /^room\([^)]*\);\n/m;
 function applyRoom() {
   for (const code of document.querySelectorAll('.piece-score pre.score code')) {
-    const plain = code.textContent.startsWith(ROOM_LINE) ? code.textContent.slice(ROOM_LINE.length) : code.textContent;
-    code.textContent = byId('room').checked ? ROOM_LINE + plain : plain;
+    code.dataset.plain ??= code.textContent;
+    const plain = code.dataset.plain;
+    const head = plain.match(/^(?:\/\/[^\n]*\n)*\n?/)[0];
+    code.textContent = byId('room').checked ? plain
+      : ROOM_CALL.test(plain) ? plain.replace(ROOM_CALL, ROOM_LINE)
+      : head + ROOM_LINE + plain.slice(head.length);
   }
 }
 byId('room').onchange = applyRoom;

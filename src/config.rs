@@ -283,10 +283,9 @@ impl Default for PsychoAcousticsConfig {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RoomMode {
-    #[default]
     Off,
     Presentation,
     Both,
@@ -312,6 +311,8 @@ pub enum SelfReturn {
 #[serde(deny_unknown_fields)]
 pub struct RoomConfig {
     pub mode: RoomMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<crate::core::room::RoomKind>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub self_return: Option<SelfReturn>,
 }
@@ -577,20 +578,36 @@ impl Default for PlaybackConfig {
 }
 
 impl AppConfig {
+    /// Without a declared room, presentation where the measured responses run (48 kHz), dry elsewhere.
     pub(crate) fn room_mode(&self) -> RoomMode {
-        self.room.map(|room| room.mode).unwrap_or_default()
+        self.room.map(|room| room.mode).unwrap_or(
+            if self.audio.sample_rate == crate::core::room::SAMPLE_RATE {
+                RoomMode::Presentation
+            } else {
+                RoomMode::Off
+            },
+        )
+    }
+
+    pub(crate) fn room_kind(&self) -> crate::core::room::RoomKind {
+        self.room.and_then(|room| room.kind).unwrap_or_default()
     }
 
     fn resolved_output_gain_db(&self, has_sites: bool) -> f32 {
+        use crate::core::room::RoomKind;
         self.audio
             .output_gain_db
-            .unwrap_or_else(|| match self.room_mode() {
+            .unwrap_or_else(|| match (self.room_mode(), self.room_kind()) {
                 // Dry calibration: 18 samples x seeds 21..=23, peak 0.6136277.
-                RoomMode::Off => 4.0,
+                (RoomMode::Off, _) => 4.0,
                 // Legacy 23.5 m research mix.
-                RoomMode::Both if !has_sites => -10.5,
+                (RoomMode::Both, RoomKind::YorkMinster) if !has_sites => -10.5,
                 // The 12 m audience calibration is documented in the README.
-                RoomMode::Presentation | RoomMode::Both => -5.0,
+                (_, RoomKind::YorkMinster) => -5.0,
+                // Presentation calibrations by the same procedure (README); both reuses them.
+                (_, RoomKind::MaesHowe) => -0.5,
+                (_, RoomKind::StAndrewsLyddington) => -6.5,
+                (_, RoomKind::R1ReactorHall) => -11.0,
             })
     }
 

@@ -779,8 +779,9 @@ Consonance Field level is used.",
         usage: &["respawn_consonance()"],
         summary: "Respawn from high field-score peaks, biased around an energy-weighted living parent.",
         details: "When living members exist, one parent is selected by energy. Candidate peaks \
-come from the current Consonance Field and are weighted by scene score and their relation \
-to the parent; without a usable peak, the policy falls back to the parent or original Placement.",
+come from the current Consonance Field within the `respawn_settle()` range, or else the \
+original Placement's range, and are weighted by scene score and their relation to the \
+parent; without a usable peak, the policy falls back to the parent or original Placement.",
     },
     FnDoc {
         name: "respawn_capacity",
@@ -801,9 +802,11 @@ to the parent; without a usable peak, the policy falls back to the parent or ori
         style: Style::Method,
         patch: Patch::Initial,
         usage: &["respawn_settle(placement)"],
-        summary: "Add a Placement source to the replacement candidate pool.",
-        details: "The policy's own baseline still supplies one candidate; this Placement supplies \
-the remaining alternatives. Requires a strategy-bearing placement: `consonance()`, \
+        summary: "Name where replacements are drawn.",
+        details: "With `respawn_random()` or `respawn_hereditary()`, the policy's own baseline \
+still supplies one candidate and this Placement supplies the remaining alternatives. With \
+`respawn_consonance()`, peaks are taken within this Placement's range instead of the \
+original Placement's. Requires a strategy-bearing placement: `consonance()`, \
 `dissonance()`, `edge()`, `gap()`, `random()`, or `line()` (not `at()`).",
     },
     FnDoc {

@@ -15,7 +15,11 @@ fn fixture() -> (PathBuf, TestOutputDirectory) {
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let cleanup = TestOutputDirectory::new(dir.clone());
-    fs::write(dir.join("config.toml"), "[analysis]\nnfft = 2048\n").unwrap();
+    fs::write(
+        dir.join("config.toml"),
+        "[analysis]\nnfft = 2048\n[room]\nmode = 'off'\n",
+    )
+    .unwrap();
     (dir, cleanup)
 }
 
@@ -406,7 +410,7 @@ fn compile_only_resolves_finite_and_endless_rooms_without_creating_a_template() 
     };
     let result = compile();
     assert!(result.status.success());
-    assert!(String::from_utf8_lossy(&result.stderr).contains("room: off (default)"));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("room: presentation (default)"));
     assert!(!dir.join("config.toml").exists());
 
     fs::write(

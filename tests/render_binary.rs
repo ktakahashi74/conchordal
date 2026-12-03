@@ -72,7 +72,10 @@ fn conchordal_render_generates_valid_wav() {
     let reader =
         hound::WavReader::open(&wav_path).unwrap_or_else(|e| panic!("invalid wav output: {e}"));
     let spec = reader.spec();
-    assert_eq!(spec.channels, 1, "render output must be mono");
+    assert_eq!(
+        spec.channels, 2,
+        "the default 48 kHz render is stereo presentation"
+    );
     assert_eq!(
         spec.sample_format,
         hound::SampleFormat::Int,
@@ -480,6 +483,7 @@ fn habitat_sensation_report_is_bounded_per_hop_and_preserves_output() {
     let scenario = write_inline_scenario(
         r#"
 seed(5);
+room("off");
 let tone = place(sine().sustain().anchor().amp(0.1), at(220.0));
 let r = place(rain().amp(0.03).rate(30).leave_drops_out(true).objects(4).hit(0.5),
               consonance(150.0, 5000.0));

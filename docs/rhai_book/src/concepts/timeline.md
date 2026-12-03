@@ -118,12 +118,19 @@ scope verbs continue to describe actions rather than parameter settings.
 ## Choosing a room
 
 Use `room("presentation")` to add stereo reflections to the audience output while
-the habitat hears the dry bus. Without any sites the audience hears every source
-at 12 m in `presentation`. In `both` the original 23.5 m balance is used for a
-score without sites. With `room("both")`, the habitat also hears reflections
+the habitat hears the dry bus. A second argument names the measured room:
+`"maes_howe"` (a stone chamber, T30 about 0.5 s), `"st_andrews_lyddington"` (a
+village church, 1.3 s), `"r1_reactor_hall"` (a concrete hall, 5 s) or
+`"york_minster"` (a cathedral, 7 s, the default), as in
+`room("presentation", "st_andrews_lyddington")`. Each response is synthesized from
+the room's published octave-band T30 and its measured direct-to-reflected ratio.
+Without any sites the audience hears every source at 12 m in `presentation`, or at
+the measured distance in a room smaller than that. In `both` the measured distance
+is used for a score without sites. With `room("both")`, the habitat also hears reflections
 and self-exclusion uses each source's reflected sound. Both wet modes require 48 kHz.
 `room("off")` selects dry mono. With no declaration, the score uses TOML
-`[room].mode`, which defaults to `"off"`.
+`[room].mode` and `[room].kind`. Without either, a 48 kHz performance uses
+`"presentation"` in `"york_minster"`, and other rates play dry.
 
 The last declaration in a finite score applies from the first sample, even if it
 follows a `wait()`. In an endless score declare the room before advancing time.

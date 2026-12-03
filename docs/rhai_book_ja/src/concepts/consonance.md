@@ -312,8 +312,8 @@ Glide、GateSnap、Rearticulateを選べます。対象外の配置は状態を�
 再生成は循環を生態系として閉じます。Voiceが死亡すると、再生成の方針に従って代わりのVoiceが
 現れます。`respawn_consonance()`は、energyで重み付けして選んだliving parentの周辺へ
 偏らせながら、field scoreの高いpeakから選びます。`respawn_capacity(count)`はliving
-membership上限です。`respawn_settle(placement)`はpolicy本来のcandidateを置き換えず、
-replacementのcandidate poolへそのPlacementを追加します。
+membership上限です。`respawn_settle(placement)`はreplacementを取る場所を示し、
+`respawn_consonance()`ではその範囲からpeakを取ります。
 
 ```rhai
 let settle = consonance(70.0, 1100.0).spacing(0.8);

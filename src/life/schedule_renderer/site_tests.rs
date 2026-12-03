@@ -95,7 +95,14 @@ fn routed_sources_keep_placement_through_release_on_both_render_orders() {
                 samples: vec![0.; HOP],
             })
             .collect();
-        renderer.room = RoomBuses::prepare(RoomMode::Both, HOP, 3, true).unwrap();
+        renderer.room = RoomBuses::prepare(
+            RoomMode::Both,
+            crate::core::room::RoomKind::YorkMinster,
+            HOP,
+            3,
+            true,
+        )
+        .unwrap();
         let captured = |kind, id, site_id| SourcePcm {
             kind,
             id,
@@ -295,9 +302,15 @@ fn routed_sources_keep_placement_through_release_on_both_render_orders() {
 #[test]
 fn implicit_presentation_impulse_matches_both_12m_responses() {
     let ir = [york_response(), york_right_response()];
-    let mut room = RoomBuses::prepare(RoomMode::Presentation, HOP, 0, false)
-        .unwrap()
-        .unwrap();
+    let mut room = RoomBuses::prepare(
+        RoomMode::Presentation,
+        crate::core::room::RoomKind::YorkMinster,
+        HOP,
+        0,
+        false,
+    )
+    .unwrap()
+    .unwrap();
     let mut dry = [0.; HOP];
     dry[0] = 1.;
     let mut left = [0.; HOP];
@@ -335,12 +348,24 @@ fn default_site_and_implicit_presentation_replay_the_same_performance() {
     let score = include_str!("../../../tests/research/room_dry_load.rhai");
     let mut performance = StepEngine::new(score, "", Some(735), 48000).unwrap();
     assert_eq!(performance.hop_len(), HOP);
-    let mut implicit = RoomBuses::prepare(RoomMode::Presentation, HOP, 0, false)
-        .unwrap()
-        .unwrap();
-    let mut spatial = RoomBuses::prepare(RoomMode::Presentation, HOP, 0, true)
-        .unwrap()
-        .unwrap();
+    let mut implicit = RoomBuses::prepare(
+        RoomMode::Presentation,
+        crate::core::room::RoomKind::YorkMinster,
+        HOP,
+        0,
+        false,
+    )
+    .unwrap()
+    .unwrap();
+    let mut spatial = RoomBuses::prepare(
+        RoomMode::Presentation,
+        crate::core::room::RoomKind::YorkMinster,
+        HOP,
+        0,
+        true,
+    )
+    .unwrap()
+    .unwrap();
     let mut sites = SiteBuses::prepare(&[Site::DEFAULT], HOP).unwrap();
     let config = crate::config::AppConfig::from_toml("[room]\nmode='presentation'").unwrap();
     let [mut guard_implicit, mut guard_spatial] = [false, true].map(|has_sites| {
@@ -388,9 +413,15 @@ fn site_impulses_calibrate_direct_diffuse_energy_and_final_partial_hop() {
     let ir = [york_response(), york_right_response()];
     for d in [0., 1., 12., 12.97, 23.5, 47.] {
         let mut sites = SiteBuses::prepare(&[site(d)], HOP).unwrap();
-        let mut room = RoomBuses::prepare(RoomMode::Presentation, HOP, 0, true)
-            .unwrap()
-            .unwrap();
+        let mut room = RoomBuses::prepare(
+            RoomMode::Presentation,
+            crate::core::room::RoomKind::YorkMinster,
+            HOP,
+            0,
+            true,
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(room.counts().reserved, 2);
         let mut energy = [0.; 2];
         let start = 17;
@@ -599,7 +630,14 @@ fn acoustic_readers_at_stage_distances() {
         for d in [1., 12., 23.5] {
             for mode in [RoomMode::Off, RoomMode::Presentation, RoomMode::Both] {
                 let mut buses = SiteBuses::prepare(&[site(d)], HOP).unwrap();
-                let mut room = RoomBuses::prepare(mode, HOP, 0, true).unwrap();
+                let mut room = RoomBuses::prepare(
+                    mode,
+                    crate::core::room::RoomKind::YorkMinster,
+                    HOP,
+                    0,
+                    true,
+                )
+                .unwrap();
                 let (mut actual, mut reference) = (Readers::new(), Readers::new());
                 let mut onsets = Vec::new();
                 let mut episode = Vec::new();
@@ -712,7 +750,9 @@ fn linked_limiter_on_near_far_stems() {
     for mode in [RoomMode::Off, RoomMode::Presentation, RoomMode::Both] {
         let channels = if mode == RoomMode::Off { 1 } else { 2 };
         let mut buses = SiteBuses::prepare(&[site(1.), site(23.5)], HOP).unwrap();
-        let mut room = RoomBuses::prepare(mode, HOP, 0, true).unwrap();
+        let mut room =
+            RoomBuses::prepare(mode, crate::core::room::RoomKind::YorkMinster, HOP, 0, true)
+                .unwrap();
         let mut stems = [Vec::new(), Vec::new()];
         let mut raw = Vec::new();
         let mut oracle = Vec::new();

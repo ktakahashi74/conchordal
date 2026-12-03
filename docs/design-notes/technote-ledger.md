@@ -12899,3 +12899,46 @@ The constants 3, 1, 0.5 and 2 are author-rule constants; the literature describe
 **Adoption.** On 2026-12-01 the author replied 「いれてよい」 to the request to integrate; the two listening questions (does the display settle, are Line and Rain still adopted) were not answered separately. It changes default behaviour and is recorded as an author-approved repair during the simplification period.
 
 **Open.** A sparse non-isochronous slow pattern (for example a 0.7-second beat in triple time with the third beat silent) cannot replace an established beat; the history would have to be longer. A step change in tempo is adopted at the 7th to 9th onset (5th to 8th before). The listener meter's onset detector fires 12 to 13 times per second on dense sustained sound; G3 only stops it from moving the beat. In Colony the listener's beat sits at 3.1 to 3.9 Hz, not on the 2.4 Hz entry clock. The basin pull of `temporal_basin` is unchanged.
+
+<a id="room-kinds-rk1-20261201"></a>
+### 9.3.146 2026-12-01: Selectable measured rooms (RK-1)
+
+**Request.** Asked how `room()` chooses the kind of room, the orchestrator answered that it cannot and cited the simplification period. The author: the period does not apply to completing an existing feature; do it now.
+
+**What was added.** `room(mode, kind)` and `[room].kind` choose one of four measured rooms; `room(mode)` keeps `[room].kind`, and York Minster stays the default, bit for bit (its coefficient hashes are unchanged and the gate pieces render identically to main).
+- `maes_howe`: a Neolithic stone chamber, about 100 m³, T30 0.30 to 0.87 s, measured 2 m from the source.
+- `st_andrews_lyddington`: a village church with acoustic jars, about 2600 m³, 0.51 to 2.04 s, 11.5 m.
+- `r1_reactor_hall`: a concrete hall 25 m underground, about 3500 m³, 0.98 to 6.98 s, 14.88 m.
+- `york_minster`: the existing cathedral response, 1.03 to 7.24 s, 23.5 m.
+
+**Sources and rule.** Maes Howe and Lyddington come from the same University of York measurement campaign as York Minster (published ten-band T30 tables and B-format W recordings); R1 from the OpenAIR data table and its omni recording. Each room changes only four values of the existing synthesis: the published T30, the first reflection and the direct-to-reflected energy ratio measured from one recording with the York windows (generalized `tests/research/room_measurement.py`), and the stated distance. The response ends where the slowest band has fallen by 60 dB, rounded up to 10 ms. The concert halls of the same library were not used: Jack Lyons Concert Hall's 16 kHz value is a noise artefact that its recording cannot replace (the 16 kHz band lies 34 dB above the noise floor at best), and Usina del Arte states no distance. Details and hashes: `docs/room-generation.md`.
+
+**Distance.** Without sites, `presentation` places the audience 12 m from every source, or at the measured distance in a room where that is shorter (Maes Howe, Lyddington); York keeps 12 m. `both` keeps the measured distance; sites scale reflections by the inverse of the measured distance.
+
+**Output gain.** Calibrated per room by the README procedure (18 samples × seeds 21 to 23 in `presentation`, greatest 0.5 dB step below the limiter ceiling): Maes Howe −0.5 dB, Lyddington −6.5 dB, R1 −11.0 dB; `both` uses the same value for these rooms. The York control in the same run gave −2.6 dB before rounding; its adopted −5.0 dB is kept so existing pieces do not change level.
+
+**Acceptance.** For each room and ear the test checks length, first reflection, energy ratio (±0.1 dB) and every band's decay. A short low band cannot be read through an octave filter (the filter's ringing and a slower neighbour's leakage exceed its decay: Maes Howe's 31.5 Hz band read 2.0 times its target that way), so each band is synthesized alone with the same draws and fitted unfiltered. The tolerance is three times the ISO 3382-2 random error of one T30 decay, at least 15 %.
+
+**Open.** No concert hall around 2 s yet: it needs a complete ten-band table and a stated distance from one source. The browser demo's Room switch still uses York Minster.
+
+<a id="room-default-presentation-20261202"></a>
+### 9.3.147 2026-12-02: Presentation is the default room at 48 kHz
+
+**Request.** The author asked whether `room("presentation")` was not already the default and to make defaults wherever appropriate.
+
+**Change.** Without `room()` or `[room]`, a 48 kHz performance now uses `presentation` in York Minster (audience at 12 m, default output gain −5.0 dB by the existing README calibration). Other rates play dry mono, because the measured responses exist only at 48 kHz; the native instrument reads the rate it will open the device at before choosing, and the browser host uses its context rate. Declarations are unchanged, and `room("off")` restores dry mono. The demo page's Room switch now shows the score unchanged when on; when off it replaces the score's own `room()` line with `room("off");` or inserts one.
+
+**Why not `both`.** `both` changes what the ecology hears. On Colony the author heard subtle dissonant resonances with it, and the records agreed (share of time with set dissonance above 0.045: 22% vs 6% over 8 seeds). It also needs a finite score for strict self-return and costs more: Colony's native hop p99 rose from 1.9 to 7.6 ms, and Line and Rain (seed 1) from 3.6 to 5.2 ms and from 3.0 to 5.1 ms. `both` stays a composer's choice.
+
+**Effects.** The ecology is unchanged, since presentation sends reflections only to the audience. Output becomes stereo, and the modeled listener's records change because it reads the left channel. Tests written for mono output now declare the dry room (the shutdown ring fixture and six step tests); the default-gain limiter test checks −5.0 dB. Records compared with earlier dry runs must declare `room("off")`.
+
+<a id="colony-unison-settle-20261202"></a>
+### 9.3.148 2026-12-02: Colony opens on a unison; `respawn_settle` bounds consonance respawn
+
+**Request.** The author found Colony's opening an in-between consonance and asked what happens if it starts on one exact pitch. After the measurements the author kept that version and also wrote `room("both")` into Line and Rain.
+
+**Colony.** All sixteen founders enter on 237 Hz (`at(237.0)`, the geometric mean of 68 and 824 Hz), one every 0.4 s, and replacements are drawn by `respawn_settle(consonance(68.0, 824.0))`. Over 8 seeds the unison share is 0.92 at 5 s and 0.81 at 10 s and falls below half at 12.8 s (10.5 to 16.0). The founders that remain share one energy history and leave together (twelve at 10.3 s on seed 1); the level dips by a median of about 2 dB and mostly recovers within 0.5 s. After 10 s the births span the same range as before (68 to 823 Hz, medians 257 and 258 Hz) and the set dissonance stays within the earlier spread (seed medians, unison then before: 0.032 and 0.030 over 10 to 30 s, 0.032 and 0.037 over 60 to 115 s).
+
+**`respawn_settle`.** `respawn_consonance()` took its peaks within the founders' Placement range and ignored `respawn_settle()`, although the book and `10_generations` pair the two. A founder placed with `at()` has no range, so replacements spread over the whole voice range (30 to 8000 Hz; 45% of Colony's births after 20 s lay above 824 Hz). A settle Placement now sets the range the peaks are taken from; random and hereditary respawn keep their candidate rule. `10_generations` changes: its replacements come from 70 to 1250 Hz (its settle Placement) instead of 90 to 900 Hz (its founders). A test checks that peak-biased replacements stay within the settle range.
+
+**Line and Rain.** Both declare `room("both")`, so the Voices hear the cathedral as the audience does. In the browser (blanche, headless Chrome, 90 s, no dropouts) the mean hop rose from 3.93 to 4.59 ms (Line) and from 4.02 to 4.54 ms (Rain). The M5 Air margin, about 1.3 times at the November acceptance, is expected to fall to about 1.1 to 1.2 times and must be checked on the device. Colony stays in `presentation` (§9.3.147).

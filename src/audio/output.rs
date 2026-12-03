@@ -146,6 +146,14 @@ fn select_output_config(device: &cpal::Device) -> anyhow::Result<cpal::Supported
     Ok(selected)
 }
 
+/// The rate `AudioOutput::new` will open the default device at, read before the room is resolved.
+pub(crate) fn default_output_sample_rate() -> anyhow::Result<u32> {
+    let device = cpal::default_host()
+        .default_output_device()
+        .context("No default output device")?;
+    Ok(select_output_config(&device)?.sample_rate())
+}
+
 /// Module for connecting to the output device.
 pub struct AudioOutput {
     stream: Option<cpal::Stream>,

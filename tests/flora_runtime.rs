@@ -117,6 +117,12 @@ fn flora_finishes_with_its_fade_in_both_renderers() {
             let report = dir.join(format!("{name}-{prototype}.jsonl"));
             let mut config = AppConfig::default();
             config.analysis.nfft = 2048;
+            // End times are measured without a room tail.
+            config.room = Some(conchordal::config::RoomConfig {
+                mode: conchordal::config::RoomMode::Off,
+                kind: None,
+                self_return: None,
+            });
             #[cfg(feature = "research")]
             {
                 config.render_prototype = prototype;

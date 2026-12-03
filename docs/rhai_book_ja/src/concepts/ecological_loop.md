@@ -158,8 +158,10 @@ respawn policyは異なる作曲上の問いに答えます。
   偏らせながらfield scoreの高いpeakから選びます。
 - `respawn_capacity(n)` — Populationが維持する生存個体数の上限。未指定時は初代の個体数で、
   明示値をfounder数より小さくはできない。
-- `respawn_settle(placement)` — そのPlacementからcandidateを追加します。respawn policy本来の
-  baseline candidateも一つ残ります。
+- `respawn_settle(placement)` — replacementを取る場所を示します。`respawn_random()`と
+  `respawn_hereditary()`では、そのPlacementからcandidateを追加し、respawn policy本来の
+  baseline candidateも一つ残ります。`respawn_consonance()`では、初代の範囲ではなく
+  このPlacementの範囲からpeakを取ります。
 
 respawn後も`Population`と`population_id`は維持され、`voice_id`と`generation`が変わります。
 レポートの記録により、この世代交代を観測できます。

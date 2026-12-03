@@ -43,7 +43,14 @@ fn source(kind: SourceKind, generation: u32) -> SourcePcm {
 
 fn wet(owners: usize) -> ScheduleRenderer {
     let mut r = ScheduleRenderer::new(TIME);
-    r.room = RoomBuses::prepare(RoomMode::Both, TIME.hop, owners, false).unwrap();
+    r.room = RoomBuses::prepare(
+        RoomMode::Both,
+        crate::core::room::RoomKind::YorkMinster,
+        TIME.hop,
+        owners,
+        false,
+    )
+    .unwrap();
     r
 }
 
@@ -252,9 +259,15 @@ fn analysis_delivery_gap_keeps_room_tail_and_render_jump_resets_all_buses() {
 
 #[test]
 fn opposite_phase_inputs_cancel_on_bus_and_route_off_keeps_the_own_tail() {
-    let mut room = RoomBuses::prepare(RoomMode::Both, 512, 2, false)
-        .unwrap()
-        .unwrap();
+    let mut room = RoomBuses::prepare(
+        RoomMode::Both,
+        crate::core::room::RoomKind::YorkMinster,
+        512,
+        2,
+        false,
+    )
+    .unwrap()
+    .unwrap();
     let mut inputs = [source(SourceKind::Voice, 7), source(SourceKind::Flora, 0)];
     let ir = york_response();
     let mut mixture = [0.0; 512];
@@ -470,9 +483,15 @@ fn onset_tonal_and_hr_consume_the_same_wet_packet_on_the_render_frame() {
 #[cfg(feature = "profile-alloc")]
 #[test]
 fn strict_room_pool_birth_replacement_and_reader_fanout_allocate_nothing() {
-    let mut room = RoomBuses::prepare(RoomMode::Both, 512, 2, false)
-        .unwrap()
-        .unwrap();
+    let mut room = RoomBuses::prepare(
+        RoomMode::Both,
+        crate::core::room::RoomKind::YorkMinster,
+        512,
+        2,
+        false,
+    )
+    .unwrap()
+    .unwrap();
     let mut a = [source(SourceKind::Voice, 0), source(SourceKind::Voice, 1)];
     let mut b = [source(SourceKind::Voice, 0)];
     crate::runtime_profile::begin_allocations();
@@ -515,7 +534,8 @@ fn site_capture_and_reflections_reuse_storage() {
         let mut r = ScheduleRenderer::new(TIME);
         r.sites = SiteBuses::prepare(&score.sites, 512);
         r.sites.as_mut().unwrap().plan(&score, TIME);
-        r.room = RoomBuses::prepare(mode, 512, 1, true).unwrap();
+        r.room = RoomBuses::prepare(mode, crate::core::room::RoomKind::YorkMinster, 512, 1, true)
+            .unwrap();
         let mut captured = source(SourceKind::Voice, 7);
         captured.site_id = 1;
         r.loo_pcm.push(captured);
@@ -539,8 +559,14 @@ fn site_capture_and_reflections_reuse_storage() {
 
 #[test]
 fn strict_room_rejects_an_unaddressable_pool_during_preparation() {
-    let error = RoomBuses::prepare(RoomMode::Both, TIME.hop, usize::MAX / 4, false)
-        .err()
-        .unwrap();
+    let error = RoomBuses::prepare(
+        RoomMode::Both,
+        crate::core::room::RoomKind::YorkMinster,
+        TIME.hop,
+        usize::MAX / 4,
+        false,
+    )
+    .err()
+    .unwrap();
     assert!(error.contains("addressable storage"), "{error}");
 }

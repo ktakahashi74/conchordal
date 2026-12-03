@@ -351,9 +351,9 @@ Respawn closes the loop into an ecology: when voices die, replacements appear
 according to a respawn policy. `respawn_consonance()` selects high field-score
 peaks with a bias around an energy-weighted living parent;
 `respawn_capacity(count)` sets the maximum living membership (defaulting to,
-and never lower than, the founder count); `respawn_settle(placement)` adds
-that Placement to the replacement candidate pool rather than replacing the
-policy's baseline candidate.
+and never lower than, the founder count); `respawn_settle(placement)` names
+where replacements are drawn, and under `respawn_consonance()` the peaks are
+taken within its range.
 
 ```rhai
 let settle = consonance(70.0, 1100.0).spacing(0.8);

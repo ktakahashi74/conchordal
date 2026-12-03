@@ -269,21 +269,36 @@ pub(super) fn register_timeline(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
         },
     );
 
+    fn set_room(
+        ctx: &Arc<Mutex<ScriptContext>>,
+        call: &NativeCallContext,
+        mode: &str,
+        kind: Option<&str>,
+    ) -> Result<(), Box<EvalAltResult>> {
+        use crate::config::RoomMode::*;
+        let mut ctx = ctx.lock().expect("lock script context");
+        let pos = call.call_position();
+        ctx.check_header("room", pos)?;
+        ctx.scenario.room = Some(parse_enum(
+            "room",
+            mode,
+            pos,
+            &[("off", Off), ("presentation", Presentation), ("both", Both)],
+        )?);
+        ctx.scenario.room_kind = kind
+            .map(|kind| parse_enum("room kind", kind, pos, &crate::core::room::RoomKind::NAMED))
+            .transpose()?;
+        Ok(())
+    }
+    let ctx_room = ctx.clone();
+    engine.register_fn("room", move |call: NativeCallContext, mode: &str| {
+        set_room(&ctx_room, &call, mode, None)
+    });
     let ctx_room = ctx.clone();
     engine.register_fn(
         "room",
-        move |call: NativeCallContext, mode: &str| -> Result<(), Box<EvalAltResult>> {
-            use crate::config::RoomMode::*;
-            let mut ctx = ctx_room.lock().expect("lock script context");
-            let pos = call.call_position();
-            ctx.check_header("room", pos)?;
-            ctx.scenario.room = Some(parse_enum(
-                "room",
-                mode,
-                pos,
-                &[("off", Off), ("presentation", Presentation), ("both", Both)],
-            )?);
-            Ok(())
+        move |call: NativeCallContext, mode: &str, kind: &str| {
+            set_room(&ctx_room, &call, mode, Some(kind))
         },
     );
 

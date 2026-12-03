@@ -726,7 +726,14 @@ fn strict_room_advances_own_sound_between_selected_metabolism_hops() {
     let mut runtime = BodyMetabolism::new(nsgt, &params, config);
     let voices = [voice(1, 0, BodyMethod::Sine), voice(2, 0, BodyMethod::Sine)];
     let mut renderer = ScheduleRenderer::new(runtime.time);
-    renderer.room = RoomBuses::prepare(RoomMode::Both, runtime.time.hop, 2, false).unwrap();
+    renderer.room = RoomBuses::prepare(
+        RoomMode::Both,
+        crate::core::room::RoomKind::YorkMinster,
+        runtime.time.hop,
+        2,
+        false,
+    )
+    .unwrap();
     let note = batch(1, &voices[0].representative_body_recipe(params.fs, 3000));
     let rhythms = crate::core::modulation::NeuralRhythms::default();
     let mut visits = [0; 2];

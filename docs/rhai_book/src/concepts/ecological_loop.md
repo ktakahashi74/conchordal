@@ -178,8 +178,11 @@ Respawn policies answer different compositional questions:
 - `respawn_capacity(n)` bounds how many living members the Population maintains;
   without it, the founder count is the capacity, and an explicit value cannot
   be lower than that founder count.
-- `respawn_settle(placement)` adds candidates from that Placement; the
-  respawn policy's own baseline still contributes one candidate.
+- `respawn_settle(placement)` names where replacements are drawn. Under
+  `respawn_random()` and `respawn_hereditary()` it adds candidates from that
+  Placement while the policy's own baseline still contributes one; under
+  `respawn_consonance()` the peaks are taken within its range instead of the
+  founders' range.
 
 Respawn preserves the `Population` and its `population_id` while individual
 `voice_id` and `generation` values change. The report stream makes that

@@ -319,6 +319,7 @@ pub(super) fn prepare_score(
     let room_owners = ROOM_OWNER_OVERRIDE.get().unwrap_or(room_owners);
     let room = crate::life::schedule_renderer::RoomBuses::prepare(
         config.room_mode(),
+        config.room_kind(),
         hop,
         room_owners,
         !scenario.sites.is_empty(),
@@ -864,6 +865,12 @@ pub(crate) fn init_runtime(
         eprintln!("{err}");
         std::process::exit(1);
     });
+    // The default room depends on the rate the device will run at.
+    if args.play
+        && let Ok(rate) = crate::audio::output::default_output_sample_rate()
+    {
+        config.audio.sample_rate = rate;
+    }
     let output_gain = resolve_effective_room(&mut config, &scenario, &path.to_string_lossy())
         .unwrap_or_else(|err| {
             eprintln!("{err}");

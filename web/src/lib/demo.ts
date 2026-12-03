@@ -1,19 +1,22 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Locale } from '../i18n/ui';
 
 // Assets come from web/scripts/build-demo.mjs or from the pinned release (web_deploy.yml).
 // Without them the site has no demo page, link or sitemap entry.
 const assets = join(process.cwd(), 'static/demo-assets');
+
+export type LocalizedText = Record<Locale, string>;
 
 export interface DemoPiece {
   id: string;
   score: string;
   config?: string;
   duration_sec: number;
-  title: string;
-  authored: string;
-  generated: string;
-  authored_harmony: string | null;
+  title: LocalizedText;
+  authored: LocalizedText;
+  generated: LocalizedText;
+  authored_harmony: LocalizedText | null;
   scoreText: string;
   configText: string | null;
 }

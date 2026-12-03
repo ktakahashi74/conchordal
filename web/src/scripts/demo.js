@@ -1,16 +1,18 @@
 const byId = (id) => document.getElementById(`demo-${id}`);
 const page = document.querySelector('.demo-page');
+const ja = page.dataset.locale === 'ja';
+const text = (en, jp) => (ja ? jp : en);
 const assets = page.dataset.assets;
 const state = byId('state');
 const pieceButtons = [...document.querySelectorAll('button.piece[data-piece]')];
 let selected = document.querySelector('.piece-score[data-piece]').dataset.piece;
 let gui, player, busy = false, epoch = 0, queue = Promise.resolve();
 const labels = {
-  idle: 'Ready. Mind your volume.',
-  initializing: 'Preparing…',
-  playing: 'Playing',
-  ended: 'Ended. Start again for a new performance.',
-  stopped: 'Ready. Mind your volume.',
+  idle: text('Ready. Mind your volume.', '準備完了。音量にご注意ください。'),
+  initializing: text('Preparing…', '準備中…'),
+  playing: text('Playing', '演奏中'),
+  ended: text('Ended. Start again for a new performance.', '演奏終了。もう一度「開始」すると新しい演奏が始まります。'),
+  stopped: text('Ready. Mind your volume.', '準備完了。音量にご注意ください。'),
 };
 // Matches the engine's live amplitude ramp; long enough to stop without a click.
 const STOP_FADE_SEC = 0.08;
@@ -159,7 +161,7 @@ function controls() {
 }
 function failure(error) {
   state.dataset.state = 'error';
-  state.textContent = 'Unable to play. Try Start again. ' + String(error);
+  state.textContent = text('Unable to play. Try Start again. ', '演奏できませんでした。もう一度「開始」をお試しください。') + String(error);
   byId('error').hidden = false;
   byId('error').textContent = state.textContent;
 }
@@ -243,11 +245,11 @@ byId('fullscreen').onclick = async () => {
     else await document.querySelector('.instrument').requestFullscreen();
   } catch (error) {
     byId('error').hidden = false;
-    byId('error').textContent = 'Full screen is unavailable in this browser. ' + String(error);
+    byId('error').textContent = text('Full screen is unavailable in this browser. ', 'このブラウザでは全画面表示を利用できません。') + String(error);
   }
 };
 document.addEventListener('fullscreenchange', () => {
-  byId('fullscreen').textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen';
+  byId('fullscreen').textContent = document.fullscreenElement ? text('Leave full screen', '全画面を終了') : text('Full screen', '全画面');
 });
 // The embedded canvas must not trap the document's scroll gesture.
 byId('gui').addEventListener('wheel', (event) => {
@@ -265,7 +267,10 @@ if (typeof AudioWorkletNode === 'undefined') missing.push('AudioWorklet');
 if (!document.createElement('canvas').getContext('webgl2')) missing.push('WebGL2');
 if (missing.length) {
   state.dataset.state = 'unsupported';
-  state.textContent = `This browser cannot run Conchordal (missing: ${missing.join(', ')}).`;
+  state.textContent = text(
+    `This browser cannot run Conchordal (missing: ${missing.join(', ')}).`,
+    `このブラウザでは Conchordal を実行できません（未対応：${missing.join('、')}）。`,
+  );
 } else {
   try {
     const [{ BrowserPlayer }, guiModule] = await Promise.all([
@@ -315,6 +320,6 @@ if (missing.length) {
     });
   } catch (error) {
     state.dataset.state = 'error';
-    state.textContent = 'Conchordal could not load. Reload this page to retry. ' + String(error);
+    state.textContent = text('Conchordal could not load. Reload this page to retry. ', 'Conchordal を読み込めませんでした。ページを再読み込みしてお試しください。') + String(error);
   }
 }

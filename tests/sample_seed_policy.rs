@@ -80,15 +80,26 @@ fn demo_pieces_are_listed_and_unseeded() {
             "demo piece should use a fresh scenario seed: {id}"
         );
         for key in ["title", "authored", "generated"] {
-            assert!(
-                piece[key].as_str().is_some_and(|s| !s.is_empty()),
-                "{id}: missing {key}"
-            );
+            for locale in ["en", "ja"] {
+                assert!(
+                    piece[key][locale].as_str().is_some_and(|s| !s.is_empty()),
+                    "{id}: missing {key}.{locale}"
+                );
+            }
         }
-        assert!(
-            piece.get("authored_harmony").is_some(),
-            "{id}: authored_harmony must be stated, null when absent"
-        );
+        let authored_harmony = piece
+            .get("authored_harmony")
+            .unwrap_or_else(|| panic!("{id}: authored_harmony must be stated, null when absent"));
+        if !authored_harmony.is_null() {
+            for locale in ["en", "ja"] {
+                assert!(
+                    authored_harmony[locale]
+                        .as_str()
+                        .is_some_and(|s| !s.is_empty()),
+                    "{id}: missing authored_harmony.{locale}"
+                );
+            }
+        }
     }
     for entry in fs::read_dir(dir).expect("read samples/demo") {
         let name = entry.unwrap().file_name().into_string().unwrap();

@@ -10,7 +10,7 @@
 
 ## 0. 要約
 
-- 次版の公開に合わせて、`conchordal.org/demo/`（英語だけ。2026-11-20 に作者が日本語の page を外した）に、Conchordal の作品を聴き手の browser の中で生で演奏する場を置く。
+- 次版の公開に合わせて、`conchordal.org/demo/` と `/ja/demo/`（2026-11-20 に一度英語のみとした後、2026-12-02 に日本語版を書き下ろし文言で戻した）に、Conchordal の作品を聴き手の browser の中で生で演奏する場を置く。
 - conchordal.space は、将来の作品を共有する SNS のために空けておく。この場の「一つの作品を生で演奏する単位」は、SNS が作品の page として再利用できる形で作る（§11）。
 - 録音は置かない。音は手元で生まれ、どこにも保存・送信されず、演奏が終われば消える。配るのは台本と楽器（wasm）だけである。
 - 台本は折りたたまずに、楽器のすぐ下に見せる。短い台本と生態から音楽が生まれることを、その場で見せるためである。
@@ -58,7 +58,7 @@
 
 ## 3. 置き場所は conchordal.org/demo/（推奨で決めた）
 
-conchordal.org の `/demo/` に置き、org の home と navigation からつなぐ（日本語の navigation も英語の `/demo/` へつなぐ）。理由は四つある。
+conchordal.org の `/demo/` と `/ja/demo/` に置き、各言語の home と navigation からつなぐ。理由は四つある。
 
 - **conchordal.space は SNS のために空ける。** 今デモを置くと、SNS の設計の前に、その root、URL の形、privacy の形（cookie を持たず、受け取るのは性能の数値だけの場）が決まってしまう。SNS には登録や投稿が要るので、デモの場で約束した privacy の形と食い違う。
 - **既存の試作がそのまま使える。** WP-5／WP-5R は org の Astro の中に作られている。
@@ -81,7 +81,7 @@ conchordal.org の `/demo/` に置き、org の home と navigation からつな
 - **F6** 自然な終わりの後は、この演奏が終わったことを示し、新しい演奏を始められるようにする。展示のための繰り返しは残す（WP-5 の Repeat と `?repeat=1`）。
 - **F7** 曲の台本を、GUI のすぐ下に、折りたたまずに読み取り専用で見せる。download でき、Rhai の本と GitHub の source へのリンクを付ける。編集の欄にはしない（live coding と誤解させないため。既存の位置づけ）。
 - **F8** 曲が複数ある時は選べる。切り替えでは、前の演奏が止まってから次を起動する（WP-5 の直列化）。
-- **F9** 英語だけにする（2026-11-20、作者「日本語はいらないな、英語ページのみでいいかも。Demo として」）。page の題は Demo、言語の切り替えと hreflang は出さない。目録 `pieces.json` も英語だけ。
+- **F9** 英語（`/demo/`）と日本語（`/ja/demo/`）の両方を置く（2026-11-20 に一度英語のみとした後、2026-12-02 に作者承認の書き下ろし文言で日本語版を再導入）。page の題は両言語とも Demo、言語切り替えと hreflang を出し、目録 `pieces.json` も英日両言語を持つ。
 - **F10** 対応しない browser では、足りないもの（WebAssembly SIMD、AudioWorklet、WebGL2）を示す。録音で代わりにしない。
 - **F11** 楽器の版と commit、各曲の「作曲者が書いたもの／生態が生むもの」、第三者の license、privacy の説明を載せる。
 - **F12** 演奏の場の asset を含む build では、org の home と navigation から演奏の場へリンクし、sitemap に載せる。asset の無い build には、page も link も無い（§12）。
@@ -143,7 +143,7 @@ engine と音の経路は今の `crates/conchordal-web` をそのまま使う。
 
 WP-5／WP-5R の `web/src/pages/demo.astro`、`web/src/components/DemoPage.astro`、`web/src/scripts/demo.js` を基盤にする（BaseLayout、Navigation、Footer を使う）。
 
-画面は上から次の順に並べる。2026-11-20 に作者の「デモページをもっと簡素に」「ページのレイアウト洗練させて」で整えた。英語だけの page で、題は Demo。
+画面は上から次の順に並べる。2026-11-20 に作者の「デモページをもっと簡素に」「ページのレイアウト洗練させて」で整えた構成を英日両言語で共有し、題は Demo とする。
 
 1. 題（Demo）と版。その下に曲目のリスト（一行に一曲、曲名と長さ、選んだ曲に印）。曲が増えたら行を足す（2026-11-20、作者「Line, Rain が曲名のようにみえない。これから増やしてゆくので、リスト形式がいいかな？」）。
 2. 演奏の panel を一つ。上の一列に、Start と Stop、状態と経過時間、右に Repeat、Room、Display、Full screen。音量の注意は準備完了の状態の表示に含める。
@@ -378,7 +378,7 @@ S-1〜S-3b は、曲が決まる前に、main で動く仮の台本で進めら�
 
 ## 9. 推奨で決めたこと（違えば戻せる）
 
-- 置き場所は conchordal.org の `/demo/`（§3、英語だけ）。conchordal.space は SNS のために使わない。
+- 置き場所は conchordal.org の `/demo/`・`/ja/demo/`（§3）。conchordal.space は SNS のために使わない。
 - 演奏の場の build は release の tag から行い、Release の asset を org の配備が取り込む。版は `demo-release.json` で固定する。
 - 基盤は WP-5／WP-5R の試作。
 - 曲の目録と台本は `samples/demo/` に置く。

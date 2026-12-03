@@ -3,24 +3,118 @@ import { compile } from 'sass';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Navigation from './Navigation.astro';
 import Footer from './Footer.astro';
+import type { Locale } from '../i18n/ui';
 import { demo } from '../lib/demo';
+interface Props { locale: Locale }
+const { locale } = Astro.props;
+const ja = locale === 'ja';
 const theme = compile('sass/main.scss', { style: 'compressed' }).css;
 const { build, base, pieces } = demo()!;
 const source = `https://github.com/ktakahashi74/conchordal/blob/${build.tag ?? build.commit}/samples/demo/`;
 const loadMb = Math.round(build.wasmBytes / 1e6);
-const release = `${build.tag ?? `v${build.version}-dev`} alpha preview`;
-const length = (sec: number) => sec < 60 ? `${Math.round(sec / 10) * 10} s` : `${Math.round(sec / 60)} min`;
-const version = build.tag ? `Conchordal ${build.tag}` : `Development build after v${build.version}, commit ${build.commit}${build.dirty ? ' (local changes)' : ''}`;
+const releaseTag = build.tag ?? `v${build.version}-dev`;
+const release = ja ? `${releaseTag} アルファ・プレビュー` : `${releaseTag} alpha preview`;
+const length = (sec: number) => ja
+  ? (sec < 60 ? `${Math.round(sec / 10) * 10}秒` : `${Math.round(sec / 60)}分`)
+  : (sec < 60 ? `${Math.round(sec / 10) * 10} s` : `${Math.round(sec / 60)} min`);
+const version = build.tag
+  ? `Conchordal ${build.tag}`
+  : ja
+    ? `v${build.version} 以降の開発ビルド（commit ${build.commit}${build.dirty ? '、未コミット変更あり' : ''}）`
+    : `Development build after v${build.version}, commit ${build.commit}${build.dirty ? ' (local changes)' : ''}`;
+const copy = ja ? {
+  description: 'ブラウザ上でリアルタイムに演奏する Conchordal のライブデモ。',
+  piecesAria: '曲目',
+  instrumentAria: 'Conchordal を演奏',
+  start: '開始',
+  stop: '停止',
+  loading: 'Conchordal を読み込んでいます…',
+  repeat: '繰り返し',
+  room: 'ルーム',
+  display: '画面表示',
+  fullscreen: '全画面',
+  dropoutAria: '音切れの報告',
+  dropoutPrompt: 'この演奏中に音切れが発生しました。原因の特定に役立てるため、お使いの環境に関する以下の情報も併せて送信してよろしいですか？',
+  dropoutYes: 'これらも送信する',
+  dropoutNo: '計測データのみ送信',
+  canvasAria: 'リアルタイムの生態系、リズム、粗さ、調波性の表示',
+  sendCounters: '動作計測データを送信する',
+  noSound: '音声は一切送信しません。',
+  details: '詳細',
+  browserNote: `デスクトップ版 Chrome・Firefox・Safari 対応。初回読み込みは約 ${loadMb} MB です。`,
+  scoreHeading: 'スコア',
+  scoreCaption: '「開始」を押すたび、同じスコアから異なる演奏が生まれます。',
+  configSummary: (file: string) => `このスコアの設定（${file}）`,
+  download: 'ダウンロード',
+  aboutAria: '曲の解説',
+  writtenHarmony: '記述された和声：',
+  authoredHeading: 'スコアで指定したこと',
+  generatedHeading: '生態系が生み出すこと',
+  countersHeading: '動作計測データについて',
+  countersLead: '開発側で実機検証できない環境での動作改善のため、1回の演奏が終わるごとに動作計測データの記録を1件だけ当サイトへ送信します。',
+  countersItems: [
+    '曲目、Conchordal のバージョン、演奏の終了の仕方と演奏時間',
+    '音切れの回数と発生時刻、先行して準備できた音声バッファ量、音声出力の遅延時間',
+    '1ステップあたりの計算時間（全体・処理段階別・5秒区間ごと）、描画時間、バックグラウンドタブにあった時間',
+    'ブラウザが通常のリクエストに含めるブラウザ名と OS 名',
+  ],
+  countersNotSentLead: '送信しないもの：',
+  countersNotSentBody: '音声、音声から導出した値、スコア、エラー文、個人や端末の識別子、お使いの PC の詳細情報。音切れが発生した場合に限り、画面に表示した PC 情報を追加で送信してよいか確認します。',
+  countersOptOut: '「動作計測データを送信する」のチェックを外すと送信を止められ、この設定はブラウザに保存されます。Global Privacy Control を有効にしているブラウザでは、初期状態からオフになっています。記録は IP アドレスを除いた形で最大3か月間保持されます。',
+  currentRecord: '現在の演奏の計測記録',
+  licenses: 'サードパーティライセンス',
+} : {
+  description: 'Conchordal performing live in your browser.',
+  piecesAria: 'Pieces',
+  instrumentAria: 'Play Conchordal',
+  start: 'Start',
+  stop: 'Stop',
+  loading: 'Loading Conchordal…',
+  repeat: 'Repeat',
+  room: 'Room',
+  display: 'Display',
+  fullscreen: 'Full screen',
+  dropoutAria: 'Dropout report',
+  dropoutPrompt: 'There was a dropout in this performance. To help find the cause, may we also send these details about this computer?',
+  dropoutYes: 'Send these too',
+  dropoutNo: 'Counters only',
+  canvasAria: 'Live ecology, rhythm, roughness and harmonicity',
+  sendCounters: 'Send performance counters',
+  noSound: 'No sound is sent. ',
+  details: 'Details',
+  browserNote: `Desktop Chrome, Firefox and Safari. First load about ${loadMb} MB.`,
+  scoreHeading: 'Score',
+  scoreCaption: 'Every Start is a new performance of the same score.',
+  configSummary: (file: string) => `Settings for this score (${file})`,
+  download: 'Download',
+  aboutAria: 'About the piece',
+  writtenHarmony: 'Written harmony. ',
+  authoredHeading: 'Written by the composer',
+  generatedHeading: 'Made by the ecology',
+  countersHeading: 'Performance counters',
+  countersLead: 'After each performance, this page sends one record of performance counters to this site, to improve performance on computers we cannot test ourselves.',
+  countersItems: [
+    'The piece and the Conchordal version; how the performance ended and how long it lasted.',
+    'Dropouts and when they happened; how much sound was prepared ahead; the audio output latency.',
+    'Computation time per step, as a whole, per stage and per 5-second window; display times; time spent in a background tab.',
+    'The browser and operating system, as named in the request your browser already sends.',
+  ],
+  countersNotSentLead: '',
+  countersNotSentBody: 'Not sent: sound, anything made from sound, the score, error text, identifiers or details of your computer. Only when a dropout happens does the page ask whether to add the computer details it shows you.',
+  countersOptOut: 'Turn off “Send performance counters” to stop; this page remembers that choice in this browser. Browsers that signal Global Privacy Control start with sending off. Records are kept for up to three months, without IP addresses.',
+  currentRecord: 'The record for the current performance',
+  licenses: 'Third-party licenses',
+};
 // No request may leave this origin: scripts, styles, workers and data come from 'self'.
 // Inline script and style stay allowed because the site layout inlines small bundles.
 const csp = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; worker-src 'self'; img-src 'self' data:; font-src 'self'; media-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'";
 ---
-<BaseLayout locale="en" slug="demo" title="Demo" englishOnly
-  description="Conchordal performing live in your browser.">
+<BaseLayout locale={locale} slug="demo" title="Demo"
+  description={copy.description}>
   <meta slot="styles" http-equiv="Content-Security-Policy" content={csp} />
   <style slot="styles" is:inline set:html={theme}></style>
-  <Navigation locale="en" slug="demo" />
-  <main id="main-content" class="main demo-page" tabindex="-1" data-assets={base}
+  <Navigation locale={locale} slug="demo" />
+  <main id="main-content" class="main demo-page" tabindex="-1" data-locale={locale} data-assets={base}
     data-tag={build.tag ?? ''} data-version={build.version} data-commit={build.commit}>
     <article class="page"><div class="container">
       <header class="demo-header">
@@ -28,86 +122,83 @@ const csp = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-
         <p class="release">Conchordal {release}</p>
       </header>
 
-      <ul class="program" aria-label="Pieces">{pieces.map((piece, n) =>
-        <li><button class="piece" data-piece={piece.id} aria-pressed={n === 0 ? 'true' : 'false'} disabled><span class="piece-title">{piece.title}</span><span class="piece-length">{length(piece.duration_sec)}</span></button></li>
+      <ul class="program" aria-label={copy.piecesAria}>{pieces.map((piece, n) =>
+        <li><button class="piece" data-piece={piece.id} aria-pressed={n === 0 ? 'true' : 'false'} disabled><span class="piece-title">{piece.title[locale]}</span><span class="piece-length">{length(piece.duration_sec)}</span></button></li>
       )}</ul>
 
-      <section class="instrument" aria-label="Play Conchordal">
+      <section class="instrument" aria-label={copy.instrumentAria}>
         <div class="controls">
           <div class="transport">
-            <button id="demo-start" disabled>Start</button>
-            <button id="demo-stop" disabled>Stop</button>
+            <button id="demo-start" disabled>{copy.start}</button>
+            <button id="demo-stop" disabled>{copy.stop}</button>
           </div>
-          <p class="status"><span id="demo-state" role="status" aria-live="polite">Loading Conchordal…</span><span id="demo-time"></span></p>
+          <p class="status"><span id="demo-state" role="status" aria-live="polite">{copy.loading}</span><span id="demo-time"></span></p>
           <div class="options">
-            <label><input id="demo-repeat" type="checkbox" /> Repeat</label>
-            <label><input id="demo-room" type="checkbox" checked /> Room</label>
-            <button id="demo-view" aria-pressed="true">Display</button>
-            <button id="demo-fullscreen">Full screen</button>
+            <label><input id="demo-repeat" type="checkbox" /> {copy.repeat}</label>
+            <label><input id="demo-room" type="checkbox" checked /> {copy.room}</label>
+            <button id="demo-view" aria-pressed="true">{copy.display}</button>
+            <button id="demo-fullscreen">{copy.fullscreen}</button>
           </div>
         </div>
         <p id="demo-error" role="alert" hidden></p>
-        <div id="demo-hardware" class="hardware" role="region" aria-label="Dropout report" hidden>
-          <p>There was a dropout in this performance. To help find the cause, may we also send these details about this computer?</p>
+        <div id="demo-hardware" class="hardware" role="region" aria-label={copy.dropoutAria} hidden>
+          <p>{copy.dropoutPrompt}</p>
           <pre id="demo-hardware-values"></pre>
           <div class="hardware-actions">
-            <button id="demo-hardware-yes">Send these too</button>
-            <button id="demo-hardware-no">Counters only</button>
+            <button id="demo-hardware-yes">{copy.dropoutYes}</button>
+            <button id="demo-hardware-no">{copy.dropoutNo}</button>
           </div>
         </div>
-        <div class="canvas-wrap"><canvas id="demo-gui" aria-label="Live ecology, rhythm, roughness and harmonicity"></canvas></div>
+        <div class="canvas-wrap"><canvas id="demo-gui" aria-label={copy.canvasAria}></canvas></div>
         <div class="panel-foot">
-          <p class="consent"><label><input id="demo-send" type="checkbox" checked /> Send performance counters</label> <span>No sound is sent. <a href="#demo-sent">Details</a></span></p>
-          <p>Desktop Chrome, Firefox and Safari. First load about {loadMb} MB.</p>
+          <p class="consent"><label><input id="demo-send" type="checkbox" checked /> {copy.sendCounters}</label> <span>{copy.noSound}<a href="#demo-sent">{copy.details}</a></span></p>
+          <p>{copy.browserNote}</p>
         </div>
       </section>
 
       <div class="demo-body">
         <section class="score-column" aria-labelledby="score-heading">
-          <h2 id="score-heading">Score</h2>
-          <p class="caption">Every Start is a new performance of the same score.</p>
+          <h2 id="score-heading">{copy.scoreHeading}</h2>
+          <p class="caption">{copy.scoreCaption}</p>
           {pieces.map((piece, n) => (
             <div class="piece-score" data-piece={piece.id} hidden={n > 0}>
               <pre class="score"><code>{piece.scoreText}</code></pre>
-              {piece.configText && <details><summary>Settings for this score ({piece.config})</summary><pre class="config"><code>{piece.configText}</code></pre></details>}
+              {piece.configText && <details><summary>{copy.configSummary(piece.config!)}</summary><pre class="config"><code>{piece.configText}</code></pre></details>}
               <p class="score-links">
-                <a href={`${base}pieces/${piece.score}`} download={piece.score}>Download</a>
+                <a href={`${base}pieces/${piece.score}`} download={piece.score}>{copy.download}</a>
                 <a href={`${source}${piece.score}`}>GitHub</a>
               </p>
             </div>
           ))}
         </section>
-        <aside class="notes" aria-label="About the piece">
+        <aside class="notes" aria-label={copy.aboutAria}>
           {pieces.map((piece, n) => (
             <div class="piece-about" data-piece={piece.id} hidden={n > 0}>
-              <h2>{piece.title}</h2>
-              {piece.authored_harmony && <p class="warning"><strong>Written harmony.</strong> {piece.authored_harmony}</p>}
-              <h3>Written by the composer</h3>
-              <p>{piece.authored}</p>
-              <h3>Made by the ecology</h3>
-              <p>{piece.generated}</p>
+              <h2>{piece.title[locale]}</h2>
+              {piece.authored_harmony && <p class="warning"><strong>{copy.writtenHarmony}</strong>{piece.authored_harmony[locale]}</p>}
+              <h3>{copy.authoredHeading}</h3>
+              <p>{piece.authored[locale]}</p>
+              <h3>{copy.generatedHeading}</h3>
+              <p>{piece.generated[locale]}</p>
             </div>
           ))}
         </aside>
       </div>
 
-      <details id="demo-sent" class="sent"><summary>Performance counters</summary>
-        <p>After each performance, this page sends one record of performance counters to this site, to improve performance on computers we cannot test ourselves.</p>
+      <details id="demo-sent" class="sent"><summary>{copy.countersHeading}</summary>
+        <p>{copy.countersLead}</p>
         <ul>
-          <li>The piece and the Conchordal version; how the performance ended and how long it lasted.</li>
-          <li>Dropouts and when they happened; how much sound was prepared ahead; the audio output latency.</li>
-          <li>Computation time per step, as a whole, per stage and per 5-second window; display times; time spent in a background tab.</li>
-          <li>The browser and operating system, as named in the request your browser already sends.</li>
+          {copy.countersItems.map((item) => <li>{item}</li>)}
         </ul>
-        <p>Not sent: sound, anything made from sound, the score, error text, identifiers or details of your computer. Only when a dropout happens does the page ask whether to add the computer details it shows you.</p>
-        <p>Turn off “Send performance counters” to stop; this page remembers that choice in this browser. Browsers that signal Global Privacy Control start with sending off. Records are kept for up to three months, without IP addresses.</p>
-        <details><summary>The record for the current performance</summary><pre id="demo-metrics"></pre></details>
+        <p>{copy.countersNotSentLead && <strong>{copy.countersNotSentLead}</strong>}{copy.countersNotSentBody}</p>
+        <p>{copy.countersOptOut}</p>
+        <details><summary>{copy.currentRecord}</summary><pre id="demo-metrics"></pre></details>
       </details>
 
-      <footer class="demo-footer"><p>{version}</p><p><a href={`${base}licenses.txt`}>Third-party licenses</a></p></footer>
+      <footer class="demo-footer"><p>{version}</p><p><a href={`${base}licenses.txt`}>{copy.licenses}</a></p></footer>
     </div></article>
   </main>
-  <Footer locale="en" />
+  <Footer locale={locale} />
   <script src="../scripts/demo.js"></script>
 </BaseLayout>
 <style>

@@ -3,27 +3,54 @@
     "id": "line-moss-response",
     "score": "line-moss-response.rhai",
     "duration_sec": 120,
-    "title": "Line",
-    "authored": "The orchestration lead chose the line's attack, its struck transient (attack_noise −12 dB, kept after a blind comparison with and without it) and its brightness, its layering (three copies within ±8 cents), its entry range, the moss's response weight (respond_to_onsets 16), the line's two 12-second absences and the sections (about two minutes, shortened from an earlier draft). The line draws no lottery (temperature 0) and its movement cost is 0.125; both were chosen by rule from rendered records.",
-    "generated": "One line (a Voice) enters where the field offers and chooses each new pitch from the consonance field it hears without itself. While the moss hears new onsets from other sounds in its range, its ecological time runs faster; when the line is away, the moss slows and quiets. No pitch or onset time is written for the moss.",
+    "title": {
+      "en": "Line",
+      "ja": "Line"
+    },
+    "authored": {
+      "en": "The orchestration lead chose the line's attack, its struck transient (attack_noise −12 dB, kept after a blind comparison with and without it) and its brightness, its layering (three copies within ±8 cents), its entry range, the moss's response weight (respond_to_onsets 16), the line's two 12-second absences and the sections (about two minutes, shortened from an earlier draft). The line draws no lottery (temperature 0) and its movement cost is 0.125; both were chosen by rule from rendered records.",
+      "ja": "線（line）の立ち上がり、打撃時の過渡音（attack_noise −12 dB。有無を伏せた聴き比べを経て残した）、音色の明るさ、±8セント幅での3声の重ね、登場音域は編成担当が選んだ。苔（moss）の応答の強さ（respond_to_onsets 16）、線が抜ける12秒間の空白2回、セクション構成（初期稿から約2分に短縮）も同様である。線が確率的な抽選を行わないこと（temperature 0）と移動コスト（0.125）は、レンダリング記録から規則で定めた。"
+    },
+    "generated": {
+      "en": "One line (a Voice) enters where the field offers and chooses each new pitch from the consonance field it hears without itself. While the moss hears new onsets from other sounds in its range, its ecological time runs faster; when the line is away, the moss slows and quiets. No pitch or onset time is written for the moss.",
+      "ja": "一本の線（Voice）が場の示す位置に現れ、自分の音を除いた Consonance Field から次の音高をその都度選び取る。苔（moss）は、自分の音域内で他の音の新たな発音を聴いている間は生態の時間が速まり、線が退いている間は歩みを緩めて静まる。苔には音高も発音時刻も書いていない。"
+    },
     "authored_harmony": null
   },
   {
     "id": "rain-moss",
     "score": "rain-moss.rhai",
     "duration_sec": 120,
-    "title": "Rain",
-    "authored": "The orchestration lead chose the ranges and amplitudes, the sections (about two minutes, shortened from an earlier draft), the rain's entry (its mean rate rises from 0.5 to 6 impacts per second over the first 46 seconds) and its sway depth (taken from an earlier draft). After the entry the rain's strength changes only by its 1/f sway. The rain's research word follow_meter 2 was chosen by rule from rendered records.",
-    "generated": "The rain hears the beat in the habitat, its own drops included, and leans its drops toward where the beat is expected; drops that gather strengthen that beat, and when the rain thins it loosens. The moss and the lichen (Flora) are born only on beats they hear, on places the field offers, so they ride the same beat. No anchor, beat or drop time is written.",
+    "title": {
+      "en": "Rain",
+      "ja": "Rain"
+    },
+    "authored": {
+      "en": "The orchestration lead chose the ranges and amplitudes, the sections (about two minutes, shortened from an earlier draft), the rain's entry (its mean rate rises from 0.5 to 6 impacts per second over the first 46 seconds) and its sway depth (taken from an earlier draft). After the entry the rain's strength changes only by its 1/f sway. The rain's research word follow_meter 2 was chosen by rule from rendered records.",
+      "ja": "音域と振幅、セクション構成（初期稿から約2分に短縮）、雨（rain）の入り方（最初の46秒で平均頻度が毎秒0.5回から6回へ上がる）、揺らぎの深さ（初期稿から引き継いだ）は編成担当が選んだ。入り終えたあと、雨の強さは 1/f の揺らぎだけで変わる。研究用の語 follow_meter 2 は、レンダリング記録から規則で定めた。"
+    },
+    "generated": {
+      "en": "The rain hears the beat in the habitat, its own drops included, and leans its drops toward where the beat is expected; drops that gather strengthen that beat, and when the rain thins it loosens. The moss and the lichen (Flora) are born only on beats they hear, on places the field offers, so they ride the same beat. No anchor, beat or drop time is written.",
+      "ja": "雨は自分の滴も含めた環境の拍を聴き、次の拍が予期される位置へ滴を寄せる。滴が集まればその拍は強まり、雨が薄れれば拍も緩む。苔（moss）と地衣（lichen）の Flora は、聴こえた拍のうえで場が示す位置にだけ生まれるため、おのずと同じ拍に乗る。アンカーも、拍も、滴が落ちる時刻も書いていない。"
+    },
     "authored_harmony": null
   },
   {
     "id": "colony",
     "score": "colony.rhai",
     "duration_sec": 120,
-    "title": "Colony",
-    "authored": "The orchestration lead chose the body (six harmonic partials, brightness 0.2, no struck transient), the range (68–824 Hz), the colony size (16), the tempo prior (2–3 Hz) and that replacements enter on the shared beat clock. The survival economy (a steady energy drain, recharge that grows with the field score, a background death rate of 0.03 per second) and the 10-cent spacing of replacements were matched to the simulation of the ALIFE 2026 paper. The listener's roughness aversion (8) was chosen by rule from rendered records. The piece has no sections: one process runs for about two minutes.",
-    "generated": "Sixteen sustained Voices start on random pitches. Each spends energy at a steady rate and regains it according to the consonance of the field where it stands; a Voice that runs out leaves at once. Its replacement is born on a peak of the consonance field near a living parent, at least 10 cents from every living Voice, and enters on the next opportunity of the shared beat clock, one per beat. No pitch, chord or entry time is written.",
+    "title": {
+      "en": "Colony",
+      "ja": "Colony"
+    },
+    "authored": {
+      "en": "The orchestration lead chose the body (six harmonic partials, brightness 0.2, no struck transient), the range (68–824 Hz), the colony size (16), the tempo prior (2–3 Hz) and that replacements enter on the shared beat clock. The survival economy (a steady energy drain, recharge that grows with the field score, a background death rate of 0.03 per second) and the 10-cent spacing of replacements were matched to the simulation of the ALIFE 2026 paper. The listener's roughness aversion (8) was chosen by rule from rendered records. The piece has no sections: one process runs for about two minutes.",
+      "ja": "発音体（6つの倍音、明るさ 0.2、打撃の過渡音なし）、音域（68–824 Hz）、群体の個体数（16）、テンポの事前範囲（2–3 Hz）、および世代交代した個体が共有の拍時計に乗って入ることは編成担当が選んだ。生存の収支（一定のエネルギー消費、場の評価値に応じて増える回復、毎秒 0.03 の背景死亡率）と世代交代時の10セント間隔は、ALIFE 2026 論文のシミュレーションに合わせた。聴き手の粗さ回避（8）は、レンダリング記録から規則で定めた。この曲にセクションはなく、ひとつの過程が約2分間続く。"
+    },
+    "generated": {
+      "en": "Sixteen sustained Voices start on random pitches. Each spends energy at a steady rate and regains it according to the consonance of the field where it stands; a Voice that runs out leaves at once. Its replacement is born on a peak of the consonance field near a living parent, at least 10 cents from every living Voice, and enters on the next opportunity of the shared beat clock, one per beat. No pitch, chord or entry time is written.",
+      "ja": "16体の持続音 Voice が無作為な音高から始まる。各個体は一定の速さでエネルギーを消費し、自分の立つ位置の協和度に応じてそれを回復する。尽きた Voice はただちに退く。代わりの個体は、生存している親の近くの Consonance Field の峰で、かつ生存中のどの Voice からも10セント以上離れた位置に生まれ、共有の拍時計の次の機会に1拍あたり1体ずつ加わる。音高も、和音も、登場時刻も書いていない。"
+    },
     "authored_harmony": null
   }
 ]

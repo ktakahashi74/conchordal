@@ -231,16 +231,42 @@ impl AnalysisStream {
             }
         }
         if observer.onset_habituation.is_none() {
-            observer
-                .analysis
-                .landscape
-                .acoustic
-                .onset_habituation_state_scan = std::sync::Arc::from([]);
-            observer.analysis.landscape.acoustic.onset_habituation_known = false;
+            let acoustic = &mut observer.analysis.landscape.acoustic;
+            acoustic.onset_habituation_state_scan = std::sync::Arc::from([]);
+            acoustic.onset_habituation_end = 0;
+            acoustic.onset_habituation_known = false;
         }
         // Voice observers consume H/R only, even when the mixed stream feeds Flora.
         observer.analysis.power_enabled = false;
         observer
+    }
+
+    /// Whether a `voice_observer` of this stream publishes harmonic support.
+    pub(crate) fn observer_support_active(&self) -> bool {
+        if self.support_display_planned {
+            self.support_buffers.is_some()
+                && (self.analysis.landscape.harmonic.support_weights.active()
+                    || self.support_history_planned)
+        } else {
+            self.analysis.potentials.support_active
+        }
+    }
+
+    pub(crate) fn has_onset_history(&self) -> bool {
+        self.onset_habituation.is_some()
+    }
+
+    /// Whether an observer that has heard exactly this stream's input can read
+    /// `request`'s observation here: this stream computes, and finishes, every part.
+    pub(crate) fn serves_observer(&self, request: &super::loo::ObservationRequest) -> bool {
+        (!request.resource_power || self.analysis.power_enabled)
+            && !(request.hr && self.support_display_only && self.observer_support_active())
+    }
+
+    /// `retain_site_components(plan)` drops attack history that an observer sharing this
+    /// stream may still carry.
+    pub(crate) fn drops_onset_history(&self, plan: &super::loo::SitePcm) -> bool {
+        !plan.onset && self.onset_habituation.is_some()
     }
 
     pub(crate) fn site_observer(&self, f: &super::loo::SitePcm) -> Self {

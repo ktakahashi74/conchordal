@@ -158,6 +158,9 @@ pub(crate) struct TonalObservation {
 pub(crate) struct Observer {
     pub owner: OwnerKey,
     request: ObservationRequest,
+    /// Since birth this observer has heard exactly what the stream it belongs to hears,
+    /// so that stream's results are its own and it keeps no analysis; `split` ends this.
+    shared: bool,
     stream: Option<AnalysisStream>,
     /// Bank-only power for a source that requests resource power without H/R.
     power: Option<crate::core::auditory_frontend::PowerObserver>,
@@ -168,31 +171,54 @@ pub(crate) struct Observer {
 }
 
 impl Observer {
-    /// Both paths continue `before_birth`'s front-end history. With H/R, resource power
-    /// comes from the observer stream's own bank rather than a second one.
+    /// An observer with its own analysis, continuing `before_birth`'s front-end history.
+    #[cfg(test)]
     pub(crate) fn new(
         owner: OwnerKey,
         request: ObservationRequest,
         before_birth: &AnalysisStream,
     ) -> Self {
-        let pcm = vec![0.0; before_birth.hop_samples()];
-        let power =
-            (request.resource_power && !request.hr).then(|| before_birth.resource_observer());
-        let stream = request.hr.then(|| {
-            before_birth
-                .voice_observer(request.onset_history)
-                .with_power(request.resource_power)
-        });
+        let mut observer = Self::sharing(owner, request, before_birth.hop_samples());
+        observer.split(before_birth);
+        observer
+    }
+
+    /// An observer that shares its stream's analysis until it hears different PCM;
+    /// see `observe` and `snapshot_in`.
+    pub(crate) fn sharing(owner: OwnerKey, request: ObservationRequest, hop: usize) -> Self {
         Self {
             owner,
             request,
-            stream,
-            power,
-            pcm,
+            shared: true,
+            stream: None,
+            power: None,
+            pcm: vec![0.0; hop],
             tonal: None,
             tonal_ownership: None,
             tonal_shared: false,
         }
+    }
+
+    /// Continue with an own analysis from `before`, the shared stream before it processes
+    /// anything this observer would not. Both paths continue the front-end history; with
+    /// H/R, resource power comes from the observer stream's own bank.
+    pub(crate) fn split(&mut self, before: &AnalysisStream) {
+        if !self.shared {
+            return;
+        }
+        self.shared = false;
+        let request = self.request;
+        self.power = (request.resource_power && !request.hr).then(|| before.resource_observer());
+        self.stream = request.hr.then(|| {
+            before
+                .voice_observer(request.onset_history)
+                .with_power(request.resource_power)
+        });
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_shared(&self) -> bool {
+        self.shared
     }
 
     pub(crate) fn configure_tonal(
@@ -222,29 +248,63 @@ impl Observer {
         })
     }
 
-    pub(crate) fn process_external(&mut self, full: &[f32], external: &[f32]) {
-        self.process_input(full, external, true);
+    #[cfg(test)]
+    pub(crate) fn process(&mut self, mix: &[f32], own: &[f32]) {
+        self.remove_own(mix, own);
+        self.process_input(mix, own, None);
     }
 
-    pub(crate) fn process(&mut self, mix: &[f32], own: &[f32]) {
+    /// One hop of `stream`'s `input`, before `stream` processes it. `own` is the source's
+    /// own PCM, or with `spatial` what the source hears at its place.
+    pub(crate) fn observe(
+        &mut self,
+        stream: &AnalysisStream,
+        input: &[f32],
+        own: &[f32],
+        spatial: bool,
+    ) {
+        if spatial {
+            self.pcm.copy_from_slice(own);
+        } else {
+            self.remove_own(input, own);
+        }
+        self.process_input(input, own, Some(stream));
+    }
+
+    fn remove_own(&mut self, mix: &[f32], own: &[f32]) {
         assert_eq!(mix.len(), self.pcm.len(), "LOO complete mix hop");
         assert_eq!(own.len(), self.pcm.len(), "LOO complete own hop");
         for ((out, &mix), &own) in self.pcm.iter_mut().zip(mix).zip(own) {
             *out = mix - own;
         }
-        self.process_input(mix, own, false);
     }
 
-    fn process_input(&mut self, mix: &[f32], own: &[f32], spatial: bool) {
-        if spatial {
-            self.pcm.copy_from_slice(own);
-        }
+    // `own` reaches only the loo-diagnostic oracle.
+    #[cfg_attr(
+        not(all(test, feature = "native", feature = "loo-diagnostic")),
+        allow(unused_variables)
+    )]
+    fn process_input(&mut self, mix: &[f32], own: &[f32], shared_stream: Option<&AnalysisStream>) {
         if let Some(tonal) = &mut self.tonal {
             tonal.process(if self.tonal_ownership == Some(true) {
                 &self.pcm
             } else {
                 mix
             });
+        }
+        if self.shared {
+            let stream = shared_stream.expect("a shared observer hears through its stream");
+            let same = self
+                .pcm
+                .iter()
+                .zip(mix)
+                .all(|(a, b)| a.to_bits() == b.to_bits());
+            #[cfg(feature = "loo-diagnostic")]
+            let same = same && !self.request.diagnostic;
+            if same && stream.serves_observer(&self.request) {
+                return;
+            }
+            self.split(stream);
         }
         if let Some(stream) = &mut self.stream {
             #[cfg(all(test, feature = "native", feature = "loo-diagnostic"))]
@@ -268,6 +328,10 @@ impl Observer {
     }
 
     pub(crate) fn gap_to(&mut self, sample: u64) {
+        assert!(
+            !self.shared,
+            "split a shared observer before its stream gaps"
+        );
         if let Some(tonal) = &mut self.tonal {
             tonal.invalidate();
         }
@@ -280,6 +344,10 @@ impl Observer {
     }
 
     pub(crate) fn reset(&mut self) {
+        assert!(
+            !self.shared,
+            "split a shared observer before its stream resets"
+        );
         if let Some(tonal) = &mut self.tonal {
             tonal.invalidate();
         }
@@ -297,6 +365,7 @@ impl Observer {
     }
 
     pub(crate) fn snapshot(&self) -> Observation {
+        assert!(!self.shared, "a shared observer reads its stream");
         let frame = self.stream.as_ref().map(AnalysisStream::last);
         Observation {
             owner: self.owner,
@@ -316,30 +385,75 @@ impl Observer {
         }
     }
 
+    /// `snapshot` for an observer of `stream`, after `stream` processed the hop. A shared
+    /// observer reads `stream`'s results with the parts its own analysis would lack.
+    pub(crate) fn snapshot_in(&self, stream: &AnalysisStream) -> Observation {
+        if !self.shared {
+            return self.snapshot();
+        }
+        let request = self.request;
+        let frame = stream.last();
+        Observation {
+            owner: self.owner,
+            perception: request.hr.then(|| {
+                perception_of(
+                    frame,
+                    stream
+                        .observer_support_active()
+                        .then(|| frame.harmonic.support.clone())
+                        .flatten(),
+                    request.onset_history && stream.has_onset_history(),
+                )
+            }),
+            power_scan: request
+                .resource_power
+                .then(|| stream.resource_power())
+                .flatten()
+                .map(<[f32]>::to_vec),
+            mass_scan: (request.hr && request.density_mass)
+                .then(|| frame.acoustic.consonance_density_mass.clone()),
+            level_scan: (request.hr && request.level)
+                .then(|| vec![0.0; frame.acoustic.space.n_bins()]),
+        }
+    }
+
     pub(crate) fn perception(&self) -> Perception {
         let frame = self.stream.as_ref().unwrap().last();
-        let h_scan: Vec<_> = frame
-            .acoustic
-            .harmonicity
-            .iter()
-            .map(|&x| crate::core::float::sanitize01(x))
-            .collect();
-        let r_scan = frame.acoustic.roughness01.clone();
-        let score_scan = h_scan
-            .iter()
-            .zip(&r_scan)
-            .map(|(&h, &r)| frame.acoustic.consonance_kernel.score(h, r))
-            .collect();
-        Perception {
-            support: frame.harmonic.support.clone(),
-            h_scan,
-            r_scan,
-            score_scan,
-            onset_habituation_state_scan: (!frame.acoustic.onset_habituation_state_scan.is_empty())
-                .then(|| frame.acoustic.onset_habituation_state_scan.clone()),
-            onset_habituation_end: frame.acoustic.onset_habituation_end,
-            onset_habituation_known: frame.acoustic.onset_habituation_known,
-        }
+        perception_of(frame, frame.harmonic.support.clone(), true)
+    }
+}
+
+/// The perception published from `frame`; without `onset`, no attack history.
+fn perception_of(
+    frame: &crate::core::landscape::Landscape,
+    support: Option<Arc<crate::core::harmonic_support::Snapshot>>,
+    onset: bool,
+) -> Perception {
+    let acoustic = &frame.acoustic;
+    let h_scan: Vec<_> = acoustic
+        .harmonicity
+        .iter()
+        .map(|&x| crate::core::float::sanitize01(x))
+        .collect();
+    let r_scan = acoustic.roughness01.clone();
+    let score_scan = h_scan
+        .iter()
+        .zip(&r_scan)
+        .map(|(&h, &r)| acoustic.consonance_kernel.score(h, r))
+        .collect();
+    Perception {
+        support,
+        h_scan,
+        r_scan,
+        score_scan,
+        onset_habituation_state_scan: (onset && !acoustic.onset_habituation_state_scan.is_empty())
+            .then(|| acoustic.onset_habituation_state_scan.clone()),
+        onset_habituation_end: if onset {
+            acoustic.onset_habituation_end
+        } else {
+            0
+        },
+        onset_habituation_known: onset && acoustic.onset_habituation_known,
     }
 }
 

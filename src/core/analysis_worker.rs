@@ -79,10 +79,11 @@ struct SiteAnalysis {
 
 impl SiteAnalysis {
     fn gap_to(&mut self, sample: u64) {
-        self.stream.gap_to(sample);
         for owner in &mut self.owners {
+            owner.split(&self.stream);
             owner.gap_to(sample);
         }
+        self.stream.gap_to(sample);
     }
 }
 
@@ -136,10 +137,12 @@ impl AnalysisState {
     pub(crate) fn begin_hop(&mut self, frame_id: u64) -> bool {
         let gap = frame_id != self.next_frame_id;
         if gap {
-            self.stream.gap_to(frame_id * self.hop_samples as u64);
+            // Shared observers split from the stream's history before its gap.
             for observer in &mut self.loo_streams {
+                observer.split(&self.stream);
                 observer.reset();
             }
+            self.stream.gap_to(frame_id * self.hop_samples as u64);
             for site in &mut self.sites {
                 site.gap_to(frame_id * self.hop_samples as u64);
             }
@@ -216,6 +219,11 @@ impl AnalysisState {
                         sites.len() - 1
                     });
                 let local = &mut sites[idx];
+                if local.stream.drops_onset_history(full) {
+                    for owner in &mut local.owners {
+                        owner.split(&local.stream);
+                    }
+                }
                 local.stream.retain_site_components(full);
                 Self::observe_owners(
                     &mut local.stream,
@@ -267,19 +275,15 @@ impl AnalysisState {
             let existing = loo_streams.iter().position(|s| s.owner == source.owner);
             let birth = existing.is_none();
             let index = existing.unwrap_or_else(|| {
-                loo_streams.push(crate::core::stream::loo::Observer::new(
+                loo_streams.push(crate::core::stream::loo::Observer::sharing(
                     source.owner,
                     source.request,
-                    stream,
+                    stream.hop_samples(),
                 ));
                 loo_streams.len() - 1
             });
             loo_streams[index].configure_tonal(stream, source.request.tonal_context, birth);
-            if spatial {
-                loo_streams[index].process_external(hop, &source.habitat);
-            } else {
-                loo_streams[index].process(hop, &source.habitat);
-            }
+            loo_streams[index].observe(stream, hop, &source.habitat, spatial);
         }
     }
 
@@ -309,7 +313,7 @@ impl AnalysisState {
             .iter()
             .filter_map(|s| s.tonal_snapshot())
             .collect();
-        frame.ecology.observations = loo_streams.iter().map(|s| s.snapshot()).collect();
+        frame.ecology.observations = loo_streams.iter().map(|s| s.snapshot_in(stream)).collect();
         frame
     }
 }
@@ -1005,6 +1009,205 @@ mod tests {
         analysis.begin_hop(94);
         analysis.observe(94, &[0.; 512], Some(&packet));
         assert!(analysis.sites.is_empty() && analysis.snapshot().ecology.sites.is_empty());
+    }
+
+    fn same_observation(
+        actual: &crate::core::stream::loo::Observation,
+        expected: &crate::core::stream::loo::Observation,
+    ) {
+        fn bits(scan: &[f32]) -> Vec<u32> {
+            scan.iter().map(|x| x.to_bits()).collect()
+        }
+        fn bits64(scan: &[f64]) -> Vec<u64> {
+            scan.iter().map(|x| x.to_bits()).collect()
+        }
+        let owner = actual.owner;
+        assert_eq!(owner, expected.owner);
+        for (a, e) in [
+            (&actual.power_scan, &expected.power_scan),
+            (&actual.mass_scan, &expected.mass_scan),
+            (&actual.level_scan, &expected.level_scan),
+        ] {
+            assert_eq!(a.as_deref().map(bits), e.as_deref().map(bits), "{owner:?}");
+        }
+        assert_eq!(actual.perception.is_some(), expected.perception.is_some());
+        let (Some(a), Some(e)) = (&actual.perception, &expected.perception) else {
+            return;
+        };
+        assert_eq!(bits(&a.h_scan), bits(&e.h_scan), "{owner:?}");
+        assert_eq!(bits(&a.r_scan), bits(&e.r_scan), "{owner:?}");
+        assert_eq!(bits(&a.score_scan), bits(&e.score_scan), "{owner:?}");
+        assert_eq!(
+            a.onset_habituation_state_scan.as_deref().map(bits),
+            e.onset_habituation_state_scan.as_deref().map(bits),
+            "{owner:?}"
+        );
+        assert_eq!(
+            (a.onset_habituation_end, a.onset_habituation_known),
+            (e.onset_habituation_end, e.onset_habituation_known),
+            "{owner:?}"
+        );
+        assert_eq!(a.support.is_some(), e.support.is_some(), "{owner:?}");
+        if let (Some(a), Some(e)) = (&a.support, &e.support) {
+            assert_eq!(a.end_sample, e.end_sample);
+            for (x, y) in [
+                (&a.p, &e.p),
+                (&a.g_c, &e.g_c),
+                (&a.g_d, &e.g_d),
+                (&a.k, &e.k),
+            ] {
+                assert_eq!(bits64(x), bits64(y), "{owner:?}");
+            }
+            assert_eq!(
+                [a.mass, a.focus, a.conflict].map(f64::to_bits),
+                [e.mass, e.focus, e.conflict].map(f64::to_bits)
+            );
+        }
+    }
+
+    /// A source whose own PCM has been silent since birth shares the stream's analysis
+    /// until it sounds. Every field of every observation equals that of an observer
+    /// analyzing for itself from birth, before and after the split, across an update
+    /// and a gap.
+    #[test]
+    fn silent_observers_share_the_stream_bit_for_bit() {
+        use crate::core::stream::loo::{ObservationRequest, Observer, PcmPacket, SourcePcm};
+        let (geometry, params) = crate::runtime::body_metabolism_test_core();
+        let fs = params.fs;
+        let mut stream = AnalysisStream::new(params.clone(), geometry.clone());
+        stream.enable_onset_habituation(0.5);
+        stream.enable_support(
+            crate::core::harmonic_support::Geometry::new(
+                &geometry.space,
+                &params.harmonicity_kernel,
+            ),
+            true,
+        );
+        let hop = stream.hop_samples();
+        let mut reference = stream.clone();
+        let mut state = AnalysisState::new(stream, Default::default());
+        let tone = |hz: f32, frame: u64| -> Vec<f32> {
+            (0..hop)
+                .map(|i| 0.02 * (2.0 * PI * hz * (frame as usize * hop + i) as f32 / fs).sin())
+                .collect()
+        };
+        let hr = ObservationRequest {
+            hr: true,
+            ..Default::default()
+        };
+        // Owner, request, birth frame, first sounding frame, own frequency.
+        let sources = [
+            (
+                voice(1, 0),
+                ObservationRequest {
+                    onset_history: true,
+                    ..hr
+                },
+                0,
+                30,
+                330.0,
+            ),
+            (voice(2, 0), hr, 5, u64::MAX, 0.0),
+            (
+                flora(3),
+                ObservationRequest {
+                    resource_power: true,
+                    level: true,
+                    density_mass: true,
+                    ..hr
+                },
+                8,
+                50,
+                523.0,
+            ),
+            (
+                flora(4),
+                ObservationRequest {
+                    resource_power: true,
+                    ..Default::default()
+                },
+                10,
+                40,
+                660.0,
+            ),
+            (voice(5, 0), hr, 20, 20, 247.0),
+        ];
+        let gap = 62;
+        let mut observers = Vec::new();
+        let mut seen = [0; 3];
+        for frame in (0..90_u64).filter(|&f| f != gap - 1) {
+            if frame == 25 {
+                let update = LandscapeUpdate {
+                    support_preference: [Some(0.5), None, None],
+                    ..Default::default()
+                };
+                state.update(update);
+                observers
+                    .iter_mut()
+                    .for_each(|o: &mut Observer| o.update(update));
+                reference.apply_update(update);
+            }
+            assert_eq!(state.begin_hop(frame), frame == gap);
+            if frame == gap {
+                observers.iter_mut().for_each(Observer::reset);
+                reference.gap_to(frame * hop as u64);
+            }
+            let present: Vec<_> = sources.iter().filter(|s| frame >= s.2).collect();
+            let owns: Vec<_> = present
+                .iter()
+                .map(|s| {
+                    if frame >= s.3 {
+                        tone(s.4, frame)
+                    } else {
+                        vec![0.0; hop]
+                    }
+                })
+                .collect();
+            let mut mix = tone(220.0, frame);
+            for own in &owns {
+                mix.iter_mut().zip(own).for_each(|(m, o)| *m += o);
+            }
+            if let Some(born) = present.iter().find(|s| s.2 == frame) {
+                observers.push(Observer::new(born.0, born.1, &reference));
+            }
+            for (observer, own) in observers.iter_mut().zip(&owns) {
+                observer.process(&mix, own);
+            }
+            reference.process(&mix);
+            let (recycle, _) = crate::handoff::unbounded();
+            let packet = PcmPacket {
+                sites: Vec::new(),
+                sources: present
+                    .iter()
+                    .zip(&owns)
+                    .map(|(s, own)| SourcePcm {
+                        owner: s.0,
+                        request: s.1,
+                        site_id: 0,
+                        habitat: own.clone(),
+                    })
+                    .collect(),
+                recycle,
+            };
+            state.observe(frame, &mix, Some(&packet));
+            let snapshot = state.snapshot();
+            for ((s, expected), actual) in present.iter().zip(&observers).zip(&state.loo_streams) {
+                assert_eq!(
+                    actual.is_shared(),
+                    frame < s.3 && frame < gap,
+                    "{frame} {:?}",
+                    s.0
+                );
+                let observation = snapshot.ecology.observation(s.0).unwrap();
+                same_observation(observation, &expected.snapshot());
+                if let Some(perception) = &observation.perception {
+                    seen[0] += usize::from(perception.support.is_some());
+                    seen[1] += usize::from(perception.onset_habituation_known);
+                }
+                seen[2] += usize::from(observation.power_scan.is_some());
+            }
+        }
+        assert!(seen.iter().all(|&n| n > 0), "{seen:?}");
     }
 
     #[test]

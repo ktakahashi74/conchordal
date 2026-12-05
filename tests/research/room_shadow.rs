@@ -147,7 +147,7 @@ impl Shadow {
                                 diagnostic: true,
                                 ..Default::default()
                             },
-                            &mut reading.mix,
+                            &reading.mix,
                         )
                     })
                     .process(bus, own);

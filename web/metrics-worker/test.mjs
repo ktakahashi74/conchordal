@@ -31,6 +31,29 @@ assert.equal((await post(JSON.stringify(sample))).status, 204);
 assert.equal((await post('', 'GET')).status, 405);
 assert.equal((await post('not json')).status, 400);
 assert.equal((await post('x'.repeat(17 * 1024))).status, 413);
+assert.equal((await post('{"v":1,"piece":"colony"}')).status, 400);
+for (const key of ['hop', 'buffer']) {
+  for (const value of [undefined, null, [], 1]) {
+    assert.equal((await post(JSON.stringify({ ...sample, [key]: value }))).status, 400);
+  }
+}
+assert.equal(points.length, 1, 'invalid shapes must not write a data point');
+const multibyte = JSON.stringify({ ...sample, extra: 'あ'.repeat(6000) });
+assert.ok(multibyte.length < 16 * 1024);
+assert.ok(new TextEncoder().encode(multibyte).byteLength > 16 * 1024);
+assert.equal((await post(multibyte)).status, 413);
+let pulls = 0, cancelled = false;
+const oversized = new ReadableStream({
+  pull(controller) {
+    pulls++;
+    controller.enqueue(new Uint8Array(pulls === 1 ? 16 * 1024 : 1));
+  },
+  cancel() { cancelled = true; },
+}, { highWaterMark: 0 });
+assert.equal((await worker.fetch(new Request('https://www.conchordal.org/demo/metrics',
+  { method: 'POST', body: oversized, duplex: 'half' }), env)).status, 413);
+assert.equal(pulls, 2, 'stop reading at the first byte over the limit');
+assert.equal(cancelled, true);
 assert.equal(points.length, 1);
 assert.equal(points[0].indexes[0], sample.piece);
 assert.ok(!points[0].blobs.some((b) => /X11|seed/.test(b)), 'raw User-Agent or seed stored');

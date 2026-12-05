@@ -3,6 +3,7 @@
 // are exactly the allowlist. Audio goes to Chrome's fake output; nothing reaches a device.
 // usage: node web/scripts/demo-smoke.mjs <dist_dir> <seconds_per_piece> [out.json]
 import { spawn } from 'node:child_process';
+import { isDeepStrictEqual } from 'node:util';
 import { createServer } from 'node:http';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -102,8 +103,11 @@ try {
     await page('Page.navigate', { url: `${origin}/${locale}demo/` });
     if (!await until("!document.getElementById('demo-start').disabled", 60000)) {
       failures.push(`${locale || 'en'}: Start never enabled: ${await evaluate("document.getElementById('demo-state').textContent")}`);
+      const csp = await evaluate('window.__csp');
+      if (csp.length) failures.push(`${locale || 'en'}: CSP violations: ${csp}`);
       continue;
     }
+    if (!await evaluate("document.getElementById('demo-room') === null")) failures.push(`${locale || 'en'}: Room toggle remains`);
     await evaluate("document.querySelector('#demo-sent details').open = true");
     const pieces = await evaluate("[...document.querySelectorAll('.piece-score[data-piece]')].map((e) => e.dataset.piece)");
     for (const piece of locale ? pieces.slice(0, 1) : pieces) {
@@ -132,16 +136,17 @@ try {
       await sleep(seconds * 1000 / 2);
       await evaluate("document.getElementById('demo-view').click()");
       await until(`${live}?.durationSec >= ${seconds * 0.9}`, 10000);
-      const record = await evaluate(live);
       await evaluate("document.getElementById('demo-stop').click()");
       await until(`document.getElementById('demo-state').dataset.state === 'idle'`, 10000);
       await sleep(500);
       const sent = posts.slice(before).filter((p) => p.path === '/demo/metrics');
+      const record = await evaluate(live);
       results.push({ locale: locale || 'en', piece, record, posts: sent.length });
       if (!record || record.underruns !== 0 || record.frames.missing !== 0) failures.push(`${piece}: dropouts ${JSON.stringify(record?.frames)}`);
       if (!record?.hop?.count) failures.push(`${piece}: no hops`);
       if (!record?.gui?.decode) failures.push(`${piece}: the display received no snapshot`);
       if (sent.length !== 1) failures.push(`${piece}: expected one counters POST, got ${sent.length}`);
+      if (sent.length === 1 && !isDeepStrictEqual(record, JSON.parse(sent[0].body))) failures.push(`${locale || 'en'} ${piece}: preview differs from sent JSON`);
       for (const p of sent) {
         const body = JSON.parse(p.body);
         const extra = Object.keys(body).filter((k) => !allowed.includes(k));
@@ -150,21 +155,45 @@ try {
         if (/seed|outputPeak|nonzeroFrames/.test(p.body)) failures.push(`${piece}: audio-derived or seed field sent`);
       }
     }
+    const csp = await evaluate('window.__csp');
+    if (csp.length) failures.push(`${locale || 'en'}: CSP violations: ${csp}`);
   }
   // Sending turned off: a performance produces no POST.
   {
     const before = posts.length;
     await evaluate("document.getElementById('demo-send').click()");
+    if (await evaluate("localStorage.getItem('conchordal-demo-metrics')") !== 'off') failures.push('opt-out was not stored');
     await evaluate("document.getElementById('demo-start').click()");
-    await until("document.getElementById('demo-state').dataset.state === 'playing'", 60000);
+    if (!await until("document.getElementById('demo-state').dataset.state === 'playing'", 60000)) failures.push('sending off: never played');
     await sleep(2000);
     await evaluate("document.getElementById('demo-stop').click()");
     await sleep(1000);
     if (posts.length !== before) failures.push(`sending off still posted ${posts.length - before}`);
     await evaluate("document.getElementById('demo-send').click()");
+    if (await evaluate("localStorage.getItem('conchordal-demo-metrics')") !== null) failures.push('enabling counters kept a stored preference');
   }
   const csp = await evaluate('window.__csp');
   if (csp.length) failures.push(`CSP violations: ${csp}`);
+  // GPC overrides the old stored opt-in and removes it on the next visit.
+  await evaluate("localStorage.setItem('conchordal-demo-metrics', 'on')");
+  await page('Page.addScriptToEvaluateOnNewDocument', { source:
+    "Object.defineProperty(navigator, 'globalPrivacyControl', { value: true, configurable: true });" });
+  await page('Page.navigate', { url: `${origin}/demo/` });
+  if (!await until("!document.getElementById('demo-start').disabled", 60000)) failures.push('GPC: Start never enabled');
+  if (await evaluate("document.getElementById('demo-send').checked") !== false) failures.push('GPC did not disable counters');
+  if (await evaluate("localStorage.getItem('conchordal-demo-metrics')") !== null) failures.push('GPC kept the old stored opt-in');
+  {
+    const before = posts.length;
+    await evaluate("document.getElementById('demo-start').click()");
+    if (!await until("document.getElementById('demo-state').dataset.state === 'playing'", 60000)) failures.push('GPC: never played');
+    await sleep(2000);
+    await evaluate("document.getElementById('demo-stop').click()");
+    await until("document.getElementById('demo-state').dataset.state === 'idle'", 10000);
+    await sleep(1000);
+    if (posts.length !== before) failures.push(`GPC still posted ${posts.length - before}`);
+    const csp = await evaluate('window.__csp');
+    if (csp.length) failures.push(`GPC: CSP violations: ${csp}`);
+  }
   const exceptions = events.filter((m) => m.method === 'Runtime.exceptionThrown').map((m) => m.params.exceptionDetails?.exception?.description ?? m.params.exceptionDetails?.text);
   if (exceptions.length) failures.push(`exceptions: ${exceptions}`);
   const foreign = events.filter((m) => m.method === 'Network.requestWillBeSent').map((m) => m.params.request.url)

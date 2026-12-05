@@ -1,7 +1,10 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::{Arc, atomic::AtomicBool};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicU64, Ordering},
+};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(feature = "research")]
@@ -10,13 +13,16 @@ mod test_output_directory;
 #[cfg(feature = "research")]
 use test_output_directory::TestOutputDirectory;
 
+// Parallel tests can read the same nanosecond; the sequence keeps their paths apart.
 fn unique_temp_path(ext: &str) -> PathBuf {
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("system time before epoch")
         .as_nanos();
     std::env::temp_dir().join(format!(
-        "conchordal-render-it-{}-{nanos}.{ext}",
+        "conchordal-render-it-{}-{nanos}-{sequence}.{ext}",
         std::process::id()
     ))
 }

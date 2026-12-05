@@ -36,14 +36,14 @@ Rhai 台本 (finite: 一括評価 / endless: 逐次スレッド)
        位相再割当て, 臨界帯域圧縮, S6 密度)              │ (dcc.coupling_strength > 0 時のみ
               │                                          │  static_pull_level を温度へ還流)
               ▼                                          ▼
-     Landscape (R, H, C, Habituation, Meter,   UiFrame (viewdata / viewdata_web) ─▶ GUI
-       LOO/Flora/Tonal/Support 観測)
+     Landscape (R, H, C, Habituation, Meter,   UiFrame (viewdata / viewdata_web, wire v3) ─▶ GUI
+       OwnerKey ごとの LOO 観測/Tonal/Support)
               │
               └─▶ 次 hop の Community へ還流
 ```
 
 - **解析空間**：既定 48 kHz・hop 512 標本（10.667 ms）・約 20.015 Hz〜12.5 kHz（892 bin / 198 チャンネル）。NSGT は GUI・report・Flora 資源など実利用者がいる時だけ走らせる。
-- **自己音除外（LOO）**：対象 Voice / Flora の実 habitat PCM を捕捉し、混合 habitat PCM から引いて聴覚前段へ通す（`src/core/stream/loo.rs`）。
+- **自己音除外（LOO）**：観測を要求した音源（Voice・Flora・Rain）の実 habitat PCM を捕捉し、混合 habitat PCM から引いて聴覚前段へ通す（`src/core/stream/loo.rs`）。音源は不透明な `OwnerKey`（名前空間・id・世代）と `ObservationRequest`（H/R、オンセット履歴、資源パワー、密度質量、水準、調性文脈）を渡す。`core` は住人の種別を知らない。名前空間の値は `src/life/owner.rs` が決める。
 - **部屋（`[room]`）**：`off`（D/D・モノラル）、`presentation`（D/W・ステレオ 2ch、Jeub 2011 両耳コヒーレンス、48 kHz での既定。ほかのレートの既定は off）、`both`（W/W・研究用、個体別 strict 自己除去）。`site` により音源距離（12 m 聴衆基準）を設定可能。
 
 ---
@@ -54,7 +54,14 @@ Rhai 台本 (finite: 一括評価 / endless: 逐次スレッド)
 |---|---|---|---|
 | **Population / Voice** | `src/life/voice.rs`, `voice_life.rs`, `voice_actuator.rs`, `pitch_core.rs`, `phonation_engine.rs`, `time/`, `sound/` | 輪郭を持つ離散個体。協和地形を探索し、エネルギー代謝・寿命・再出生を行う | `Sine` / `Harmonic` / `Modal`（`ScheduleRenderer` の再利用 `TonePool` と `ExecutionLog` 経由） |
 | **Flora** | `src/life/flora.rs`, `flora_metric.rs`, `flora_respond.rs`, `time/` | 地形上で育ち、資源を消費し枯れるスペクトル植生（和声の面・床） | トーンレーン＋残差帯域を直接合成 |
-| **Rain** | `src/life/rain.rs`, `time/sway.rs` | 1/f 揺らぎを持つポアソン衝撃列と、打撃で鳴る共鳴物体 | 衝撃スロット（64）＋モーダル物体（最大16） |
+| **Rain** | `src/life/rain.rs`, `time/sway.rs` | 1/f 揺らぎを持つポアソン衝撃列と、打撃で鳴る共鳴物体 | 衝撃スロット（256）＋モーダル物体（最大16） |
+
+Flora と Rain は、実行時の共通契約 `PlacedSource`（`src/life/placed.rs`）を実装する。観測の要求、自分の habitat PCM、描画、終わりの解放、余韻、終了の判定、Habitat パネルへの投影を共通のループで扱う。保存は具体の型（`Community::flora` と `Community::rain`）のままで、共通ループは常に Flora、Rain の順に回る。この順が habitat の f32 加算の順を決める。両者の増減のランプは `time/ramp.rs` の `LinearRamp`（`ceil(秒 × fs)` 標本、閉形式）を共有する。拍の観測は `time::MeterObservation` を共有する。
+
+GUI の Habitat パネルは、住人の種別で分岐しない。`UiFrame` の `HabitatFrame`（wire v3）が運ぶのは次の三つで、パネルはそれを描くだけである。
+- 地面または天蓋に付く正規化した帯
+- 点（水準、重み、鳴っているか、目標）
+- 凡例
 
 Voice の身体は `SoundBodyFactory` が構築し、`SoundBody` が自己モデルを提供する。PCM 合成は `sound/` のバックエンドが担う。`BodySnapshot` は代表オンセットのハッシュに身体情報を書き込み、自己モデルの適合判定と身体構造の比較を担う。
 

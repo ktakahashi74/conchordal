@@ -12961,3 +12961,46 @@ The constants 3, 1, 0.5 and 2 are author-rule constants; the literature describe
 - **Public technote (`web/content/technote*.md`)**: Updated to reflect the running S1–S7 engine (removing deleted `NeuralRhythms` and `Kuramoto` sections, documenting the single acoustic-flux meter, `VoiceLife`, `TonePool`, `VoiceActuator`, `ExecutionLog`, and the S7 Rhai surface) and moved historical task IDs, fixture bounds, and review-defense clauses exclusively to this ledger.
 
 **Deferred items preserved unchanged.** Deferred Decision 4 (`DroneSway` Author rule vs flat amplitude) and Deferred Decision 5 (default-0 non-acoustic `crowding` and `harmonic_relations` boundaries) remain explicitly labeled and isolated pending separate author evaluation.
+
+<a id="inhabitants-habitat-20261205"></a>
+### 9.3.150 2026-12-05: Open inhabitant boundaries and the Habitat panel (wire v3)
+
+**Plan.** Voice, Flora and Rain were closed into three kinds: `SourceKind` in `core`, per-kind observation lists, and per-kind loops and flags across 16 files. The design (neon and Fable, two rounds against the code) does not add a fourth kind. It draws four open boundaries so a later one adds no kind branches to `core`, `runtime`, `monitor` or the GUI. The author adopted the shared ramp and the per-wave commits (2026-12-05); folding the score plot and keeping R as text followed the design's recommendation.
+
+**Sensing.** `core` takes an opaque `OwnerKey` (namespace, id, generation) and an `ObservationRequest` (H/R, onset history, resource power, density mass, level, tonal context) and keeps one observation list. Requests are fixed at birth except the tonal context; resource power is set up before the H/R copy, as Flora did. `life::owner` fixes the namespaces; Voice 0 and Flora 1 keep the `harmonic_relations` kind values that enter dedicated draws.
+
+**Radiation and lifecycle.** Flora and Rain implement `PlacedSource`; storage stays concrete and the shared loops visit Flora before Rain, so the habitat sum keeps its order. Release by score action stays per kind (each action names its own id). `Community::lifecycle_totals` replaces the destructive counter: telemetry keeps interval births/deaths and adds `rain=`, the UI gets totals. `TemporalObservation` becomes `life::time::MeterObservation`.
+
+**Ramp.** Flora (ceil, closed form) and Rain (round, accumulation) kept two ramps for one job. `LinearRamp` keeps Flora's form with a negative guard; its length is the `ceil(fade * fs)` the room reservation assumes.
+
+**Medium.** Room and site stay bus-to-bus layers; only their owner keys changed. A later passive resonator is a medium only if it is linear, so that the same transform applied to each owner's PCM keeps self-exclusion; a nonlinear one must be a source with an `OwnerKey`.
+
+**Display.** `UiFrame` carries a `HabitatFrame` (wire v3). It holds:
+- the habituated level;
+- groups;
+- points (level, weight, sounding, target);
+- ground and canopy bands.
+
+The GUI draws them without branching on inhabitant kind. The Sound bodies bars and the R progress bar are gone, and the score plot folds by default. The Habitat plot is 178 px, which keeps the R/H bottom at 895 in the 1200x900 layout, as before.
+
+**Acceptance.** PCM SHA-256 on 21 pieces (18 samples and 3 demo pieces, `--seed 42`, each reproduced twice at the base):
+- After the observation requests and after the placed-source contract: 21 of 21 identical to the base.
+- After the ramp: the 19 pieces without Rain identical. `18_rain_on_glass` differs at about -95 dB. `demo/rain-moss` diverges from 3.4 s as the last bits of the Rain gain change ecological choices; both stay finite and unclipped.
+- After the GUI: 21 of 21 identical to the post-ramp set.
+
+Every gate passed:
+- tests: 1610 at the end;
+- the three zero-allocation LOO tests;
+- clippy in the default, research and loo-diagnostic builds;
+- native and wasm checks.
+
+In headless Chrome, `layout_check` passed idle and while playing, with the R/H bottom at 895 and Exit's right edge at 1184.
+
+**Found on the way.**
+- Two loo-diagnostic paths broken since f03e8fea were repaired.
+- `layout_check` ran one egui pass, in which the right-to-left Exit row is not yet placed. It now runs two passes, like the native tests.
+- Not fixed: the measurement page's `demo-b1.rhai` still calls the removed `brain()`.
+- Not fixed: `felt_rhythm.rs` fails to build with `profile-alloc,research` together.
+
+**Out of scope.** `Box<dyn>` storage, the browser round trip for `support_scans`, the 30-second time-frequency history under the panel, and passive resonance.
+

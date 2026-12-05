@@ -24,7 +24,15 @@ corresponding subsystem.
     - `fft.rs`: Symmetric Blackman-Harris window construction.
     - `stream/potentials.rs`: Shared harmonicity and roughness scratch for streaming,
       synchronous body analysis, and exact leave-self-out evaluation.
-    - `stream/loo.rs`: actual habitat PCM self-removal and per-Voice/Flora analysis histories.
+    - `stream/loo.rs`: actual habitat PCM self-removal and per-source analysis histories.
+      A source sends an opaque `OwnerKey` (namespace, id, generation) and an
+      `ObservationRequest` (`hr`, `onset_history`, `resource_power`, `density_mass`,
+      `level`, `tonal_context`); `core` compares keys whole and never interprets the
+      namespace. Requests are read when the observer is born, except the tonal context,
+      which is refreshed every hop. One `Observer::new` enables resource power on the
+      pre-birth stream before taking the H/R copy. `EcologyViews::observations` holds every
+      published `Observation` (optional `Perception`, power, mass and level scans) and
+      `observation(owner)` finds one.
     - `erb.rs`: Equivalent Rectangular Bandwidth scales.
   - `audio/` (Real-time I/O):
     - `output.rs`: cpal stream management (ringbuffer producer).
@@ -38,6 +46,18 @@ corresponding subsystem.
   - `life/` (Voices and behaviors):
     - Voice/Community models, temporal cores, fields, and phonation.
     - `flora.rs`: spectral biomass dynamics, ERB cells, lanes, and sound atoms.
+    - `owner.rs`: the Voice (0), Flora (1) and Rain (2) observation namespaces. Voice and
+      Flora equal the `harmonic_relations::Source::kind` values that enter dedicated
+      draws, so they must not change.
+    - `placed.rs`: `PlacedSource`, the runtime contract shared by placed non-Voice
+      sources (owner, site, observation request, own habitat PCM, render, scenario-end
+      release, tail, finish, onset history, Habitat projection). Storage stays concrete
+      (`Community::flora`, `Community::rain`); `Community::placed`/`placed_mut`/
+      `render_inputs` always visit Flora before Rain, which fixes the f32 habitat sum.
+      Per-kind advance, rhythm, preview and reports stay outside the trait.
+    - `time/`: shared temporal primitives, including `MeterObservation` (the habitat
+      meter heard from audio) and `ramp::LinearRamp` (gain ramps of `ceil(seconds * fs)`
+      samples in closed form, matching the room reservation's non-Voice fade bound).
     - `community.rs` holds the hop-path core; the `community/` submodules split out
       action dispatch (`actions.rs`), spawn-frequency choice (`frequency.rs`),
       respawn/inheritance (`respawn.rs`), and metric-phase reporting (`social.rs`).
@@ -62,8 +82,15 @@ corresponding subsystem.
       `wait_for_listener`, merge, and ecology/listener habituation.
     - `phases.rs`: `advance_population`, `emit_hop_reports`, `render_and_route_audio`,
       `drive_production_meter`, and body/temporal routing.
-    - `ui_frame.rs`: UI frame construction and `send_runtime_ui_frame`.
-    - `monitor.rs`: `AudioMonitor` and `log_guard_meter`.
+    - `ui_frame.rs`: UI frame construction and `send_runtime_ui_frame`. It fills the
+      `HabitatFrame`: Voices grouped by Population (weight = energy, sounding from the
+      renderer's live tones), then each placed source's own primitives; header floats
+      are made finite.
+    - `monitor.rs`: `AudioMonitor` and `log_guard_meter`. With `--telemetry`, one line
+      per stats interval: `telemetry [rss_bytes=…] [heap_live_bytes=…] hop_mean_us=…
+      hop_max_us=… slow_hops=… underrun_frames=… rebuilds=… voices=… populations=…
+      flora=… rain=… births=… deaths=… [watermark_margin_min_sec=…]`. `births`/`deaths`
+      are interval differences of `Community::lifecycle_totals`; the UI receives the totals.
     - `scenario_load.rs`: Script compilation, validation, and compile-only diagnostics.
     - `step.rs`: `StepEngine` for the browser (feature `web`): one call runs the
       worker hop, ecology analysis and listener analysis in order on one thread.
@@ -82,6 +109,11 @@ corresponding subsystem.
     `viewdata_web.rs` projects a `UiFrame` to the display-only snapshot that the
     web GUI decodes (`gui/src/frame.rs`: a JSON header, binary float arrays, and
     frequency axes only when they change, kept by a per-session encoder/decoder).
+    The wire version is 3. `HabitatFrame` and its parts are defined once in
+    `gui/src/frame.rs` and re-exported here; its habituated level and band values
+    travel in the binary part. The GUI draws the Habitat panel from these primitives
+    (bands anchored to ground or canopy, points, legend) without branching on
+    inhabitant kind.
   - `clock.rs` / `handoff.rs`: wall-clock `Instant` (`web_time` on wasm) and the
     directly owned handoff buffers that replace channels on the web path.
   - `config.rs` / `dcc_coupler.rs`: TOML config, DCC coupling.
@@ -262,8 +294,8 @@ start for any positive placement or patch; each detected level's confidence give
 `kappa = focus * A1^-1(c)` (cap 512) and weights the impact rate by
 `exp(sum kappa (cos phi - 1))`, normalised to mean 1 over the slowest level's
 cycle, so impacts move in time but are not added. Zero leaves the rate and every
-impact bit-identical; the weight is allocation-free and draws no random numbers. SourceKind separates
-Voice, Flora and Rain identities. Voice observer clones skip NSGT and disable the mixed stream's
+impact bit-identical; the weight is allocation-free and draws no random numbers. `OwnerKey`
+namespaces separate Voice, Flora and Rain identities. Voice observer clones skip NSGT and disable the mixed stream's
 resource tracker because they consume only H/R. The auditory filterbank, hop
 boxcars and ERB-context scratch allocate at construction and reuse storage.
 Body skip advances filters and hop statistics; selected updates apply S4–S6 once.

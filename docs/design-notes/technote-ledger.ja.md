@@ -9601,3 +9601,46 @@ Collinsほか2014は刊行前の版の本文を読んだ。Lemanの係数の由�
 - **公開テクニカルノート（`web/content/technote*.md`）**：S1〜S7 の現行構成（削除済みの `NeuralRhythms`・`Kuramoto` 節の除去、単一音響フラックス拍観測器、`VoiceLife`・`TonePool`・`VoiceActuator`・`ExecutionLog`・新 Rhai 面）へ更新し、内部作業単位名やレビュー防衛文・検証境界の詳細を本台帳側へ集約した。
 
 **保留項目。** 保留判断 4（`DroneSway` 作者規則と平坦振幅の比較）および保留判断 5（既定ゼロの非音響 `crowding`・`harmonic_relations` 境界）は、ラベルと境界を保ったまま別判断待ちとして残している。
+
+<a id="inhabitants-habitat-20261205"></a>
+### 9.3.150 2026-12-05：住人の境界を開き、GUI に Habitat パネルを置く（wire v3）
+
+**計画。** Voice・Flora・Rain は三つの種別に閉じていた。`core` の `SourceKind`、種別ごとの観測の列、16 のファイルに広がる種別ごとのループと旗である。設計（neon と Fable、コードと突き合わせて二巡）は四つ目の種別を足さない。後で足しても `core`・`runtime`・`monitor`・GUI に種別の分岐が増えないように、四つの境界を開く。ランプの統一と Wave ごとの commit は作者が採った（2026-12-05）。得点の図を畳むことと R を文字で残すことは、設計の推奨に従った。
+
+**感覚。** `core` は不透明な `OwnerKey`（名前空間・id・世代）と `ObservationRequest`（H/R、オンセット履歴、資源パワー、密度質量、水準、調性文脈）を受け取り、観測を一つの列に持つ。要求は調性文脈を除いて誕生時に固定する。資源パワーは、Flora と同じく H/R の写しより先に用意する。名前空間は `life::owner` が決める。Voice 0 と Flora 1 は、専用の乱数に入る `harmonic_relations` の kind の値と同じに保つ。
+
+**放射と寿命。** Flora と Rain は `PlacedSource` を実装する。保存は具体の型のままで、共通のループは Flora、Rain の順に回るので、habitat の加算の順は変わらない。台本の解放は種別ごとのまま（解放の動作がそれぞれ自分の id を名指す）。`Community::lifecycle_totals` が、読むと消える数え方を置き換えた。telemetry は区間の出生・死亡を保ち、`rain=` を加える。UI は累計を受け取る。`TemporalObservation` は `life::time::MeterObservation` になった。
+
+**ランプ。** Flora（切り上げ、閉形式）と Rain（丸め、累積）は、同じ役目の二つのランプを持っていた。`LinearRamp` は Flora の形に負値の守りを加えたもので、長さは部屋の予約が前提とする `ceil(fade × fs)` に一致する。
+
+**媒質。** 部屋と地点は、バスからバスへの層のままで、変えたのは所有者の鍵だけである。後で受動共鳴を足す場合、媒質にできるのは線形のものだけである。同じ変換を各所有者の PCM にも掛けて、自己除外を保てる必要がある。非線形のものは、`OwnerKey` を持つ音源として作る。
+
+**表示。** `UiFrame` は `HabitatFrame`（wire v3）を運ぶ。中身は次のとおり。
+- 順応後の水準
+- 群れ
+- 点（水準・重み・鳴っているか・目標）
+- 地面と天蓋の帯
+
+GUI は住人の種別で分岐せずにこれを描く。Sound bodies の棒と R の進捗棒は外し、得点の図は既定で畳む。Habitat の図は 178 px で、1200×900 での R/H の下端は前と同じ 895 に保たれる。
+
+**受入。** 21 曲の PCM の SHA-256 で確かめた。対象は sample 18 曲とデモ 3 曲で、`--seed 42`、起点で各曲 2 回描画して再現を確認した。
+- 観測要求の後と、配置音源の契約の後：21 曲とも起点と一致した。
+- ランプの後：Rain を使わない 19 曲は一致した。`18_rain_on_glass` は約 -95 dB の差になった。`demo/rain-moss` は 3.4 秒から分かれた。Rain の利得の末尾のビットが変わり、生態の選択が分かれたためである。どちらも有限値で、クリップは無い。
+- GUI の後：ランプ後の基準と 21 曲とも一致した。
+
+ゲートはすべて通った。
+- 試験：最後に 1610 件
+- LOO のゼロアロケーション試験 3 件
+- 既定・research・loo-diagnostic の clippy
+- native と wasm の check
+
+ヘッドレスの Chrome でも、`layout_check` は停止中と再生中の両方で通った。R/H の下端は 895、Exit の右端は 1184 だった。
+
+**途中で見つけたこと。**
+- f03e8fea 以来壊れていた loo-diagnostic の経路を二つ直した。
+- `layout_check` は egui を 1 回しか走らせておらず、右から左に並べる Exit の行がまだ置かれていなかった。ネイティブの試験と同じく 2 回走らせるようにした。
+- 直していない：測定ページの `demo-b1.rhai` が、削除された `brain()` を呼んでいる。
+- 直していない：`felt_rhythm.rs` は `profile-alloc` と `research` を同時に指定すると build できない。
+
+**範囲の外。** `Box<dyn>` での保存、`support_scans` のブラウザとの往復、パネルの下の 30 秒の時間周波数の履歴、受動共鳴。
+

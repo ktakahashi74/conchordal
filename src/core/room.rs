@@ -491,6 +491,26 @@ impl RoomStream {
         }
     }
 
+    /// Continue from another stream of the same kernel, as if this one had received its
+    /// input. Copies in place; transform buffers are per-hop scratch and stay as they are.
+    pub(crate) fn copy_state_from(&mut self, other: &Self) {
+        assert!(Arc::ptr_eq(&self.kernel, &other.kernel));
+        self.input.copy_from_slice(&other.input);
+        self.fill = other.fill;
+        self.mix.copy_from_slice(&other.mix);
+        self.remaining = other.remaining;
+        for (h, o) in self.stages.iter_mut().zip(&other.stages) {
+            h.re.copy_from_slice(&o.re);
+            h.im.copy_from_slice(&o.im);
+            h.nonzero.copy_from_slice(&o.nonzero);
+            h.head = o.head;
+            h.valid = o.valid;
+            h.live = o.live;
+            h.output.copy_from_slice(&o.output);
+            h.pending = o.pending;
+        }
+    }
+
     pub fn process(&mut self, input: &[f32], output: &mut [f32]) {
         let hop = self.kernel.hop;
         let length = self.kernel.length;

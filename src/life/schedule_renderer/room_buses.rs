@@ -438,6 +438,7 @@ impl RoomBuses {
             interleaved: vec![0.; 2 * hop],
             presentation,
             habitat,
+            habitat_follows: both && !spatial,
             histories: Histories {
                 spatial,
                 reflection_gain,
@@ -474,6 +475,38 @@ impl RoomBuses {
         }
     }
 
+    /// Without sites both dry buses pass the same kernel. While they are equal the
+    /// habitat reflection is the presentation's, so its convolution is skipped; the
+    /// first differing hop hands it the shared state and it runs alone from then on.
+    pub(super) fn process_buses(
+        &mut self,
+        presentation: &mut Vec<f32>,
+        habitat: &mut Vec<f32>,
+        scratch: &mut Vec<f32>,
+    ) {
+        let follows = self.habitat_follows
+            && presentation
+                .iter()
+                .zip(habitat.iter())
+                .all(|(p, h)| p.to_bits() == h.to_bits());
+        if self.habitat_follows && !follows {
+            if let Some(stream) = &mut self.habitat {
+                stream.copy_state_from(&self.presentation);
+            }
+            self.habitat_follows = false;
+        }
+        self.process_presentation(presentation, scratch);
+        std::mem::swap(scratch, presentation);
+        if follows {
+            habitat.copy_from_slice(presentation);
+        } else if let Some(stream) = &mut self.habitat {
+            stream.process(habitat, scratch);
+            std::mem::swap(scratch, habitat);
+        }
+    }
+
+    /// A following habitat stream has not run since a fresh or reset state, so it is
+    /// drained and the presentation stream decides for both.
     pub(crate) fn drained(&self) -> bool {
         self.right.drained()
             && self.presentation.drained()
@@ -499,6 +532,7 @@ impl RoomBuses {
             if let Some(bus) = &mut self.habitat {
                 bus.reset();
             }
+            self.habitat_follows = self.habitat.is_some() && !self.histories.spatial;
             self.histories.active = 0;
             self.histories.counts.discontinuities += 1;
             tracing::warn!(
@@ -605,6 +639,57 @@ impl Histories {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn habitat_follows_until_the_dry_buses_differ_then_runs_alone() {
+        const HOP: usize = 512;
+        const SPLIT: usize = 5;
+        let prepare = || {
+            RoomBuses::prepare(RoomMode::Both, RoomKind::YorkMinster, HOP, 0, false)
+                .unwrap()
+                .unwrap()
+        };
+        let mut shared = prepare();
+        let mut alone = prepare();
+        alone.habitat_follows = false;
+        let mut seed = 7u32;
+        let mut noise = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed as i32) as f32 / 2_147_483_648.
+        };
+        let (mut scratch_a, mut scratch_b) = (vec![0.; HOP], vec![0.; HOP]);
+        let tail = response(RoomKind::YorkMinster).len().div_ceil(HOP);
+        let mut drained_at = None;
+        for k in 0..SPLIT + 3 + tail + 1 {
+            let p: Vec<f32> = if k < SPLIT + 3 {
+                (0..HOP).map(|_| noise()).collect()
+            } else {
+                vec![0.; HOP]
+            };
+            let mut h = p.clone();
+            if k == SPLIT {
+                h[HOP / 2] += 0.25;
+            }
+            let (mut p1, mut h1, mut p2, mut h2) = (p.clone(), h.clone(), p, h);
+            shared.start_hop((k * HOP) as Tick, HOP);
+            alone.start_hop((k * HOP) as Tick, HOP);
+            shared.process_buses(&mut p1, &mut h1, &mut scratch_a);
+            alone.process_buses(&mut p2, &mut h2, &mut scratch_b);
+            let bits = |x: &[f32]| x.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(&p1), bits(&p2), "presentation at hop {k}");
+            assert_eq!(bits(&h1), bits(&h2), "habitat at hop {k}");
+            assert_eq!(bits(&shared.interleaved), bits(&alone.interleaved));
+            assert_eq!(shared.habitat_follows, k < SPLIT, "hop {k}");
+            assert_eq!(shared.drained(), alone.drained(), "hop {k}");
+            if shared.drained() && drained_at.is_none() {
+                drained_at = Some(k);
+            }
+        }
+        assert!(drained_at.is_some_and(|k| k > SPLIT + 3));
+        // A clock discontinuity resets every stream, so following resumes.
+        shared.start_hop(0, HOP);
+        assert!(shared.habitat_follows);
+    }
 
     #[test]
     fn drain_ends_on_the_first_hop_covering_all_wet_buses() {

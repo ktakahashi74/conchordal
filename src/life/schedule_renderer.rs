@@ -372,6 +372,8 @@ pub(crate) struct RoomBuses {
     right_pcm: Vec<f32>,
     interleaved: Vec<f32>,
     habitat: Option<RoomStream>,
+    /// The habitat stream has not run since its dry bus last differed from presentation.
+    habitat_follows: bool,
     histories: room_buses::Histories,
 }
 
@@ -949,12 +951,11 @@ impl ScheduleRenderer {
                 &mut self.scratch_pcm,
             );
         } else if let Some(room) = &mut self.room {
-            room.process_presentation(&self.buf_presentation, &mut self.scratch_pcm);
-            std::mem::swap(&mut self.scratch_pcm, &mut self.buf_presentation);
-            if let Some(stream) = &mut room.habitat {
-                stream.process(&self.buf_habitat, &mut self.scratch_pcm);
-                std::mem::swap(&mut self.scratch_pcm, &mut self.buf_habitat);
-            }
+            room.process_buses(
+                &mut self.buf_presentation,
+                &mut self.buf_habitat,
+                &mut self.scratch_pcm,
+            );
         }
         if let Some(room) = &mut self.room
             && room.strict()

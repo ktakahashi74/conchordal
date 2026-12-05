@@ -5,6 +5,7 @@ import { demo } from '../lib/demo';
 
 export const GET: APIRoute = async ({ site }) => {
   const paths = (await getCollection('pages')).map(entry => pageInfo(entry).path);
+  paths.push('/docs/rhai/', '/ja/docs/rhai/');
   if (demo()) paths.push('/demo/', '/ja/demo/');
   const urls = paths.map(path => new URL(path, site).href).sort();
   return new Response(`<?xml version="1.0" encoding="UTF-8"?>

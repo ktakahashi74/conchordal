@@ -10,7 +10,7 @@ export const site = {
     { key: 'home', slug: '' },
     { key: 'manifesto', slug: 'manifesto' },
     { key: 'technote', slug: 'technote' },
-    { key: 'docs', slug: 'docs' },
+    { key: 'docs', slug: 'docs/rhai' },
   ],
   social: [
     { key: 'github', label: 'GitHub', url: 'https://github.com/ktakahashi74/conchordal', icon: 'github' },

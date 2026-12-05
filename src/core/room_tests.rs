@@ -178,9 +178,14 @@ fn impulse_statistics() {
 
 #[test]
 fn finite_streams_agree_with_direct_convolution() {
-    let h = york_response();
+    for (name, kind) in RoomKind::NAMED {
+        agree_with_direct_convolution(name, &response(kind));
+    }
+}
+
+fn agree_with_direct_convolution(name: &str, h: &[f32]) {
     for hop in [512, 480] {
-        let k = RoomKernel::new(&h, hop);
+        let k = RoomKernel::new(h, hop);
         let mut streams = k.stream_pool(2, 2).unwrap();
         let mut x = vec![0.; hop];
         let mut y = vec![0.; hop];
@@ -231,8 +236,8 @@ fn finite_streams_agree_with_direct_convolution() {
                 assert!((other[i] - isolated).abs() < 1e-5);
             }
         }
-        eprintln!("room direct hop={hop} maximum error={max_err:e}");
-        assert!(max_err <= 1e-5);
+        eprintln!("room direct {name} hop={hop} maximum error={max_err:e}");
+        assert!(max_err <= 1e-5, "{name} hop={hop}");
         // Dense short input exercises cancellation in the direct reference.
         streams[0].reset();
         let short: Vec<f32> = (0..41)
@@ -252,9 +257,136 @@ fn finite_streams_agree_with_direct_convolution() {
                         Some(f64::from(v) * f64::from(*h.get((t + i).checked_sub(j)?)?))
                     })
                     .sum::<f64>();
-                assert!((expected - f64::from(sample)).abs() <= 1e-5);
+                assert!(
+                    (expected - f64::from(sample)).abs() <= 1e-5,
+                    "{name} hop={hop}"
+                );
             }
         }
+    }
+}
+
+#[test]
+fn complex_mac_matches_scalar_bits_on_every_level() {
+    fn scalar(acc: [&mut [f32]; 2], x: [&[f32]; 2], h: [&[f32]; 2]) {
+        let [re, im] = acc;
+        for j in 0..re.len() {
+            re[j] += x[0][j] * h[0][j] - x[1][j] * h[1][j];
+            im[j] += x[0][j] * h[1][j] + x[1][j] * h[0][j];
+        }
+    }
+    fn run<S: Simd>(simd: S, rows: &[Vec<f32>]) -> Vec<u32> {
+        let (mut re, mut im) = (rows[0].clone(), rows[1].clone());
+        for part in rows[2..].as_chunks::<4>().0 {
+            simd.vectorize(|| {
+                complex_mac(
+                    simd,
+                    [&mut re, &mut im],
+                    [&part[0], &part[1]],
+                    [&part[2], &part[3]],
+                )
+            });
+        }
+        re.iter().chain(&im).map(|v| v.to_bits()).collect()
+    }
+    let mut rng = 0x2545_f491_u32;
+    // Mixed magnitudes, so rounding differs between any two evaluation orders.
+    let rows: Vec<Vec<f32>> = (0..14)
+        .map(|_| {
+            (0..LANES * 37)
+                .map(|_| {
+                    rng = rng.wrapping_mul(1664525).wrapping_add(1013904223);
+                    let unit = (rng >> 8) as f32 / (1 << 24) as f32 - 0.5;
+                    unit * [1e-6, 1e-2, 1., 3e2][(rng & 3) as usize]
+                })
+                .collect()
+        })
+        .collect();
+    let (mut re, mut im) = (rows[0].clone(), rows[1].clone());
+    for part in rows[2..].as_chunks::<4>().0 {
+        scalar(
+            [&mut re, &mut im],
+            [&part[0], &part[1]],
+            [&part[2], &part[3]],
+        );
+    }
+    let expected: Vec<u32> = re.iter().chain(&im).map(|v| v.to_bits()).collect();
+    let level = Level::new();
+    let mut checked = 0;
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    {
+        if let Some(simd) = level.as_avx512() {
+            assert!(run(simd, &rows) == expected, "avx512");
+            checked += 1;
+        }
+        if let Some(simd) = level.as_avx2() {
+            assert!(run(simd, &rows) == expected, "avx2");
+            checked += 1;
+        }
+        if let Some(simd) = level.as_sse4_2() {
+            assert!(run(simd, &rows) == expected, "sse4.2");
+            checked += 1;
+        }
+        if let Some(simd) = level.as_sse2() {
+            assert!(run(simd, &rows) == expected, "sse2");
+            checked += 1;
+        }
+    }
+    #[cfg(target_arch = "aarch64")]
+    if let Some(simd) = level.as_neon() {
+        assert!(run(simd, &rows) == expected, "neon");
+        checked += 1;
+    }
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    if let Some(simd) = level.as_wasm_simd128() {
+        assert!(run(simd, &rows) == expected, "wasm simd128");
+        checked += 1;
+    }
+    eprintln!("room complex_mac levels checked={checked}");
+}
+
+#[cfg(feature = "profile-alloc")]
+#[test]
+fn every_stage_and_split_restart_process_without_allocation() {
+    let h = york_response();
+    for hop in [512, 480] {
+        let k = RoomKernel::new(&h, hop);
+        assert_eq!(k.0.stages.len(), STAGES);
+        let mut stream = k.stream_pool(1, 1).unwrap().pop().unwrap();
+        let mut x = vec![0.; hop];
+        let mut y = vec![0.; hop];
+        let mut rng = 17u32;
+        // Dense input completes a block of every stage, then the tail drains inside
+        // a hop that restarts the stream after it.
+        let base = (STAGE_RATIO.pow(STAGES as u32 - 1) + 3) * hop;
+        let last = base + (hop / 2 + hop - (base + h.len() - 1) % hop) % hop;
+        let dense = last + 1;
+        let restart = last + h.len() + 3;
+        assert_eq!((last + h.len() - 1) / hop, restart / hop);
+        crate::runtime_profile::begin_allocations();
+        for t in (0..restart + 2 * hop).step_by(hop) {
+            for (i, v) in x.iter_mut().enumerate() {
+                rng = rng.wrapping_mul(1664525).wrapping_add(1013904223);
+                *v = if t + i < dense {
+                    (rng as i32) as f32 / 2147483648.0
+                } else if t + i == restart {
+                    1.
+                } else {
+                    0.
+                };
+            }
+            stream.process(&x, &mut y);
+            for (i, &v) in y.iter().enumerate() {
+                if (last + h.len()..restart).contains(&(t + i)) {
+                    assert_eq!(v.to_bits(), 0);
+                } else if t + i == restart {
+                    assert!((v - 1.).abs() < 1e-6);
+                }
+            }
+        }
+        stream.reset();
+        let a = crate::runtime_profile::finish_allocations().unwrap();
+        assert_eq!((a.count, a.bytes), (0, 0), "hop={hop}");
     }
 }
 

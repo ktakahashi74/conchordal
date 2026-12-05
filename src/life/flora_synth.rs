@@ -2,6 +2,12 @@ use super::*;
 use crate::core::float::splitmix64_next;
 use fearless_simd::{Level, Simd, dispatch, f32x8, prelude::*};
 use std::f32::consts::TAU;
+use std::ops::Range;
+
+/// Samples between oscillator frequency updates; also the synthesis segment length.
+const BLOCK: usize = 64;
+/// Lanes one segment synthesizes in blocks; a busier segment runs per sample.
+const MAX_ACTIVE: usize = 128;
 
 pub(super) fn random_unit(state: &mut u64) -> f32 {
     let z = splitmix64_next(state);
@@ -778,6 +784,15 @@ impl Flora {
             pair.copy_from_slice(&noise_draw(&mut self.rng));
         }
         self.habitat_pcm.fill(0.0);
+        // With SIMD, segments end at every frequency update and every allocation. Inside
+        // one, only the per-sample gains change, so a lane's oscillator runs through the
+        // segment at once. Idle lanes are skipped: a free tonal or retired lane is replaced
+        // whole on reuse, and with zero gain it adds nothing. Residual lanes keep running.
+        let mut active = [0usize; MAX_ACTIVE];
+        let mut gains = [[0.0f32; BLOCK]; MAX_ACTIVE];
+        let mut count = 0;
+        let mut blocked = false;
+        let mut start = 0;
         for t in 0..self.hop {
             let at = now + t as u64;
             if let Some(gap) = &mut self.span_gap {
@@ -785,7 +800,7 @@ impl Flora {
             }
             let m = self.temporal.as_ref().unwrap();
             let crossing = m.crossings.iter().any(|c| c.tick == at);
-            let active = m.active;
+            let active_meter = m.active;
             let beat_crossing = if m.opportunity_ratio == 1 {
                 crossing
             } else {
@@ -795,9 +810,14 @@ impl Flora {
             let allocation = if let Some(ticks) = &self.harmonic.ticks {
                 ticks.binary_search(&at).is_ok()
             } else {
-                crossing && (active || transition)
+                crossing && (active_meter || transition)
             };
-            if self.harmonic.ticks.is_some() && transition {
+            let reallocate = self.harmonic.ticks.is_some() && transition;
+            let boundary = t % BLOCK == 0 || reallocate || allocation;
+            if boundary && blocked {
+                self.synthesize_segment(start..t, &active[..count], &gains, presentation, habitat);
+            }
+            if reallocate {
                 self.metric_allocate(false, t);
             }
             if allocation && !self.releasing && !self.range.is_empty() {
@@ -817,9 +837,30 @@ impl Flora {
                     }
                 }
             }
+            if SIMD && boundary {
+                start = t;
+                count = 0;
+                for (i, lane) in self.lanes.iter().enumerate() {
+                    let idle = lane.mode == Mode::Free
+                        && lane.r == 0.0
+                        && lane.target == 0.0
+                        && !lane.harmonic_sounding
+                        && !(self.tonal_len..self.residual_end).contains(&i);
+                    if !idle {
+                        if count < MAX_ACTIVE {
+                            active[count] = i;
+                        }
+                        count += 1;
+                    }
+                }
+                blocked = count <= MAX_ACTIVE;
+            }
             let amp = self.amp.tick() * self.gain.tick();
             let amp = if self.range.is_empty() { 0.0 } else { amp };
-            for (lane_index, lane) in self.lanes.iter_mut().enumerate() {
+            let lanes = if blocked { count } else { self.lanes.len() };
+            for k in 0..lanes {
+                let lane_index = if blocked { active[k] } else { k };
+                let lane = &mut self.lanes[lane_index];
                 if self.releasing && self.gain.value == 0.0 {
                     lane.mode = Mode::Free;
                     lane.r = 0.0;
@@ -832,12 +873,17 @@ impl Flora {
                     lane.age_samples += 1;
                 }
                 lane.power_sum += (amp * lane.r).powi(2);
-                if t % 64 == 0 || lane.age_samples == 1 {
+                if t % BLOCK == 0 || lane.age_samples == 1 {
+                    // A lane is born only at an allocation, which starts a segment.
+                    debug_assert!(!blocked || t == start);
                     let log2 = lane.position
                         + (lane.target_position - lane.position) * (t + 1) as f32 / self.hop as f32;
                     lane.sounding_log2 = log2;
                     let (sin, cos) = (TAU * log2.exp2() / self.fs).sin_cos();
                     lane.w = [cos, sin];
+                }
+                if blocked {
+                    gains[k][t - start] = amp * lane.r;
                 }
                 if let Some(recorder) = &self.harmonic.recorder
                     && self.spec.routing.to_habitat
@@ -887,15 +933,26 @@ impl Flora {
                 }
             }
             self.observe_sounding_span_gap(at, amp);
-            let noise = &self.noise[t * 2 * self.noisy_len..(t + 1) * 2 * self.noisy_len];
-            let out = synthesize::<SIMD>(&mut self.lanes, noise, amp);
-            if self.spec.routing.to_presentation {
-                presentation[t] += out;
+            if !blocked {
+                let noise = &self.noise[t * 2 * self.noisy_len..(t + 1) * 2 * self.noisy_len];
+                let out = synthesize(&mut self.lanes, noise, amp);
+                if self.spec.routing.to_presentation {
+                    presentation[t] += out;
+                }
+                if self.spec.routing.to_habitat {
+                    habitat[t] += out;
+                    self.habitat_pcm[t] = out;
+                }
             }
-            if self.spec.routing.to_habitat {
-                habitat[t] += out;
-                self.habitat_pcm[t] = out;
-            }
+        }
+        if blocked {
+            self.synthesize_segment(
+                start..self.hop,
+                &active[..count],
+                &gains,
+                presentation,
+                habitat,
+            );
         }
         if let Some(gap) = &mut self.span_gap {
             gap.advance(now + self.hop as u64, self.releasing);
@@ -914,16 +971,60 @@ impl Flora {
     }
 }
 
-/// Sums every lane's atom. With `SIMD`, whole blocks of eight lanes use the
-/// compile-time baseline level (SSE2, NEON); without `mul_add` they match the scalar
-/// `Lane::atom` bit for bit.
-fn synthesize<const SIMD: bool>(lanes: &mut [Lane], noise: &[f32], amp: f32) -> f32 {
-    let (first, mut out) = if SIMD {
-        dispatch!(Level::baseline(), simd => synthesize_blocks(simd, lanes, noise, amp))
-    } else {
-        (0, 0.0)
-    };
-    for lane in &mut lanes[first..] {
+impl Flora {
+    /// Adds the segment `range` of the listed lanes, in index order, to the buses. Blocks of
+    /// eight lanes keep their state in registers through the segment; each sample's sum
+    /// adds the lanes in the order of the per-sample path, so the bits match it.
+    fn synthesize_segment(
+        &mut self,
+        range: Range<usize>,
+        active: &[usize],
+        gains: &[[f32; BLOCK]],
+        presentation: &mut [f32],
+        habitat: &mut [f32],
+    ) {
+        let mut out = [0.0; BLOCK];
+        let out = &mut out[..range.len()];
+        let width = 2 * self.noisy_len;
+        let noise = &self.noise[range.start * width..range.end * width];
+        let first = dispatch!(Level::baseline(), simd => synthesize_lanes(
+            simd,
+            &mut self.lanes,
+            active,
+            gains,
+            noise,
+            width,
+            out,
+        ));
+        for (k, &i) in active.iter().enumerate().skip(first) {
+            let lane = &mut self.lanes[i];
+            for (t, y) in out.iter_mut().enumerate() {
+                let n = if lane.noisy {
+                    let at = t * width + 2 * lane.noise_index;
+                    [noise[at], noise[at + 1]]
+                } else {
+                    [0.0; 2]
+                };
+                *y += gains[k][t] * lane.atom(n);
+            }
+        }
+        for (t, &y) in range.zip(out.iter()) {
+            if self.spec.routing.to_presentation {
+                presentation[t] += y;
+            }
+            if self.spec.routing.to_habitat {
+                habitat[t] += y;
+                self.habitat_pcm[t] = y;
+            }
+        }
+    }
+}
+
+/// Sums every lane's atom for one sample: the per-sample path and the reference for
+/// `synthesize_segment`.
+fn synthesize(lanes: &mut [Lane], noise: &[f32], amp: f32) -> f32 {
+    let mut out = 0.0;
+    for lane in lanes {
         let n = if lane.noisy {
             [noise[2 * lane.noise_index], noise[2 * lane.noise_index + 1]]
         } else {
@@ -935,51 +1036,59 @@ fn synthesize<const SIMD: bool>(lanes: &mut [Lane], noise: &[f32], amp: f32) -> 
     out
 }
 
-/// Returns the first lane past the whole blocks and the blocks' sum.
+/// Runs whole blocks of eight listed lanes through the segment and returns the number of
+/// lanes they cover. Without `mul_add`, each lane repeats `Lane::atom` bit for bit.
 #[inline(always)]
-fn synthesize_blocks<S: Simd>(
+fn synthesize_lanes<S: Simd>(
     simd: S,
     lanes: &mut [Lane],
+    active: &[usize],
+    gains: &[[f32; BLOCK]],
     noise: &[f32],
-    amp: f32,
-) -> (usize, f32) {
-    let mut out = 0.0;
+    width: usize,
+    out: &mut [f32],
+) -> usize {
     let mut first = 0;
-    while first + 8 <= lanes.len() {
-        let block = &mut lanes[first..first + 8];
-        let x = f32x8::load_array(simd, std::array::from_fn(|i| block[i].z[0]));
-        let y = f32x8::load_array(simd, std::array::from_fn(|i| block[i].z[1]));
-        let c = f32x8::load_array(simd, std::array::from_fn(|i| block[i].w[0]));
-        let s = f32x8::load_array(simd, std::array::from_fn(|i| block[i].w[1]));
-        let er = f32x8::load_array(simd, std::array::from_fn(|i| block[i].e[0]));
-        let ei = f32x8::load_array(simd, std::array::from_fn(|i| block[i].e[1]));
-        let a = f32x8::load_array(simd, std::array::from_fn(|i| block[i].a));
-        let b = f32x8::load_array(simd, std::array::from_fn(|i| block[i].b));
-        let noise_part = |part: usize| {
-            f32x8::load_array(
-                simd,
-                std::array::from_fn(|i| {
-                    if block[i].noisy {
-                        noise[2 * block[i].noise_index + part]
-                    } else {
-                        0.0
-                    }
-                }),
-            )
+    while first + 8 <= active.len() {
+        let block: [usize; 8] = std::array::from_fn(|i| active[first + i]);
+        let load = |field: fn(&Lane) -> f32| {
+            f32x8::load_array(simd, std::array::from_fn(|i| field(&lanes[block[i]])))
         };
-        let (nr, ni) = (noise_part(0), noise_part(1));
-        let xr = c * x - s * y;
-        let yi = s * x + c * y;
-        let er = a * er + b * nr;
-        let ei = a * ei + b * ni;
-        let signal = (er * xr - ei * yi).to_array();
-        let (xr, yi, er, ei) = (xr.to_array(), yi.to_array(), er.to_array(), ei.to_array());
+        let (mut x, mut y) = (load(|l| l.z[0]), load(|l| l.z[1]));
+        let (c, s) = (load(|l| l.w[0]), load(|l| l.w[1]));
+        let (mut er, mut ei) = (load(|l| l.e[0]), load(|l| l.e[1]));
+        let (a, b) = (load(|l| l.a), load(|l| l.b));
+        let source: [Option<usize>; 8] = std::array::from_fn(|i| {
+            let lane = &lanes[block[i]];
+            lane.noisy.then_some(2 * lane.noise_index)
+        });
+        for (t, y_out) in out.iter_mut().enumerate() {
+            let row = &noise[t * width..(t + 1) * width];
+            let part = |offset: usize| {
+                f32x8::load_array(
+                    simd,
+                    std::array::from_fn(|i| source[i].map_or(0.0, |at| row[at + offset])),
+                )
+            };
+            let (nr, ni) = (part(0), part(1));
+            let xr = c * x - s * y;
+            let yi = s * x + c * y;
+            x = xr;
+            y = yi;
+            er = a * er + b * nr;
+            ei = a * ei + b * ni;
+            let signal = (er * xr - ei * yi).to_array();
+            for i in 0..8 {
+                *y_out += gains[first + i][t] * signal[i];
+            }
+        }
+        let (x, y, er, ei) = (x.to_array(), y.to_array(), er.to_array(), ei.to_array());
         for i in 0..8 {
-            block[i].z = [xr[i], yi[i]];
-            block[i].e = [er[i], ei[i]];
-            out += amp * block[i].r * signal[i];
+            let lane = &mut lanes[block[i]];
+            lane.z = [x[i], y[i]];
+            lane.e = [er[i], ei[i]];
         }
         first += 8;
     }
-    (first, out)
+    first
 }

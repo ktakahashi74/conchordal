@@ -13062,3 +13062,15 @@ No play had an underrun. In all three versions each play had one hop over the 10
 - Other FFT users (harmonic support, the listener twin's contour) have not been checked across native SIMD levels.
 - The `flora_invariance` group with fused multiply-add was not run.
 - Found, not fixed: `tests/render_binary.rs` `footprint_only_renders_repeat_exactly_without_observe_or_body_analysis` fails with `research` already at the Part 1 baseline (no `footprint_source == "body"` record).
+
+### 9.3.152 2026-12-05: Release wrap-up for v0.6.0 (PRERELEASE-FIXES Part B)
+
+**Integration.** HABITAT-BOUNDARIES (§9.3.150), WASM-OPT-NSGT (§9.3.151) and the demo page fixes (PRERELEASE-FIXES Part A) were merged on one branch without conflicts. The author set the version to 0.6.0 (date at tagging) and kept the piece title Colony.
+
+**Closed from §9.3.151.**
+- The research test `footprint_only_renders_repeat_exactly_without_observe_or_body_analysis` failed since S1–S7 (`f03e8fea`; `a1445d23` passes). S1–S7 gave every habitat-routed Voice the `DroneSway` modulator, and the onset footprint recipe copied its live phase, so the footprint identity changed every hop and every decision fell back to the proxy. The recipe now pins the phase, as `representative_body_recipe` already did. Only research onset comparison reads this recipe.
+- `wasm-opt` from Binaryen 123 (the release CI's version) ran on the demo build: both modules validate, raw size −5.6 % for the engine and the GUI, gzip −1.4 % and −0.6 %. The headless smoke passed on the optimized build.
+
+**Habitat legend.** Groups were named `Population 2` or `Flora 1` by runtime id and coloured by their position in each frame, so a reader could not find them in the score and Flora 1 changed colour when a Voice left. The author asked for a fix before the release and objected to deriving names by string operations on the score text. Each group is now identified by its `place()` call site: the line comes from `NativeCallContext::call_position()`, and the name from Rhai's own parse of the score (the `internals` feature's `AST::walk`): the first argument when it is a variable, or the root variable of a method chain; no name otherwise. A test proves that AST positions equal the runtime call positions, including in loops and closures. Grouping and colour follow the call site, never the name, so three placements of one spec from three lines stay three entries and a loop's sixteen placements are one. The demo page numbers the score lines with CSS, leaving the performed text byte-identical. The display wire is v5. PCM of the 21 gate pieces is identical before and after.
+
+**Layout.** At the author's request the Harmony circle's rect stops under its lowest label and the meter row is 6 px shorter; the gap under the circle drops from 17 to 11 px and the Habitat plot takes the 6 px (184 px), keeping the R/H bottom at 895.

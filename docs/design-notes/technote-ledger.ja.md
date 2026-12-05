@@ -9702,3 +9702,15 @@ Part 1 は worker の段（部屋と合成）を下げた。Line では 0.99 →
 - ほかの FFT の利用（調波の支持場、listener twin の輪郭）は、ネイティブの SIMD の水準をまたいで確かめていない。
 - 融合積和の `flora_invariance` の組は走らせていない。
 - 見つけたが直していない：`tests/render_binary.rs` の `footprint_only_renders_repeat_exactly_without_observe_or_body_analysis` は、`research` を付けると Part 1 後の基準の時点で既に落ちる（`footprint_source == "body"` の記録が無い）。
+
+### 9.3.152 2026-12-05：v0.6.0 のリリースの仕上げ（PRERELEASE-FIXES Part B）
+
+**統合。** HABITAT-BOUNDARIES（§9.3.150）、WASM-OPT-NSGT（§9.3.151）、デモのページの修正（PRERELEASE-FIXES Part A）を一つのブランチに衝突なく merge した。作者は版を 0.6.0 に決め（日付は tag を打つ日）、曲名は Colony のままとした。
+
+**§9.3.151 の残りを閉じた。**
+- research の test `footprint_only_renders_repeat_exactly_without_observe_or_body_analysis` は S1–S7（`f03e8fea`）から落ちていた（`a1445d23` では通る）。S1–S7 で habitat に送る Voice はすべて `DroneSway` を持つようになり、onset の footprint の recipe がその刻々の位相を写していた。そのため識別子が hop ごとに変わり、判断はすべて proxy に落ちていた。recipe で位相を固定した。`representative_body_recipe` がすでにしていた扱いと同じである。この recipe を読むのは research の onset の比較だけである。
+- リリースの CI と同じ Binaryen 123 の `wasm-opt` を、デモの build で実際に走らせた。二つの module は validate を通り、生のサイズはエンジンも GUI も −5.6 %、gzip ではそれぞれ −1.4 % と −0.6 % だった。最適化した build で headless の smoke も通った。
+
+**Habitat の凡例。** 群の名前は `Population 2` や `Flora 1` のような実行時の番号で、色はその瞬間の並びの何番目かで決まっていた。読む人は台本のどこかを見つけられず、Voice が去ると Flora 1 の色が変わった。作者はリリースの前に直すことを求め、名前を台本の文字列の操作で取ることには懸念を示した。いまは群を `place()` を呼んだ場所で見分ける。行は `NativeCallContext::call_position()` から、名前は Rhai 自身が台本を解析した構文木（`internals` 機能の `AST::walk`）から取る。最初の引数が変数ならその名前、呼び出しの連なりならその根の変数名で、それ以外は名前を出さない。構文木の位置と実行時の位置が一致することは、繰り返しと closure の中を含めて test で確かめた。まとめ方と色は名前ではなく呼んだ場所に従う。同じ spec を三つの行で置けば三項目のまま、繰り返しの中で置いた 16 本は一項目になる。デモのページは台本の行に CSS で番号を付け、演奏に使う本文は 1 バイトも変えない。表示の wire は v5 になった。gate の 21 曲の PCM は変更の前後で一致した。
+
+**配置。** 作者の求めで、Harmony の円の矩形をいちばん下の字の下で止め、Meter の行を 6 px 縮めた。円の下の空きは 17 px から 11 px になった。浮いた 6 px は Habitat の図に足し（184 px）、R/H の下端は 895 のままにした。

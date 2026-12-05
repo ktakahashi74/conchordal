@@ -62,7 +62,12 @@
   Flora and Rain as points and ground/canopy bands over the habituated field.
   Fold the score plot by default and show roughness as text instead of a progress
   bar. Runtime telemetry includes Rain counts and keeps interval births/deaths
-  separate from the GUI's lifecycle totals (ledger §9.3.150).
+  separate from the GUI's lifecycle totals (ledger §9.3.150). The legend names
+  each group by the score line of its `place()` call and the variable passed to
+  it, read from Rhai's parse of the score (`moss L18 (9)`; `Flora L18` when the
+  spec is built inline); placements from one line, such as a loop, form one entry,
+  and each call site keeps one colour for the whole performance. The demo page
+  numbers the score's lines. The display wire is version 5.
 
 - Use one sample-counted linear gain ramp for Flora and Rain. Flora retains its
   existing ramp; Rain now uses a duration rounded up to a whole sample and a
@@ -82,8 +87,8 @@
   observation taps now read linear power projected from the auditory filterbank.
   Remove the GUI's raw NSGT power view and the `analysis.kernel_align` setting;
   `[analysis].nfft` remains the analysis warm-up and temporal-tap window.
-  The display wire becomes version 4. Flora pieces can change because their
-  resource measure changes (ledger §9.3.151).
+  Flora pieces can change because their resource measure changes
+  (ledger §9.3.151).
 
 - Share stream analysis with self-exclusion observers whose input has matched
   the stream since birth, while it supplies everything they request. Before the

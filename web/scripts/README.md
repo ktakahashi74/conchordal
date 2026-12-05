@@ -25,7 +25,8 @@ It writes `web/static/demo-assets/build.json` and one directory named after the 
 (or `v<version>-dev`), the commit and, for uncommitted changes, `-dirty` with a
 content hash, so a browser never mixes cached files of two local builds. The
 directory holds the wasm and JS modules, the pieces with `pieces.json`, and the
-third-party notices (`licenses.txt`). Only the wasm `name` section is removed.
+third-party notices (`licenses.txt`) for both the engine and browser GUI. The build
+runs `wasm-opt -O3` when installed; packaging then removes only the wasm `name` section.
 `--skip-wasm` reuses wasm built by this script from unchanged sources.
 
 The generated directory is ignored by git and must not be committed.
@@ -40,7 +41,10 @@ node web/metrics-worker/test.mjs                 # the counter endpoint keeps on
 The smoke check plays each piece with Chrome's fake audio output. It fails on a
 dropout, a display that receives no snapshot, a CSP violation, an exception, a
 cross-origin request, a counter field outside the allowlist, or a POST while
-sending is turned off.
+sending is turned off. It also checks that the Room toggle is absent, the counter
+preview equals the sent record, and Global Privacy Control clears an old stored
+opt-in and starts with sending off. Every piece plays in English; Japanese also
+checks the first piece and its page's CSP.
 
 ## Release and deployment
 
@@ -49,8 +53,9 @@ sending is turned off.
   `conchordal-demo-<tag>.tar.gz` to the release and reruns the site deployment.
 - `web/src/data/demo-release.json` names the release the site serves. Changing that
   tag is the act of publishing a new demo version; `null` serves no demo.
-- `web_deploy.yml` downloads that release's archive before building the site. If it
-  is missing (for example, right after tagging) the site builds without the demo.
+- `web_deploy.yml` builds without the demo when `tag` is `null`. With a pinned tag,
+  it downloads and unpacks that release's archive before building the site. A fetch
+  or unpack failure fails the job, leaving the published site intact.
 
 ## Counter endpoint
 

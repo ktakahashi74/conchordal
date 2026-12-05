@@ -6,7 +6,7 @@ template = "page.html"
 author = "Koichi Takahashi"
 last_updated = "2026-12-05"
 source_version = "0.5.0"
-revision_scope = "Unified acoustic-flux meter, direct MeterState, VoiceLife/TonePool/VoiceActuator architecture, Rain and Room acoustics, and present-tense mathematical synthesis"
+revision_scope = "Unified acoustic-flux meter, direct MeterState, VoiceLife/TonePool/VoiceActuator architecture, Rain and Room acoustics, filterbank power in place of NSGT, partitioned room convolution, and present-tense mathematical synthesis"
 +++
 
 # 1. Introduction: The Bio-Acoustic Paradigm
@@ -42,7 +42,7 @@ bins with precomputed parallel tables `centers_log2` ($l_i = \log_2(f_{\min}) + 
 
 ## 2.2 Constant-Q Bandwidth Characteristics
 
-On `Log2Space`, bin width $\Delta f_i$ scales proportionally with center frequency $f_i$, giving a constant quality factor $Q = f / \Delta f$. This geometry matches octave invariance for harmonic templates and retained NSGT kernels. Frequency selectivity in the causal auditory front end (§3.1) is instead determined by ERB-dependent filter bandwidths, independent of output-bin spacing.
+On `Log2Space`, bin width $\Delta f_i$ scales proportionally with center frequency $f_i$, giving a constant quality factor $Q = f / \Delta f$. This geometry matches octave invariance for harmonic templates. Frequency selectivity in the causal auditory front end (§3.1) is instead determined by ERB-dependent filter bandwidths, independent of output-bin spacing.
 
 ## 2.3 The Equivalent Rectangular Bandwidth (ERB) Scale
 
@@ -90,7 +90,7 @@ with default `loudness_exp = 0.23`. Masses are linearly interpolated onto adjace
 
 ### 3.1.3 Conditional Spectral Power and `ListenerTwin`
 
-Non-Stationary Gabor Transform (NSGT) power and spectral history run on demand only when an active consumer needs them (UI spectrum display, report export, Flora resource analysis, or opt-in temporal taps). Voice and Flora H/R self-exclusion observers compute auditory density directly without advancing NSGT.
+Physical power comes from the same causal filterbank and is projected only when an active consumer needs it (report export, Flora resource analysis, or opt-in temporal taps); spectral history summarizes it for reports. Each channel's hop energy is placed at the channel's instantaneous frequency $f$, split linearly between the two nearest `Log2Space` bins, and divided by the bank's summed squared response $C(f)$ there, so a sine of amplitude $A$ contributes $A^2/2$. Voice and Flora H/R self-exclusion observers skip this projection. A self-exclusion observer whose own PCM has been silent since birth hears exactly the stream's input, so it reads the stream's analysis until the first hop that differs and then continues on a copy of the stream's state.
 
 At hop $K$, the simulation worker reads analysis frame $K-1$ (stamped at frame end). Any input discontinuity resets filter and boxcar state and holds publication until a full analysis window (`window_samples`, $16{,}384$ samples / $341.3\,\mathrm{ms}$ at $48\,\mathrm{kHz}$) fills.
 
@@ -281,7 +281,7 @@ Habitat-routed Voices carry a subtle `DroneSway` render modulator (author rule: 
 
 `ScheduleRenderer` (`life/schedule_renderer.rs`) consumes `PhonationBatch` commands and mixes active audio onto the **habitat bus** and **presentation bus**. Rather than allocating map nodes per onset, active tones reside in a sorted `TonePool` that preserves deterministic `ToneKey` mixdown order while recycling finished `Tone` buffers in steady state and retaining overlapping release tails when a new Tone replaces an old one. Rendering runs block-major across all voices (including phrase-boundary sources), recording completed execution receipts in a preallocated, bounded `ExecutionLog`.
 
-Optional room acoustics (`room()` / `site()`, `core/room.rs`) convolve bus audio with synthesized finite room impulse responses derived from measured ten-octave $T_{30}$ decay profiles and direct-to-reflected ratios for four physical spaces: *Maes Howe*, *St Andrew's Lyddington*, *R1 Reactor Hall*, and *York Minster*. Stereo presentation decorrelation preserves monaural habitat analysis while placing the audience inside the chosen acoustic space.
+Optional room acoustics (`room()` / `site()`, `core/room.rs`) convolve bus audio with synthesized finite room impulse responses derived from measured ten-octave $T_{30}$ decay profiles and direct-to-reflected ratios for four physical spaces: *Maes Howe*, *St Andrew's Lyddington*, *R1 Reactor Hall*, and *York Minster*. Stereo presentation decorrelation preserves monaural habitat analysis while placing the audience inside the chosen acoustic space. The convolution is non-uniformly partitioned and has zero latency: stages with blocks of 1, 4, 16 and 64 hops cover successively later parts of the response, each through a real FFT and a SIMD complex multiply-accumulate, and output stays exactly zero outside the response's finite support. In `room("both")` without sites, the habitat reflection reuses the presentation result until the two dry buses first differ by a bit.
 
 ## 5.2 Lifecycle, Metabolism, and Respawn
 
@@ -377,7 +377,7 @@ Conchordal exposes optional cognitive and macro-form layers as zero-by-default c
 
 Flora (`life/flora.rs`) models sound as a continuous, non-negative spectral biomass distributed across a bounded `Log2Space` extent. Unlike discrete Voices, a Flora grows where un-eroded base consonance and harmonicity are high, depletes its own local band resource while sounding, spreads via local diffusion, and retires when support withdraws. Coupling between Flora and Voices occurs exclusively through radiated sound.
 
-Local consumer–resource equations govern biomass growth, diffusion, consumption, and resource recovery with an Allee half-saturation density of $0.144$ mass per octave. By default (`leave_self_out(true)`), a habitat-routed Flora subtracts its own habitat PCM before computing both external band resource consumption (via its dedicated NSGT resource observer) and base C/H for growth; setting `leave_self_out(false)` allows a Flora to self-sustain on its own partials. ERB cells decompose biomass into tracked tonal lanes (`tone("sine" | "resonant")`) and optional diffuse noise (`residual(true)`).
+Local consumer–resource equations govern biomass growth, diffusion, consumption, and resource recovery with an Allee half-saturation density of $0.144$ mass per octave. By default (`leave_self_out(true)`), a habitat-routed Flora subtracts its own habitat PCM before computing both external band resource consumption (via its own filterbank power projection) and base C/H for growth; setting `leave_self_out(false)` allows a Flora to self-sustain on its own partials. ERB cells decompose biomass into tracked tonal lanes (`tone("sine" | "resonant")`) and optional diffuse noise (`residual(true)`).
 
 Every Flora shares the single habitat acoustic-flux meter through a private `BeatClock` (coupling $0.95$, seeded at the scene's `temporal_basin` center). When a beat is confirmed, tonal lane births and discrete replacements open on beat crossings (falling back to continuous allocation when no beat holds). `pace(k)` (default $1$, minimum $1/64$, live-patchable) scales ecological time relative to clock velocity $f$ (Hz) and opportunity ratio $r$ (switching to confirmed subdivision $r \in \{2, 3, 4\}$ when $k > 20$):
 
@@ -407,7 +407,7 @@ Conchordal is implemented in Rust to pair real-time audio synthesis with numeric
 The runtime coordinates up to six thread contexts:
 
 1. **Audio Thread (Real-Time Priority)**: managed by `cpal` (`audio/output.rs`). Lock-free and allocation-free; pops samples from a ring buffer, applies `[audio].output_gain_db` (default $+4.5\,\mathrm{dB}$) and the selected output guard (`peak-limiter`, `soft-clip`, or `none`) in place, and feeds the output device.
-2. **Analysis Thread**: runs `AnalysisStream` (`core/analysis_worker.rs`) on habitat-bus hops, computing subjective intensity, Roughness, Harmonicity, and conditional NSGT power, returning raw `Landscape` snapshots over a bounded channel.
+2. **Analysis Thread**: runs `AnalysisStream` (`core/analysis_worker.rs`) on habitat-bus hops, computing subjective intensity, Roughness, Harmonicity, and conditional physical power, returning raw `Landscape` snapshots over a bounded channel.
 3. **Listener-Analysis Thread**: runs the `ListenerTwin` pipeline on presentation-bus hops for UI telemetry, reports, and optional DCC feedback.
 4. **Worker Thread**: runs the main simulation loop (`runtime/worker.rs`): merges analysis snapshots, updates habituation, dispatches Conductor actions, steps Voices, Flora, and Rain, advances the single habitat `MeterNetwork`, renders audio through `ScheduleRenderer` and `RoomBuses`, and feeds the audio ring buffer.
 5. **GUI Thread (Main)**: runs the `eframe`/`egui` visualizer from bounded `UiFrame` snapshots without blocking simulation.
@@ -418,7 +418,7 @@ The runtime coordinates up to six thread contexts:
 Every simulation hop executes one deterministic perception–action cycle:
 
 1. Rendered habitat audio flows to the **Analysis Thread**; presentation audio flows to the **Listener-Analysis Thread** (passing through `RoomBuses` when room acoustics are active).
-2. The **Analysis Thread** produces raw `Landscape` fields ($R_{01}, H_{01}$, subjective intensity, and conditional NSGT/support data).
+2. The **Analysis Thread** produces raw `Landscape` fields ($R_{01}, H_{01}$, subjective intensity, and conditional power/support data).
 3. The **Worker Thread** merges the snapshot, computes base Consonance representations, advances `HabituationField`, and publishes effective views.
 4. The **Worker Thread** advances the single habitat `MeterNetwork` strictly from habitat acoustic flux (`DorsalStream`) and publishes `MeterState` directly.
 5. `Community` advances Voices (pitch search, `VoiceLife`, `PhonationEngine`, `VoiceActuator`, respawn), Flora (biomass, resource, lanes), and Rain (Poisson impacts, `Sway`, resonant objects).

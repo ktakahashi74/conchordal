@@ -19,7 +19,8 @@ impl Community {
                 extent_hz,
                 seeding,
             } => {
-                self.has_placed_flora = true;
+                self.has_placed_source = true;
+                self.has_placed_observer = true;
                 let landscape = landscape.at_site(spec.site_id);
                 let mut flora = Flora::new(
                     flora_id,
@@ -62,7 +63,7 @@ impl Community {
                 extent_hz,
                 target,
             } => {
-                self.has_placed_rain = true;
+                self.has_placed_source = true;
                 let landscape = landscape.at_site(spec.site_id);
                 let mut rain = Rain::new(
                     rain_id,
@@ -74,7 +75,7 @@ impl Community {
                     self.time.fs,
                     self.time.hop,
                 );
-                self.has_placed_rain_observer |= rain.needs_observer();
+                self.has_placed_observer |= rain.needs_observer();
                 rain.trace_enabled = self.auto_observe.is_some();
                 self.rain.push(rain);
             }
@@ -354,11 +355,8 @@ impl Community {
                 population.released = true;
             }
         }
-        for flora in &mut self.flora {
-            flora.release_at_scenario_end();
-        }
-        for rain in &mut self.rain {
-            rain.release_at_scenario_end();
+        for source in self.placed_mut() {
+            source.release_at_scenario_end();
         }
     }
 

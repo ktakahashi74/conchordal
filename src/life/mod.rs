@@ -15,6 +15,7 @@ pub(crate) mod modal;
 pub(crate) mod onset_footprint;
 pub(crate) mod owner;
 pub mod phonation_engine;
+pub(crate) mod placed;
 pub(crate) mod rain;
 pub(crate) mod report;
 pub mod schedule_renderer;

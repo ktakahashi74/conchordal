@@ -89,7 +89,7 @@ fn pace_live_patch_preserves_clock_and_birth_slew() {
         basin_hz: Some((1.0, 3.0)),
         ..Default::default()
     };
-    f.observe_rhythm(TemporalObservation::default(), 0, shaping);
+    f.observe_rhythm(MeterObservation::default(), 0, shaping);
     let mut reference = f.clone();
     f.apply_patch(&FloraPatch {
         pace: Some(4.0),
@@ -97,8 +97,8 @@ fn pace_live_patch_preserves_clock_and_birth_slew() {
     });
     for frame in 1..10 {
         let now = frame * 512;
-        f.observe_rhythm(TemporalObservation::default(), now, shaping);
-        reference.observe_rhythm(TemporalObservation::default(), now, shaping);
+        f.observe_rhythm(MeterObservation::default(), now, shaping);
+        reference.observe_rhythm(MeterObservation::default(), now, shaping);
         assert_eq!(
             serde_json::to_value(f.temporal.as_ref().unwrap()).unwrap(),
             serde_json::to_value(reference.temporal.as_ref().unwrap()).unwrap()
@@ -133,7 +133,7 @@ fn pace_minimum_has_strict_decay_and_finite_retirement() {
         ..Default::default()
     });
     f.observe_rhythm(
-        TemporalObservation::default(),
+        MeterObservation::default(),
         0,
         MeterShaping {
             basin_hz: Some((F_BEAT_MIN, F_BEAT_MIN)),
@@ -285,7 +285,7 @@ fn pace_saturation_preserves_ecology_render_and_retirement() {
         for hop in 0..4 {
             for f in [&mut expected, &mut saturated] {
                 f.observe_rhythm(
-                    TemporalObservation::default(),
+                    MeterObservation::default(),
                     hop * 512,
                     MeterShaping::default(),
                 );

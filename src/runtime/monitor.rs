@@ -15,6 +15,8 @@ pub(super) struct AudioMonitor {
     hop_max: Duration,
     min_watermark_margin_sec: Option<f64>,
     last_rebuilds: u64,
+    /// Lifecycle totals at the last telemetry line; lines report the interval difference.
+    last_lifecycle: (u64, u64),
     #[cfg(target_os = "linux")]
     page_size: Option<u64>,
 }
@@ -37,6 +39,7 @@ impl AudioMonitor {
             hop_max: Duration::ZERO,
             min_watermark_margin_sec: None,
             last_rebuilds: 0,
+            last_lifecycle: (0, 0),
             #[cfg(target_os = "linux")]
             page_size: std::fs::read("/proc/self/auxv").ok().and_then(|bytes| {
                 let word = std::mem::size_of::<usize>();
@@ -66,7 +69,7 @@ impl AudioMonitor {
         warn_if_audio_active: bool,
         telemetry: bool,
         #[cfg(feature = "native")] score: Option<&crate::scripting::score::ScoreStream>,
-        pop: &mut Community,
+        pop: &Community,
         audio_counters: Option<&crate::audio::telemetry::AudioCallbackCounters>,
     ) {
         self.min_occupancy = Some(
@@ -152,7 +155,10 @@ impl AudioMonitor {
                     audio_counters.map_or(0, |c| c.rebuilds_total.load(Ordering::Relaxed));
                 let rebuilds = rebuilds_total.saturating_sub(self.last_rebuilds);
                 self.last_rebuilds = rebuilds_total;
-                let (births, deaths) = pop.take_lifecycle_counts();
+                let lifecycle = pop.lifecycle_totals();
+                let births = lifecycle.0.saturating_sub(self.last_lifecycle.0);
+                let deaths = lifecycle.1.saturating_sub(self.last_lifecycle.1);
+                self.last_lifecycle = lifecycle;
                 println!(
                     "{}",
                     Telemetry {
@@ -167,6 +173,7 @@ impl AudioMonitor {
                         voices: pop.voices.iter().filter(|v| v.is_alive()).count(),
                         populations: pop.population_count(),
                         flora: pop.flora.iter().filter(|f| !f.is_finished()).count(),
+                        rain: pop.rain.iter().filter(|r| !r.is_finished()).count(),
                         births,
                         deaths,
                         min_watermark_margin_sec: self.min_watermark_margin_sec,
@@ -217,6 +224,7 @@ struct Telemetry {
     voices: usize,
     populations: usize,
     flora: usize,
+    rain: usize,
     births: u64,
     deaths: u64,
     min_watermark_margin_sec: Option<f64>,
@@ -232,7 +240,7 @@ impl std::fmt::Display for Telemetry {
         write!(f, " heap_live_bytes={}", self.heap_live_bytes)?;
         write!(
             f,
-            " hop_mean_us={:.3} hop_max_us={:.3} slow_hops={} underrun_frames={} rebuilds={} voices={} populations={} flora={} births={} deaths={}",
+            " hop_mean_us={:.3} hop_max_us={:.3} slow_hops={} underrun_frames={} rebuilds={} voices={} populations={} flora={} rain={} births={} deaths={}",
             self.hop_mean_us,
             self.hop_max_us,
             self.slow_hops,
@@ -241,6 +249,7 @@ impl std::fmt::Display for Telemetry {
             self.voices,
             self.populations,
             self.flora,
+            self.rain,
             self.births,
             self.deaths,
         )?;
@@ -286,13 +295,14 @@ mod tests {
             voices: 8,
             populations: 2,
             flora: 3,
+            rain: 1,
             births: 4,
             deaths: 5,
             min_watermark_margin_sec: None,
         };
         let expected = concat!(
             " hop_mean_us=12.500 hop_max_us=25.000 slow_hops=2 underrun_frames=128",
-            " rebuilds=1 voices=8 populations=2 flora=3 births=4 deaths=5"
+            " rebuilds=1 voices=8 populations=2 flora=3 rain=1 births=4 deaths=5"
         );
         #[cfg(feature = "profile-alloc")]
         assert_eq!(
@@ -329,35 +339,34 @@ mod tests {
     #[test]
     fn stats_interval_resets_hop_and_lifecycle_accumulators() {
         let mut monitor = AudioMonitor::new();
-        let mut pop = Community::new(crate::core::timebase::Timebase {
+        let pop = Community::new(crate::core::timebase::Timebase {
             fs: 48_000.0,
             hop: 512,
         });
         let counters = crate::audio::telemetry::AudioCallbackCounters::default();
         counters.rebuilds_total.store(2, Ordering::Relaxed);
-        let mut update =
-            |monitor: &mut AudioMonitor,
-             time,
-             score: Option<&crate::scripting::score::ScoreStream>| {
-                monitor.update(
-                    time,
-                    0,
-                    512,
-                    Duration::from_millis(10),
-                    512,
-                    0,
-                    0.0,
-                    Duration::from_millis(20),
-                    Duration::ZERO,
-                    Duration::ZERO,
-                    None,
-                    false,
-                    true,
-                    score,
-                    &mut pop,
-                    Some(&counters),
-                )
-            };
+        let update = |monitor: &mut AudioMonitor,
+                      time,
+                      score: Option<&crate::scripting::score::ScoreStream>| {
+            monitor.update(
+                time,
+                0,
+                512,
+                Duration::from_millis(10),
+                512,
+                0,
+                0.0,
+                Duration::from_millis(20),
+                Duration::ZERO,
+                Duration::ZERO,
+                None,
+                false,
+                true,
+                score,
+                &pop,
+                Some(&counters),
+            )
+        };
         let stream = crate::scripting::score::ScoreStream::new(None, 1);
         stream.advance(4.0, false);
         update(&mut monitor, 1.0, Some(&stream));
@@ -390,6 +399,6 @@ mod tests {
             update(&mut monitor, 1.0, Some(&stream));
             assert_eq!(monitor.min_watermark_margin_sec, None);
         }
-        assert_eq!(pop.take_lifecycle_counts(), (0, 0));
+        assert_eq!(monitor.last_lifecycle, pop.lifecycle_totals());
     }
 }

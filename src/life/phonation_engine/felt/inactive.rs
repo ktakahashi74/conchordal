@@ -1,7 +1,7 @@
 use super::*;
 use crate::core::meter::MeterNetwork;
 use crate::life::{
-    flora::TemporalObservation,
+    time::MeterObservation,
     voice::{PhonationBatch, Voice},
 };
 use crate::scenario::control::PhonationControl;
@@ -19,7 +19,7 @@ impl FeltVoice {
     pub(crate) fn set_hop_input(
         _: &mut [Voice],
         _: &MeterNetwork,
-        _: &TemporalObservation,
+        _: &MeterObservation,
         _: Tick,
         _: bool,
     ) {

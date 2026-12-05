@@ -1,15 +1,7 @@
 //! Audio-only timing observations and bounded per-Flora lane opportunities.
 use super::*;
-use crate::core::meter::{MeterBand, MeterShaping, MeterState, sane_basin};
+use crate::core::meter::{MeterBand, MeterShaping, sane_basin};
 use crate::life::time::beat_clock::{BeatClock, CandidatePoint, MAX_ONSET_RATE_HZ};
-
-#[derive(Clone, Copy, Debug, Default, Serialize)]
-pub(crate) struct TemporalObservation {
-    pub(crate) observed_end: Option<u64>,
-    pub(crate) known: bool,
-    pub(crate) flux: f32,
-    pub(crate) state: MeterState,
-}
 
 #[derive(Clone, Debug, Serialize)]
 pub(super) struct Pending {
@@ -32,7 +24,7 @@ pub(super) struct LaneEvent {
 
 #[derive(Clone, Debug, Serialize)]
 pub(super) struct MetricState {
-    pub(super) observation: TemporalObservation,
+    pub(super) observation: MeterObservation,
     pub(super) now: u64,
     pub(super) active: bool,
     pub(super) pace: f32,
@@ -63,7 +55,7 @@ impl MetricState {
         let capacity =
             (hop as f64 / fs as f64 * MAX_ONSET_RATE_HZ as f64 * 1.5 * 4.0).ceil() as usize + 1;
         Self {
-            observation: TemporalObservation::default(),
+            observation: MeterObservation::default(),
             now: 0,
             active: false,
             pace: 1.0,
@@ -95,7 +87,7 @@ impl MetricState {
 impl Flora {
     pub(crate) fn observe_rhythm(
         &mut self,
-        observation: TemporalObservation,
+        observation: MeterObservation,
         now: u64,
         shaping: MeterShaping,
     ) {
@@ -619,12 +611,12 @@ mod tests {
         )
     }
 
-    fn observation(now: u64, known: bool) -> TemporalObservation {
-        TemporalObservation {
+    fn observation(now: u64, known: bool) -> MeterObservation {
+        MeterObservation {
             observed_end: Some(now),
             known,
             flux: 0.5,
-            state: MeterState {
+            state: crate::core::meter::MeterState {
                 beat: MeterBand {
                     phase: 0.,
                     freq_hz: 2.,
@@ -1024,7 +1016,7 @@ mod tests {
             {
                 let mut f = setup(FloraTone::Sine, false);
                 f.observe_rhythm(
-                    TemporalObservation::default(),
+                    MeterObservation::default(),
                     0,
                     MeterShaping {
                         basin_hz: Some(basin),

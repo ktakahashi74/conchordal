@@ -179,8 +179,9 @@ fn heard_flora_pcm_oracle_two_sources_routing_mute_fade_and_gap() {
                         (frame * hop) as u64,
                         &Default::default(),
                         &mut [],
-                        &mut flora,
-                        &mut [],
+                        flora
+                            .iter_mut()
+                            .map(|f| f as &mut dyn crate::life::placed::PlacedSource),
                         |_, _, _, _| {},
                     )
                     .unwrap()
@@ -379,8 +380,9 @@ fn growth_and_seed_follow_recorded_pcm_reference() {
                         (frame * hop) as u64,
                         &Default::default(),
                         &mut [],
-                        &mut flora,
-                        &mut [],
+                        flora
+                            .iter_mut()
+                            .map(|f| f as &mut dyn crate::life::placed::PlacedSource),
                         |_, _, _, _| {},
                     )
                     .unwrap()

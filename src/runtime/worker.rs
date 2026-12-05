@@ -121,7 +121,7 @@ pub(super) struct TemporalState {
     pub(super) meter: MeterNetwork,
     pub(super) harmonic_clock: Option<crate::life::harmonic_rhythm::HarmonicRhythm>,
     pub(super) metric_rate_bounds: Option<(f32, f32)>,
-    pub(super) habitat_rhythm: crate::life::flora::TemporalObservation,
+    pub(super) habitat_rhythm: crate::life::time::MeterObservation,
     pub(super) temporal_expectation:
         Option<crate::core::temporal_expectation::AcousticTemporalExpectation>,
     pub(super) onset: super::onset_ports::OnsetRuntime,
@@ -145,11 +145,8 @@ impl WorkerState {
             .apply_action(Action::Finish, &self.current_landscape);
         self.lifecycle.scenario_end_tick = Some(now_tick);
         self.pop.voices.clear();
-        for flora in &mut self.pop.flora {
-            flora.release_at_scenario_end();
-        }
-        for rain in &mut self.pop.rain {
-            rain.release_at_scenario_end();
+        for source in self.pop.placed_mut() {
+            source.release_at_scenario_end();
         }
         self.schedule_renderer.shutdown_at(now_tick);
     }
@@ -171,23 +168,15 @@ impl WorkerState {
             })
             .max()
             .unwrap_or(0);
-        let flora_ticks = self
+        let placed_ticks = self
             .pop
-            .flora
-            .iter()
-            .map(|f| f.remaining_release_ticks())
-            .max()
-            .unwrap_or(0);
-        let rain_ticks = self
-            .pop
-            .rain
-            .iter()
-            .map(|r| r.remaining_release_ticks())
+            .placed()
+            .map(|s| s.remaining_tail_ticks())
             .max()
             .unwrap_or(0);
         let hop = self.timebase.hop as Tick;
         let finish_tick = now_tick
-            .saturating_add(voice_ticks.max(flora_ticks).max(rain_ticks))
+            .saturating_add(voice_ticks.max(placed_ticks))
             .div_ceil(hop)
             .saturating_mul(hop);
         self.lifecycle.end_sequence = Some(EndSequence { finish_tick });
@@ -766,8 +755,7 @@ pub(super) fn process_hop(
     }
     let mut loo_chunk = (state.schedule_renderer.sites.is_some()
         || !state.loo_populations.is_empty()
-        || state.pop.has_placed_flora
-        || state.pop.has_placed_rain_observer)
+        || state.pop.has_placed_observer)
         .then(|| crate::core::stream::loo::PcmPacket {
             sites: state
                 .schedule_renderer
@@ -856,15 +844,13 @@ pub(super) fn process_hop(
             && state
                 .schedule_renderer
                 .is_idle_at(state.timebase.frame_end_tick(frame_idx))
-            && state.pop.flora.iter().all(|flora| flora.is_finished())
-            && state.pop.rain.iter().all(|rain| rain.is_finished())
-    } else if abort_without_tails && !state.pop.has_placed_flora && !state.pop.has_placed_rain {
+            && state.pop.placed().all(|source| source.is_finished())
+    } else if abort_without_tails && !state.pop.has_placed_source {
         true
     } else {
         state.lifecycle.scenario_end_tick.is_some()
             && state.schedule_renderer.is_idle()
-            && state.pop.flora.is_empty()
-            && state.pop.rain.is_empty()
+            && state.pop.placed().next().is_none()
     };
     if finished_now {
         state.lifecycle.playback_state = PlaybackState::Finished;
@@ -953,7 +939,7 @@ pub(super) fn process_hop(
             .score
             .as_ref()
             .map(|session| session.stream.as_ref()),
-        &mut state.pop,
+        &state.pop,
         cfg.audio_counters.as_deref(),
     );
 

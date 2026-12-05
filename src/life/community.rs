@@ -1,3 +1,4 @@
+use super::placed::PlacedSource;
 use super::telemetry::LifeRecord;
 use super::voice::{PhonationBatch, SoundBody, Voice, VoiceMetadata};
 use crate::core::landscape::{Landscape, LandscapeUpdate};
@@ -90,11 +91,11 @@ pub struct Community {
     spawn_support: SpawnSupportScratch,
     pub voices: Vec<Voice>,
     pub(crate) flora: Vec<super::flora::Flora>,
-    pub(crate) has_placed_flora: bool,
     pub(crate) rain: Vec<super::rain::Rain>,
-    pub(crate) has_placed_rain: bool,
-    /// A placed Rain reads a field without its own impacts, so hops carry source PCM.
-    pub(crate) has_placed_rain_observer: bool,
+    /// A placed source has ever been placed.
+    pub(crate) has_placed_source: bool,
+    /// A placed source reads a field without its own sound, so hops carry source PCM.
+    pub(crate) has_placed_observer: bool,
     current_frame: u64,
     pub abort_requested: bool,
     pub global_coupling: f32,
@@ -260,10 +261,9 @@ impl Community {
             onset_habituation_config: None,
             voices: Vec::new(),
             flora: Vec::new(),
-            has_placed_flora: false,
+            has_placed_source: false,
             rain: Vec::new(),
-            has_placed_rain: false,
-            has_placed_rain_observer: false,
+            has_placed_observer: false,
             current_frame: 0,
             abort_requested: false,
             global_coupling: 1.0,
@@ -307,11 +307,39 @@ impl Community {
         self.populations.len()
     }
 
-    pub(crate) fn take_lifecycle_counts(&mut self) -> (u64, u64) {
+    /// Placed non-Voice sources, Flora before Rain. The order fixes the habitat sum.
+    pub(crate) fn placed(&self) -> impl Iterator<Item = &dyn PlacedSource> {
+        self.flora
+            .iter()
+            .map(|f| f as &dyn PlacedSource)
+            .chain(self.rain.iter().map(|r| r as &dyn PlacedSource))
+    }
+
+    pub(crate) fn placed_mut(&mut self) -> impl Iterator<Item = &mut dyn PlacedSource> {
+        super::placed::chain_mut(&mut self.flora, &mut self.rain)
+    }
+
+    /// Metabolism source PCM and the placed sources, borrowed together for one render.
+    pub(crate) fn render_inputs(
+        &mut self,
+    ) -> (
+        &mut [crate::core::stream::loo::SourcePcm],
+        impl Iterator<Item = &mut dyn PlacedSource>,
+    ) {
         (
-            std::mem::take(&mut self.births),
-            std::mem::take(&mut self.deaths),
+            self.body_metabolism.source_pcm(),
+            super::placed::chain_mut(&mut self.flora, &mut self.rain),
         )
+    }
+
+    pub(crate) fn drop_finished_placed(&mut self) {
+        self.flora.retain(|flora| !flora.is_finished());
+        self.rain.retain(|rain| !rain.is_finished());
+    }
+
+    /// Births and deaths since the start; each reader keeps its own interval mark.
+    pub(crate) fn lifecycle_totals(&self) -> (u64, u64) {
+        (self.births, self.deaths)
     }
 
     pub(crate) fn active_population_ids(&self) -> Vec<u64> {
@@ -1383,7 +1411,8 @@ mod tests {
             },
             &landscape,
         );
-        assert_eq!(pop.take_lifecycle_counts(), (1, 0));
+        assert_eq!(pop.lifecycle_totals(), (1, 0));
+        let mut last = pop.lifecycle_totals();
         for id in 2..66 {
             pop.apply_action(
                 Action::Spawn {
@@ -1413,8 +1442,9 @@ mod tests {
             pop.cleanup_dead(0, 0.01, false, &landscape);
             assert_eq!(pop.populations.len(), 1);
             assert_eq!(pop.advance_scratch.population_visibility.len(), 1);
-            assert_eq!(pop.take_lifecycle_counts(), (1, 1));
-            assert_eq!(pop.take_lifecycle_counts(), (0, 0));
+            let totals = pop.lifecycle_totals();
+            assert_eq!((totals.0 - last.0, totals.1 - last.1), (1, 1));
+            last = totals;
         }
     }
 
@@ -1447,7 +1477,7 @@ mod tests {
         assert_eq!(pop.populations.len(), 1);
         assert!(pop.voices[0].is_alive());
         assert_eq!(pop.populations[&7].template.control.pitch.freq, 330.0);
-        assert_eq!(pop.take_lifecycle_counts(), (2, 1));
+        assert_eq!(pop.lifecycle_totals(), (2, 1));
     }
 
     #[test]

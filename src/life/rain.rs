@@ -6,7 +6,7 @@ use crate::core::float::sanitize01;
 use crate::core::habituation::{erode_mass, erode_score};
 use crate::core::landscape::Landscape;
 use crate::life::community::{field_density_mass, field_target_mass};
-use crate::life::flora::TemporalObservation;
+use crate::life::time::MeterObservation;
 use crate::scenario::{FieldTarget, RainPatch, RainSpec};
 use crate::synth::modes::ModeParams;
 use crate::synth::resonator::ResonatorBank;
@@ -474,7 +474,7 @@ impl Rain {
     /// phases) gives the von Mises concentration with that resultant, scaled by the
     /// focus; the weight has mean 1 over a cycle of the slowest level, so only impact
     /// times move. An unknown, stale or unconfident meter leaves the rate unweighted.
-    pub(crate) fn observe_meter(&mut self, observation: TemporalObservation, now: u64) {
+    pub(crate) fn observe_meter(&mut self, observation: MeterObservation, now: u64) {
         self.meter.count = 0;
         let focus = self.spec.follow_meter;
         if focus <= 0.0 || !observation.known || observation.observed_end != Some(now) {
@@ -2201,7 +2201,7 @@ mod tests {
         beat: f32,
         sub: Option<(u8, f32)>,
         measure: Option<(u8, f32)>,
-    ) -> TemporalObservation {
+    ) -> MeterObservation {
         use crate::core::meter::{MeterBand, MeterState};
         let cycles = now as f64 * 2.0 / 48_000.0;
         let band = |ratio: f64, confidence: f32| MeterBand {
@@ -2212,7 +2212,7 @@ mod tests {
         };
         let (sub_ratio, sub_conf) = sub.unwrap_or((0, 0.0));
         let (measure_ratio, measure_conf) = measure.unwrap_or((0, 0.0));
-        TemporalObservation {
+        MeterObservation {
             observed_end: Some(now),
             known: true,
             flux: 0.5,
@@ -2250,7 +2250,7 @@ mod tests {
     fn render_with_meter(
         rain: &mut Rain,
         hops: usize,
-        observe: impl Fn(u64) -> TemporalObservation,
+        observe: impl Fn(u64) -> MeterObservation,
     ) -> (Vec<f32>, Vec<f32>) {
         rain.trace_enabled = true;
         let (mut out, mut phases) = (Vec::new(), Vec::new());
@@ -2280,13 +2280,13 @@ mod tests {
         });
         // Unknown and stale observations leave the rate unweighted.
         let (unknown, phases) =
-            render_with_meter(&mut meter_rain(4.0), 400, |now| TemporalObservation {
+            render_with_meter(&mut meter_rain(4.0), 400, |now| MeterObservation {
                 known: false,
                 ..meter_at(now, 0.6, None, None)
             });
         assert_eq!(base, unknown);
         assert!(phases.is_empty());
-        let (stale, _) = render_with_meter(&mut meter_rain(4.0), 400, |now| TemporalObservation {
+        let (stale, _) = render_with_meter(&mut meter_rain(4.0), 400, |now| MeterObservation {
             observed_end: now.checked_sub(512),
             ..meter_at(now, 0.6, None, None)
         });

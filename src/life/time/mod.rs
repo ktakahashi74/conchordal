@@ -5,3 +5,13 @@ pub(crate) mod beat_clock;
 pub(crate) mod onset_response;
 pub(crate) mod span;
 pub(crate) mod sway;
+
+/// The habitat meter as heard from audio at one hop, shared by Flora, Rain,
+/// Voices and the harmonic rhythm.
+#[derive(Clone, Copy, Debug, Default, serde::Serialize)]
+pub(crate) struct MeterObservation {
+    pub(crate) observed_end: Option<u64>,
+    pub(crate) known: bool,
+    pub(crate) flux: f32,
+    pub(crate) state: crate::core::meter::MeterState,
+}

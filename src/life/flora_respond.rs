@@ -183,7 +183,7 @@ mod tests {
 
     fn rhythm(f: &mut Flora, now: u64) {
         f.observe_rhythm(
-            TemporalObservation {
+            MeterObservation {
                 observed_end: Some(now),
                 known: true,
                 flux: 0.5,

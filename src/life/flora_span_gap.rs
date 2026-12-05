@@ -102,7 +102,7 @@ mod tests {
 
     fn render(f: &mut Flora, l: &Landscape, now: u64, active: bool, crossing: bool) -> Vec<f32> {
         f.observe_rhythm(
-            TemporalObservation {
+            MeterObservation {
                 observed_end: Some(now),
                 known: active,
                 flux: 0.5,

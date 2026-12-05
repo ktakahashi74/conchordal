@@ -742,21 +742,19 @@ impl ScheduleRenderer {
             now,
             rhythms,
             &mut [],
-            &mut [],
-            &mut [],
+            std::iter::empty(),
             emit,
         )
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn render_with_source_pcm(
+    pub(crate) fn render_with_source_pcm<'p>(
         &mut self,
         phonation_batches: &[PhonationBatch],
         now: Tick,
         rhythms: &MeterState,
         sources: &mut [SourcePcm],
-        flora: &mut [super::flora::Flora],
-        rain: &mut [super::rain::Rain],
+        placed: impl Iterator<Item = &'p mut dyn super::placed::PlacedSource>,
         mut emit: impl FnMut(u64, u64, usize, &crate::core::history_prediction::PredictionMatch<'_>),
     ) -> Result<RenderFrame<'_>, String> {
         for source in &mut self.loo_pcm {
@@ -927,35 +925,18 @@ impl ScheduleRenderer {
         if let Some(recorder) = &self.harmonic_recorder {
             self.execution_log.publish_relations(recorder);
         }
-        for flora in flora {
+        // Before the self-sound history reads the habitat bus: Voices hear placed
+        // sources as external.
+        for source in placed {
             if let Some(sites) = &mut self.sites {
-                let site = &mut sites.dry[flora.site_id() as usize];
-                flora.render_add(&mut site.presentation, &mut site.habitat);
+                let site = &mut sites.dry[source.site_id() as usize];
+                source.render_add(&mut site.presentation, &mut site.habitat);
             } else {
-                flora.render_add(&mut self.buf_presentation, &mut self.buf_habitat);
+                source.render_add(&mut self.buf_presentation, &mut self.buf_habitat);
             }
-            if let Some(source) = self
-                .loo_pcm
-                .iter_mut()
-                .find(|s| s.owner == crate::life::owner::flora(flora.id))
-            {
-                source.habitat.copy_from_slice(&flora.habitat_pcm);
-            }
-        }
-        // Before the self-sound history reads the habitat bus: Voices hear Rain as external.
-        for rain in rain {
-            if let Some(sites) = &mut self.sites {
-                let site = &mut sites.dry[rain.site_id() as usize];
-                rain.render_add(&mut site.presentation, &mut site.habitat);
-            } else {
-                rain.render_add(&mut self.buf_presentation, &mut self.buf_habitat);
-            }
-            if let Some(source) = self
-                .loo_pcm
-                .iter_mut()
-                .find(|s| s.owner == crate::life::owner::rain(rain.id()))
-            {
-                source.habitat.copy_from_slice(rain.drops_habitat_pcm());
+            let owner = source.owner();
+            if let Some(pcm) = self.loo_pcm.iter_mut().find(|s| s.owner == owner) {
+                pcm.habitat.copy_from_slice(source.own_habitat_pcm());
             }
         }
         #[cfg(all(test, feature = "native", feature = "loo-diagnostic"))]
@@ -1894,8 +1875,7 @@ mod tests {
                         now,
                         &MeterState::default(),
                         &mut source,
-                        &mut [],
-                        &mut [],
+                        std::iter::empty(),
                         |_, _, _, _| {},
                     )
                     .unwrap();
@@ -2164,8 +2144,7 @@ mod tests {
                             now,
                             &rhythms,
                             &mut sources,
-                            &mut [],
-                            &mut [],
+                            std::iter::empty(),
                             |id, start, window, m| matches.push(match_bits(id, start, window, m)),
                         )
                         .unwrap();
@@ -2175,8 +2154,7 @@ mod tests {
                             now,
                             &rhythms,
                             &mut expected_sources,
-                            &mut [],
-                            &mut [],
+                            std::iter::empty(),
                             |id, start, window, m| {
                                 expected_matches.push(match_bits(id, start, window, m))
                             },
@@ -3050,8 +3028,9 @@ mod tests {
                             now,
                             &rhythms,
                             &mut sources,
-                            &mut flora,
-                            &mut [],
+                            flora
+                                .iter_mut()
+                                .map(|f| f as &mut dyn crate::life::placed::PlacedSource),
                             |_, _, _, _| {},
                         )
                         .unwrap();
@@ -3168,8 +3147,7 @@ mod tests {
                         now,
                         &rhythms,
                         &mut scratch,
-                        &mut [],
-                        &mut [],
+                        std::iter::empty(),
                         |_, _, _, _| {},
                     )
                     .unwrap();
@@ -3754,8 +3732,7 @@ mod tests {
                         0,
                         &rhythms,
                         &mut sources,
-                        &mut [],
-                        &mut [],
+                        std::iter::empty(),
                         |_, _, _, _| {},
                     )
                     .unwrap();
@@ -3768,8 +3745,7 @@ mod tests {
                             at,
                             &rhythms,
                             &mut sources,
-                            &mut [],
-                            &mut [],
+                            std::iter::empty(),
                             |_, _, _, _| {},
                         )
                         .unwrap();
@@ -3789,8 +3765,7 @@ mod tests {
                             at,
                             &rhythms,
                             &mut sources,
-                            &mut [],
-                            &mut [],
+                            std::iter::empty(),
                             |_, _, _, _| {},
                         )
                         .unwrap();
@@ -3911,8 +3886,9 @@ mod tests {
                     0,
                     &MeterState::default(),
                     &mut [],
-                    &mut flora,
-                    &mut [],
+                    flora
+                        .iter_mut()
+                        .map(|f| f as &mut dyn crate::life::placed::PlacedSource),
                     |_, _, _, _| {},
                 )
                 .unwrap();
@@ -3925,8 +3901,9 @@ mod tests {
                         frame * time.hop as u64,
                         &MeterState::default(),
                         &mut [],
-                        &mut flora,
-                        &mut [],
+                        flora
+                            .iter_mut()
+                            .map(|f| f as &mut dyn crate::life::placed::PlacedSource),
                         |_, _, _, _| {},
                     )
                     .unwrap();

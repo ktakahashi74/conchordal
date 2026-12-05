@@ -261,8 +261,7 @@ fn routed_sources_keep_placement_through_release_on_both_render_orders() {
                     now,
                     &MeterState::default(),
                     &mut [],
-                    &mut plants,
-                    &mut rains,
+                    crate::life::placed::chain_mut(&mut plants, &mut rains),
                     |_, _, _, _| {},
                 )
                 .unwrap();

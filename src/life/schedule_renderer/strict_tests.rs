@@ -163,8 +163,7 @@ fn rebirth_in_release_shares_one_wet_stem_across_all_three_readers() {
                 now,
                 &rhythms,
                 &mut metabolism,
-                &mut [],
-                &mut [],
+                std::iter::empty(),
                 |_, _, _, _| {},
             )
             .unwrap();
@@ -231,8 +230,7 @@ fn analysis_delivery_gap_keeps_room_tail_and_render_jump_resets_all_buses() {
                 hop * 512,
                 &rhythms,
                 &mut sources,
-                &mut [],
-                &mut [],
+                std::iter::empty(),
                 |_, _, _, _| {},
             )
             .unwrap();
@@ -248,8 +246,7 @@ fn analysis_delivery_gap_keeps_room_tail_and_render_jump_resets_all_buses() {
             12 * 512,
             &rhythms,
             &mut sources,
-            &mut [],
-            &mut [],
+            std::iter::empty(),
             |_, _, _, _| {},
         )
         .unwrap();
@@ -363,8 +360,7 @@ fn rain_removes_drops_and_preserves_the_ringing_objects() {
                 hop * 512,
                 &MeterState::default(),
                 &mut [],
-                &mut [],
-                &mut rain,
+                crate::life::placed::chain_mut(&mut [], &mut rain),
                 |_, _, _, _| {},
             )
             .unwrap();
@@ -414,8 +410,7 @@ fn onset_tonal_and_hr_consume_the_same_wet_packet_on_the_render_frame() {
                 hop * 512,
                 &MeterState::default(),
                 &mut [],
-                &mut [],
-                &mut [],
+                std::iter::empty(),
                 |_, _, _, _| {},
             )
             .unwrap();

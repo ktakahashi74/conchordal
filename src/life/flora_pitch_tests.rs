@@ -42,7 +42,7 @@ fn rearticulate_holds_tonal_frequency_through_tracking_replacement_and_tail() {
                     *x = 0.001 + 0.1 * (-0.5 * ((i as f32 - bin as f32) / 1.5).powi(2)).exp();
                 }
                 f.observe_rhythm(
-                    TemporalObservation {
+                    MeterObservation {
                         observed_end: Some(now),
                         known: active,
                         flux: 0.5,

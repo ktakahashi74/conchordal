@@ -21,8 +21,8 @@ use support::{SupportChoice, SupportScratch, SupportWindow};
 mod respond;
 #[path = "flora_span_gap.rs"]
 mod span_gap;
+use crate::life::time::MeterObservation;
 use metric::MetricState;
-pub(crate) use metric::TemporalObservation;
 use respond::Respond;
 
 #[path = "flora_dynamics.rs"]
@@ -261,7 +261,7 @@ pub(crate) struct Flora {
     spec: FloraSpec,
     // Temporarily taken only while allocating lanes. Every Flora owns a clock.
     temporal: Option<MetricState>,
-    acoustic_observation: TemporalObservation,
+    acoustic_observation: MeterObservation,
     extent_hz: (f32, f32),
     space: Log2Space,
     range: Range<usize>,
@@ -307,7 +307,7 @@ pub(crate) struct FloraReport<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     temporal: Option<&'a MetricState>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    acoustic_observation: Option<&'a TemporalObservation>,
+    acoustic_observation: Option<&'a MeterObservation>,
     #[serde(skip_serializing_if = "Option::is_none")]
     respond: Option<&'a Respond>,
     pace: f32,
@@ -432,7 +432,7 @@ impl Flora {
                 }),
             respond: (spec.respond_to_onsets.is_finite() && spec.respond_to_onsets > 0.0)
                 .then(|| Respond::new(spec.respond_to_onsets)),
-            acoustic_observation: TemporalObservation::default(),
+            acoustic_observation: MeterObservation::default(),
             temporal: Some(MetricState::new(scenario_seed ^ id, fs, hop)),
             extent_hz,
             space: landscape.acoustic.space.clone(),

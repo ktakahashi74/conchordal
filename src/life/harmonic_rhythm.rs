@@ -1,5 +1,5 @@
 //! Shared author-rule opportunities; no pitch or harmonic vocabulary.
-use super::flora::TemporalObservation;
+use super::time::MeterObservation;
 use super::time::beat_clock::{BeatClock, CandidatePoint};
 use crate::core::meter::{MeterBand, MeterShaping, sane_basin};
 
@@ -29,13 +29,7 @@ impl HarmonicRhythm {
         }
     }
 
-    pub(crate) fn advance(
-        &mut self,
-        fs: f32,
-        now: u64,
-        end: u64,
-        observation: TemporalObservation,
-    ) {
+    pub(crate) fn advance(&mut self, fs: f32, now: u64, end: u64, observation: MeterObservation) {
         self.observed = observation.known
             && observation.observed_end == Some(now)
             && observation.state.beat.confidence > 0.0
@@ -96,7 +90,7 @@ mod tests {
         clock.advance(1000., 0, 750, Default::default());
         assert_eq!(clock.ticks, [500]);
         assert_eq!(clock.remaining, 2);
-        let mut obs = TemporalObservation {
+        let mut obs = MeterObservation {
             known: true,
             observed_end: Some(750),
             ..Default::default()

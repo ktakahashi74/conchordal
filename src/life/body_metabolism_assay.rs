@@ -232,8 +232,7 @@ fn b7_static_current_scores() {
                     now,
                     &MeterState::default(),
                     &mut runtime.pcm,
-                    &mut [],
-                    &mut [],
+                    std::iter::empty(),
                     |_, _, _, _| {},
                 )
                 .unwrap();
@@ -643,8 +642,7 @@ fn prepared_body_slots_capture_skip_and_density_rebuild_without_allocating() {
                 0,
                 &MeterState::default(),
                 &mut runtime.pcm,
-                &mut [],
-                &mut [],
+                std::iter::empty(),
                 |_, _, _, _| {},
             )
             .unwrap();
@@ -676,8 +674,7 @@ fn prepared_body_slots_capture_skip_and_density_rebuild_without_allocating() {
                     now,
                     &MeterState::default(),
                     &mut runtime.pcm,
-                    &mut [],
-                    &mut [],
+                    std::iter::empty(),
                     |_, _, _, _| {},
                 )
                 .unwrap();
@@ -757,8 +754,7 @@ fn strict_room_advances_own_sound_between_selected_metabolism_hops() {
                 now,
                 &rhythms,
                 &mut runtime.pcm,
-                &mut [],
-                &mut [],
+                std::iter::empty(),
                 |_, _, _, _| {},
             )
             .unwrap();

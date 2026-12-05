@@ -162,7 +162,11 @@ impl SiteBuses {
                     .any(|v| v.effective_control.body.site_id == f.id)
                 || tracked(f.id);
             f.resource_power = plan.last_flora.is_some_and(|t| now <= t)
-                || pop.flora.iter().any(|v| v.site_id() == f.id);
+                || pop.placed().any(|p| {
+                    p.site_id() == f.id
+                        && p.observation_request(true)
+                            .is_some_and(|request| request.resource_power)
+                });
             if !f.site_energy_and_metabolism {
                 plan.energy = None;
             }
@@ -184,9 +188,8 @@ impl SiteBuses {
                         || v.effective_control.phonation.rest_on_habituation > 0.
                 })
                 || pop
-                    .flora
-                    .iter()
-                    .any(|f2| f2.site_id() == f.id && f2.needs_onset_history())
+                    .placed()
+                    .any(|p| p.site_id() == f.id && p.needs_onset_history())
                 || plan
                     .populations
                     .iter()
@@ -194,7 +197,7 @@ impl SiteBuses {
             plan.last_birth.is_some_and(|t| now <= t)
                 || f.site_energy_and_metabolism
                 || f.resource_power
-                || pop.rain.iter().any(|v| v.site_id() == f.id)
+                || pop.placed().any(|p| p.site_id() == f.id)
         });
     }
 

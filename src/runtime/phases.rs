@@ -432,8 +432,7 @@ pub(super) fn advance_population(
             }
         }
     }
-    state.pop.flora.retain(|flora| !flora.is_finished());
-    state.pop.rain.retain(|rain| !rain.is_finished());
+    state.pop.drop_finished_placed();
     state.pop.cleanup_dead(
         state.frame_idx,
         cfg.hop_duration.as_secs_f32(),
@@ -676,8 +675,7 @@ pub(super) fn render_and_route_audio(
     let synthesis_start = state.profile.as_ref().map(|_| Instant::now());
     if state.schedule_renderer.sites.is_some()
         || !state.loo_populations.is_empty()
-        || state.pop.has_placed_flora
-        || state.pop.has_placed_rain_observer
+        || state.pop.has_placed_observer
     {
         // Reuse one owned packet. Backpressure is included in the audio deadline.
         #[cfg(feature = "native")]
@@ -707,14 +705,13 @@ pub(super) fn render_and_route_audio(
                 Vec::new()
             }
         };
+        let spatial = state.schedule_renderer.sites.is_some();
         let sources = &mut state.schedule_renderer.loo_pcm;
         sources.retain(|source| match source.owner.namespace {
             owner::VOICE => state.pop.voices.iter().any(|v| {
                 v.id() == source.owner.id && v.metadata.generation == source.owner.generation
             }),
-            owner::FLORA => state.pop.flora.iter().any(|f| f.id == source.owner.id),
-            owner::RAIN => state.pop.rain.iter().any(|r| r.id() == source.owner.id),
-            _ => false,
+            _ => state.pop.placed().any(|p| p.owner() == source.owner),
         });
         for voice in &state.pop.voices {
             let key = owner::voice(voice.id(), voice.metadata.generation);
@@ -750,48 +747,27 @@ pub(super) fn render_and_route_audio(
                 .filter(|v| v.effective_control.pitch.follow_tonal_context > 0.)
                 .map(|v| v.effective_control.pitch.leave_self_out);
         }
-        for flora in &state.pop.flora {
-            let key = owner::flora(flora.id);
-            if !sources.iter().any(|s| s.owner == key) {
-                let hr = flora.needs_hr_observer();
+        for source in state.pop.placed() {
+            let key = source.owner();
+            if let Some(request) = source.observation_request(spatial)
+                && !sources.iter().any(|s| s.owner == key)
+            {
                 sources.push(SourcePcm {
                     owner: key,
-                    request: ObservationRequest {
-                        hr,
-                        onset_history: state.schedule_renderer.sites.is_some()
-                            && flora.needs_external_onsets(),
-                        resource_power: true,
-                        level: hr,
-                        ..Default::default()
-                    },
-                    site_id: flora.site_id(),
-                    habitat: vec![0.0; cfg.hop],
-                });
-            }
-        }
-        for rain in state.pop.rain.iter().filter(|rain| rain.needs_observer()) {
-            let key = owner::rain(rain.id());
-            if !sources.iter().any(|s| s.owner == key) {
-                sources.push(SourcePcm {
-                    owner: key,
-                    request: ObservationRequest {
-                        hr: true,
-                        density_mass: true,
-                        ..Default::default()
-                    },
-                    site_id: rain.site_id(),
+                    request,
+                    site_id: source.site_id(),
                     habitat: vec![0.0; cfg.hop],
                 });
             }
         }
     }
+    let (metabolism_pcm, placed) = state.pop.render_inputs();
     let frame = state.schedule_renderer.render_with_source_pcm(
         &state.phonation_batches_buf[..phonation_count],
         now_tick,
         &state.current_landscape.rhythm,
-        state.pop.body_metabolism.source_pcm(),
-        &mut state.pop.flora,
-        &mut state.pop.rain,
+        metabolism_pcm,
+        placed,
         |id, start, window, matched| {
             report_try(&mut state.reporter, "local prediction match", |writer| {
                 writer.write_local_prediction_match(id, cfg.fs as u32, start, window, matched)
@@ -1078,7 +1054,7 @@ pub(super) fn drive_habitat_meter(
                 known,
             )
         });
-    state.temporal.habitat_rhythm = crate::life::flora::TemporalObservation {
+    state.temporal.habitat_rhythm = crate::life::time::MeterObservation {
         observed_end: Some(end),
         known,
         flux,

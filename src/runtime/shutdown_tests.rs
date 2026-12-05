@@ -370,7 +370,7 @@ fn shared_habitat_meter_observes_before_flora_placement() {
                 if tick < 2400 {
                     assert!(state.pop.flora.is_empty());
                 } else {
-                    assert_eq!(state.pop.has_placed_flora, !placement.is_empty());
+                    assert_eq!(state.pop.has_placed_source, !placement.is_empty());
                 }
             }));
             let mut config = AppConfig::default();
@@ -1541,7 +1541,7 @@ fn open_queue_exhaustion_keeps_voices_and_respawn_running() {
                 assert_eq!(state.lifecycle.playback_state, PlaybackState::Playing);
                 assert!(!state.pop.voices.is_empty());
                 if respawn {
-                    let (births, deaths) = state.pop.take_lifecycle_counts();
+                    let (births, deaths) = state.pop.lifecycle_totals();
                     assert!(births > 1 && deaths > 0, "births={births} deaths={deaths}");
                 }
                 observed.store(true, Ordering::SeqCst);
@@ -1776,7 +1776,7 @@ fn incremental_cycle_state_is_bounded_with_respawn_and_flora_v2() {
             eprintln!("V2 tick={tick} sizes={sizes:?}");
             observed.lock().unwrap().push(sizes);
             if tick == 289 * 512 {
-                let (births, deaths) = state.pop.take_lifecycle_counts();
+                let (births, deaths) = state.pop.lifecycle_totals();
                 assert!(
                     births > 5 && deaths > 0,
                     "churn must actually occur: {births}/{deaths}"

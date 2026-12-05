@@ -1057,7 +1057,7 @@ fn flora_ownership_cases(supported: bool, active_timing: bool) {
         for frame in 0..256 {
             if active_timing {
                 let now = (frame * hop) as u64;
-                let observation = crate::life::flora::TemporalObservation {
+                let observation = crate::life::time::MeterObservation {
                     known: true,
                     observed_end: Some(now),
                     state: crate::core::meter::MeterState {
@@ -1096,8 +1096,7 @@ fn flora_ownership_cases(supported: bool, active_timing: bool) {
                     now,
                     &MeterState::default(),
                     &mut sources,
-                    &mut flora,
-                    &mut [],
+                    crate::life::placed::chain_mut(&mut flora, &mut []),
                     |_, _, _, _| {},
                 )
                 .unwrap()

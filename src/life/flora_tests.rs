@@ -804,7 +804,7 @@ fn resource_recovers_without_biomass_and_falls_under_consumption() {
     }
     let before = f.resource_state_scan.clone();
     f.observe_rhythm(
-        TemporalObservation::default(),
+        MeterObservation::default(),
         0,
         crate::core::meter::MeterShaping {
             basin_hz: Some((0.5, 1.5)),
@@ -922,7 +922,7 @@ fn substep_count_uses_smallest_rate_and_spread_bound() {
             512,
         );
         f.observe_rhythm(
-            TemporalObservation::default(),
+            MeterObservation::default(),
             0,
             crate::core::meter::MeterShaping {
                 basin_hz: Some((rate / 4.0, rate / 4.0)),
@@ -1748,7 +1748,7 @@ fn noise_order_and_resonant_bandwidth_are_canonical() {
         normalize(&mut f);
         if crossing {
             f.observe_rhythm(
-                metric::TemporalObservation {
+                MeterObservation {
                     observed_end: Some(0),
                     known: true,
                     state: crate::core::meter::MeterState {

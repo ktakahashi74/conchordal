@@ -22,6 +22,55 @@ pub(super) mod population_live;
 
 use super::*;
 
+fn placement_names(ast: &rhai::AST) -> BTreeMap<Position, [u8; 16]> {
+    use rhai::{ASTNode, Expr, Stmt};
+    let mut names = BTreeMap::new();
+    ast.walk(&mut |nodes| {
+        // Rhai lowers a bare call to a statement, but retains its call position.
+        let (call, position) = match nodes.last() {
+            Some(ASTNode::Expr(Expr::FnCall(call, position)))
+            | Some(ASTNode::Stmt(Stmt::FnCall(call, position)))
+                if call.name == "place" =>
+            {
+                (call, *position)
+            }
+            _ => return true,
+        };
+        let mut name = [0; 16];
+        let mut root = call.args.first();
+        'root: while let Some(Expr::Dot(chain, ..)) = root {
+            let mut member = &chain.rhs;
+            while let Expr::Dot(tail, ..) = member {
+                if !matches!(tail.lhs, Expr::Property(..) | Expr::MethodCall(..)) {
+                    root = None;
+                    break 'root;
+                }
+                member = &tail.rhs;
+            }
+            if !matches!(member, Expr::Property(..) | Expr::MethodCall(..)) {
+                root = None;
+                break;
+            }
+            root = Some(&chain.lhs);
+        }
+        if let Some(Expr::Variable(variable, ..)) = root {
+            let identifier = variable.1.as_bytes();
+            if !identifier.is_empty()
+                && (identifier[0].is_ascii_alphabetic() || identifier[0] == b'_')
+                && identifier
+                    .iter()
+                    .all(|b| b.is_ascii_alphanumeric() || *b == b'_')
+            {
+                let len = identifier.len().min(name.len());
+                name[..len].copy_from_slice(&identifier[..len]);
+            }
+        }
+        names.insert(position, name);
+        true
+    });
+    names
+}
+
 impl ScriptHost {
     #[cfg(feature = "native")]
     pub(crate) fn start_source(
@@ -42,7 +91,13 @@ impl ScriptHost {
                 context.warnings = producer.warnings.clone();
                 let ctx = Arc::new(Mutex::new(context));
                 let engine = Self::create_engine(ctx.clone());
-                let result = engine.eval::<Dynamic>(&source);
+                let result = engine
+                    .compile(&source)
+                    .map_err(Into::<Box<EvalAltResult>>::into)
+                    .and_then(|ast| {
+                        ctx.lock().unwrap().placement_names = placement_names(&ast);
+                        engine.eval_ast::<Dynamic>(&ast)
+                    });
                 let mut ctx = ctx.lock().unwrap();
                 let bound = producer
                     .bound_reached
@@ -230,8 +285,12 @@ impl ScriptHost {
                 },
             );
         }
+        let ast = engine
+            .compile(source)
+            .map_err(|err| ScriptError::from_eval(err.into(), path))?;
+        ctx.lock().expect("lock script context").placement_names = placement_names(&ast);
         let value = engine
-            .eval::<Dynamic>(source)
+            .eval_ast::<Dynamic>(&ast)
             .map_err(|err| ScriptError::from_eval(err, path))?;
         let mut ctx = ctx.lock().expect("lock script context");
         if ctx.scenario.end != ScenarioEnd::Open && !value.is_unit() {
@@ -252,5 +311,114 @@ impl ScriptHost {
             .expect("lock script warnings")
             .snapshot();
         Ok((ctx.scenario.clone(), warnings))
+    }
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::*;
+
+    #[test]
+    fn habitat_ast_positions_equal_native_call_positions() {
+        let source = r#"let voice = sine();
+let direct = place(voice, at(220.0));
+for i in 0..3 { place(voice, at(330.0)); }
+section("outer", || {
+    let field = flora();
+    place(field, random(100.0, 1000.0));
+    play(|| {
+        let rainfall = rain();
+        place(rainfall.rate(0.5), random(200.0, 2000.0));
+        wait(0.1);
+    });
+    wait(0.1);
+});
+wait(0.1);"#;
+        let ctx = Arc::new(Mutex::new(ScriptContext::with_seed(42)));
+        let engine = ScriptHost::create_engine(ctx.clone());
+        let ast = engine.compile(source).unwrap();
+        let names = placement_names(&ast);
+        assert_eq!(names.len(), 4);
+        ctx.lock().unwrap().placement_names = names.clone();
+        let _ = engine.eval_ast::<Dynamic>(&ast).unwrap();
+        let ctx = ctx.lock().unwrap();
+        let origins: Vec<_> = ctx
+            .scenario
+            .events
+            .iter()
+            .flat_map(|e| &e.actions)
+            .filter_map(|a| match a {
+                Action::Spawn { origin, .. }
+                | Action::PlaceFlora { origin, .. }
+                | Action::PlaceRain { origin, .. } => Some(
+                    origin.expect("AST position must match NativeCallContext::call_position()"),
+                ),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(origins.len(), 6);
+        for origin in &origins {
+            let position = Position::new(origin.line as u16, origin.column as u16);
+            assert_eq!(names.get(&position), Some(&origin.name));
+        }
+        assert_eq!(origins[1], origins[2]);
+        assert_eq!(origins[2], origins[3]);
+        assert_eq!(origins[4].name(), "field");
+        assert_eq!(origins[5].name(), "rainfall");
+        assert_eq!(
+            origins.iter().map(|o| o.line).collect::<Vec<_>>(),
+            [2, 3, 3, 3, 6, 9]
+        );
+    }
+
+    #[test]
+    fn habitat_names_use_only_ascii_variable_roots() {
+        let engine = Engine::new();
+        let ast = engine
+            .compile(
+                r#"
+let rainfall = make();
+place(rainfall);
+place(rainfall.rate(0.5).amp(0.03));
+place(rainfall.field.rate(0.5));
+place(make().amp(0.03));
+place(42);
+place(rainfall[0]);
+place(rainfall[0].amp(0.03));
+place(rainfall.field[0]);
+place(rainfall.rate(0.5)[0]);
+"#,
+            )
+            .unwrap();
+        let mut unicode_call = None;
+        ast.walk(&mut |nodes| {
+            if let Some(rhai::ASTNode::Stmt(rhai::Stmt::FnCall(call, position))) = nodes.last()
+                && call.name == "place"
+                && matches!(call.args.first(), Some(rhai::Expr::Variable(..)))
+            {
+                let mut call = call.clone();
+                if let rhai::Expr::Variable(variable, ..) = &mut call.args[0] {
+                    variable.1 = "苔".into();
+                }
+                unicode_call = Some(rhai::Stmt::FnCall(call, *position));
+            }
+            true
+        });
+        // This build rejects Unicode identifiers at parse time; still guard AST inputs.
+        let unicode_ast = rhai::AST::new([unicode_call.unwrap()], rhai::Module::new());
+        assert!(
+            placement_names(&unicode_ast)
+                .values()
+                .all(|name| *name == [0; 16])
+        );
+        let names = placement_names(&ast);
+        let decoded: Vec<_> = names
+            .values()
+            .map(|name| std::str::from_utf8(name).unwrap().trim_end_matches('\0'))
+            .collect();
+        assert_eq!(
+            decoded,
+            ["rainfall", "rainfall", "rainfall", "", "", "", "", "", ""]
+        );
     }
 }

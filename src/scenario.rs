@@ -739,10 +739,31 @@ impl From<Vec<u64>> for SpawnIds {
     }
 }
 
+/// Display metadata carried by public placement actions, including Rust-built scenarios.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlacementOrigin {
+    pub(crate) site_index: u32,
+    pub(crate) line: u32,
+    pub(crate) column: u32,
+    pub(crate) name: [u8; 16],
+}
+
+impl PlacementOrigin {
+    pub(crate) fn name(&self) -> &str {
+        let end = self
+            .name
+            .iter()
+            .position(|&b| b == 0)
+            .unwrap_or(self.name.len());
+        std::str::from_utf8(&self.name[..end]).expect("ASCII placement identifier")
+    }
+}
+
 #[derive(Debug, Clone)]
 #[allow(clippy::large_enum_variant)]
 pub enum Action {
     PlaceFlora {
+        origin: Option<PlacementOrigin>,
         flora_id: u64,
         spec: FloraSpec,
         extent_hz: (f32, f32),
@@ -757,6 +778,7 @@ pub enum Action {
         fade_sec: f32,
     },
     PlaceRain {
+        origin: Option<PlacementOrigin>,
         rain_id: u64,
         spec: RainSpec,
         extent_hz: (f32, f32),
@@ -773,6 +795,7 @@ pub enum Action {
     },
 
     Spawn {
+        origin: Option<PlacementOrigin>,
         population_id: u64,
         ids: SpawnIds,
         spec: VoiceSpec,

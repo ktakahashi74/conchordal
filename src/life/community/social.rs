@@ -98,6 +98,7 @@ mod tests {
         let untimed = spawn_spec_with_freq(220.0);
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 2,
                 ids: vec![4].into(),
                 spec: untimed.clone(),
@@ -113,6 +114,7 @@ mod tests {
         spec.control.phonation.spec.duration = crate::scenario::DurationSpec::Gates(1);
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 1,
                 ids: vec![1, 2, 3].into(),
                 spec,

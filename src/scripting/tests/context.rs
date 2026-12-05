@@ -1410,6 +1410,7 @@ fn flora_specs_emit_placement_actions_and_route_buses() {
                 spec,
                 extent_hz,
                 seeding,
+                ..
             } => Some((time, *flora_id, spec, *extent_hz, seeding)),
             _ => None,
         })
@@ -2448,6 +2449,7 @@ fn rain_specs_emit_placements_for_every_field_target() {
                 spec,
                 extent_hz,
                 target,
+                ..
             } => Some((*rain_id, spec.clone(), *extent_hz, *target)),
             _ => None,
         })

@@ -36,7 +36,7 @@ Rhai 台本 (finite: 一括評価 / endless: 逐次スレッド)
        位相再割当て, 臨界帯域圧縮, S6 密度)              │ (dcc.coupling_strength > 0 時のみ
               │                                          │  static_pull_level を温度へ還流)
               ▼                                          ▼
-     Landscape (R, H, C, Habituation, Meter,   UiFrame (viewdata / viewdata_web, wire v4) ─▶ GUI
+     Landscape (R, H, C, Habituation, Meter,   UiFrame (viewdata / viewdata_web, wire v5) ─▶ GUI
        OwnerKey ごとの LOO 観測/Tonal/Support)
               │
               └─▶ 次 hop の Community へ還流
@@ -58,10 +58,10 @@ Rhai 台本 (finite: 一括評価 / endless: 逐次スレッド)
 
 Flora と Rain は、実行時の共通契約 `PlacedSource`（`src/life/placed.rs`）を実装する。観測の要求、自分の habitat PCM、描画、終わりの解放、余韻、終了の判定、Habitat パネルへの投影を共通のループで扱う。保存は具体の型（`Community::flora` と `Community::rain`）のままで、共通ループは常に Flora、Rain の順に回る。この順が habitat の f32 加算の順を決める。両者の増減のランプは `time/ramp.rs` の `LinearRamp`（`ceil(秒 × fs)` 標本、閉形式）を共有する。拍の観測は `time::MeterObservation` を共有する。
 
-GUI の Habitat パネルは、住人の種別で分岐しない。`UiFrame` の `HabitatFrame`（wire v4）が運ぶのは次の三つで、パネルはそれを描くだけである。
+GUI の Habitat パネルは、住人の種別で分岐しない。`UiFrame` の `HabitatFrame`（wire v5）が運ぶのは次の三つで、パネルはそれを描くだけである。
 - 地面または天蓋に付く正規化した帯
 - 点（水準、重み、鳴っているか、目標）
-- 凡例
+- 凡例（住人の名前空間と Rhai の `place` 呼び出し箇所で集約し、呼び出し箇所に固定した色・変数名・行番号を表示する。出所が無い時は実行時 id を使う）
 
 Voice の身体は `SoundBodyFactory` が構築し、`SoundBody` が自己モデルを提供する。PCM 合成は `sound/` のバックエンドが担う。`BodySnapshot` は代表オンセットのハッシュに身体情報を書き込み、自己モデルの適合判定と身体構造の比較を担う。
 

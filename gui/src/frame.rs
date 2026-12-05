@@ -1,4 +1,4 @@
-//! Display-only wire contract. Version 4 carries no engine state or audio output API.
+//! Display-only wire contract. Version 5 carries no engine state or audio output API.
 //! A packet is a little-endian u32 header length, a JSON header without float arrays,
 //! then the arrays as little-endian binary in the order of `arrays`. Frequency axes
 //! travel only when they change; `Decoder` restores them from the last packet that had them.
@@ -287,10 +287,28 @@ pub struct HabitatFrame {
     pub deaths_total: u64,
 }
 
+impl HabitatFrame {
+    pub fn entry_text(&self, index: usize) -> String {
+        let group = &self.groups[index];
+        let count = self
+            .points
+            .iter()
+            .filter(|point| point.group as usize == index)
+            .count();
+        match group.source_line {
+            Some(line) => format!("{} L{line} ({count})", group.label),
+            None => format!("{} ({count})", group.label),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct HabitatGroup {
     pub namespace: u8,
     pub id: u64,
+    pub color: u32,
+    pub source_line: Option<u32>,
+    pub kind: String,
     pub label: String,
 }
 
@@ -299,6 +317,7 @@ pub struct HabitatPoint {
     /// Index into `HabitatFrame::groups`.
     pub group: u32,
     pub id: u64,
+    pub inhabitant_id: u64,
     pub generation: u32,
     pub freq_hz: f32,
     pub target_freq_hz: f32,
@@ -471,7 +490,7 @@ impl Encoder {
             }
         }
         let header = serde_json::to_vec(&Envelope {
-            version: 4,
+            version: 5,
             axes: !unchanged,
             frame,
         })?;
@@ -513,7 +532,7 @@ impl Decoder {
         let length = u32::from_le_bytes(length.try_into().unwrap()) as usize;
         let header = bytes.get(4..4 + length).ok_or_else(truncated)?;
         let packet: Envelope = serde_json::from_slice(header).map_err(|e| e.to_string())?;
-        if packet.version != 4 {
+        if packet.version != 5 {
             return Err(format!(
                 "Unsupported UI snapshot version {}",
                 packet.version
@@ -573,7 +592,7 @@ mod tests {
     #[test]
     fn rejects_unknown_version_missing_axes_and_truncated_packet() {
         let header = serde_json::to_vec(&Envelope {
-            version: 5,
+            version: 4,
             axes: true,
             frame: UiFrame::default(),
         })
@@ -584,7 +603,7 @@ mod tests {
             Decoder::default()
                 .decode(&bytes)
                 .unwrap_err()
-                .contains("version 5")
+                .contains("version 4")
         );
         let mut encoder = Encoder::default();
         let first = encoder.encode(UiFrame::default()).unwrap();

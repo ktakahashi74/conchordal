@@ -493,14 +493,59 @@ fn draw_habitat_heading(ui: &mut egui::Ui, frame: &UiFrame) {
             "births {} · deaths {}",
             habitat.births_total, habitat.deaths_total
         ));
-        for (index, group) in habitat.groups.iter().enumerate() {
-            let count = habitat
-                .points
-                .iter()
-                .filter(|p| p.group as usize == index)
-                .count();
+        let mut order: Vec<_> = (0..habitat.groups.len()).collect();
+        order.sort_by_key(|&i| {
+            let group = &habitat.groups[i];
+            (
+                group.source_line.unwrap_or(u32::MAX),
+                group.color,
+                group.namespace,
+                group.id,
+            )
+        });
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let width = |text: &str| {
+            ui.painter()
+                .layout_no_wrap(text.to_owned(), font.clone(), egui::Color32::WHITE)
+                .size()
+                .x
+        };
+        let more_width = width(&format!("+{} more", order.len()));
+        let gap = ui.spacing().item_spacing.x * 3.0 + 6.0;
+        let widths: Vec<_> = order
+            .iter()
+            .map(|&i| width(&habitat.entry_text(i)))
+            .collect();
+        for (position, &index) in order.iter().enumerate() {
+            let reserve = if position + 1 < order.len() {
+                gap + more_width
+            } else {
+                0.0
+            };
+            if widths[position] + gap + reserve > ui.available_width() {
+                ui.separator();
+                ui.add(
+                    egui::Label::new(format!("+{} more", order.len() - position))
+                        .wrap_mode(egui::TextWrapMode::Extend),
+                )
+                .on_hover_ui(|ui| {
+                    for &hidden in &order[position..] {
+                        ui.colored_label(
+                            habitat_color(habitat.groups[hidden].color as usize),
+                            habitat.entry_text(hidden),
+                        );
+                    }
+                });
+                break;
+            }
             ui.separator();
-            ui.colored_label(habitat_color(index), format!("{} {count}", group.label));
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(habitat.entry_text(index))
+                        .color(habitat_color(habitat.groups[index].color as usize)),
+                )
+                .wrap_mode(egui::TextWrapMode::Extend),
+            );
         }
     });
 }
@@ -1218,6 +1263,40 @@ mod layout_tests {
         assert!(
             (stability.top() - harmony.top()).abs() < 1.0 && stability.left() > harmony.right(),
             "stability {stability:?}, harmony title {harmony:?}"
+        );
+    }
+
+    #[test]
+    fn habitat_legend_overflow_keeps_the_dashboard_fixed() {
+        let (mut frame, salience) = running();
+        let baseline = texts(&frame, &salience);
+        for index in 0..20 {
+            frame.habitat.groups.push(crate::viewdata::HabitatGroup {
+                namespace: 0,
+                id: index,
+                color: index as u32,
+                source_line: Some(index as u32 + 10),
+                kind: "Population".into(),
+                label: "long_identifier".into(),
+            });
+        }
+        let actual = texts(&frame, &salience);
+        let heading = find(&actual, "Habitat").unwrap();
+        let more = actual
+            .iter()
+            .find(|(text, _)| text.ends_with(" more"))
+            .expect("overflow summary");
+        assert!(more.0.starts_with('+'));
+        assert!(more.1.right() <= 1200.0);
+        assert!(more.1.top() >= heading.top() && more.1.bottom() <= heading.bottom());
+        let before = find(&baseline, "Roughness / Harmonicity").unwrap();
+        let after = find(&actual, "Roughness / Harmonicity").unwrap();
+        assert_eq!(before.top(), after.top());
+        assert_eq!(after.bottom() + 102.0, 895.0);
+        assert!(
+            actual
+                .iter()
+                .any(|(text, _)| text == "long_identifier L10 (0)")
         );
     }
 

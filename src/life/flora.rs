@@ -212,6 +212,7 @@ struct FloraSupportState {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Flora {
+    pub(crate) origin: Option<crate::scenario::PlacementOrigin>,
     pub(crate) harmonic: FloraHarmonicState,
     support: FloraSupportState,
     pub(crate) id: u64,
@@ -337,6 +338,7 @@ impl Flora {
                 && extent_hz.1 > extent_hz.0
         );
         let mut flora = Self {
+            origin: None,
             harmonic: FloraHarmonicState {
                 consumer: None,
                 cells: Vec::with_capacity(if landscape.harmonic.support_planned {
@@ -533,13 +535,14 @@ impl Flora {
         out: &mut crate::viewdata::HabitatFrame,
     ) {
         use crate::core::float::{finite_or, sanitize01};
-        use crate::viewdata::{FieldAnchor, HabitatField, HabitatGroup, HabitatPoint};
-        let group = out.groups.len() as u32;
-        out.groups.push(HabitatGroup {
-            namespace: crate::life::owner::FLORA,
-            id: self.id,
-            label: format!("Flora {}", self.id),
-        });
+        use crate::viewdata::{FieldAnchor, HabitatField, HabitatPoint};
+        let group = crate::viewdata::habitat_group(
+            out,
+            crate::life::owner::FLORA,
+            self.id,
+            "Flora",
+            self.origin,
+        );
         if let Some(biomass) = self.biomass_mass_scan.get(self.range.clone()) {
             let peak = biomass
                 .iter()
@@ -574,6 +577,7 @@ impl Flora {
             out.points.push(HabitatPoint {
                 group,
                 id: slot as u64,
+                inhabitant_id: self.id,
                 generation: lane.generation.min(u64::from(u32::MAX)) as u32,
                 freq_hz,
                 target_freq_hz: finite_or(lane.target_position.exp2(), freq_hz),

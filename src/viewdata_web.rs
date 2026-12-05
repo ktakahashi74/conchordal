@@ -144,11 +144,15 @@ mod tests {
             groups: vec![crate::viewdata::HabitatGroup {
                 namespace: 1,
                 id: 3,
+                color: 7,
+                source_line: Some(18),
+                kind: "Population".into(),
                 label: "group".into(),
             }],
             points: vec![crate::viewdata::HabitatPoint {
                 group: 0,
                 id: 3,
+                inhabitant_id: 9,
                 generation: 2,
                 freq_hz: 440.0,
                 target_freq_hz: 445.0,
@@ -170,6 +174,7 @@ mod tests {
         let first = encoder.encode(source.web_snapshot()).unwrap();
         let header_len = u32::from_le_bytes(first[..4].try_into().unwrap()) as usize;
         let header: serde_json::Value = serde_json::from_slice(&first[4..4 + header_len]).unwrap();
+        assert_eq!(header["version"], 5);
         let landscape = header["frame"]["landscape"].as_object().unwrap();
         let keys = [
             "space",
@@ -218,6 +223,10 @@ mod tests {
             (h.fields[0].anchor, h.fields[0].first_bin)
         );
         assert_eq!(d.groups[0].label, h.groups[0].label);
+        assert_eq!(d.groups[0].color, 7);
+        assert_eq!(d.groups[0].source_line, Some(18));
+        assert_eq!(d.groups[0].kind, "Population");
+        assert_eq!(d.points[0].inhabitant_id, 9);
         assert_eq!(
             (
                 d.points[0].generation,

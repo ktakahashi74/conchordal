@@ -807,6 +807,7 @@ mod tests {
         let landscape = runtime_landscape();
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 7,
                 ids: vec![1].into(),
                 spec: depletion_spawn_spec_with_freq(220.0, 0.02),
@@ -832,6 +833,7 @@ mod tests {
         let landscape = runtime_landscape();
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 8,
                 ids: vec![10].into(),
                 spec: depletion_spawn_spec_with_freq(220.0, 0.02),
@@ -874,6 +876,7 @@ mod tests {
         let landscape = runtime_landscape();
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 82,
                 ids: vec![820, 821].into(),
                 spec: sustain_spawn_spec_with_freq(220.0),
@@ -907,6 +910,7 @@ mod tests {
         let landscape = runtime_landscape();
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 81,
                 ids: vec![810].into(),
                 spec: sustain_spawn_spec_with_freq(220.0),
@@ -947,6 +951,7 @@ mod tests {
         let landscape = runtime_landscape();
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 9,
                 ids: vec![20].into(),
                 spec: depletion_spawn_spec_with_freq(330.0, 0.02),
@@ -992,6 +997,7 @@ mod tests {
         spec.control.pitch.mode = PitchMode::Lock;
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 90,
                 ids: vec![900, 901].into(),
                 spec,
@@ -1042,6 +1048,7 @@ mod tests {
         let landscape = runtime_landscape();
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 10,
                 ids: vec![30].into(),
                 spec: depletion_spawn_spec_with_freq(220.0, 0.02),
@@ -1099,6 +1106,7 @@ mod tests {
         let landscape = runtime_landscape();
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 11,
                 ids: vec![40].into(),
                 spec: depletion_spawn_spec_with_freq(220.0, 0.02),
@@ -1159,6 +1167,7 @@ mod tests {
         let landscape = runtime_landscape();
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 91,
                 ids: vec![910, 911].into(),
                 spec: depletion_spawn_spec_with_freq(220.0, 0.02),
@@ -1210,6 +1219,7 @@ mod tests {
         let landscape = runtime_landscape();
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 92,
                 ids: vec![920].into(),
                 spec: depletion_spawn_spec_with_freq(220.0, 0.02),
@@ -1265,6 +1275,7 @@ mod tests {
         spec.control.pitch.mode = PitchMode::Lock;
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 12,
                 ids: vec![100, 101].into(),
                 spec,
@@ -1322,6 +1333,7 @@ mod tests {
         spec.control.pitch.mode = PitchMode::Lock;
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 13,
                 ids: vec![130, 131].into(),
                 spec,
@@ -1419,6 +1431,7 @@ mod tests {
         spec.control.body.timbre.motion = 0.9;
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 1,
                 ids: vec![1].into(),
                 spec,
@@ -1518,6 +1531,7 @@ mod tests {
         let mut pop = test_pop();
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 1,
                 ids: vec![1].into(),
                 spec: spawn_spec_with_freq(living_hz),
@@ -1570,6 +1584,7 @@ mod tests {
         let landscape = runtime_landscape();
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 8,
                 ids: vec![10, 11].into(),
                 spec: spawn_spec_with_freq(220.0),
@@ -1619,6 +1634,7 @@ mod tests {
         let mut pop = test_pop();
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 1,
                 ids: vec![1].into(),
                 spec: spawn_spec_with_freq(220.0),
@@ -1689,6 +1705,7 @@ mod tests {
         let mut pop = test_pop();
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 1,
                 ids: vec![1].into(),
                 spec: spawn_spec_with_freq(220.0),

@@ -83,9 +83,10 @@ corresponding subsystem.
     - `phases.rs`: `advance_population`, `emit_hop_reports`, `render_and_route_audio`,
       `drive_production_meter`, and body/temporal routing.
     - `ui_frame.rs`: UI frame construction and `send_runtime_ui_frame`. It fills the
-      `HabitatFrame`: Voices grouped by Population (weight = energy, sounding from the
-      renderer's live tones), then each placed source's own primitives; header floats
-      are made finite.
+      `HabitatFrame`: Voices and placed sources grouped by inhabitant namespace and
+      Rhai placement call site (runtime id without an origin), with stable site colours
+      and per-point runtime ids. Voice weight is energy; sounding comes from the
+      renderer's live tones. Header floats are made finite.
     - `monitor.rs`: `AudioMonitor` and `log_guard_meter`. With `--telemetry`, one line
       per stats interval: `telemetry [rss_bytes=…] [heap_live_bytes=…] hop_mean_us=…
       hop_max_us=… slow_hops=… underrun_frames=… rebuilds=… voices=… populations=…
@@ -109,7 +110,7 @@ corresponding subsystem.
     `viewdata_web.rs` projects a `UiFrame` to the display-only snapshot that the
     web GUI decodes (`gui/src/frame.rs`: a JSON header, binary float arrays, and
     frequency axes only when they change, kept by a per-session encoder/decoder).
-    The wire version is 3. `HabitatFrame` and its parts are defined once in
+    The wire version is 5. `HabitatFrame` and its parts are defined once in
     `gui/src/frame.rs` and re-exported here; its habituated level and band values
     travel in the binary part. The GUI draws the Habitat panel from these primitives
     (bands anchored to ground or canopy, points, legend) without branching on

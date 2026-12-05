@@ -14,6 +14,7 @@ impl Community {
                 self.abort_requested = true;
             }
             Action::PlaceFlora {
+                origin,
                 flora_id,
                 spec,
                 extent_hz,
@@ -32,6 +33,7 @@ impl Community {
                     self.time.fs,
                     self.time.hop,
                 );
+                flora.origin = origin;
                 if let Some(gap) = &mut flora.span_gap {
                     if let Some((params, period)) = self.onset_habituation_config {
                         gap.configure(params, period);
@@ -58,6 +60,7 @@ impl Community {
                 }
             }
             Action::PlaceRain {
+                origin,
                 rain_id,
                 spec,
                 extent_hz,
@@ -75,6 +78,7 @@ impl Community {
                     self.time.fs,
                     self.time.hop,
                 );
+                rain.origin = origin;
                 self.has_placed_observer |= rain.needs_observer();
                 rain.trace_enabled = self.auto_observe.is_some();
                 self.rain.push(rain);
@@ -94,11 +98,18 @@ impl Community {
                 }
             }
             Action::Spawn {
+                origin,
                 population_id,
                 ids,
                 spec,
                 strategy,
-            } => self.on_spawn_action(population_id, ids, spec, strategy, landscape),
+            } => {
+                self.on_spawn_action(population_id, ids, spec, strategy, landscape);
+                self.populations
+                    .get_mut(&population_id)
+                    .expect("spawned population")
+                    .origin = origin;
+            }
             Action::UpdatePopulation {
                 population_id,
                 patch,
@@ -271,6 +282,7 @@ impl Community {
         self.populations.insert(
             population_id,
             RuntimePopulationState {
+                origin: None,
                 template: spec,
                 strategy,
                 respawn_policy: RespawnPolicy::None,
@@ -447,6 +459,7 @@ mod tests {
         let landscape = Landscape::default();
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 1,
                 ids: vec![1].into(),
                 spec: spawn_spec_with_freq(220.0),
@@ -491,6 +504,7 @@ mod tests {
         let landscape = Landscape::default();
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 1,
                 ids: vec![10, 11].into(),
                 spec: spawn_spec_with_freq(220.0),
@@ -520,6 +534,7 @@ mod tests {
         let landscape = Landscape::default();
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 1,
                 ids: vec![21, 22].into(),
                 spec: spawn_spec_with_freq(220.0),
@@ -551,6 +566,7 @@ mod tests {
         let landscape = Landscape::default();
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 6,
                 ids: vec![60].into(),
                 spec: spawn_spec_with_freq(275.0),
@@ -570,6 +586,7 @@ mod tests {
         spec.control.pitch.mode = PitchMode::Free;
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 1,
                 ids: vec![1].into(),
                 spec,

@@ -162,6 +162,7 @@ pub(crate) struct FieldTrace {
 
 #[derive(Debug)]
 pub(crate) struct Rain {
+    pub(crate) origin: Option<crate::scenario::PlacementOrigin>,
     id: u64,
     spec: RainSpec,
     target: FieldTarget,
@@ -320,6 +321,7 @@ impl Rain {
         };
         let observed = spec.leave_drops_out && spec.routing.to_habitat;
         let mut rain = Self {
+            origin: None,
             id,
             own_score_eff_scan: if observed {
                 Vec::with_capacity(landscape.acoustic.space.n_bins())
@@ -401,13 +403,14 @@ impl Rain {
         out: &mut crate::viewdata::HabitatFrame,
     ) {
         use crate::core::float::finite_or;
-        use crate::viewdata::{FieldAnchor, HabitatField, HabitatGroup, HabitatPoint};
-        let group = out.groups.len() as u32;
-        out.groups.push(HabitatGroup {
-            namespace: crate::life::owner::RAIN,
-            id: self.id,
-            label: format!("Rain {}", self.id),
-        });
+        use crate::viewdata::{FieldAnchor, HabitatField, HabitatPoint};
+        let group = crate::viewdata::habitat_group(
+            out,
+            crate::life::owner::RAIN,
+            self.id,
+            "Rain",
+            self.origin,
+        );
         if !self.cdf.is_empty() {
             let mass = |k: usize| self.cdf[k] - if k == 0 { 0.0 } else { self.cdf[k - 1] };
             let peak = (0..self.cdf.len())
@@ -439,6 +442,7 @@ impl Rain {
             out.points.push(HabitatPoint {
                 group,
                 id: k as u64,
+                inhabitant_id: self.id,
                 generation: 0,
                 freq_hz,
                 target_freq_hz: finite_or(self.object_target_log2[k].exp2(), freq_hz),

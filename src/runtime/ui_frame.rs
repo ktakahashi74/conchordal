@@ -1,5 +1,5 @@
 use super::*;
-use crate::viewdata::{HabitatFrame, HabitatGroup, HabitatPoint};
+use crate::viewdata::{HabitatFrame, HabitatPoint};
 
 pub(super) struct RuntimeUiFrameInput<'a> {
     pub(super) observation: &'a super::temporal_ports::TemporalObservation,
@@ -74,14 +74,17 @@ pub(super) fn build_initial_ui_frame(
     }
 }
 
-/// Voices by Population, then each placed source, as display primitives. Header floats
+/// Voices and placed sources grouped by placement origin. Header floats
 /// are made finite: JSON would turn NaN into null and the decoder would reject it.
-fn habitat_frame(input: &RuntimeUiFrameInput<'_>) -> HabitatFrame {
+fn habitat_frame(
+    pop: &Community,
+    landscape: &Landscape,
+    schedule_renderer: &crate::life::schedule_renderer::ScheduleRenderer,
+) -> HabitatFrame {
     use crate::core::float::{finite_or, sanitize01};
-    let (births_total, deaths_total) = input.pop.lifecycle_totals();
-    let level_eff = &input.current_landscape.acoustic.consonance_field_level_eff;
-    input
-        .current_landscape
+    let (births_total, deaths_total) = pop.lifecycle_totals();
+    let level_eff = &landscape.acoustic.consonance_field_level_eff;
+    landscape
         .acoustic
         .space
         .assert_scan_len_named(level_eff, "consonance_field_level_eff");
@@ -91,44 +94,34 @@ fn habitat_frame(input: &RuntimeUiFrameInput<'_>) -> HabitatFrame {
         deaths_total,
         ..Default::default()
     };
-    for voice in &input.pop.voices {
+    for voice in &pop.voices {
         let population = voice.metadata.population_id;
-        let group = habitat
-            .groups
-            .iter()
-            .position(|g| g.namespace == crate::life::owner::VOICE && g.id == population)
-            .unwrap_or_else(|| {
-                habitat.groups.push(HabitatGroup {
-                    namespace: crate::life::owner::VOICE,
-                    id: population,
-                    label: format!("Population {population}"),
-                });
-                habitat.groups.len() - 1
-            }) as u32;
+        let group = crate::viewdata::habitat_group(
+            &mut habitat,
+            crate::life::owner::VOICE,
+            population,
+            "Population",
+            pop.population_origin(population),
+        );
         let freq_hz = finite_or(voice.body.base_freq_hz(), 0.0);
         habitat.points.push(HabitatPoint {
             group,
             id: voice.id(),
+            inhabitant_id: population,
             generation: voice.metadata.generation,
             freq_hz,
             target_freq_hz: finite_or(voice.target_pitch_log2().exp2(), freq_hz),
             level: sanitize01(
-                input
-                    .current_landscape
+                landscape
                     .at_site(voice.effective_control.body.site_id)
                     .evaluate_pitch_level(freq_hz),
             ),
             weight: sanitize01(voice.energy()),
-            sounding: input
-                .schedule_renderer
-                .is_source_sounding(voice.id(), voice.metadata.generation),
+            sounding: schedule_renderer.is_source_sounding(voice.id(), voice.metadata.generation),
         });
     }
-    for source in input.pop.placed() {
-        source.collect_habitat(
-            input.current_landscape.at_site(source.site_id()),
-            &mut habitat,
-        );
+    for source in pop.placed() {
+        source.collect_habitat(landscape.at_site(source.site_id()), &mut habitat);
     }
     habitat
 }
@@ -136,7 +129,7 @@ fn habitat_frame(input: &RuntimeUiFrameInput<'_>) -> HabitatFrame {
 pub(super) fn build_runtime_ui_frame(input: RuntimeUiFrameInput<'_>) -> UiFrame {
     #[cfg(test)]
     UI_FRAME_BUILDS.with(|count| count.set(count.get() + 1));
-    let habitat = habitat_frame(&input);
+    let habitat = habitat_frame(input.pop, input.current_landscape, input.schedule_renderer);
     let wave = WaveFrame {
         fs: input.fs,
         samples: input.presentation_chunk,
@@ -372,4 +365,169 @@ pub(super) fn send_runtime_ui_frame(
         _ => {}
     }
     state.ui.last_ui_update = Instant::now();
+}
+
+#[cfg(test)]
+mod habitat_tests {
+    use super::*;
+    use crate::life::schedule_renderer::ScheduleRenderer;
+    use crate::scripting::ScriptHost;
+
+    // Project real placement actions, with one Flora advance on the initial field.
+    fn placed(source: &str, through: f64) -> (Community, Landscape, ScheduleRenderer) {
+        let (scenario, _) = ScriptHost::compile_source(source, Some(42)).unwrap();
+        let time = crate::core::timebase::Timebase {
+            fs: 48_000.0,
+            hop: 512,
+        };
+        let mut pop = Community::new(time);
+        pop.set_seed(scenario.seed);
+        let landscape = Landscape::default();
+        for event in scenario
+            .events
+            .into_iter()
+            .filter(|event| event.time <= through)
+        {
+            for action in event.actions {
+                if matches!(
+                    action,
+                    Action::Spawn { .. } | Action::PlaceFlora { .. } | Action::PlaceRain { .. }
+                ) {
+                    pop.apply_action(action, &landscape);
+                }
+            }
+        }
+        for flora in &mut pop.flora {
+            flora.advance(&landscape);
+        }
+        (pop, landscape, ScheduleRenderer::new(time))
+    }
+
+    #[test]
+    fn habitat_demo_and_sample_legends() {
+        for (name, source, through, expected) in [
+            (
+                "colony",
+                include_str!("../../samples/demo/colony.rhai"),
+                6.1,
+                vec![("voice", 18)],
+            ),
+            (
+                "line-moss-response",
+                include_str!("../../samples/demo/line-moss-response.rhai"),
+                60.0,
+                vec![("moss", 18), ("line", 20), ("line", 25), ("lichen", 28)],
+            ),
+            (
+                "rain-moss",
+                include_str!("../../samples/demo/rain-moss.rhai"),
+                50.0,
+                vec![("moss", 17), ("rainfall", 19), ("lichen", 25)],
+            ),
+            (
+                "13_three_windows",
+                include_str!("../../samples/13_three_windows.rhai"),
+                25.0,
+                vec![
+                    ("ground", 24),
+                    ("strand", 25),
+                    ("strand", 27),
+                    ("strand", 29),
+                ],
+            ),
+            (
+                "08_murmuration",
+                include_str!("../../samples/08_murmuration.rhai"),
+                10.0,
+                vec![("field_anchor", 48), ("colony", 51), ("late_colony", 54)],
+            ),
+        ] {
+            let (pop, landscape, renderer) = placed(source, through);
+            let frame = habitat_frame(&pop, &landscape, &renderer);
+            let mut order: Vec<_> = (0..frame.groups.len()).collect();
+            order.sort_by_key(|&i| frame.groups[i].source_line);
+            let actual: Vec<_> = order
+                .iter()
+                .map(|&i| {
+                    (
+                        frame.groups[i].label.as_str(),
+                        frame.groups[i].source_line.unwrap(),
+                    )
+                })
+                .collect();
+            assert_eq!(actual, expected, "{name}");
+            let entries: Vec<_> = order.iter().map(|&i| frame.entry_text(i)).collect();
+            println!("{name}: {}", entries.join(" | "));
+            if name == "colony" {
+                assert_eq!(entries, ["voice L18 (16)"]);
+                assert_eq!(
+                    frame
+                        .points
+                        .iter()
+                        .map(|p| p.inhabitant_id)
+                        .collect::<Vec<_>>(),
+                    (1..=16).collect::<Vec<_>>()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn habitat_colors_survive_voice_removal_and_kinds_keep_separate_sites() {
+        let source = "let voice = sine(); let moss = flora(); let rainfall = rain();\nfor s in [voice, moss, rainfall] { place(s, random(220,880)); }\nwait(1);";
+        let (mut pop, landscape, renderer) = placed(source, 0.0);
+        let before = habitat_frame(&pop, &landscape, &renderer);
+        assert_eq!(before.groups.len(), 3);
+        assert!(
+            before
+                .groups
+                .iter()
+                .all(|g| g.label == "s" && g.source_line == Some(2))
+        );
+        let colors: std::collections::BTreeSet<_> = before.groups.iter().map(|g| g.color).collect();
+        assert_eq!(colors.len(), 3);
+        pop.voices.clear();
+        let after = habitat_frame(&pop, &landscape, &renderer);
+        assert_eq!(after.groups.len(), 2);
+        for group in &after.groups {
+            let previous = before
+                .groups
+                .iter()
+                .find(|g| g.namespace == group.namespace)
+                .unwrap();
+            assert_eq!(group.color, previous.color);
+        }
+    }
+
+    #[test]
+    fn habitat_rust_actions_retain_runtime_id_labels() {
+        let (scenario, _) = ScriptHost::compile_source("place(sine(), at(220)); place(flora(), random(220,880)); place(rain().objects(4), random(220,880)); wait(1);", Some(42)).unwrap();
+        let time = crate::core::timebase::Timebase {
+            fs: 48_000.0,
+            hop: 512,
+        };
+        let mut pop = Community::new(time);
+        let landscape = Landscape::default();
+        for mut action in scenario.events.into_iter().flat_map(|e| e.actions) {
+            match &mut action {
+                Action::Spawn { origin, .. }
+                | Action::PlaceFlora { origin, .. }
+                | Action::PlaceRain { origin, .. } => *origin = None,
+                _ => continue,
+            }
+            pop.apply_action(action, &landscape);
+        }
+        let frame = habitat_frame(&pop, &landscape, &ScheduleRenderer::new(time));
+        assert_eq!(
+            frame
+                .groups
+                .iter()
+                .map(|g| g.label.as_str())
+                .collect::<Vec<_>>(),
+            ["Population 1", "Flora 1", "Rain 1"]
+        );
+        assert_eq!(frame.entry_text(0), "Population 1 (1)");
+        assert_eq!(frame.entry_text(2), "Rain 1 (4)");
+        assert!(frame.groups.iter().all(|g| g.source_line.is_none()));
+    }
 }

@@ -1,5 +1,45 @@
 use crate::core::landscape::Landscape;
 
+pub(crate) fn habitat_group(
+    out: &mut HabitatFrame,
+    namespace: u8,
+    id: u64,
+    kind: &str,
+    origin: Option<crate::scenario::PlacementOrigin>,
+) -> u32 {
+    let color = origin.map_or_else(
+        || id.wrapping_mul(3).wrapping_add(u64::from(namespace)) as u32,
+        |site| site.site_index,
+    );
+    let source_line = origin.map(|site| site.line);
+    out.groups
+        .iter()
+        .position(|group| {
+            group.namespace == namespace
+                && if origin.is_some() {
+                    group.source_line.is_some() && group.color == color
+                } else {
+                    group.source_line.is_none() && group.id == id
+                }
+        })
+        .unwrap_or_else(|| {
+            let label = match origin {
+                Some(site) if !site.name().is_empty() => site.name().to_owned(),
+                Some(_) => kind.to_owned(),
+                None => format!("{kind} {id}"),
+            };
+            out.groups.push(HabitatGroup {
+                namespace,
+                id,
+                color,
+                source_line,
+                kind: kind.to_owned(),
+                label,
+            });
+            out.groups.len() - 1
+        }) as u32
+}
+
 pub use conchordal_web_ui::frame::WaveFrame;
 
 pub use conchordal_web_ui::frame::DorsalFrame;

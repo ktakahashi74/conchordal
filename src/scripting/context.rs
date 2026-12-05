@@ -106,6 +106,8 @@ pub(super) struct ScopeFrame {}
 
 #[derive(Debug, Clone)]
 pub struct ScriptContext {
+    pub(super) placement_names: BTreeMap<Position, [u8; 16]>,
+    placement_sites: BTreeMap<(u8, Position), crate::scenario::PlacementOrigin>,
     pub(super) tonal_observation_position: Option<Position>,
     #[cfg(feature = "research")]
     pub(super) felt_observation_position: Option<Position>,
@@ -167,6 +169,8 @@ impl ScriptContext {
     /// `seed()` call, which wins because it runs during evaluation.
     pub(super) fn with_seed(seed: u64) -> Self {
         Self {
+            placement_names: BTreeMap::new(),
+            placement_sites: BTreeMap::new(),
             tonal_observation_position: None,
             #[cfg(feature = "research")]
             felt_observation_position: None,
@@ -223,6 +227,25 @@ impl ScriptContext {
             parallel_used: false,
             warnings: Arc::default(),
         }
+    }
+
+    fn placement_origin(
+        &mut self,
+        namespace: u8,
+        position: Position,
+    ) -> Option<crate::scenario::PlacementOrigin> {
+        let name = *self.placement_names.get(&position)?;
+        let next = self.placement_sites.len() as u32;
+        Some(
+            *self.placement_sites.entry((namespace, position)).or_insert(
+                crate::scenario::PlacementOrigin {
+                    site_index: next,
+                    line: position.line()? as u32,
+                    column: position.position()? as u32,
+                    name,
+                },
+            ),
+        )
     }
 
     fn register_site(
@@ -315,9 +338,11 @@ impl ScriptContext {
                 pending_patch: None,
             },
         );
+        let origin = self.placement_origin(crate::life::owner::FLORA, position);
         self.push_event(
             self.cursor,
             vec![Action::PlaceFlora {
+                origin,
                 flora_id: id,
                 spec: spec.spec,
                 extent_hz: (min_freq, max_freq),
@@ -444,9 +469,11 @@ impl ScriptContext {
                 pending_patch: None,
             },
         );
+        let origin = self.placement_origin(crate::life::owner::RAIN, position);
         self.push_event(
             self.cursor,
             vec![Action::PlaceRain {
+                origin,
                 rain_id: id,
                 spec: spec.spec,
                 extent_hz: (min_freq, max_freq),
@@ -1219,9 +1246,11 @@ impl ScriptContext {
                 ));
                 self.check_emission()?;
             }
+            let origin = self.placement_origin(crate::life::owner::VOICE, position);
             let population = self.populations.get(&id).expect("inserted population");
             let mut actions = Vec::with_capacity(action_count);
             actions.push(Action::Spawn {
+                origin,
                 population_id: id,
                 ids,
                 spec: VoiceSpec {

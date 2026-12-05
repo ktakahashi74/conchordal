@@ -336,8 +336,15 @@ fn bundled_finite_scores_equal_incremental_scores_v3() {
             for item in &mut items {
                 if let ScoreItem::Event(e) = item {
                     for action in &mut e.actions {
-                        if let Action::Spawn { ids, .. } = action {
-                            *ids = crate::scenario::SpawnIds::Allocate(ids.len());
+                        match action {
+                            Action::Spawn { ids, origin, .. } => {
+                                *ids = crate::scenario::SpawnIds::Allocate(ids.len());
+                                *origin = None;
+                            }
+                            // The streamed source has an extra `endless()` line.
+                            Action::PlaceFlora { origin, .. }
+                            | Action::PlaceRain { origin, .. } => *origin = None,
+                            _ => {}
                         }
                     }
                 }
@@ -700,4 +707,30 @@ fn endless_ramp_emits_steps_up_to_bound_without_truncation_warning() {
     assert_eq!(rates.len(), 2, "{rates:?}");
     assert!((rates[0].0 - 1.0).abs() < 1e-12);
     assert!((rates[1].0 - 2.0).abs() < 1e-12);
+}
+
+#[test]
+fn endless_habitat_origins_survive_the_initial_header() {
+    let (items, _, result) = evaluate(
+        "endless();\nlet voice = sine();\nwait(0.02);\nfor i in 0..4 { place(voice, at(220)); wait(0.01); }",
+        0.1,
+        16,
+    );
+    result.unwrap();
+    let origins: Vec<_> = items
+        .iter()
+        .filter_map(|item| match item {
+            ScoreItem::Event(event) => Some(event.actions.iter()),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|action| match action {
+            Action::Spawn { origin, .. } => Some(origin.expect("origin after header publication")),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(origins.len(), 4);
+    assert!(origins.iter().all(|origin| *origin == origins[0]));
+    assert_eq!(origins[0].name(), "voice");
+    assert_eq!(origins[0].line, 4);
 }

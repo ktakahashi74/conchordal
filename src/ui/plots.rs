@@ -527,7 +527,7 @@ pub(crate) fn rhythm_slow_plots(
 }
 
 /// Show current vs target frequency for each voice with target arrows.
-/// Group colors for the Habitat panel, indexed by `HabitatGroup` position.
+/// Group colors for the Habitat panel, indexed by the stable placement site.
 pub fn habitat_color(group: usize) -> Color32 {
     const PALETTE: [Color32; 8] = [
         Color32::from_rgb(90, 160, 255),
@@ -558,6 +558,26 @@ pub fn plot_habitat(
     consonance_field_level: &[f32],
     height: f32,
 ) {
+    let steps = HABITAT_RADII.len();
+    let mut buckets = vec![Vec::new(); habitat.groups.len() * steps * 2];
+    for (index, point) in habitat.points.iter().enumerate() {
+        let group = point.group as usize;
+        if group < habitat.groups.len() {
+            let step = (point.weight.clamp(0.0, 1.0) * (steps - 1) as f32).round() as usize;
+            buckets[(group * steps + step) * 2 + usize::from(point.sounding)].push(index);
+        }
+    }
+    let names: Vec<_> = (0..buckets.len())
+        .map(|slot| {
+            let group = &habitat.groups[slot / 2 / steps];
+            format!(
+                "{} · {}:{}:{slot}",
+                habitat.entry_text(slot / 2 / steps),
+                group.namespace,
+                group.color
+            )
+        })
+        .collect();
     let (x_min, x_max) = log2_plot_x_bounds();
     let x_of = |hz: f32| f64::from(hz.max(1.0).log2());
     let plot = Plot::new("habitat")
@@ -574,6 +594,23 @@ pub fn plot_habitat(
         .x_axis_formatter(|mark, _| format!("{:.0} Hz", 2f64.powf(mark.value)))
         .y_axis_formatter(|mark, _| format!("{:.2}", mark.value))
         .label_formatter(|hover| {
+            if let HoverPosition::NearDataPoint {
+                plot_name, index, ..
+            } = hover
+                && let Some(slot) = names.iter().position(|name| name == plot_name)
+                && let Some(&point_index) = buckets[slot].get(*index)
+            {
+                let point = &habitat.points[point_index];
+                let group = &habitat.groups[point.group as usize];
+                return Some(format!(
+                    "{}\n{} {} · {:.1} Hz · level {:.2}",
+                    habitat.entry_text(point.group as usize),
+                    group.kind,
+                    point.inhabitant_id,
+                    point.freq_hz,
+                    point.level
+                ));
+            }
             let (name, position) = match hover {
                 HoverPosition::NearDataPoint {
                     plot_name,
@@ -602,7 +639,10 @@ pub fn plot_habitat(
                 };
                 let xs: Vec<f64> = hz.iter().map(|&f| x_of(f)).collect();
                 let v = field.values.iter().map(|&v| f64::from(v.clamp(0.0, 1.0)));
-                let color = habitat_color(field.group as usize);
+                let Some(group) = habitat.groups.get(field.group as usize) else {
+                    continue;
+                };
+                let color = habitat_color(group.color as usize);
                 let (lo, hi): (Vec<f64>, Vec<f64>) = match anchor {
                     FieldAnchor::Canopy => v.map(|v| (1.0 - CANOPY_DEPTH * v, 1.0)).unzip(),
                     FieldAnchor::Ground => v.map(|v| (0.0, GROUND_HEIGHT * v)).unzip(),
@@ -657,31 +697,30 @@ pub fn plot_habitat(
                 let y = f64::from(point.level);
                 plot_ui.line(
                     Line::new("", vec![[x, y], [xt, y]])
-                        .color(habitat_color(point.group as usize).gamma_multiply(0.7))
+                        .color(
+                            habitat_color(habitat.groups[point.group as usize].color as usize)
+                                .gamma_multiply(0.7),
+                        )
                         .style(LineStyle::Dashed { length: 4.0 }),
                 );
             }
         }
 
-        let steps = HABITAT_RADII.len();
-        let mut buckets = vec![Vec::new(); habitat.groups.len() * steps * 2];
-        for point in &habitat.points {
-            let group = point.group as usize;
-            if group >= habitat.groups.len() {
-                continue;
-            }
-            let step = (point.weight.clamp(0.0, 1.0) * (steps - 1) as f32).round() as usize;
-            let slot = (group * steps + step) * 2 + usize::from(point.sounding);
-            buckets[slot].push([x_of(point.freq_hz), f64::from(point.level)]);
-        }
-        for (slot, points) in buckets.into_iter().enumerate() {
+        for (slot, points) in buckets.iter().enumerate() {
             if points.is_empty() {
                 continue;
             }
             let (group, sounding) = (slot / 2 / steps, slot % 2 == 1);
-            let color = habitat_color(group);
+            let color = habitat_color(habitat.groups[group].color as usize);
+            let points: PlotPoints<'_> = points
+                .iter()
+                .map(|&i| {
+                    let point = &habitat.points[i];
+                    [x_of(point.freq_hz), f64::from(point.level)]
+                })
+                .collect();
             plot_ui.points(
-                Points::new(habitat.groups[group].label.as_str(), points)
+                Points::new(names[slot].as_str(), points)
                     .radius(HABITAT_RADII[slot / 2 % steps])
                     .filled(sounding)
                     .color(if sounding {

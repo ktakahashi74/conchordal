@@ -66,6 +66,7 @@ fn population_spawn_and_release_removes_voice() {
 
     pop.apply_action(
         Action::Spawn {
+            origin: None,
             population_id: 1,
             ids: vec![1].into(),
             spec: spawn_spec_with_control(control),
@@ -204,6 +205,7 @@ fn voice_lifecycle_depletion_releases_and_removes() {
     control.pitch.freq = 440.0;
     pop.apply_action(
         Action::Spawn {
+            origin: None,
             population_id: 9,
             ids: vec![9].into(),
             spec: VoiceSpec {
@@ -242,6 +244,7 @@ fn lock_mode_advances_release_gain() {
     control.pitch.mode = PitchMode::Lock;
     pop.apply_action(
         Action::Spawn {
+            origin: None,
             population_id: 2,
             ids: vec![2].into(),
             spec: spawn_spec_with_control(control),
@@ -271,6 +274,7 @@ fn lock_mode_keeps_pitch_and_target() {
     control.pitch.mode = PitchMode::Lock;
     pop.apply_action(
         Action::Spawn {
+            origin: None,
             population_id: 3,
             ids: vec![3].into(),
             spec: spawn_spec_with_control(control),
@@ -314,6 +318,7 @@ fn lock_mode_preserves_placements_outside_analysis_range() {
             control.pitch.mode = PitchMode::Lock;
             pop.apply_action(
                 Action::Spawn {
+                    origin: None,
                     population_id: 1,
                     ids: vec![1].into(),
                     spec: spawn_spec_with_control(control),
@@ -353,6 +358,7 @@ fn lock_mode_prevents_snapback() {
     control.pitch.freq = 220.0;
     pop.apply_action(
         Action::Spawn {
+            origin: None,
             population_id: 1,
             ids: vec![1].into(),
             spec: spawn_spec_with_control(control),

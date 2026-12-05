@@ -144,6 +144,7 @@ struct PopulationSway {
 
 #[derive(Debug, Clone)]
 struct RuntimePopulationState {
+    origin: Option<crate::scenario::PlacementOrigin>,
     template: VoiceSpec,
     strategy: Option<SpawnStrategy>,
     respawn_policy: RespawnPolicy,
@@ -291,6 +292,12 @@ impl Community {
             dead_id_scratch: Vec::new(),
             population_sway: BTreeMap::new(),
         }
+    }
+
+    pub(crate) fn population_origin(&self, id: u64) -> Option<crate::scenario::PlacementOrigin> {
+        self.populations
+            .get(&id)
+            .and_then(|population| population.origin)
     }
 
     pub(crate) fn contains_population(&self, id: u64) -> bool {
@@ -1404,6 +1411,7 @@ mod tests {
         let landscape = runtime_landscape();
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 1,
                 ids: vec![1].into(),
                 spec: spawn_spec_with_freq(220.0),
@@ -1416,6 +1424,7 @@ mod tests {
         for id in 2..66 {
             pop.apply_action(
                 Action::Spawn {
+                    origin: None,
                     population_id: id,
                     ids: vec![id].into(),
                     spec: spawn_spec_with_freq(330.0),
@@ -1454,6 +1463,7 @@ mod tests {
         let landscape = runtime_landscape();
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 7,
                 ids: vec![70].into(),
                 spec: spawn_spec_with_freq(220.0),
@@ -1467,6 +1477,7 @@ mod tests {
         assert_eq!(pop.populations.len(), 1);
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 7,
                 ids: vec![71].into(),
                 spec: spawn_spec_with_freq(330.0),
@@ -1486,6 +1497,7 @@ mod tests {
         let mut community = test_pop();
         community.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 7,
                 ids: vec![70].into(),
                 spec: spawn_spec_with_freq(330.),
@@ -1565,6 +1577,7 @@ mod tests {
         let mut community = test_pop();
         community.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 7,
                 ids: vec![70].into(),
                 spec: spawn_spec_with_freq(330.),
@@ -1593,6 +1606,7 @@ mod tests {
         spec.control.pitch.dwell = 1.0;
         community.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 7,
                 ids: crate::scenario::SpawnIds::Assigned(vec![70]),
                 spec,
@@ -1811,6 +1825,7 @@ mod tests {
         spec.control.pitch.crowding_sigma_cents = 60.0;
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 66,
                 ids: vec![660, 661, 662].into(),
                 spec,
@@ -1862,6 +1877,7 @@ mod tests {
 
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 70,
                 ids: vec![700].into(),
                 spec: mover_spec,
@@ -1871,6 +1887,7 @@ mod tests {
         );
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 71,
                 ids: vec![701].into(),
                 spec: neighbor_spec,
@@ -1906,6 +1923,7 @@ mod tests {
         spec.control.pitch.range_oct = 0.5;
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 90,
                 ids: vec![900].into(),
                 spec,
@@ -2014,6 +2032,7 @@ mod tests {
         let spec = spawn_spec_with_freq(440.0);
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 2,
                 ids: vec![77].into(),
                 spec,
@@ -2088,6 +2107,7 @@ mod tests {
         let spec = sustain_spawn_spec_with_gate(440.0, PhonationGate::WhenViable, 0.5);
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 9,
                 ids: vec![501].into(),
                 spec,
@@ -2152,6 +2172,7 @@ mod tests {
         let spec = sustain_spawn_spec_with_gate(440.0, PhonationGate::Immediate, 0.5);
         pop.apply_action(
             Action::Spawn {
+                origin: None,
                 population_id: 9,
                 ids: vec![502].into(),
                 spec,

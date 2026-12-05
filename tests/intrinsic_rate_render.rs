@@ -28,7 +28,7 @@ fn intrinsic_rate_renders_bodies_reproducibly_and_stops_on_release() {
                 let name = format!("{body}-{prototype}-{end}");
                 let scene = dir.join(format!("{name}.rhai"));
                 fs::write(&scene,format!(
-                    "let p=place({body}().amp(0.045).brain(\"drone\").sustain().entrained().entrainment(0.05).intrinsic_rate(4).pitch_apply_mode(\"gate_snap\"),at(220.0)); wait(2.0); {end}(p); wait(2.0);"
+                    "let p=place({body}().amp(0.045).sustain().entrained().entrainment(0.05).intrinsic_rate(4).gate_snap(),at(220.0)); wait(2.0); {end}(p); wait(2.0);"
                 )).unwrap();
                 let mut acquired = Vec::new();
                 for repeat in 0..2 {

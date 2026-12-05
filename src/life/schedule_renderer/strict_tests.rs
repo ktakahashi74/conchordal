@@ -65,7 +65,7 @@ fn reference(dry: &[f32], ir: &[f32], index: usize) -> f64 {
 
 #[test]
 fn solo_history_without_packet_excludes_the_entire_tail() {
-    let rhythms = NeuralRhythms::default();
+    let rhythms = MeterState::default();
     let mut r = wet(1);
     let mut observer = AcousticTemporalExpectation::new(48000).unwrap();
     r.prepare_self_sound(std::iter::once((2, 7, 0)), 0, &observer);
@@ -106,7 +106,7 @@ fn solo_history_without_packet_excludes_the_entire_tail() {
 
 #[test]
 fn rebirth_in_release_shares_one_wet_stem_across_all_three_readers() {
-    let rhythms = NeuralRhythms::default();
+    let rhythms = MeterState::default();
     let mut r = wet(2);
     let mut prior = ScheduleRenderer::new(TIME);
     let mut other = ScheduleRenderer::new(TIME);
@@ -203,7 +203,7 @@ fn rebirth_in_release_shares_one_wet_stem_across_all_three_readers() {
 
 #[test]
 fn analysis_delivery_gap_keeps_room_tail_and_render_jump_resets_all_buses() {
-    let rhythms = NeuralRhythms::default();
+    let rhythms = MeterState::default();
     let mut r = wet(1);
     let observer = AcousticTemporalExpectation::new(48000).unwrap();
     r.prepare_self_sound(std::iter::once((2, 7, 0)), 0, &observer);
@@ -353,7 +353,7 @@ fn rain_removes_drops_and_preserves_the_ringing_objects() {
             .render_with_source_pcm(
                 &[],
                 hop * 512,
-                &NeuralRhythms::default(),
+                &MeterState::default(),
                 &mut [],
                 &mut [],
                 &mut rain,
@@ -404,7 +404,7 @@ fn onset_tonal_and_hr_consume_the_same_wet_packet_on_the_render_frame() {
                     &[]
                 },
                 hop * 512,
-                &NeuralRhythms::default(),
+                &MeterState::default(),
                 &mut [],
                 &mut [],
                 &mut [],
@@ -547,10 +547,10 @@ fn site_capture_and_reflections_reuse_storage() {
             gate_allows_onset: true,
         });
         batch.tones[0].hold_ticks = Some(48000);
-        r.render(&[batch], 0, &NeuralRhythms::default()).unwrap();
+        r.render(&[batch], 0, &MeterState::default()).unwrap();
         for n in 1..64 {
             crate::runtime_profile::begin_allocations();
-            r.render(&[], n * 512, &NeuralRhythms::default()).unwrap();
+            r.render(&[], n * 512, &MeterState::default()).unwrap();
             let alloc = crate::runtime_profile::finish_allocations().unwrap();
             assert_eq!((alloc.count, alloc.bytes), (0, 0), "{mode:?}, hop {n}");
         }

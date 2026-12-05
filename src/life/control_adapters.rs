@@ -32,28 +32,19 @@ pub(crate) fn adaptation_config_from_control(control: &AdaptationControl) -> Ada
 
 fn duration_config_from_spec(duration: &DurationSpec) -> DurationConfig {
     match duration {
-        DurationSpec::Field(f) => DurationConfig::Field {
-            hold_min_theta: f.hold_min_theta,
-            hold_max_theta: f.hold_max_theta,
-            curve_k: f.curve_k,
-            curve_x0: f.curve_x0,
-            drop_gain: f.drop_gain,
-        },
         DurationSpec::Gates(n) => DurationConfig::FixedGate { length_gates: *n },
         DurationSpec::WhileAlive => DurationConfig::FixedGate { length_gates: 1 },
     }
 }
 
 /// Scale a gate-counted hold by `mult` so a dense fixed grid does not force notes
-/// to be extremely short (clicky). Field holds (theta-fraction semantics) are
-/// left unchanged.
+/// to be extremely short (clicky).
 fn scale_gate_duration(duration: DurationConfig, mult: u32) -> DurationConfig {
     let mult = mult.max(1);
     match duration {
         DurationConfig::FixedGate { length_gates } => DurationConfig::FixedGate {
             length_gates: length_gates.saturating_mul(mult),
         },
-        other => other,
     }
 }
 
@@ -114,38 +105,12 @@ pub(crate) fn phonation_config_from_spec(spec: &PhonationSpec) -> PhonationConfi
     }
 
     match spec.timing {
-        PhonationTiming::Once => match &spec.duration {
-            // once() + while_alive() = sustain: Hold mode, NoteOff on death.
-            DurationSpec::WhileAlive => PhonationConfig {
-                measure_accent: 0.0,
-                mode: PhonationMode::Hold,
-                onset: OnsetConfig::None,
-                duration,
-                clock: PhonationClockConfig::ThetaGate,
-            },
-            // once() + cycles(n) / adaptive_duration(): fire immediately, never repeat.
-            _ => PhonationConfig {
-                measure_accent: 0.0,
-                mode: PhonationMode::Gated,
-                onset: OnsetConfig::Accumulator {
-                    rate: 1e6,
-                    refractory: u32::MAX,
-                },
-                duration,
-                clock: PhonationClockConfig::ThetaGate,
-            },
-        },
-        // `sync` does not shape onset timing; it only mixes the predictive gate
-        // gain (`prediction_sync`) read by the population layer.
-        PhonationTiming::Pulse { rate_hz, .. } => PhonationConfig {
+        PhonationTiming::None => PhonationConfig {
             measure_accent: 0.0,
-            mode: PhonationMode::Gated,
-            onset: OnsetConfig::Accumulator {
-                rate: rate_hz.max(0.01),
-                refractory: 1,
-            },
+            mode: PhonationMode::Hold,
+            onset: OnsetConfig::None,
             duration,
-            clock: PhonationClockConfig::ThetaGate,
+            clock: PhonationClockConfig::None,
         },
         PhonationTiming::Coupled(_) => unreachable!("handled above"),
     }

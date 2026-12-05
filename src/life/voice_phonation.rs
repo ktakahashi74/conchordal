@@ -1,5 +1,4 @@
 use super::*;
-use crate::life::social_density::SocialDensityTrace;
 
 // The configured policy is the current source of the per-adoption decision.
 pub(super) fn select_pitch_application(
@@ -51,80 +50,15 @@ impl Voice {
         }))
     }
 
-    pub(super) fn prepare_span_segment(&mut self, ctx: &CoreTickCtx, space: Option<&Log2Space>) {
-        self.phonation_engine.advance_span(ctx.now_tick);
-        let deferred = self.defers_participation_pitch();
-        let Some(gap) = &mut self.phonation_engine.span_gap else {
-            return;
-        };
-        for adoption in &self.participation_pitch.rearticulations {
-            if adoption.at <= ctx.now_tick
-                && gap.last_adoption.is_none_or(|last| adoption.at > last)
-            {
-                if deferred {
-                    let application = select_pitch_application(
-                        &self.effective_control.pitch,
-                        space
-                            .map(|space| (space, gap.last_onset_pitch.log2(), adoption.pitch_log2)),
-                    );
-                    if application == PitchApplyMode::Glide {
-                        gap.glide_target = Some(adoption.pitch_log2);
-                        gap.pending_pitch = None;
-                    } else {
-                        gap.pending_pitch = Some(adoption.pitch_log2);
-                        gap.glide_target = None;
-                    }
-                }
-                gap.last_adoption = Some(adoption.at);
-            }
-        }
-        if let Some(step) = self
-            .participation_pitch
-            .steps
-            .iter()
-            .find(|step| step.at == ctx.now_tick)
-            && gap.last_control != Some(step.at)
-        {
-            let target = if deferred {
-                gap.glide_target
-            } else {
-                Some(step.target_log2)
-            };
-            if let Some(target) = target {
-                gap.pitch = Self::glide_pitch(
-                    gap.pitch.log2(),
-                    target,
-                    step.dt,
-                    self.effective_control.pitch.pitch_glide_tau_sec.max(0.0),
-                )
-                .exp2();
-            }
-            gap.last_control = Some(step.at);
-        }
-        gap.next_pitch = gap.pending_pitch.map_or(gap.pitch, f32::exp2);
-        if !deferred
-            && let Some(adoption) = self
-                .participation_pitch
-                .rearticulations
-                .iter()
-                .find(|m| m.at == ctx.now_tick)
-        {
-            gap.next_pitch = adoption.pitch_log2.exp2();
-        }
-    }
-
     pub(super) fn prepare_participation_hop(
         &mut self,
         ctx: &CoreTickCtx,
         state: &CoreState,
+        pitch_log2: f32,
         out: &mut PhonationBatch,
     ) {
-        if self.phonation_engine.span_gap.is_some() {
-            let pitch = self
-                .participation_pitch
-                .steps
-                .first()
-                .map_or(self.body.base_freq_hz(), |step| step.before_log2.exp2());
+        if self.phonation_engine.span.habituation.is_some() {
+            let pitch = pitch_log2.exp2();
             self.phonation_engine
                 .set_span_pitch(ctx.now_tick, pitch, pitch);
         }
@@ -149,9 +83,6 @@ impl Voice {
             ctx,
             state,
             None,
-            0.0,
-            1.0,
-            None,
             arrival,
             &mut out.cmds,
             &mut self.phonation_scratch.events,
@@ -162,8 +93,7 @@ impl Voice {
 
     pub(super) fn apply_phonation_onsets(&mut self, consonance: f32, out: &PhonationBatch) {
         for onset in &out.onsets {
-            self.articulation
-                .apply_phonation_onset(consonance, onset.strength);
+            self.life.apply_onset(consonance, onset.strength);
         }
     }
 
@@ -180,8 +110,8 @@ impl Voice {
         };
         if matches!(self.phonation_engine.clock, PhonationClock::Coupling(_)) {
             let elapsed = start.saturating_sub(ctx.now_tick) as f32 / ctx.fs;
-            segment.rhythms.delta.phase = (ctx.rhythms.delta.phase
-                + std::f32::consts::TAU * ctx.rhythms.delta.freq_hz * elapsed)
+            segment.rhythms.beat.phase = (ctx.rhythms.beat.phase
+                + std::f32::consts::TAU * ctx.rhythms.beat.freq_hz * elapsed)
                 .rem_euclid(std::f32::consts::TAU);
             segment.rhythms.measure.phase = (ctx.rhythms.measure.phase
                 + std::f32::consts::TAU * ctx.rhythms.measure.freq_hz * elapsed)
@@ -208,7 +138,7 @@ impl Voice {
             }
             self.participation_pitch.rearticulations.reserve(capacity);
             self.support.held_opportunities.reserve(capacity);
-            if let Some(shape) = self.phonation_engine.clock.shape_mut() {
+            if let Some(shape) = self.phonation_engine.shape.as_mut() {
                 shape.reserve(capacity, hop);
             }
             if self.sustain_participation {
@@ -240,14 +170,14 @@ impl Voice {
     pub fn force_set_pitch_log2(&mut self, log_freq: f32) {
         let log_freq = log_freq.max(0.0);
         self.body.set_pitch_log2(log_freq);
-        self.articulation.set_gate(1.0);
+        self.planned_gate = 1.0;
         self.pitch_ctl.force_set_target_pitch_log2(log_freq);
     }
 
     /// Update pitch targets at control rate (hop-sized steps).
     pub fn update_pitch_target(
         &mut self,
-        rhythms: &NeuralRhythms,
+        rhythms: &MeterState,
         dt_sec: f32,
         landscape: &Landscape,
         neighbor_pitch_log2: &[f32],
@@ -265,7 +195,7 @@ impl Voice {
 
     pub(crate) fn update_pitch_target_with_listener_pressure(
         &mut self,
-        rhythms: &NeuralRhythms,
+        rhythms: &MeterState,
         dt_sec: f32,
         landscape: &Landscape,
         neighbor_pitch_log2: &[f32],
@@ -283,7 +213,6 @@ impl Voice {
                 self.body.base_freq_hz(),
                 rhythms,
                 dt_sec,
-                landscape,
                 &self.effective_control.pitch,
                 neighbor_pitch_log2,
                 neighbor_salience,
@@ -307,7 +236,7 @@ impl Voice {
     pub(super) fn decide_pitch_from_frequency(
         &mut self,
         current_freq: f32,
-        rhythms: &NeuralRhythms,
+        rhythms: &MeterState,
         dt_sec: f32,
         landscape: &Landscape,
         neighbor_pitch_log2: &[f32],
@@ -493,7 +422,7 @@ impl Voice {
     pub fn decide_pitch_target(
         &mut self,
         dt_sec: f32,
-        rhythms: &NeuralRhythms,
+        rhythms: &MeterState,
         landscape: &Landscape,
         neighbor_pitch_log2: &[f32],
         neighbor_salience: &[f32],
@@ -512,7 +441,7 @@ impl Voice {
     pub(crate) fn decide_pitch_target_with_listener_pressure(
         &mut self,
         dt_sec: f32,
-        rhythms: &NeuralRhythms,
+        rhythms: &MeterState,
         landscape: &Landscape,
         neighbor_pitch_log2: &[f32],
         neighbor_salience: &[f32],
@@ -532,55 +461,27 @@ impl Voice {
         );
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn tick_phonation(
         &mut self,
         tb: &Timebase,
         now: Tick,
-        rhythms: &NeuralRhythms,
-        social: Option<&SocialDensityTrace>,
-        social_coupling: f32,
-        extra_gate_gain: f32,
+        rhythms: &MeterState,
         consonance: f32,
     ) -> PhonationBatch {
         let mut batch = PhonationBatch::default();
-        self.tick_phonation_into(
-            tb,
-            now,
-            rhythms,
-            social,
-            social_coupling,
-            extra_gate_gain,
-            consonance,
-            &mut batch,
-        );
+        self.tick_phonation_into(tb, now, rhythms, consonance, &mut batch);
         batch
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn tick_phonation_into(
         &mut self,
         tb: &Timebase,
         now: Tick,
-        rhythms: &NeuralRhythms,
-        social: Option<&SocialDensityTrace>,
-        social_coupling: f32,
-        extra_gate_gain: f32,
+        rhythms: &MeterState,
         consonance: f32,
         out: &mut PhonationBatch,
     ) {
-        self.tick_phonation_into_with_arrival(
-            tb,
-            now,
-            rhythms,
-            social,
-            social_coupling,
-            extra_gate_gain,
-            consonance,
-            None,
-            None,
-            out,
-        );
+        self.tick_phonation_into_with_arrival(tb, now, rhythms, consonance, None, None, None, out);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -588,13 +489,11 @@ impl Voice {
         &mut self,
         tb: &Timebase,
         now: Tick,
-        rhythms: &NeuralRhythms,
-        social: Option<&SocialDensityTrace>,
-        social_coupling: f32,
-        extra_gate_gain: f32,
+        rhythms: &MeterState,
         consonance: f32,
         arrival: Option<&crate::life::arrival_cost::ArrivalContext<'_>>,
         space: Option<&Log2Space>,
+        sequence_field: Option<&Landscape>,
         out: &mut PhonationBatch,
     ) {
         out.source_id = self.id;
@@ -638,39 +537,16 @@ impl Voice {
             clock.hop_frames = hop_tick;
         }
         self.phonation_engine.set_sound_adsr(self.voice_adsr);
-        if self.sequence_control.is_some() && self.effective_control.supports_own_sequence() {
-            self.emit_sequence_participation(
-                &ctx, &state, consonance, target_amp, arrival, space, out,
-            );
-            return;
-        }
-        if self.sustain_participation
-            && let Some(shape) = self.phonation_engine.clock.shape_mut()
-        {
-            // Only tied Voices instantiate the extra opportunity guard.
-            if let Some(tie) = shape.tie.as_mut() {
-                tie.enabled = self.effective_control.supports_tie();
-                shape.enabled = self.effective_control.supports_articulation_persistence()
-                    && shape.retention_active;
-                if shape.enabled || tie.enabled {
-                    self.emit_shape_participation(
-                        &ctx, &state, consonance, target_amp, arrival, space, out,
-                    );
-                    return;
-                }
-            } else {
-                shape.enabled = self.effective_control.supports_articulation_persistence();
-                if shape.enabled {
-                    self.emit_shape_participation(
-                        &ctx, &state, consonance, target_amp, arrival, space, out,
-                    );
-                    return;
-                }
-            }
-        }
         if self.sustain_participation {
-            self.emit_sustained_participation(
-                &ctx, &state, consonance, target_amp, arrival, space, out,
+            self.emit_participation(
+                &ctx,
+                &state,
+                consonance,
+                target_amp,
+                arrival,
+                space,
+                sequence_field,
+                out,
             );
             return;
         }
@@ -695,9 +571,6 @@ impl Voice {
         self.phonation_engine.tick_with_arrival(
             &ctx,
             &state,
-            social,
-            social_coupling,
-            extra_gate_gain,
             None,
             arrival,
             &mut out.cmds,
@@ -737,9 +610,6 @@ impl Voice {
                     self.phonation_engine.tick_with_arrival(
                         &request_ctx,
                         &state,
-                        social,
-                        social_coupling,
-                        extra_gate_gain,
                         None,
                         arrival,
                         &mut out.cmds,
@@ -803,8 +673,8 @@ impl Voice {
             self.participation_pitch.rearticulations.clear();
             return;
         }
+        self.apply_phonation_onsets(consonance, out);
         if matches!(phonation_mode, PhonationMode::Gated) || self.reports_onset_pitch() {
-            self.apply_phonation_onsets(consonance, out);
             // Snap-and-hold: a GateSnap voice adopts the current consonance
             // target at the note onset, then holds that pitch for the note (no
             // mid-note glide). Successive notes step toward consonance discretely.
@@ -845,13 +715,7 @@ impl Voice {
             target_amp > Self::AMP_EPS,
             "onset gating must prevent tone events at/below AMP_EPS"
         );
-        let render_modulator =
-            self.articulation
-                .render_modulator_spec(if self.reports_onset_pitch() {
-                    PhonationMode::Gated
-                } else {
-                    phonation_mode
-                });
+        let render_modulator = self.drone_sway.spec();
         let body = self.body_snapshot();
         let hold_ticks = if matches!(phonation_mode, PhonationMode::Hold) {
             Some(Tick::MAX)
@@ -892,7 +756,7 @@ impl Voice {
         if self.phonation_gate_open {
             return;
         }
-        if consonance >= self.articulation.consonance_viability_low() {
+        if consonance >= self.life.consonance_viability_low() {
             self.phonation_gate_open = true;
         }
     }

@@ -1,11 +1,10 @@
 //! Shared author-rule opportunities; no pitch or harmonic vocabulary.
 use super::flora::TemporalObservation;
-use super::phonation_engine::{CandidatePoint, CouplingClock};
-use crate::core::meter::{MeterShaping, sane_basin};
-use crate::core::modulation::NeuralRhythms;
+use super::time::beat_clock::{BeatClock, CandidatePoint};
+use crate::core::meter::{MeterBand, MeterShaping, sane_basin};
 
 pub(crate) struct HarmonicRhythm {
-    clock: CouplingClock,
+    clock: BeatClock,
     interval: u64,
     remaining: u64,
     crossings: Vec<CandidatePoint>,
@@ -21,7 +20,7 @@ impl HarmonicRhythm {
             0.5 * (lo + hi)
         });
         Self {
-            clock: CouplingClock::new(0.95, base, 0.0, 0.0, 0).scene_origin(),
+            clock: BeatClock::new(0.95, base, 0.0, 0.0, 0).scene_origin(),
             interval,
             remaining: 0,
             crossings: Vec::new(),
@@ -42,14 +41,17 @@ impl HarmonicRhythm {
             && observation.state.beat.confidence > 0.0
             && observation.state.beat.freq_hz.is_finite()
             && observation.state.beat.freq_hz > 0.0;
-        let mut rhythms = NeuralRhythms::from_meter_state(&observation.state);
-        if !self.observed {
-            rhythms.delta.alpha = 0.0;
-        }
+        let beat = if self.observed {
+            observation.state.beat
+        } else {
+            MeterBand {
+                confidence: 0.0,
+                ..observation.state.beat
+            }
+        };
         self.crossings.clear();
         self.ticks.clear();
-        self.clock
-            .gather_rhythm(fs, now, end, &rhythms, &mut self.crossings);
+        self.clock.gather(fs, now..end, beat, &mut self.crossings);
         self.crossings.dedup_by_key(|c| c.tick);
         for crossing in &self.crossings {
             if self.remaining == 0 {

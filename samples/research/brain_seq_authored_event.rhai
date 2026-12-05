@@ -1,9 +1,8 @@
-// Seq-brain audition: short authored markers inside a living texture.
+// Authored-event audition: short authored markers inside a living texture.
 
 seed(20260711);
 
 let terrain = harmonic()
-    .brain("drone")
     .send(habitat_bus)
     .amp(0.045)
     .sustain()
@@ -25,7 +24,6 @@ let living = harmonic()
     .adsr(0.04, 0.20, 0.72, 0.45);
 
 let authored = modal()
-    .brain("seq")
     .amp(0.11)
     .sustain()
     .anchor()
@@ -33,15 +31,21 @@ let authored = modal()
     .brightness(0.72)
     .adsr(0.01, 0.12, 0.65, 0.18);
 
-section("Seq Authored Events", || {
+section("Authored Events", || {
     place(terrain, at(110.0));
     place(living, consonance(120.0, 880.0).count(5));
     wait(2.0);
 
-    place(authored, at(660.0));
-    wait(2.0);
-    place(authored.brightness(0.90), at(495.0));
-    wait(2.0);
-    place(authored.amp(0.14), at(742.5));
-    wait(2.0);
+    let first = place(authored, at(660.0));
+    wait(1.0);
+    release(first);
+    wait(1.0);
+    let second = place(authored.brightness(0.90), at(495.0));
+    wait(1.0);
+    release(second);
+    wait(1.0);
+    let third = place(authored.amp(0.14), at(742.5));
+    wait(1.0);
+    release(third);
+    wait(1.0);
 });

@@ -1,6 +1,6 @@
 use crate::core::landscape::Landscape;
 use crate::core::log2space::Log2Space;
-use crate::core::modulation::NeuralRhythms;
+use crate::core::meter::MeterState;
 use crate::core::timebase::{Tick, Timebase};
 use crate::dcc_coupler::ListenerPressure;
 use crate::life::control_adapters::adaptation_config_from_control;
@@ -13,16 +13,11 @@ use crate::life::sound::{BodySnapshot, RenderModulatorSpec};
 use crate::scenario::control::{
     BodyMethod, PhonationGate, PitchApplyMode, PitchMode, VoiceControl,
 };
-use crate::scenario::lifecycle::LifecycleConfig;
-use crate::scenario::{
-    ArticulationCoreConfig, PhonationMode, PhonationTimingUpdateKind, VoiceSpec,
-};
-use rand::SeedableRng;
+use crate::scenario::{LifecycleConfig, PhonationMode, PhonationTimingUpdateKind, VoiceSpec};
+use rand::{RngExt, SeedableRng};
 use voice_phonation::{onset_distance_cents, select_pitch_application};
 use voice_render::TrackedRenderNote;
 
-#[path = "articulation_core.rs"]
-pub(crate) mod articulation_core;
 #[path = "harmonic_voice.rs"]
 mod harmonic_voice;
 #[path = "pitch_controller.rs"]
@@ -34,23 +29,46 @@ pub(crate) mod sequence_execution;
 #[path = "sound_body.rs"]
 pub(crate) mod sound_body;
 
+#[path = "voice_actuator.rs"]
+mod voice_actuator;
 #[path = "voice_control.rs"]
 mod voice_control;
+#[path = "voice_life.rs"]
+pub(crate) mod voice_life;
 #[path = "voice_phonation.rs"]
 mod voice_phonation;
 #[path = "voice_render.rs"]
 mod voice_render;
 
-pub use articulation_core::{
-    AnyArticulationCore, ArticulationCore, ArticulationSignal, ArticulationState,
-    ArticulationWrapper, DroneCore, KuramotoCore, PinkNoise, PlannedGate, PlannedPitch,
-    Sensitivity, SequencedCore,
-};
+pub(crate) use voice_life::VoiceLife;
+
 pub use pitch_controller::PitchController;
 pub use pitch_core::{
     AnyPitchCore, PitchCore, PitchHillClimbPitchCore, PitchPeakSamplerCore, TargetProposal,
 };
 pub use sound_body::{AnySoundBody, HarmonicBody, SineBody, SoundBody};
+
+#[derive(Debug, Clone, Copy)]
+pub struct ArticulationSignal {
+    pub amplitude: f32,
+    /// Gain at excitation, before the note envelope.
+    pub strike_gain: f32,
+    pub is_active: bool,
+    pub relaxation: f32,
+    pub tension: f32,
+}
+
+impl Default for ArticulationSignal {
+    fn default() -> Self {
+        Self {
+            amplitude: 0.,
+            strike_gain: 1.,
+            is_active: false,
+            relaxation: 0.,
+            tension: 0.,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct VoiceMetadata {
@@ -93,13 +111,13 @@ pub struct Voice {
     fixed_phonation_timing: PhonationTimingUpdateKind,
     pub base_control: VoiceControl,
     pub effective_control: VoiceControl,
-    pub articulation: ArticulationWrapper,
+    pub(crate) life: VoiceLife,
+    pub(super) planned_gate: f32,
+    pub(super) drone_sway: crate::life::sound::RenderModulator,
     pub(crate) pitch_ctl: PitchController,
     pub phonation_engine: PhonationEngine,
-    pub(crate) social_coupling: f32,
     pub body: AnySoundBody,
     pub last_signal: ArticulationSignal,
-    pub(crate) selection_environment: bool,
     pub(crate) phonation_scratch: PhonationScratch,
     active_render_notes: Vec<TrackedRenderNote>,
     pending_motion_amount: Option<f32>,
@@ -127,7 +145,6 @@ struct ParticipationPitchState {
     pending: Option<f32>,
     glide_target: Option<f32>,
     rearticulations: Vec<Rearticulation>,
-    pulse_update_pending: bool,
 }
 
 #[derive(Debug)]
@@ -234,7 +251,7 @@ impl Voice {
     #[allow(clippy::too_many_arguments)]
     pub fn spawn_from_control(
         control: VoiceControl,
-        articulation_config: ArticulationCoreConfig,
+        lifecycle: LifecycleConfig,
         assigned_id: u64,
         start_frame: u64,
         metadata: VoiceMetadata,
@@ -253,19 +270,18 @@ impl Voice {
         let target_freq = effective_control.pitch.freq.max(1.0);
         let target_pitch_log2 = target_freq.log2();
         let integration_window = PitchController::integration_window_for_freq(target_freq);
-        let selection_environment = matches!(
-            &articulation_config,
-            ArticulationCoreConfig::Entrain {
-                lifecycle: LifecycleConfig::Sustain {
-                    selection_environment: true,
-                    ..
-                },
-                ..
+        let life = VoiceLife::from_config(&lifecycle);
+        let phase = rng.random_range(0.0..std::f32::consts::TAU);
+        // Presentation-only voices have no coupling to the habitat meter.
+        let modulator = if effective_control.body.routing.to_habitat {
+            RenderModulatorSpec::DroneSway {
+                phase,
+                sway_rate: 0.05,
             }
-        );
-
-        let core =
-            AnyArticulationCore::from_config(&articulation_config, fs, assigned_id, &mut rng);
+        } else {
+            RenderModulatorSpec::Unmodulated
+        };
+        let drone_sway = crate::life::sound::RenderModulator::from_spec(modulator);
 
         let mut phonation_engine =
             PhonationEngine::from_spec(&effective_control.phonation.spec, seed);
@@ -290,7 +306,7 @@ impl Voice {
                 ));
         }
         if effective_control.phonation.rest_on_habituation > 0.0 {
-            phonation_engine.span_gap = Some(crate::life::span_gap::SpanGap::new(
+            phonation_engine.span.habituation = Some(crate::life::span_gap::SpanGap::new(
                 effective_control.phonation.rest_on_habituation,
                 seed_offset,
                 assigned_id,
@@ -336,9 +352,12 @@ impl Voice {
         if effective_control.pitch.mode == PitchMode::Free
             && sustain_participation
             && ((persistence > 0.0 && persistence < 1.0) || force_base || tie > 0.0 || force_tie)
-            && let Some(shape_slot) = phonation_engine.clock.shape_slot()
+            && matches!(
+                phonation_engine.clock,
+                PhonationClock::Participation(_) | PhonationClock::Coupling(_)
+            )
         {
-            *shape_slot = Some(super::shape_policy::ShapePolicy::new(
+            let mut shape = super::shape_policy::ShapePolicy::new(
                 if force_base || !(persistence > 0.0 && persistence < 1.0) {
                     1.0
                 } else {
@@ -346,23 +365,19 @@ impl Voice {
                 },
                 seed,
                 fs,
-            ));
-            shape_slot.as_mut().unwrap().retention_active =
-                force_base || (persistence > 0.0 && persistence < 1.0);
-            shape_slot.as_mut().unwrap().enabled = effective_control
-                .supports_articulation_persistence()
-                && shape_slot.as_ref().unwrap().retention_active;
+            );
+            shape.retention_active = force_base || (persistence > 0.0 && persistence < 1.0);
+            shape.enabled =
+                effective_control.supports_articulation_persistence() && shape.retention_active;
             if tie > 0.0 || force_tie {
-                shape_slot.as_mut().unwrap().tie =
-                    Some(super::shape_policy::TiePolicy::new(tie, seed));
+                shape.tie = Some(super::shape_policy::TiePolicy::new(tie, seed));
             }
             #[cfg(test)]
             if effective_control.phonation.observe_articulation {
-                shape_slot.as_mut().unwrap().observations =
-                    Some(vec![(start_frame, super::shape_policy::Shape::Base)]);
+                shape.observations = Some(vec![(start_frame, super::shape_policy::Shape::Base)]);
             }
+            phonation_engine.shape = Some(shape);
         }
-        let social_coupling = effective_control.phonation.spec.social_coupling();
 
         let mut pitch = AnyPitchCore::from_control(&effective_control.pitch, target_pitch_log2);
         let adaptation_config = adaptation_config_from_control(&effective_control.adaptation);
@@ -452,40 +467,6 @@ impl Voice {
             release_sec: body_envelope.release_sec,
         });
 
-        let (articulation_core, lifecycle_label, default_by_articulation, breath_gain_init) =
-            match &articulation_config {
-                ArticulationCoreConfig::Entrain {
-                    lifecycle,
-                    breath_gain_init,
-                    ..
-                } => {
-                    let life_label = match lifecycle {
-                        LifecycleConfig::Decay { .. } => "decay",
-                        LifecycleConfig::Sustain { .. } => "sustain",
-                    };
-                    ("entrain", life_label, 1.0, *breath_gain_init)
-                }
-                ArticulationCoreConfig::Seq {
-                    breath_gain_init, ..
-                } => ("seq", "none", 1.0, *breath_gain_init),
-                ArticulationCoreConfig::Drone {
-                    breath_gain_init, ..
-                } => ("drone", "none", 1.0, *breath_gain_init),
-            };
-        let breath_gain = breath_gain_init
-            .unwrap_or(default_by_articulation)
-            .clamp(0.0, 1.0);
-        tracing::debug!(
-            target: "rhythm::spawn",
-            id = assigned_id,
-            population_id = metadata.population_id,
-            member_idx = metadata.member_idx,
-            articulation = articulation_core,
-            lifecycle = lifecycle_label,
-            breath_gain_init,
-            breath_gain
-        );
-
         let phonation_gate_open =
             !matches!(effective_control.phonation.gate, PhonationGate::WhenViable);
 
@@ -522,7 +503,6 @@ impl Voice {
                 pending: None,
                 glide_target: None,
                 rearticulations: Vec::new(),
-                pulse_update_pending: false,
             },
             release: ReleaseState {
                 gain: 1.0,
@@ -537,21 +517,13 @@ impl Voice {
             fixed_phonation_timing: effective_control.phonation.spec.timing_update_kind(),
             base_control: control,
             effective_control,
-            articulation: ArticulationWrapper::new(
-                core,
-                breath_gain,
-                Self::autonomous_attack_enabled(
-                    phonation_engine.mode,
-                    pitch_application,
-                    sustain_participation,
-                ),
-            ),
+            life,
+            planned_gate: 1.0,
+            drone_sway,
             pitch_ctl,
             phonation_engine,
-            social_coupling,
             body,
             last_signal: Default::default(),
-            selection_environment,
             phonation_scratch: Default::default(),
             active_render_notes: Vec::new(),
             amp_update_pending: false,
@@ -594,6 +566,10 @@ impl Voice {
     pub fn release_gain(&self) -> f32 {
         self.release.gain
     }
+
+    pub fn energy(&self) -> f32 {
+        self.life.energy
+    }
 }
 
 // Spec -> Voice construction lives here so the IR layer (`scenario`) never
@@ -621,7 +597,7 @@ impl VoiceSpec {
     ) -> Voice {
         Voice::spawn_from_control(
             self.control.clone(),
-            self.articulation.clone(),
+            self.lifecycle.clone(),
             assigned_id,
             start_frame,
             metadata,
@@ -640,17 +616,13 @@ mod tests;
 #[path = "pitch_application_tests.rs"]
 mod pitch_application_tests;
 
-#[path = "shape_participation.rs"]
-mod shape_participation;
+#[cfg(test)]
 #[path = "sustained_participation.rs"]
 mod sustained_participation;
 
 #[cfg(test)]
 #[path = "rearticulation_boundary_tests.rs"]
 mod rearticulation_boundary_tests;
-
-#[path = "bounded_participation.rs"]
-mod bounded_participation;
 
 #[cfg(test)]
 #[path = "tie_tests.rs"]

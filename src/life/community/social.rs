@@ -1,7 +1,5 @@
-use super::{Community, PhonationBatch};
-use crate::core::timebase::Tick;
-use crate::life::social_density::SocialDensityTrace;
-use crate::life::voice::AnyArticulationCore;
+use super::Community;
+use crate::life::phonation_engine::PhonationClock;
 
 pub(super) fn kuramoto_order_from_phases(phases: &[f32]) -> Option<f32> {
     let mut sum_cos = 0.0f32;
@@ -23,52 +21,8 @@ pub(super) fn kuramoto_order_from_phases(phases: &[f32]) -> Option<f32> {
     Some(r.clamp(0.0, 1.0))
 }
 
-pub(super) fn mix_pred_gate_gain(sync: f32, gain_raw: f32) -> f32 {
-    let sync = sync.clamp(0.0, 1.0);
-    let gain01 = 0.2 + 0.8 * gain_raw.powf(2.0);
-    let gain = 1.0 + (gain01 - 1.0) * sync;
-    if gain.is_finite() { gain.max(0.0) } else { 1.0 }
-}
-
-pub(super) fn build_social_trace_from_batches(
-    trace: &mut SocialDensityTrace,
-    phonation_batches: &[PhonationBatch],
-    frame_end: Tick,
-    hop_tick: Tick,
-    bin_ticks: u32,
-    smooth: f32,
-    population_size: usize,
-) {
-    trace.update(
-        frame_end,
-        frame_end.saturating_add(hop_tick),
-        bin_ticks,
-        smooth,
-        population_size,
-        phonation_batches.iter().flat_map(|batch| {
-            batch
-                .onsets
-                .iter()
-                .map(|onset| (onset.onset_tick.saturating_add(hop_tick), onset.strength))
-        }),
-    );
-}
-
-pub(super) fn social_trace_params(hop_tick: Tick) -> (u32, f32) {
-    let auto_bin = (hop_tick / 64).max(1);
-    let bin_ticks = auto_bin.min(u32::MAX as Tick) as u32;
-    (bin_ticks, 0.0)
-}
-
-pub(super) fn social_trace_enabled_from_couplings<I>(couplings: I) -> bool
-where
-    I: IntoIterator<Item = f32>,
-{
-    couplings.into_iter().any(|coupling| coupling != 0.0)
-}
-
 impl Community {
-    /// Offset-removed entrainment phases of live voices, one per `Entrain` core.
+    /// Beat phases of live metric voices, in radians.
     /// Used for the Kuramoto order parameter and the GUI phase circle.
     pub fn entrain_aligned_phases(&self) -> Vec<f32> {
         let mut phases = Vec::with_capacity(self.voices.len());
@@ -76,11 +30,10 @@ impl Community {
             if !voice.is_alive() {
                 continue;
             }
-            let AnyArticulationCore::Entrain(core) = &voice.articulation.core else {
+            let PhonationClock::Coupling(clock) = &voice.phonation_engine.clock else {
                 continue;
             };
-            let aligned_phase =
-                (core.rhythm_phase - core.phase_offset).rem_euclid(std::f32::consts::TAU);
+            let aligned_phase = (clock.beat.phase.fract() * std::f64::consts::TAU) as f32;
             if aligned_phase.is_finite() {
                 phases.push(aligned_phase);
             }
@@ -108,45 +61,8 @@ mod tests {
     use super::super::tests::{spawn_spec_with_freq, test_pop};
     use super::*;
     use crate::core::landscape::Landscape;
-    use crate::life::phonation_engine::OnsetEvent;
     use crate::scenario::Action;
     use rand::{RngExt, SeedableRng};
-
-    #[test]
-    fn pred_gate_gain_sync_zero_is_unity() {
-        let gain = mix_pred_gate_gain(0.0, 0.3);
-        assert_eq!(gain, 1.0);
-    }
-
-    #[test]
-    fn social_trace_is_delayed_by_one_hop() {
-        let batch = PhonationBatch {
-            motion_clock: None,
-            motion_update: None,
-            body_policy: None,
-            source_id: 1,
-            source_generation: 0,
-            routing: crate::scenario::control::Routing::default(),
-            cmds: Vec::new(),
-            tones: Vec::new(),
-            onsets: vec![OnsetEvent {
-                gate: 0,
-                onset_tick: 90,
-                strength: 1.0,
-            }],
-        };
-        let mut trace = SocialDensityTrace::default();
-        build_social_trace_from_batches(&mut trace, &[batch], 100, 10, 5, 0.0, 1);
-        assert_eq!(trace.start_tick, 100);
-        assert_eq!(trace.density_at(95), 0.0);
-        assert_eq!(trace.density_at(100), 1.0);
-    }
-
-    #[test]
-    fn social_trace_enabled_with_nonzero_coupling() {
-        let couplings = vec![0.0, 1.0];
-        assert!(social_trace_enabled_from_couplings(couplings));
-    }
 
     #[test]
     fn kuramoto_order_parameter_is_bounded() {
@@ -176,25 +92,38 @@ mod tests {
     }
 
     #[test]
-    fn kuramoto_order_parameter_uses_relative_phase_offset() {
+    fn kuramoto_order_parameter_reads_live_metric_clocks() {
         let mut pop = test_pop();
         let landscape = Landscape::default();
+        let untimed = spawn_spec_with_freq(220.0);
         pop.apply_action(
             Action::Spawn {
-                population_id: 1,
-                ids: vec![1, 2, 3].into(),
-                spec: spawn_spec_with_freq(220.0),
+                population_id: 2,
+                ids: vec![4].into(),
+                spec: untimed.clone(),
                 strategy: None,
             },
             &landscape,
         );
-        let shared_phase = 0.75;
+        assert_eq!(pop.entrain_phases_and_order(), (Vec::new(), None));
+        let mut spec = untimed;
+        spec.control.phonation.spec.timing = crate::scenario::PhonationTiming::Coupled(
+            crate::scenario::CoupledTimingSpec::default(),
+        );
+        spec.control.phonation.spec.duration = crate::scenario::DurationSpec::Gates(1);
+        pop.apply_action(
+            Action::Spawn {
+                population_id: 1,
+                ids: vec![1, 2, 3].into(),
+                spec,
+                strategy: None,
+            },
+            &landscape,
+        );
         for (idx, voice) in pop.voices.iter_mut().enumerate() {
-            let AnyArticulationCore::Entrain(core) = &mut voice.articulation.core else {
-                panic!("expected entrain core");
-            };
-            core.phase_offset = idx as f32 * 2.0;
-            core.rhythm_phase = shared_phase + core.phase_offset;
+            if let PhonationClock::Coupling(clock) = &mut voice.phonation_engine.clock {
+                clock.beat.phase = idx as f64 + 0.75;
+            }
         }
 
         let (order, count) = pop.kuramoto_order_parameter().expect("order");

@@ -2,7 +2,7 @@
 temporal_basin(1, 1);
 // Succession assay: mute.
 seed(43002);
-let sun = harmonic().brain("drone").sustain().anchor().amp(0.05)
+let sun = harmonic().sustain().anchor().amp(0.05)
     .modes(harmonic_modes().count(8)).adsr(0.6, 0.5, 0.95, 2.0);
 let population = place(sun, at(110));
 wait(2);

@@ -35,25 +35,157 @@ pub(crate) struct Transition {
     pub weight: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum RestPhase {
+    Ready,
+    Continue(Tick),
+    Waiting(Tick),
+    Gap { origin: Tick, until: Option<Tick> },
+    Finished,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RestState {
+    pub(crate) periods: f32,
+    pub(crate) phase: RestPhase,
+}
+
+/// Unified participation-span coordinator owning both fixed-period rest (`rest()`)
+/// and habituation-driven span/gap (`rest_on_habituation()`). Purely temporal:
+/// owns no pitch or glide state.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ParticipationSpan {
+    pub(crate) fixed: Option<RestState>,
+    pub(crate) habituation: Option<SpanGap>,
+}
+
+impl ParticipationSpan {
+    #[inline]
+    pub(crate) fn tracks_tails(&self) -> bool {
+        self.fixed.is_some() || self.habituation.is_some()
+    }
+
+    #[inline]
+    pub(crate) fn fixed_allows_on(&self) -> bool {
+        self.fixed.is_none_or(|rest| rest.phase == RestPhase::Ready)
+    }
+
+    #[inline]
+    pub(crate) fn habituation_allows_on(&self) -> bool {
+        self.habituation.as_ref().is_none_or(SpanGap::allows_on)
+    }
+
+    #[inline]
+    pub(crate) fn allows_on(&self) -> bool {
+        self.fixed_allows_on() && self.habituation_allows_on()
+    }
+
+    #[inline]
+    pub(crate) fn is_fixed_frozen(&self) -> bool {
+        self.fixed.is_some_and(|rest| {
+            matches!(
+                rest.phase,
+                RestPhase::Waiting(_) | RestPhase::Gap { .. } | RestPhase::Finished
+            )
+        })
+    }
+
+    #[inline]
+    pub(crate) fn next_fixed_boundary(&self, after: Tick) -> Option<Tick> {
+        self.fixed
+            .and_then(|rest| match rest.phase {
+                RestPhase::Continue(off) => Some(off),
+                RestPhase::Gap { until, .. } => until,
+                _ => None,
+            })
+            .filter(|b| *b > after)
+    }
+
+    pub(crate) fn advance(&mut self, at: Tick) {
+        if let Some(gap) = &mut self.habituation {
+            if let Some(RestState {
+                phase: RestPhase::Gap {
+                    until: Some(until), ..
+                },
+                ..
+            }) = self.fixed
+                && at >= until
+            {
+                gap.advance(until.max(gap.last_tick.unwrap_or(until)), true);
+                if let Some(rest) = &mut self.fixed {
+                    rest.phase = RestPhase::Ready;
+                }
+            }
+            let frozen = self.fixed.is_some_and(|rest| {
+                matches!(
+                    rest.phase,
+                    RestPhase::Waiting(_) | RestPhase::Gap { .. } | RestPhase::Finished
+                )
+            });
+            gap.advance(at, frozen);
+        }
+    }
+
+    pub(crate) fn resume_fixed(&mut self, at: Tick) {
+        if let Some(rest) = self.fixed.as_mut()
+            && let RestPhase::Gap {
+                until: Some(until), ..
+            } = rest.phase
+            && at >= until
+        {
+            rest.phase = RestPhase::Ready;
+        }
+    }
+
+    pub(crate) fn on_tail_quiet(&mut self, at: Tick, fs: f32, intrinsic_period_sec: Option<f64>) {
+        if let Some(rest) = self.fixed.as_mut()
+            && let RestPhase::Waiting(released) = rest.phase
+            && at >= released
+        {
+            let until = intrinsic_period_sec.map(|p| {
+                let ticks = (p * f64::from(fs) * f64::from(rest.periods)).round() as Tick;
+                at.saturating_add(ticks)
+            });
+            rest.phase = RestPhase::Gap { origin: at, until };
+        }
+        if let Some(gap) = &mut self.habituation {
+            let resume = match self.fixed.map(|rest| rest.phase) {
+                Some(RestPhase::Gap { until, .. }) => until.map(|until| until.max(at)),
+                Some(RestPhase::Waiting(_) | RestPhase::Finished) => None,
+                _ => Some(at),
+            };
+            gap.quiet(at, resume);
+        }
+    }
+
+    pub(crate) fn on_opportunity(&mut self, at: Tick) -> bool {
+        let frozen = self.is_fixed_frozen();
+        let Some(gap) = &mut self.habituation else {
+            return false;
+        };
+        gap.opportunity(at, frozen);
+        gap.phase == Phase::GapRequested && !frozen
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct SpanGap {
     pub acoustic_quiet: bool,
-    pub heard_override: Option<f32>,
     pub phase: Phase,
     pub weight: f32,
     pub own: f64,
     pub exit_integral: f64,
     pub return_integral: f64,
     pub target: f64,
-    pub pitch: f32,
-    pub next_pitch: f32,
-    pub last_onset_pitch: f32,
+    /// Caller-supplied acoustic habituation level when sampling is not a single
+    /// pitch bin (e.g., Flora's mass-weighted average across lanes).
+    heard_value: Option<f32>,
+    /// Diagnostic frequencies recorded in `Transition` traces and used for
+    /// single-pitch habituation lookup when `heard_value` is `None`.
+    pub(crate) pitch: f32,
+    pub(crate) next_pitch: f32,
     pub trace: Vec<Transition>,
     pub trace_enabled: bool,
-    pub last_adoption: Option<Tick>,
-    pub last_control: Option<Tick>,
-    pub pending_pitch: Option<f32>,
-    pub glide_target: Option<f32>,
     params: HabituationParams,
     period: f64,
     fs: f64,
@@ -80,22 +212,17 @@ impl SpanGap {
     ) -> Self {
         Self {
             acoustic_quiet: false,
-            heard_override: None,
             phase: Phase::Unstarted,
             weight,
             own: 0.0,
             exit_integral: 0.0,
             return_integral: 0.0,
             target: 0.0,
+            heard_value: None,
             pitch,
             next_pitch: pitch,
-            last_onset_pitch: pitch,
             trace: Vec::new(),
             trace_enabled: false,
-            last_control: None,
-            last_adoption: None,
-            pending_pitch: None,
-            glide_target: None,
             params: HabituationParams::default(),
             period: 0.5,
             fs: f64::from(fs),
@@ -115,6 +242,21 @@ impl SpanGap {
             observation_end: 0,
             known: false,
         }
+    }
+
+    /// Supply a pre-weighted acoustic habituation scalar and diagnostic frequency
+    /// readout (used by Flora across its sounding lanes).
+    pub(crate) fn set_heard_value(&mut self, heard: f32, f_now: f32, f_next: f32) {
+        self.heard_value = Some(heard);
+        self.pitch = f_now;
+        self.next_pitch = f_next;
+    }
+
+    /// Supply the current and pending frequencies for single-pitch habituation lookup.
+    pub(crate) fn set_pitch_readout(&mut self, current_hz: f32, next_hz: f32) {
+        self.heard_value = None;
+        self.pitch = current_hz;
+        self.next_pitch = next_hz;
     }
 
     pub(crate) fn configure(&mut self, params: HabituationParams, period: f64) {
@@ -153,7 +295,7 @@ impl SpanGap {
         if !self.known || self.scan.is_empty() {
             return 0.0;
         }
-        self.heard_override
+        self.heard_value
             .unwrap_or_else(|| self.heard_at_log2(self.pitch.log2()))
     }
 
@@ -242,14 +384,10 @@ impl SpanGap {
         matches!(self.phase, Phase::Unstarted | Phase::Span | Phase::Ready)
     }
 
-    pub(crate) fn on(&mut self, at: Tick, participation: bool) {
+    pub(crate) fn on(&mut self, at: Tick, _participation: bool) {
         self.last_on = Some(at);
         self.acoustic_quiet = false;
         self.pitch = self.next_pitch;
-        self.last_onset_pitch = self.pitch;
-        if participation {
-            self.pending_pitch = None;
-        }
         if matches!(self.phase, Phase::Unstarted | Phase::Ready) {
             self.phase = Phase::Span;
             self.exit_integral = 0.0;

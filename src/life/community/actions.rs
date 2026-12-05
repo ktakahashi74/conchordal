@@ -307,7 +307,11 @@ impl Community {
             .iter_mut()
             .filter(|v| v.metadata.population_id == population_id)
         {
-            if let Err(err) = voice.apply_patch(&patch) {
+            let field = Self::sequence_site(
+                self.sequence_field.as_deref(),
+                voice.effective_control.body.site_id,
+            );
+            if let Err(err) = voice.apply_patch_with_landscape(&patch, field) {
                 warn!(
                     "Update: voice {} (population {population_id}) rejected update: {err}",
                     voice.id()

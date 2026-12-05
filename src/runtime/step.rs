@@ -635,7 +635,7 @@ mod strict_room_readers {
 
     #[test]
     fn late_site_on_a_mixed_voice_starts_its_field_at_score_start() {
-        let script = "place(sine().brain(\"seq\").sustain().amp(0.04),at(375));
+        let script = "place(sine().sustain().amp(0.04),at(375));
             wait(0.45);place(sine().sustain().amp(0).leave_self_out(false),at(500).site(0,36));wait(1);";
         let mut step = StepEngine::new(script, DRY, Some(21), 48000).unwrap();
         let (kernel, params) = crate::runtime::body_metabolism_test_core();
@@ -671,7 +671,7 @@ mod strict_room_readers {
     fn site_late_flora_hears_fixed_line_at_its_distance() {
         fn scene(x: i32) -> (Vec<f32>, f64, f32, f64) {
             let script = format!(
-                r#"let v=sine().brain("seq").anchor().sustain().amp(0.03).adsr(0.02,0,1,0.01);
+                r#"let v=sine().anchor().sustain().amp(0.03).adsr(0.02,0,1,0.01);
                 let first=place(v,at(500).site({x},0)); wait(0.21);
                 place(flora().amp(0).fade(0).respond_to_onsets(2),random(100,2200).site(12,0));
                 wait(0.4);release(first);wait(1.5);
@@ -734,7 +734,7 @@ mod strict_room_readers {
     fn site_solo_flora_rests_on_its_own_attacks_and_does_not_answer_them() {
         use crate::life::span_gap::Phase;
         let mut script = String::from(
-            "room(\"both\"); let f = place(flora().amp(0.12).pace(8).fade(0.03).pitch_apply_mode(\"rearticulate\").rest_on_habituation(64).respond_to_onsets(16),random(220,880).site(0,1));",
+            "room(\"both\"); let f = place(flora().amp(0.12).pace(8).fade(0.03).reattack().rest_on_habituation(64).respond_to_onsets(16),random(220,880).site(0,1));",
         );
         for _ in 0..20 {
             script.push_str("wait(0.25); f.amp(0); wait(0.25); f.amp(0.12);");
@@ -934,7 +934,7 @@ mod strict_room_readers {
 
     #[test]
     fn consecutive_respawns_include_both_sides_of_cleanup_in_the_room_bound() {
-        let script = r#"place(sine().brain("drone").sustain().anchor().leave_self_out(true)
+        let script = r#"place(sine().sustain().anchor().leave_self_out(true)
             .respawn_random().respawn_capacity(1).respawn_background_death_rate(100000.0),at(330));
             wait(1);"#;
         let mut step = StepEngine::new(script, CONFIG, Some(21), 48000).unwrap();

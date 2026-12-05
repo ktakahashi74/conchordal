@@ -1,22 +1,16 @@
 # Population — Voiceをまとめる持続単位
 
-Conchordalを理解するための最も簡単な捉え方は、音符の次に別の音符が来るというものでは
-ありません。PopulationSpecが、生きたVoiceからなる持続的なPopulationへ変わります。
+Conchordal の基本像は、音符が一つずつ順番に並ぶ構造ではない。再利用可能な設計から、生きている Voice の持続単位が生まれる構造である。
 
 ```text
 PopulationSpec + Placement --place()--> Population --> Voice(s)
                                                 |
-                                                `-- later generations
+                                                `-- 後の世代
 
-Community = runtime terrainを共有するすべてのPopulation
+Community = 実行時の地形を共有するすべての Population・Flora・Rain
 ```
 
-**PopulationSpec**は再利用可能な配置前の定義です。初代のVoiceの初期値と、
-生存過程、生存可能性、respawnなど、Population全体に属する方針を組み合わせます。
-**Placement**は初代のVoiceがどこへ何体入るかを指定します。`place()`は両者を結合し、
-ただちに**Population**を返します。これはVoiceごとの参照ではなく、配置されたPopulationを
-表す一つの安定した参照です。実行時の**Community**は、Landscapeを共有するすべての
-Populationを集約したものです。
+**PopulationSpec** は、初代として生成される Voice の特性と、生存過程・生存可能性・再生成といった Population 全体の方針をまとめた配置前の設計である。**Placement** は初代 Voice が周波数空間のどこにいくつ入るかを定める。`place()` が両者を結びつけ、配置済み対象を束ねる単一の安定した参照 **Population** を返す。実行時に Landscape を共有するすべての Population、Flora、Rain を合わせた全体が **Community** である。
 
 ```rhai
 let population_spec = harmonic()
@@ -32,74 +26,41 @@ wait(3.0);
 release(population);
 ```
 
-ここで`population`は6つの初代のVoiceをまとめて制御します。レポートでは共有する
-`population_id`と、各々のVoiceの`voice_id`を区別します。Voiceが死亡して代わりのVoiceに
-置き換わると`voice_id`と`generation`は変わりますが、Populationと`population_id`は
-変わりません。
+ここで `population` は六つの初代 Voice をまとめて指す。レポートでは共通の `population_id` と個別の `voice_id` が区別される。ある Voice が死亡して再生成されると `voice_id` と `generation` は更新されるが、Population とその `population_id` は変わらない。
 
-## 配置境界
+## 配置の境界
 
-`place()`だけが定義から実行時への遷移です。初期設定専用の属性は、先に
-`PopulationSpec`へすべて設定します。配置後の`Population`が公開するのは実行中の更新と
-releaseだけで、specificationへ戻したりfounder policyを書き換えたりはできません。
+`place()` は設計と演奏実行を分ける唯一の境界である。初期設定専用の特性は `place()` より前に `PopulationSpec` へ指定する。配置後に返される `Population` は実行中の更新と `release()` だけを受け付け、初代の方針へ戻して書き換えることはできない。
 
 ```rhai
 let spec = harmonic()
     .brightness(0.4)
-    .brain("entrain")
     .endurance(8.0);
 
 let population = place(spec, consonance(220.0).count(3));
-population.amp(0.03); // Live patch at the current script time.
-flush();              // Emit pending live patches without advancing time.
+population.amp(0.03); // Live update at the current script time.
+flush();              // Emit pending live updates without advancing time.
 wait(2.0);
 release(population);
 ```
 
-`wait(seconds)`も保留中の更新を発行してからスクリプト上の時刻を進めます。
-`wait()`も`flush()`も、未配置のPopulationを作りません。初代のVoiceは
-`place()`そのものによってschedule済みです。[APIリファレンス](../reference/api.md)では、
-`PopulationSpec`のメソッドを初期設定専用、`Population`のメソッドを実行中に更新可能と表示します。
+`wait(seconds)` も時刻を進める前に保留中の更新を発行する。初代 Voice は `place()` の時点で即座に予約されており、`wait()` や `flush()` が生成を遅らせるわけではない。
 
-## 独立した五つの問い
+## 四つの独立した問い
 
-PopulationSpecは、複数の独立した問いに答えます。分けて考えることで、ある音楽的判断を
-別の判断と取り違えずに済みます。
+`PopulationSpec` は四つの直交する音楽的軸を分離している。異なる軸の設定は**どの順序で連結しても同じ意味**に解決され、同一軸上で互いに矛盾する指定（たとえば `.metric().flow()` や `.gate_snap().glide()`）は `place()` の時点で明確なエラーとなる。
 
-| 問い | 主なcontrol | 意味 |
+| 問い | 主な操作 | 意味 |
 |---|---|---|
-| 何が鳴るか | `sine`, `harmonic`, `modal`, `brightness`, `modes`, `attack_noise` | 初代のVoiceの発音体と周波数成分。 |
-| どんな生を送るか | `brain(name)`: `entrain`, `seq`, `drone` | articulationが生態系に参加するか、書かれた生を進むか、Landscapeのanchorとして持続するか。 |
-| いつ鳴るか | `sustain`, `repeat`, `metric`, `entrained`, `steady`, `flow` | phonationとonset timing。 |
-| 音高はどこへ行くか | Placement、`anchor`, `seek_consonance`, `temperature` | 初代のVoiceが入る位置と、その後の移動。 |
-| Populationはどう持続するか | `endurance`, `recovery`, viability, respawn | Voiceのエネルギー、死、Populationの世代交代。 |
+| 何が鳴るか | `sine()`、`harmonic()`、`modal()`、`brightness()`、`modes()`、`adsr()`、`attack_noise()`、`unison()`、`spread()` | 初代 Voice の発音体、スペクトル、包絡線。 |
+| いつ・どのくらい鳴るか | `sustain()`、`metric()`、`entrained()`、`flow()`、`cycles()`、`rest()`、`tie()` | 発音機会、持続か有限長か、休止。 |
+| 音高はどこへ動くか | Placement、`anchor()`、`seek_consonance()`、`glide()`、`reattack_above()`、`gate_snap()`、`temperature()` | 初期位置、場に沿った移動、音高変化の発音法。 |
+| どう生き残るか | `endurance()`、`recovery()`、`consonance_viability()`、`attack_cost_fraction()`、`respawn_*()` | エネルギー収支、寿命、世代交代。 |
 
-別の行に属するcallは合成できます。同じ軸では通常、最後の指定が優先されます。正確な
-構築時に各メソッドがどう働くかはAPIリファレンスに記載されています。
-
-配置時に `harmonic().attack_noise(-18)` と書くと、打ち直しを含む各打撃に短い雑音が加わります。強さ 1 の打撃で、初期 RMS は発音振幅より 18 dB 下です。発音包絡の立ち上がりを遅くしても雑音は打撃の瞬間から鳴り、15 ms で約 8.7 dB 減衰します。省略時または −80 dB では無音です。
-
-## Articulation life：`brain`
-
-`brain(name)`は、鳴っている間にVoiceがどのような生を送るかを選びます。
-
-- `brain("entrain")`は既定の、生きた発音様式です。代謝と生存過程の設定を
-  通じてconsonanceとrhythmic fitに応答できます。
-- `brain("seq")`は固定された生を持つauthored eventです。Field viabilityとmetabolismを
-  無視します。
-- `brain("drone")`は明示的にreleaseされるまで死にません。terrain anchorなど、
-  持続するmaterialに適します。
-
-これはphonation timingとは別です。
-
-> `brain("entrain")`は生の種類を選び、`.entrained()`は反復onsetを共有meterへ
-> 中程度に結合します。
-
-似た名前ですが別の軸なので、同時に使用できます。
+既定では Voice は `release()` または区間終了まで枯渇せずに生き続ける。`endurance()` や `consonance_viability()` などの生存過程パラメータを加えると、別のモード切替語を書くことなく代謝と寿命が有効になる。
 
 ```rhai
 let colony = harmonic()
-    .brain("entrain")
     .entrained()
     .cycles(2)
     .seek_consonance()
@@ -111,31 +72,26 @@ place(colony, consonance(90.0, 900.0).count(5));
 wait(8.0);
 ```
 
-`brain()`は発音体、Placement、音高の方針を選びません。droneは聴取可能にもhabitat-onlyにも
-でき、生きたVoiceは固定も移動もできます。同じ共鳴発音体に任意のarticulation lifeを
-組み合わせられます。
+### 発音体の調整
 
-## Phonationとduration
+- `sine()`、`harmonic()`、`modal()` が合成方式を選び、`saw()`、`square()`、`noise()` は `harmonic()` 上の音色プリセットである。
+- `adsr(attack, decay, sustain, release)` は秒単位の包絡線と持続水準（`0..1`）を設定する。包絡線だけを指定しても寿命による枯渇は加わらない。
+- `attack_noise(db)` は倍音発音体の各アタックに短い帯域制限ノイズを加える（たとえば `-18` dB で音符振幅に対する初期水準を決め、時定数 15 ms で減衰する）。
+- `unison(count)` と `spread(amount)` は平均電力を保ったまま最大 ±24 セント幅で複写音を重ねる。
 
-Phonationは、onsetがいつ起きるか、そのonsetがどれだけ開いたままかに答えます。
+## 発音と持続の見取り図
 
-- `sustain()`はVoiceが生きている間、音を保持します。
-- `repeat()`は初期値が設定された反復発音を選びます。
-- `metric()`は共有拍への同期、`entrained()`・`steady()`・`flow()`は音響参加を選びます。
-  steadyは自分の予定時刻を保ち、聴いた文脈で鳴らすか見送るかだけを選びます。
-  発音の機会で打ち直すほか、明示の持続と併せてToneを保てます。[リズム](rhythm.md)を参照してください。
-- `cycles(n)`はdurationをrhythmic cycle数で表します。
+タイミングと持続は呼び出し順によらず合成される。
 
-まずプリセットから始めます。発音の時機を直接指定したいときは`once()`か
-`pulse(rate_hz)`、音長を場の状態に応じて決めたいときは`adaptive_duration()`を使います。
+- `sustain()` 単独 — 解放まで切れ目なく一つの音を保つ。
+- `metric()`、`entrained()`、`flow()` に `cycles(n)` を併用 — 発音機会ごとに有限長の音を鳴らす。
+- `sustain()` に `metric()`、`entrained()`、`flow()` を併用（順序不問） — 発音機会の間も音を保ち続け、音高変化や `tie()` に応じて再発音または延長する。
+- さらに `cycles(n)` と `rest(periods)` を加える — 有限長の持続区間のあとに余韻の完了を待ち、休止を挟んで再開する。
 
-## Releaseはdeathではない
+詳細は [リズム — 発音機会・行為・休止](rhythm.md) を参照。
 
-`release(population)`はスクリプトによる終端判断です。以後そのPopulationへの更新は無視され、
-現在のVoiceはrelease envelopeへ入り、Populationは閉じます。生態学的な死は実行時の
-結果です。一つのVoiceがenergyを使い果たした後、Populationの再生成方針が代わりのVoiceを
-作る場合があります。`section`や`play`の有効範囲も、終了時に内部で作ったPopulationをreleaseします。
+## 解放と死亡は別である
 
-次章では、[VoiceとLandscape — 音と環境のフィードバック](ecological_loop.md)を説明します。
+`release(population)` はスクリプトからの終端指示である。以後の更新は無視され、稼働中の Voice はリリース包絡線へ入って Population は閉じる。一方、生態学的な死亡は実行時の結果であり、個々の Voice のエネルギーがゼロになって消えたあと、再生成方策が設定されていれば新しい世代の Voice が交代で生まれる。`section()` や `play()` の区間を抜けると、その内部で配置された対象は自動的に解放される。
 
-明示の`sustain()`と`metric()`を併用すると、持続音と音から確認した拍への同期を同じVoiceで扱えます。自由音高のGateSnap／Rearticulateは、既定では採用先を保留した拍で発音し、ほかの拍では伸ばします。毎拍打つには`tie(0)`。固定音高とGlideは拍ごとに打ち、持続＋entrained／steady／flowの省略値は0のままです。[リズム](rhythm.md#持続音を拍へ同期させる)を参照してください。
+次章は [VoiceとLandscape — 音と環境のフィードバック](ecological_loop.md) である。

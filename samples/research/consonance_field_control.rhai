@@ -9,7 +9,6 @@ let field_b_hz = root_hz * 1.25;
 let field_c_hz = root_hz * 1.5;
 
 let anchor = harmonic()
-    .brain("drone")
     .send(habitat_bus)
     .amp(0.060)
     .sustain()
@@ -20,7 +19,6 @@ let anchor = harmonic()
     .adsr(0.35, 0.9, 0.98, 1.6);
 
 let reference = harmonic()
-    .brain("drone")
     .send(presentation_bus)
     .amp(0.024)
     .sustain()
@@ -30,7 +28,6 @@ let reference = harmonic()
     .adsr(0.20, 0.55, 0.84, 1.2);
 
 let marker = harmonic()
-    .brain("drone")
     .send(presentation_bus)
     .amp(0.044)
     .sustain()
@@ -39,12 +36,11 @@ let marker = harmonic()
     .adsr(0.16, 0.45, 0.82, 0.9);
 
 let mover = harmonic()
-    .brain("drone")
     .send(presentation_bus)
     .amp(0.058)
     .sustain()
     .seek_consonance()
-    .pitch_apply_mode("gate_snap")
+    .gate_snap()
     .modes(harmonic_modes().count(5))
     .brightness(0.40)
     .avoid_neighbors(0.18)

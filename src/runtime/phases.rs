@@ -62,24 +62,14 @@ pub(super) fn advance_population(
                         } = &action
                             && (spec.control.pitch.follow_tonal_context > 0.0
                                 || spec.control.pitch.leave_self_out
-                                || matches!(
-                                    &spec.articulation,
-                                    crate::scenario::ArticulationCoreConfig::Entrain {
-                                        lifecycle:
-                                            crate::scenario::lifecycle::LifecycleConfig::Sustain {
-                                                selection_environment: true,
-                                                ..
-                                            },
-                                        ..
-                                    }
-                                ))
+                                || spec.lifecycle.selection_environment)
                             && !state.loo_populations.contains(population_id)
                         {
                             state.loo_populations.push(*population_id);
                         }
                         crate::core::felt_config::FeltConfig::before_action(
                             &action,
-                            state.temporal.flora_meter.as_mut(),
+                            &mut state.temporal.meter,
                         );
                         state.pop.apply_action(action, &state.current_landscape);
                     }
@@ -109,7 +99,7 @@ pub(super) fn advance_population(
             .is_some_and(|end| now_tick >= end.finish_tick);
     let wet_finish =
         state.schedule_renderer.room.is_some() && (finish_due || state.lifecycle.finish_begun);
-    for receipt in state.schedule_renderer.phrase_receipts.drain(..) {
+    for receipt in state.schedule_renderer.execution_log.phrase.drain(..) {
         if let Some(voice) = state.pop.voices.iter_mut().find(|v| {
             v.id() == receipt.record.voice_id && v.metadata.generation == receipt.record.generation
         }) && let Some(phrase) = &mut voice.phonation_engine.phrase_boundary
@@ -120,6 +110,11 @@ pub(super) fn advance_population(
         }
     }
     for voice in &mut state.pop.voices {
+        if let crate::life::phonation_engine::PhonationClock::Coupling(clock) =
+            &mut voice.phonation_engine.clock
+        {
+            clock.beat.rate_bounds = state.temporal.metric_rate_bounds;
+        }
         if crate::life::support_action::active(state.current_landscape.harmonic.support_weights) {
             voice.support.renderer_phase3 = cfg.render_prototype;
             voice.support.body = state.schedule_renderer.support_body(
@@ -144,7 +139,7 @@ pub(super) fn advance_population(
             cfg.fs,
             now_tick,
             now_tick + cfg.hop as u64,
-            state.temporal.flora_rhythm,
+            state.temporal.habitat_rhythm,
         );
         for voice in &mut state.pop.voices {
             voice.harmonic.temperature_bonus = listener_pressure.temperature_bonus;
@@ -158,7 +153,7 @@ pub(super) fn advance_population(
         report_try(&mut state.reporter, "harmonic clock", |writer| {
             writer.write_harmonic_clock(
                 now_tick,
-                state.temporal.flora_rhythm.observed_end,
+                state.temporal.habitat_rhythm.observed_end,
                 clock.observed,
                 &clock.ticks,
             )
@@ -173,7 +168,7 @@ pub(super) fn advance_population(
         });
         let local = state.current_landscape.at_site(flora.site_id());
         flora.observe_onsets(local, now_tick);
-        flora.observe_rhythm(state.temporal.flora_rhythm, now_tick, cfg.meter_shaping);
+        flora.observe_rhythm(state.temporal.habitat_rhythm, now_tick, cfg.meter_shaping);
         flora.observe_external(local, state.listener.last_analysis_frame);
         if let Some(gap) = &mut flora.span_gap {
             gap.observe(local, now_tick);
@@ -191,7 +186,7 @@ pub(super) fn advance_population(
         }
     }
     for rain in &mut state.pop.rain {
-        rain.observe_meter(state.temporal.flora_rhythm, now_tick);
+        rain.observe_meter(state.temporal.habitat_rhythm, now_tick);
         if !wet_finish {
             rain.advance(state.current_landscape.at_site(rain.site_id()));
         }
@@ -307,8 +302,8 @@ pub(super) fn advance_population(
     }
     crate::life::phonation_engine::FeltVoice::set_hop_input(
         &mut state.pop.voices,
-        state.temporal.flora_meter.as_ref(),
-        &state.temporal.flora_rhythm,
+        &state.temporal.meter,
+        &state.temporal.habitat_rhythm,
         now_tick,
         state.reporter.is_some(),
     );
@@ -384,7 +379,7 @@ pub(super) fn advance_population(
                     writer.write_dwell(id, voice.metadata.generation, cfg.fs as u32, &record)
                 });
             }
-            if let Some(gap) = &mut voice.phonation_engine.span_gap {
+            if let Some(gap) = &mut voice.phonation_engine.span.habituation {
                 if state.lifecycle.scenario_end_tick.is_none() && finish_due {
                     gap.finish(now_tick);
                 }
@@ -507,18 +502,33 @@ pub(super) fn emit_hop_reports(
         now_sec,
     );
     let kuramoto = state.pop.kuramoto_order_parameter();
+    let meter = state.current_landscape.rhythm;
+    let confidence = meter.beat.confidence.clamp(0.0, 1.0);
+    let scaffold_active = !matches!(cfg.scaffold, crate::scenario::ScaffoldConfig::Off);
+    // Retain the former envelope readout for report consumers.
+    let env_open = if scaffold_active {
+        1.0
+    } else if meter.beat.freq_hz > 0.0 {
+        let wave = 0.5 + 0.5 * meter.beat.phase.cos();
+        let beat_strength = (confidence * confidence).clamp(0.0, 1.0);
+        let depth = (0.15 + (1.0 - 0.15) * beat_strength)
+            * (0.2 + 0.8 * crate::core::float::smoothstep(0.02, 0.08, confidence));
+        (1.0 - depth * (1.0 - wave)).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     let rhythm_observation = RhythmObservation {
         time_sec: now_sec,
         kuramoto_order_r: kuramoto.map(|(r, _)| r),
         kuramoto_active_count: kuramoto.map(|(_, n)| n).unwrap_or(0),
         onsets_in_hop: onset_samples.len(),
-        theta_hz: positive_hz(state.current_landscape.rhythm.theta.freq_hz),
-        delta_hz: positive_hz(state.current_landscape.rhythm.delta.freq_hz),
-        env_open: state.current_landscape.rhythm.env_open.clamp(0.0, 1.0),
-        env_level: state.current_landscape.rhythm.env_level.clamp(0.0, 1.0),
+        theta_hz: positive_hz(state.current_landscape.rhythm.subdivision.freq_hz),
+        delta_hz: positive_hz(state.current_landscape.rhythm.beat.freq_hz),
+        env_open,
+        env_level: if scaffold_active { 1.0 } else { confidence },
         measure_hz: positive_hz(state.current_landscape.rhythm.measure.freq_hz),
         measure_phase: state.current_landscape.rhythm.measure.phase,
-        measure_confidence: state.current_landscape.rhythm.measure.alpha,
+        measure_confidence: state.current_landscape.rhythm.measure.confidence,
         measure_ratio: state.current_landscape.rhythm.measure_ratio,
     };
     report_try(&mut state.reporter, "runtime events", |writer| {
@@ -864,7 +874,7 @@ pub(super) fn render_and_route_audio(
                     .find(|v| v.id() == source.id && v.metadata.generation == source.generation)
             {
                 voice.phonation_engine.rest_tail_finished(at, cfg.fs);
-                if let Some(gap) = &mut voice.phonation_engine.span_gap {
+                if let Some(gap) = &mut voice.phonation_engine.span.habituation {
                     for transition in gap.trace.drain(..) {
                         report_try(&mut state.reporter, "span gap", |writer| {
                             writer.write_span_gap(
@@ -959,7 +969,7 @@ pub(super) fn render_and_route_audio(
         }
     }
 
-    for receipt in &state.schedule_renderer.phrase_receipts {
+    for receipt in &state.schedule_renderer.execution_log.phrase {
         report_try(&mut state.reporter, "phrase execution", |writer| {
             writer.write_phrase_execution(receipt)
         });
@@ -996,8 +1006,8 @@ pub(super) fn participation_outcome(
     })
 }
 
-/// Drive the production meter from habitat flux and weak onset reinforcement.
-pub(super) fn drive_production_meter(
+/// Advance the shared ecology meter from radiated habitat sound.
+pub(super) fn drive_habitat_meter(
     state: &mut WorkerState,
     cfg: &WorkerConfig,
     channels: &mut temporal_ports::TemporalChannels,
@@ -1048,56 +1058,43 @@ pub(super) fn drive_production_meter(
             );
         });
     }
-    let fast_known =
-        !cfg.temporal_config.t2_enabled() || habitat_chunk.iter().all(|v| v.is_finite());
-    if fast_known {
+    let known = habitat_chunk.iter().all(|v| v.is_finite());
+    if known {
         state.dorsal.process(habitat_chunk);
     }
-    let flux_drive = (state.dorsal.last_metrics().flux.max(0.0) * 500.0)
-        .tanh()
-        .clamp(0.0, 1.0);
-    const ONSET_DRIVE_GAIN: f32 = 0.25;
-    let onset_drive = (state
-        .pop
-        .last_habitat_onset_strength_in_hop()
-        .unwrap_or(0.0)
-        * ONSET_DRIVE_GAIN)
-        .clamp(0.0, 1.0);
-    let drive = flux_drive.max(onset_drive);
-    let meter_state = if let Some(state) =
-        temporal_ports::update_meter(state, channels, cfg, fast_known, flux_drive, drive)
-    {
-        state
-    } else {
-        if let Some(meter) = state.temporal.flora_meter.as_mut() {
-            let known = habitat_chunk.iter().all(|v| v.is_finite());
-            if meter.needs_felt_bands() {
-                let m = state.dorsal.last_metrics();
-                meter.set_felt_bands(
-                    state.timebase.frame_end_tick(state.frame_idx),
-                    known.then_some([m.e_low, m.e_mid, m.e_high]),
-                );
-            }
-            state.temporal.flora_rhythm = crate::life::flora::TemporalObservation {
-                observed_end: Some(state.timebase.frame_end_tick(state.frame_idx)),
+    let metrics = state.dorsal.last_metrics();
+    let flux = (metrics.flux.max(0.0) * 500.0).tanh().clamp(0.0, 1.0);
+    let start = state.timebase.frame_start_tick(state.frame_idx);
+    let end = state.timebase.frame_end_tick(state.frame_idx);
+    if state.temporal.meter.needs_felt_bands() {
+        state.temporal.meter.set_felt_bands(
+            end,
+            known.then_some([metrics.e_low, metrics.e_mid, metrics.e_high]),
+        );
+    }
+    let drive = known.then_some(flux);
+    let (meter, known) =
+        temporal_ports::update_meter(state, channels, cfg, drive).unwrap_or_else(|| {
+            (
+                state
+                    .temporal
+                    .meter
+                    .process_at(start, cfg.hop, cfg.fs, drive),
                 known,
-                flux: flux_drive,
-                state: meter.process_at(
-                    state.timebase.frame_start_tick(state.frame_idx),
-                    cfg.hop,
-                    cfg.fs,
-                    known.then_some(flux_drive),
-                ),
-            };
-        }
-        state.temporal.prod_meter.process_at(
-            state.timebase.frame_start_tick(state.frame_idx),
-            cfg.hop,
-            cfg.fs,
-            Some(drive),
-        )
+            )
+        });
+    state.temporal.habitat_rhythm = crate::life::flora::TemporalObservation {
+        observed_end: Some(end),
+        known,
+        flux,
+        state: meter,
     };
+    // Keep the existing Voice actuation and tone modulation readout of the shared beat.
+    let mut voice_rhythm = meter;
+    voice_rhythm.subdivision.confidence = meter.beat.confidence.clamp(0.0, 1.0);
+    if meter.measure_ratio == 0 {
+        voice_rhythm.measure = Default::default();
+    }
+    state.current_landscape.rhythm = voice_rhythm;
     felt_reports::write_beat(state, cfg);
-
-    state.current_landscape.rhythm = NeuralRhythms::from_meter_state(&meter_state);
 }

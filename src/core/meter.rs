@@ -115,6 +115,31 @@ pub use conchordal_web_ui::frame::MeterBand;
 /// Listener-side meter state.
 pub use conchordal_web_ui::frame::MeterState;
 
+/// Production consumers advance the shared meter snapshot between observations.
+pub trait MeterAdvance {
+    fn advance_in_place(&mut self, dt: f32);
+    fn subdivision_prediction_error(&self) -> f32;
+}
+
+impl MeterAdvance for MeterState {
+    fn advance_in_place(&mut self, dt: f32) {
+        if dt <= 0.0 {
+            return;
+        }
+        for band in [&mut self.subdivision, &mut self.beat, &mut self.measure] {
+            band.phase = wrap_pm_pi(band.phase + TAU * band.freq_hz * dt);
+        }
+    }
+
+    fn subdivision_prediction_error(&self) -> f32 {
+        // With no production clock, leave the fallback gain neutral.
+        if self.beat.freq_hz == 0.0 && self.subdivision.freq_hz == 0.0 {
+            return 0.0;
+        }
+        (1.0 - self.subdivision.confidence).clamp(0.0, 1.0)
+    }
+}
+
 /// Composer-set terrain shaping for the production meter. These are soft priors
 /// on how a pulse forms, never a schedule: emergence (onset entrainment, accent
 /// grouping) still does the work, the shaping only bends the terrain it forms on.

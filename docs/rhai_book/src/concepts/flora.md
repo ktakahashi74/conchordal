@@ -1,233 +1,150 @@
-# Flora — Spectral Growth
+# Flora and Rain
 
-Flora grows spectral biomass across a frequency extent. Growth consumes a slowly
-renewing band resource, and a patch needs a minimum density to sustain itself.
-New growth appears where the heard sound is harmonic and the resource is fresh.
-Silence is a legitimate state. These dynamics are authored composing rules, not
-claims about auditory cognition or a guarantee of continuing succession.
+Alongside Populations of individual Voices, Conchordal provides two
+non-Voice inhabitants that live inside the same acoustic habitat and couple
+with Voices purely through sound: **Flora** (spectral growth across a frequency
+band) and **Rain** (stochastic impact textures with resonant objects). Both are
+currently in the **Experimental** API tier and are authored compositional rules
+rather than models of auditory cognition.
 
-Population and Flora couple only through sound: habitat audio feeds the Landscape,
-and Flora reads its base field level before habituation and its harmonicity.
-Resource depletion and recovery already supply Flora's band fatigue; Voices and the
-listener still read the habituated terrain. There is no direct exchange of their
-state. By default, each Flora removes its own actual habitat PCM before evaluating the base
-consonance and harmonicity used for growth and seed rain, as well as external
-resource power. Other Flora remain audible. Within-band competition still comes
-from the resource consumption kernel acting on latent biomass.
-`send(presentation_bus)` keeps its audio out of the habitat, so that Flora reads
-mixed C/H directly without an H/R observer. `send(habitat_bus)` affects the habitat
-without direct presentation. The shared beat meter still hears all habitat audio.
+## Flora — Spectral growth
 
-Set `flora().leave_self_out(false)` before placement to use mixed C/H including
-its own sound, without an H/R observer. External resource power still excludes
-its own PCM. Voice defaults to `false`, while Flora defaults to `true` because
-one Flora has many partials whose own harmonic lattice can sustain its growth
-and seed positions. In the undergrowth-v2 observation, that lattice persisted
-without a ground drone; choose `false` to allow this self-support, without a
-guarantee that the pitch stays fixed. Presentation-only Flora uses mixed C/H
-with either setting.
-
-Resource consumption includes latent biomass, even when it does not sound, and the
-power of other habitat audio. The fixed power reference is the
-mean square of a sine with amplitude 0.03 (`0.03²/2 = 0.00045`); changing the Flora's
-amplitude does not change that reference. Missing observations do not count as
-silence: resources retain their initial state before the first valid observation,
-and later gaps retain the last observed external consumption. Growth observations
-start from the mixed pre-birth history. Analysis invalidation ends the runtime,
-following its existing mixed-analysis rule; own-excluded C/H never falls back to
-mixed C/H. A geometry change discards old growth/seed scans until new observations
-are available. Reports show the growth and seed values actually consumed.
-
-`flora()` builds a reusable FloraSpec. `place(spec, placement)` returns a Flora that
-can receive amplitude and pace updates. A Population's Voices and
-Flora can share the same habitat, as in this example:
+`flora()` builds a `FloraSpec` that grows continuous spectral biomass across a
+placed frequency extent. Biomass grows where heard habitat harmonicity is high
+and band resources are fresh, depletes its local band resource while sounding,
+and retires when support fades. Silence is a natural state when nothing
+supports growth.
 
 ```rhai
-let sun = place(harmonic().brain("drone").sustain().amp(0.04), at(110));
-let moss = flora().amp(0.03).fade(0.5)
-    .tone("sine").residual(false).send(habitat_bus | presentation_bus);
-let m = place(moss, consonance(110).range(1, 16));
-wait(2);
-m.amp(0.015);
-release(m);
-wait(1);
-release(sun);
+temporal_basin(2.0, 4.0);
+
+let sun = place(harmonic().sustain().anchor().amp(0.04), at(110.0));
+let moss = flora()
+    .amp(0.03)
+    .fade(1.5)
+    .tone("sine")
+    .residual(false)
+    .pace(1.0);
+
+let growth = place(moss, consonance(110.0, 1760.0));
+wait(8.0);
+growth.amp(0.015);
+growth.pace(2.0);
+wait(4.0);
+release([growth, sun]);
+wait(2.0);
 ```
 
-`consonance(lo, hi)` seeds from the base consonance density mass before habituation inside the extent,
-with a uniform fallback when that mass is zero. This placement value is mixed:
-no own sound exists yet. `random(lo, hi)` seeds uniformly.
-Both require density sampling, count 1, zero tension and the target's default spacing
-(1 ERB for consonance, 0 for random). Explicit default modifiers are accepted by value.
-Other placement targets, `at`, `line`, `.peak()` and non-default modifiers raise script
-errors. Bounds must lie within 1–20000 Hz and span at least 1/96 octave, one bin of the
-initial Log2Space. Later space changes can make a Flora dormant until its extent
-contains bins again.
+### Placement and self-exclusion
+
+Place a `FloraSpec` over a range with `consonance(lo, hi)` (or
+`consonance(root).range(a, b)`) to seed from the base consonance density, or
+with `random(lo, hi)` to seed uniformly.
+
+By default `flora().leave_self_out(true)` is enabled — unlike Voices, whose
+default is `false`. Because a single Flora radiates many partials across its
+extent, leaving itself in allows its own harmonic lattice to sustain growth
+even without an external drone. Set `.leave_self_out(false)` when you want a
+Flora to self-sustain.
+
+### Meter, pace, and pitch motion
+
+Every Flora reads the same shared acoustic-flux meter as `metric()` Voices,
+paced through a private beat clock (coupling `0.95`) seeded at the scene's
+`temporal_basin()` center (`2` Hz by default):
+
+- While the meter confirms a beat from habitat sound, new tonal lanes and
+  replacements open on beat crossings (and confirmed subdivisions when `pace()`
+  exceeds `20`). When no beat is confirmed, allocation runs continuously at the
+  basin pace.
+- `pace(k)` (minimum `1/64`, default `1`, live-patchable) scales ecological
+  growth, consumption, resource recovery, and retirement tails relative to the
+  beat clock, saturating at one full resource renewal per opportunity.
+- `tone("sine" | "resonant")` chooses the lane synthesis atom; `residual(true)`
+  renders diffuse unallocated biomass as band-limited noise.
+- `glide()` (default) lets sounding lanes track moving tonal peaks; `reattack()`
+  holds each lane at its birth pitch and replaces it when the peak moves more
+  than 50 cents away. Both can be switched live on a placed `Flora`.
+
+### Spans, rests, and onset response
+
+- `rest_on_habituation(w)` (initial-only, default `0`) alternates sounding
+  spans and silent gaps in response to habitat attack habituation across the
+  Flora's sounding lanes. Biomass and resources keep evolving during gaps;
+  births resume on a beat crossing after all release tails finish and private
+  recovery completes.
+- `respond_to_onsets(w)` (initial-only, default `0`) accelerates the Flora's
+  ecological clock up to `1 + w` times whenever unhabituated external onsets
+  occur inside its extent (skipping bins within 1.5 ERB of its own lanes).
 
 | Method | Accepted values | Default | Live update |
 |---|---|---|---|
-| `pace` | finite, at least 1/64 | 1 | Yes |
-| `amp` | 0–1 | 0.03 | Yes |
-| `fade` | 0–60 seconds | 2 | Before placement |
-| `tone` | `"sine"`, `"resonant"` | `"sine"` | Before placement |
-| `residual` | Boolean; diffuse mass as band noise | `false` | Before placement |
-| `leave_self_out` | Boolean; exclude own sound from growth and seed C/H | `true` | Before placement |
-| `send` | Bus or BusSet | Both buses | Before placement |
+| `amp` | `0.0..=1.0` nominal ceiling | `0.03` | Yes (accepts `Ramp`) |
+| `pace` | `>= 1/64` multiplier | `1.0` | Yes (accepts `Ramp`) |
+| `fade` | `0..=60` seconds | `2.0` | Initial only |
+| `tone` | `"sine"`, `"resonant"` | `"sine"` | Initial only |
+| `residual` | `true` / `false` | `false` | Initial only |
+| `leave_self_out` | `true` / `false` | `true` | Initial only |
+| `glide` / `reattack` | pitch-tracking policy | `glide()` | Yes |
+| `rest_on_habituation` | nonnegative weight | `0` | Initial only |
+| `respond_to_onsets` | nonnegative weight | `0` | Initial only |
+| `send` | `Bus` or `BusSet` | Both buses | Initial only |
 
-`residual(true)` enables the optional band-noise layer before placement.
+## Rain — Impact textures and resonant objects
 
-`amp` is the nominal target-amplitude scale: a ceiling, not a guaranteed level.
-Fades, slews and retiring tones can affect the transient output.
+`rain()` builds a `RainSpec` that generates short modal impacts as a Poisson
+stream across a frequency extent, paired with a small bank of resonant objects
+that ring whenever an impact lands on them.
 
-`amp` and `fade` must be finite before and after conversion to f32. Invalid values
-raise errors during script evaluation. `pace` has no cost-based upper bound.
-Values below 1/64, NaN and negative infinity warn and use 1/64; positive infinity
-and positive f32 overflow warn and use f32::MAX, reaching internal saturation.
-The lower bound preserves finite retirement at 0.5 Hz (48 kHz / hop 512).
+```rhai
+let field = place(
+    harmonic().send(habitat_bus).amp(0.05).sustain().anchor(),
+    at(146.83)
+);
 
-Live methods collect a pending patch. The next `wait`, `flush` or scope end emits
-it as UpdateFlora. `release(m)` marks release pending; the patch precedes ReleaseFlora
-in the same event, using the spec's fade. Further updates and repeated releases on that
-handle warn and are ignored. Scoped verbs release the Flora they create, with nested
-Flora released at the inner scope's end. Explicit release fades extend the scripted
-duration when needed. Flora still live at script end fades after Finish.
+let shower = rain()
+    .amp(0.03)
+    .rate(45.0)
+    .sway(1.0)
+    .hit(0.08)
+    .objects(4)
+    .ring(1.5)
+    .fade(2.0);
 
-The Flora API is Experimental. Its dynamics are authored composition rules; this API tier is separate from claims about auditory cognition.
+let r = place(shower, gap(150.0, 4000.0));
+wait(8.0);
+r.rate(ramp(45.0, 15.0, 4.0));
+wait(4.0);
+release([r, field]);
+wait(2.0);
+```
 
-## Beat opportunities
+### Placement and behavior
 
-Every Flora uses beat opportunities: with fresh confirmed evidence, new tonal lanes
-and ordinary replacements wait for the Flora's next local clock crossing. Biomass
-and resources continue to evolve every hop. Supported tonal and residual amplitude
-targets, including their shared normalization, follow current biomass every hop
-through the existing slew. A crossing alone does not refresh unchanged carriers. There is no timing opt-out;
-`flora().metric()` has been removed.
+Place a `RainSpec` over a frequency extent with `random(lo, hi)` (log-uniform
+impacts) or with `consonance()`, `dissonance()`, `edge()`, or `gap()` (impacts
+drawn from the live field distribution rebuilt each hop):
 
-Like Population `metric()`, Flora uses a private CouplingClock with confidence-weighted
-rate and phase attraction (coupling 0.95), an independent initial phase, and the
-scene's tempo-basin center as its starting rate (2 Hz without a basin). Its shared
-meter reads only habitat audio: flux and the selected acoustic recurrence path,
-with the same enculturation priors. Internal Voice onset commands and Flora lane
-commands never enter this meter. The meter runs from scene start, before Flora is
-placed, and includes Flora's actual habitat sound. That sound may confirm and sustain
-a beat. This is separate from the production meter used by Population timing.
+- **Impact stream**: `rate(impacts_per_sec)` (`0..=2000`, default `40`),
+  `sway(octaves)` (1/f rate drift in `[0, 4]` octaves, default `0`),
+  `impact_modes(pattern)` (default `modal_table("wine_glass")`), and
+  `width(octaves)` (per-impact mode scatter, default `0.05` octaves).
+- **Field and meter coupling**:
+  - `ring(octaves)` (`[0, 4]`, default `0`) lengthens the decay of impacts that
+    land on more consonant regions by up to `2^octaves`.
+  - `follow_meter(focus)` (nonnegative, default `0`) concentrates impact timing
+    around the shared habitat meter's beat, subdivision, and measure phases
+    without adding extra impacts.
+  - `leave_drops_out(true)` excludes the Rain's own impacts from the habitat
+    field it reads while leaving its resonant objects in the field.
+- **Resonant objects**: `objects(count)` (`0..=16`, default `3`),
+  `hit(probability)` (`[0, 1]`, default `0.06`), `object_modes(pattern)`
+  (default `modal_table("vibraphone_1")`), and `object_decay(seconds)`
+  (`0.01..=30`, default `2.0`). Objects start on consonance peaks at least 1
+  ERB apart and drift up to one semitone toward higher consonance each time
+  they are struck — unless locked with `anchor()`. Add `objects_follow_drops()`
+  so an object that has rung completely silent retunes to the next impact that
+  strikes it.
 
-A waiting tone owns only the current excess in its last tonal window. That mass
-is removed once from the residual. Empty windows, out-of-range tones, separation
-conflicts and release start retirement immediately. New assignments occur at the
-sample crossing within the hop; births retain their amplitude slew while retiring
-tones use the metabolic tail described below. Thus neither
-all endings nor detected acoustic onsets are quantized to the beat.
-
-When ecological renewal is faster than a private beat (`k > 20`) and the meter
-confirms a subdivision (positive confidence and ratio 2, 3 or 4), crossings of
-private phase times that ratio also become opportunities. Otherwise allocation
-uses beat crossings only. Layer changes retain phase. Span/gap transitions still
-use beat crossings.
-
-Before beat confirmation, or while the observation is unknown or stale, allocation
-runs continuously each hop, including amplitude targets and normalization. Pending candidates are discarded and current biomass is reconsidered; the
-private clock is not reset and stored candidates are not replayed as a burst.
-
-## Pace and release
-
-All Flora uses `temporal_basin(lo, hi)` as the composer's tempo prior, starting at
-its center frequency (2 Hz without a basin).
-Every Flora follows fresh, confirmed beats with confidence-weighted coupling
-0.95 and otherwise returns to the center. `flora().pace(k)` sets an authored
-multiplier relative to that beat; a placed handle also accepts `m.pace(k)`. The
-default is 1. Until saturation, for frequency f, ecological time advances by k*f/2: growth is
-4kf/s, resource recovery is 20/(kf) seconds and consumption is 0.6/(kf) seconds. Diffusion and seed rain scale together. Phase correction only
-changes metric opportunities. This authored rule does not model phrase duration.
-
-All lanes retire with a finite metabolic amplitude tail. The existing macro
-`fade` bounds release; `fade(0)` ends immediately. The fixed lane pool can postpone
-births while tails occupy slots. The independent `rate` and `renewal` methods
-have been removed. `pace(k)` scales their shared time and divides the retirement
-tail duration by k at fixed f until saturation. Birth slew and macro fade retain physical seconds;
-pace retains the private beat clock while selecting the action layer described above.
-
-Sample 17 uses `temporal_basin(2, 4)`: its 3 Hz prior is 1.5 times neutral 2 Hz.
-The sustained scene has no explicit beat carrier; any confirmed acoustic beat can
-still change Flora's pace. The basin is a compositional choice, not a new default
-or a measured optimum.
-
-`pace(k)` determines how far ecology advances between action opportunities.
-Its speed saturates at one 10-second resource renewal per nominal opportunity:
-`dt_eco = (f / (2 Hz)) * min{k, 20*r} * dt_hop`, where r is 1 for beats or
-continuous fallback, and the confirmed subdivision ratio otherwise. Saturation
-starts at k=20 for beats, or 40, 60 or 80 for ratios 2, 3 or 4. Further increases
-advance no additional ecology. Retirement shares this speed. Phase correction
-moves opportunities without changing this nominal rate law. The substep rule
-is unchanged; the previous per-hop saturation and its cost estimate are superseded.
-No new real-time measurement is claimed. As with Voice self-exclusion,
-real-time cost depends on the entire scene and is the composer's responsibility.
-
-When a Flora is the loudest sustained layer, its audible spectrum largely sets the
-harmonic context a listener hears. At pace k and beat f, the ecology renews roughly
-every `10 s / (k * f / 2 Hz)` of real time: about 0.6 s at k = 16 and 2 Hz. If that is
-shorter than the listener's short-term pitch context (the global memory of the
-periodicity model behind `follow_tonal_context` has a 1.5 s half-life), the context
-is replaced faster than it can be held, and other parts heard against it lose a
-stable reference. In one study scene, pace 16 left an 8-second context correlation of
-0.44 in the mixed sound, while pace 1 reached 0.78 (0.89 without the Flora layer).
-This describes what the quantity does; it is not a bound on `pace`.
-
-## Partial motion
-
-`flora().pitch_apply_mode("glide")` keeps the default peak following.
-`"rearticulate"` holds each tonal lane's birth frequency through its retirement tail.
-When the peak leaves the 50-cent claim radius, the old lane retires and a replacement
-can grow at the peak, subject to existing beat opportunities, birth slew and free
-lane capacity. The Flora handle also accepts live changes: sounding lanes survive,
-and the next allocation uses the new rule. Switching from glide holds the current
-pitch. Residual noise keeps its existing centroid motion. Unsupported names,
-including Voice's `"gate_snap"`, warn and retain the mode (initial default: glide).
-
-## Spans and gaps
-
-`flora().rest_on_habituation(0.25)` lets a Flora stop and return in response to
-heard attack history. This initial-only weight defaults to 0; any finite
-nonnegative f32 value is accepted. Negative or nonfinite values, including f32
-overflow, warn and use 0. Zero creates no private span state or random stream.
-
-The shared habitat observer runs from scene start when any Voice or Flora needs
-it. A Flora's exit rate reads habituation at its sounding tonal carrier frequencies,
-weighted by target power. Without sounding tonal targets, exit stops. Once the
-integrated rate reaches its private random target, a private beat crossing retires
-all tonal and residual lanes. Biomass, resource recovery, consumption and seeding
-continue during the gap, while new lanes are suppressed.
-
-After every tail ends, a separate return rate uses private recovery driven only by
-actual lane births. The next eligible private crossing permits ordinary births
-from current biomass; it does not force them. Unknown acoustic observations freeze
-both integrals. The private clock still supplies fallback crossings when no beat
-is confirmed. Release and fade take priority. Reports use `span_gap` and `flora_id`;
-the reported heard value is the weighted mean, and reported frequencies summarize
-the tonal carriers. This author rule does not assert perceived phrases or endings.
-
-## Responding to heard onsets
-
-`flora().respond_to_onsets(w)` lets a Flora's ecology run faster after it hears new
-onsets from outside itself. This initial-only weight defaults to 0; any finite
-nonnegative f32 value is accepted. Negative or nonfinite values, including f32
-overflow, warn and use 0. Zero creates no state and reads nothing.
-
-The attack history runs from scene start. With sites, a self-excluding Flora responds to external attacks at its placement. A Flora that includes itself reads the full local mix. Rest always reads the full mix. Without sites the two controls read the shared habitat history. Inside the Flora's extent
-it skips bins within 1.5 ERB of its own sounding lanes, retiring tails included, and
-reads how much the history rose since the previous observation. The history rises
-only when an onset reaches a band that is not yet habituated, so familiar attacks
-add less. With τ = `satiation_sec` / ln 10 (about 2.17 s by default), a rise ρ owes
-w·τ·ρ extra seconds of ecological time, spent at most w seconds per second. An
-unhabituated external onset therefore runs the clock up to 1+w times faster. The
-pace saturation still applies: once k·(1+w) reaches 20·r, a larger weight adds nothing.
-
-Growth, spread, seeding, resource recovery, consumption and retirement share the
-faster time. Births and replacements still happen only at the Flora's own beat
-crossings, and the field still decides where they grow. The word adds no onset,
-pitch, opportunity or random draw. Unknown observations and grid changes contribute
-nothing; the next known observation only re-primes the comparison, while time already
-owed is still spent. With `[psychoacoustics.habituation] enabled = false` the history
-stays flat and the run warns once. Reports add `respond` (weight, cumulative rise and
-extra seconds, pending seconds and listened bin count) only for positive weights.
-This author rule does not claim that a listener hears the response.
+See `samples/17_flora.rhai`, `samples/18_rain_on_glass.rhai`, and
+`samples/demo/` for full scenes combining Voices, Flora, and Rain.

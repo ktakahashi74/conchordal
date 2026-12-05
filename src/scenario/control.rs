@@ -24,7 +24,7 @@ impl VoiceControl {
     pub(crate) fn supports_harmonic_rhythm(&self) -> bool {
         matches!(
             self.phonation.spec.timing,
-            crate::scenario::PhonationTiming::Once
+            crate::scenario::PhonationTiming::None
         ) && matches!(
             self.phonation.spec.duration,
             crate::scenario::DurationSpec::WhileAlive
@@ -72,35 +72,31 @@ impl VoiceControl {
     pub(crate) fn validate_pitch_application(&self) -> Result<(), String> {
         if self.phonation.rest_periods.is_some() {
             if !self.phonation.spec.is_sustained_participation() {
-                return Err(
-                    "rest() requires sustain() with entrained(), steady(), flow(), or metric()"
-                        .into(),
-                );
+                return Err("rest() requires sustained participation".into());
             }
             if !matches!(
                 self.phonation.finite_duration,
-                Some(
-                    crate::scenario::DurationSpec::Gates(_)
-                        | crate::scenario::DurationSpec::Field(_)
-                )
+                Some(crate::scenario::DurationSpec::Gates(_))
             ) {
-                return Err(
-                    "rest() requires an explicit finite duration; while_alive() clears it".into(),
-                );
+                return Err("rest() requires a finite gate duration".into());
             }
         }
+        self.validate_pitch_mode(self.pitch.pitch_apply_mode)
+    }
+
+    pub(crate) fn validate_pitch_mode(&self, mode: PitchApplyMode) -> Result<(), String> {
         if self.pitch.mode == PitchMode::Free
-            && self.pitch.pitch_apply_mode == PitchApplyMode::Rearticulate
+            && mode == PitchApplyMode::Rearticulate
             && !self.phonation.spec.is_sustained_participation()
             && !(matches!(
                 self.phonation.spec.timing,
-                crate::scenario::PhonationTiming::Once
+                crate::scenario::PhonationTiming::None
             ) && matches!(
                 self.phonation.spec.duration,
                 crate::scenario::DurationSpec::WhileAlive
             ))
         {
-            return Err(r#"free-pitch Gated phonation is incompatible with pitch_apply_mode("rearticulate"); use Hold with sustain(), or pitch_apply_mode("gate_snap") or pitch_apply_mode("glide")"#.into());
+            return Err(r#"free-pitch Gated phonation is incompatible with reattack_above(); use sustain(), gate_snap(), or glide()"#.into());
         }
         Ok(())
     }

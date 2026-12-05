@@ -88,6 +88,11 @@ pub const PITCH: &[EvidenceDoc] = &[EvidenceDoc {
     ja: "作者規則：音高移動、提案選択、探索費用（§9.3.57、§9.3.98–99）。既存の基本動作の既定値は維持。",
 }];
 
+pub const PITCH_APPLICATION: &[EvidenceDoc] = &[EvidenceDoc {
+    en: "Author rule: apply the adopted pitch by sliding, snapping at an opportunity, or starting a new attack (§9.3.57).",
+    ja: "作者規則：採用した音高への移動を、滑走、発音機会での切り替え、新しいアタックのいずれかで実現する（§9.3.57）。",
+}];
+
 pub const SEEK: &[EvidenceDoc] = &[
     EvidenceDoc {
         en: "Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).",

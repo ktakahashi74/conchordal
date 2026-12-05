@@ -110,6 +110,20 @@ impl ModalEngine {
         self.pending_modal_phase_seed = Some(seed);
     }
 
+    pub(crate) fn reset_state(&mut self) {
+        #[cfg(test)]
+        {
+            self.render_cost_oracle = false;
+        }
+        self.coefficients_seeded = false;
+        self.bank.reset();
+        self.scratch.clear();
+        self.last_built_pitch_hz = 0.0;
+        self.counter = 0;
+        self.last_modes_len = 0;
+        self.pending_modal_phase_seed = None;
+    }
+
     /// Read-only free response of a static-pitch bank. `impulse` is the onset drive of a
     /// tone that has not rendered yet.
     pub(crate) fn bank_forecast(

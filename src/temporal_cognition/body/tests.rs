@@ -418,7 +418,7 @@ fn diagnostic_scales_are_explicit_and_shared_with_acoustic_groups() {
 
 #[test]
 fn private_capture_matches_isolated_render_for_every_body_and_route() {
-    use crate::core::{modulation::NeuralRhythms, timebase::Timebase};
+    use crate::core::{meter::MeterState, timebase::Timebase};
     use crate::life::sound::RenderModulatorSpec;
     use crate::life::{
         phonation_engine::{OnsetKick, ToneCmd},
@@ -452,7 +452,7 @@ fn private_capture_matches_isolated_render_for_every_body_and_route() {
                     amp: 0.2,
                     smoothing_tau_sec: 0.,
                     body: body.clone(),
-                    render_modulator: RenderModulatorSpec::SeqGate { duration_sec: 2. },
+                    render_modulator: RenderModulatorSpec::Unmodulated,
                     adsr: None,
                 }],
                 ..Default::default()
@@ -474,10 +474,10 @@ fn private_capture_matches_isolated_render_for_every_body_and_route() {
             for now in (0..6400).step_by(64) {
                 let batches = if now == 0 { &all[..] } else { &[] };
                 let actual = tracked
-                    .render(batches, now, &NeuralRhythms::default())
+                    .render(batches, now, &MeterState::default())
                     .unwrap();
                 let reference = control
-                    .render(batches, now, &NeuralRhythms::default())
+                    .render(batches, now, &MeterState::default())
                     .unwrap();
                 assert_eq!(actual.habitat, reference.habitat);
                 assert_eq!(actual.presentation, reference.presentation);
@@ -489,7 +489,7 @@ fn private_capture_matches_isolated_render_for_every_body_and_route() {
                             &[]
                         },
                         now,
-                        &NeuralRhythms::default(),
+                        &MeterState::default(),
                     )
                     .unwrap();
                 pcm[0].extend_from_slice(private.habitat);

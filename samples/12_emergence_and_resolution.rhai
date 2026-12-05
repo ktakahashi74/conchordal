@@ -9,7 +9,6 @@ let root_hz = 110.0;
 // Hidden harmonic ground: defines the consonance landscape the agents resolve
 // toward. Sensed by the ecology, not presented directly.
 let field_anchor = harmonic()
-    .brain("drone")
     .send(habitat_bus)
     .amp(0.060)
     .sustain()
@@ -76,7 +75,6 @@ section("emergence and resolution", || {
     // IV. Resolution: cool the search and enable glide while the reference returns.
     colony.temperature(0.0);
     flow.amp(0.014);
-    colony.pitch_apply_mode("glide");
     colony.glide(0.22);
     root.freq(root_hz);
     wait(3.3);

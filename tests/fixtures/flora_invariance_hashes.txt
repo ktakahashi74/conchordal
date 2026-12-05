@@ -1,3 +1,27 @@
+# Wave 2 / S6: the acoustic-flux meter changes Voice modulation without Flora.
+# Both feature groups use the original inputs and two matching captures.
+# Previous S5c fma=1,avx2=1,avx512f=1 sine c6b655c99c0f32b5
+# Previous S5c fma=1,avx2=1,avx512f=1 harmonic 1157ed2936842f11
+# Previous S5c fma=1,avx2=1,avx512f=1 modal 9fe9f4b2077357d9
+# Previous S5c fma=1,avx2=1,avx512f=1 habituation a792cb803ad52895
+# Previous S5c fma=1,avx2=1,avx512f=1 habituation_root_projection 4926130d7d18ab02
+# Previous S5c fma=0,avx2=0,avx512f=0 sine c6b655c99c0f32b5
+# Previous S5c fma=0,avx2=0,avx512f=0 harmonic 1157ed2936842f11
+# Previous S5c fma=0,avx2=0,avx512f=0 modal 9fe9f4b2077357d9
+# Previous S5c fma=0,avx2=0,avx512f=0 habituation a792cb803ad52895
+# Previous S5c fma=0,avx2=0,avx512f=0 habituation_root_projection 4926130d7d18ab02
+# Wave 1 / S5: the no-Flora cases contain Voices affected by the envelope migration.
+# The inputs, two-run determinism check, and both feature groups are retained.
+# Previous S5 fma=1,avx2=1,avx512f=1 sine ca0c6c6a83db43f8
+# Previous S5 fma=1,avx2=1,avx512f=1 harmonic f6e11a76e6a1841b
+# Previous S5 fma=1,avx2=1,avx512f=1 modal 1aba2388df1f02e9
+# Previous S5 fma=1,avx2=1,avx512f=1 habituation 3b0fda4f2499dde0
+# Previous S5 fma=1,avx2=1,avx512f=1 habituation_root_projection 49d6ca3b7c684bef
+# Previous S5 fma=0,avx2=0,avx512f=0 sine ca0c6c6a83db43f8
+# Previous S5 fma=0,avx2=0,avx512f=0 harmonic f6e11a76e6a1841b
+# Previous S5 fma=0,avx2=0,avx512f=0 modal 1aba2388df1f02e9
+# Previous S5 fma=0,avx2=0,avx512f=0 habituation 3b0fda4f2499dde0
+# Previous S5 fma=0,avx2=0,avx512f=0 habituation_root_projection 49d6ca3b7c684bef
 # DR-1 (2026-11-19): the default habituation drive became channel_p (author adoption,
 # ledger 9.3.140). `habituation` renders the default drive and was recaptured.
 # `habituation_root_projection` pins the former drive with the same script and seed;
@@ -65,15 +89,15 @@
 # Native Cargo config: -C target-cpu=native -C target-feature=+avx,+avx2,+fma,+f16c.
 # Each case captured twice below; both WAV hashes must agree.
 # target_features case fnv1a64(complete WAV bytes)
-# Capture fma=1,avx2=1,avx512f=1: rustc 1.99.0 (b940084d7 2026-09-28); RUSTFLAGS=<unset; Cargo config applies>
-fma=1,avx2=1,avx512f=1 sine ca0c6c6a83db43f8
-fma=1,avx2=1,avx512f=1 harmonic f6e11a76e6a1841b
-fma=1,avx2=1,avx512f=1 modal 1aba2388df1f02e9
-fma=1,avx2=1,avx512f=1 habituation 3b0fda4f2499dde0
-fma=1,avx2=1,avx512f=1 habituation_root_projection 49d6ca3b7c684bef
 # Capture fma=0,avx2=0,avx512f=0: rustc 1.99.0 (b940084d7 2026-09-28); RUSTFLAGS=-C target-cpu=x86-64
-fma=0,avx2=0,avx512f=0 sine ca0c6c6a83db43f8
-fma=0,avx2=0,avx512f=0 harmonic f6e11a76e6a1841b
-fma=0,avx2=0,avx512f=0 modal 1aba2388df1f02e9
-fma=0,avx2=0,avx512f=0 habituation 3b0fda4f2499dde0
-fma=0,avx2=0,avx512f=0 habituation_root_projection 49d6ca3b7c684bef
+fma=0,avx2=0,avx512f=0 sine 194508175d87d956
+fma=0,avx2=0,avx512f=0 harmonic 1157ed2936842f11
+fma=0,avx2=0,avx512f=0 modal f8f506ad9bfdffdf
+fma=0,avx2=0,avx512f=0 habituation a792cb803ad52895
+fma=0,avx2=0,avx512f=0 habituation_root_projection 4926130d7d18ab02
+# Capture fma=1,avx2=1,avx512f=1: rustc 1.99.0 (b940084d7 2026-09-28); RUSTFLAGS=<unset; Cargo config applies>
+fma=1,avx2=1,avx512f=1 sine 194508175d87d956
+fma=1,avx2=1,avx512f=1 harmonic 1157ed2936842f11
+fma=1,avx2=1,avx512f=1 modal f8f506ad9bfdffdf
+fma=1,avx2=1,avx512f=1 habituation a792cb803ad52895
+fma=1,avx2=1,avx512f=1 habituation_root_projection 4926130d7d18ab02

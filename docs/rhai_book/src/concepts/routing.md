@@ -2,19 +2,19 @@
 
 ## Two buses
 
-Each voice contributes to two independent mono buses:
+Every Voice, Flora, and Rain contributes to two independent mono buses:
 
-- **presentation bus** → cpal output / offline render / UI metering (the work
-  as presented)
-- **habitat bus** → auditory analysis → landscape (what the ALife ecology responds
-  to)
+- **presentation bus** (`presentation_bus`) → audio output, offline WAV render,
+  and UI metering (what the audience hears).
+- **habitat bus** (`habitat_bus`) → auditory analysis → Landscape and shared
+  meter (what the ecology responds to).
 
-By default both buses receive the voice. Use `send()` when a voice should feed
-only one side, or combine buses with `|`:
+By default every inhabitant feeds both buses. Use `send()` to route to only one
+bus, or combine both explicitly with `|`:
 
 ```rhai
 // Reference anchor: sensed by the ecology, absent from the presented sound.
-let anchor = harmonic().brain("drone").send(habitat_bus);
+let anchor = harmonic().send(habitat_bus);
 
 // Presented decor that does not influence the ecology.
 let decor = sine().send(presentation_bus);
@@ -28,54 +28,38 @@ place(normal, consonance(110.0).peak().count(3));
 wait(4.0);
 ```
 
-Keeping the buses separate is a composition tool. A hidden anchor on
-`send(habitat_bus)` can shape how the population organizes without ever
-becoming audible, and presented decor on `send(presentation_bus)` can be heard
-without perturbing the ecology.
-
-Both buses receiving every voice is the default because it *is* Direct
-Cognitive Coupling: what the listener hears and what the ecology senses are
-the same physical event. Splitting the buses is a deliberate departure.
-`send(habitat_bus)` casts terrain — the director's work, shaping the field
-without being heard. `send(presentation_bus)` casts decor — heard, but outside
-the ecology's world. Pitch-reference anchors are distinct from dedicated
-synchronization support: beat carriers or temporal scaffolds belong only in
-samples where explicit synchronization is essential, even when they feed
-only the habitat bus.
+Feeding both buses is the default because it implements **Direct Cognitive
+Coupling**: what the listener hears and what the ecology perceives are the same
+physical event. Splitting the buses is a deliberate compositional gesture —
+`send(habitat_bus)` casts unseen terrain, while `send(presentation_bus)` adds
+audible material outside the ecology's world.
 
 ## The Listener Twin
 
-conchordal keeps a `ListenerTwin`: a listener-side model of the *presented*
-sound only. It never reads the habitat bus, so hidden scaffolds cannot create
-fake listener tension. Its `listener_state` report contains four perceptual
-levels:
+Conchordal maintains a **ListenerTwin**: a listener-side model that observes
+only the *presented* sound. It never reads `habitat_bus`, so hidden terrain
+anchors cannot manufacture artificial listener tension. Its `listener_state`
+report records four perceptual levels:
 
-- `stability_level`: how stable / consonant the current audible sound is.
-- `resolvability_level`: whether a nearby audible state offers a plausible,
-  more stable continuation.
-- `tension_level`: `(1 - stability) * resolvability` — unstable now, but with
-  a reachable path toward improvement.
-- `attention_level`: presentation-derived onset / spectral-flux salience.
+- `stability_level` — how consonant and settled the presented sound is now.
+- `resolvability_level` — whether a nearby reachable state offers stronger
+  stability.
+- `tension_level` — `(1 - stability) * resolvability`: unstable now, with a
+  plausible path toward resolution.
+- `attention_level` — onset and spectral-flux salience of the presented audio.
 
-It also contains the listener-side meter estimate:
+It also reports the listener-side meter estimate (`beat_hz`, `beat_phase`,
+`beat_confidence`, `subdivision_ratio`, `subdivision_confidence`,
+`measure_hz`, `measure_ratio`, `measure_confidence`) together with explicit
+analysis-lag frame counters.
 
-- `beat_hz`, `beat_phase`, and `beat_confidence`;
-- `subdivision_ratio` and `subdivision_confidence`;
-- `measure_hz`, `measure_ratio`, and `measure_confidence`.
-
-`generated_frame_id`, `analysis_frame_id`, and `analysis_lag_frames` make the
-perceptual delay explicit. They matter when comparing a report event with the
-sound that caused it.
-
-There is no scripting verb for the twin. It is observed, not commanded: when
-you run with reporting enabled it emits `listener_state` records, and the GUI
-shows the same state. Use it to check whether the tension you hear matches
-what the twin reports before coupling it back into generation.
+There is no Rhai verb for the ListenerTwin — it is observed in the GUI and in
+JSONL reports rather than scripted directly.
 
 ## DCC: coupling the twin back
 
-That optional coupling is **DCC**, configured in `config.toml` (or the file
-selected with `--config`), not in script:
+Optional weak feedback from the ListenerTwin back into generation (**DCC**) is
+configured in `config.toml` (or via `--config`), not in Rhai:
 
 ```toml
 [dcc]
@@ -84,15 +68,13 @@ selected with `--config`), not in script:
 # max_temperature_bonus = 0.10
 ```
 
-- `coupling_strength` (`0.0`–`1.0`, default `0.0`): at `0.0` the twin is
-  report/UI-only and generation is unchanged. Above `0.0` it applies
-  `tension_pressure = tension_level * coupling_strength`
-  as a transient pitch-exploration bonus only. Listener tension already includes
-  resolvability, so the coupler does not apply it again. It never sets target pitches or
-  changes rhythm synchronization.
+- `coupling_strength` (`0.0`–`1.0`, default `0.0`): at `0.0`, the twin is
+  strictly observational. Above `0.0`, it applies
+  `tension_pressure = tension_level * coupling_strength` as a transient
+  pitch-exploration temperature bonus only — never prescribing target pitches
+  or altering rhythm timing.
 - `max_temperature_bonus` (default `0.10`): ceiling on that transient bonus.
 
-Raise `coupling_strength` gradually, and only after the reported
-`listener_state` looks musically legible. When coupling is active,
-`dcc_pressure` report records show both the pressure and the resulting
-temperature bonus.
+Raise `coupling_strength` gradually only after checking that the reported
+`listener_state` matches what you hear; `dcc_pressure` report records show both
+the pressure and the applied bonus.

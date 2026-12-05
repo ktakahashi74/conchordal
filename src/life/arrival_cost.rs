@@ -1,4 +1,4 @@
-//! I11 arrival evidence borrowed by one phonation decision.
+//! Author rule: I11 arrival evidence borrowed by one phonation decision in research builds.
 
 #[cfg(feature = "research")]
 mod active;

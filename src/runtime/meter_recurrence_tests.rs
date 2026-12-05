@@ -43,13 +43,13 @@ fn check_metric_population(
         assert!(pcm.iter().all(|bus| bus.iter().all(|s| s.is_finite())));
         if amplitude == 0.0 {
             assert!(pcm.iter().all(|bus| bus.iter().all(|&s| s == 0.0)));
-            let meter = state.temporal.prod_meter.state();
+            let meter = state.temporal.meter.state();
             assert_eq!(meter.beat.confidence, 0.0);
             assert_eq!(meter.subdivision.confidence, 0.0);
             assert_eq!(meter.measure.confidence, 0.0);
             assert_eq!(meter.subdivision_ratio, 0);
             assert_eq!(meter.measure_ratio, 0);
-            assert_eq!(state.current_landscape.rhythm.delta.alpha, 0.0);
+            assert_eq!(state.current_landscape.rhythm.beat.confidence, 0.0);
         }
         for batch in &state.phonation_batches_buf[..batches] {
             for onset in &batch.onsets {
@@ -58,14 +58,14 @@ fn check_metric_population(
                     continue;
                 }
                 // The landscape holds the previous hop's meter, exactly as the Voice reads it.
-                let beat = state.temporal.prod_meter.state().beat;
+                let beat = state.temporal.meter.state().beat;
                 assert!(
                     beat.confidence > 0.0,
                     "an unconfirmed meter cannot certify synchrony"
                 );
-                let delta = state.current_landscape.rhythm.delta;
+                let delta = state.current_landscape.rhythm.beat;
                 assert!(
-                    0.95 * delta.alpha > 0.0,
+                    0.95 * delta.confidence > 0.0,
                     "shared-beat coupling must be active"
                 );
                 let offset =

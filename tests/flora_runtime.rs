@@ -107,7 +107,7 @@ fn flora_finishes_with_its_fade_in_both_renderers() {
             ),
             (
                 "early_flora",
-                "place(sine().brain(\"drone\").sustain().amp(0.1), at(330)); let m = place(flora().amp(0.4).fade(0), random(220, 880)); wait(0.1); release(m); wait(0.2);",
+                "place(sine().sustain().amp(0.1), at(330)); let m = place(flora().amp(0.4).fade(0), random(220, 880)); wait(0.1); release(m); wait(0.2);",
                 0.3,
             ),
         ] {

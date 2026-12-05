@@ -11,7 +11,7 @@ fn setup(
     tie: f32,
     persistence: f32,
     rate: f32,
-) -> (Voice, Timebase, NeuralRhythms, PhonationBatch, Log2Space) {
+) -> (Voice, Timebase, MeterState, PhonationBatch, Log2Space) {
     let mut c = VoiceControl::default();
     c.body.method = body;
     c.pitch.mode = PitchMode::Free;
@@ -32,11 +32,7 @@ fn setup(
     };
     let mut v = Voice::spawn_from_control(
         c,
-        ArticulationCoreConfig::Drone {
-            sway: None,
-            breath_gain_init: None,
-            lifecycle: None,
-        },
+        LifecycleConfig::default(),
         2,
         0,
         VoiceMetadata::default(),
@@ -53,7 +49,7 @@ fn setup(
             fs: 48000.,
             hop: 512,
         },
-        NeuralRhythms::default(),
+        MeterState::default(),
         out,
         Log2Space::new(55., 8000., 96),
     )
@@ -62,12 +58,12 @@ fn setup(
 fn emit(
     v: &mut Voice,
     tb: &Timebase,
-    r: &NeuralRhythms,
+    r: &MeterState,
     at: Tick,
     out: &mut PhonationBatch,
     space: &Log2Space,
 ) {
-    v.tick_phonation_into_with_arrival(tb, at, r, None, 0., 1., 0.8, None, Some(space), out);
+    v.tick_phonation_into_with_arrival(tb, at, r, 0.8, None, Some(space), None, out);
 }
 
 fn adoption(v: &mut Voice, at: Tick, hz: f32) {
@@ -192,13 +188,7 @@ fn synchronized_bodies_modes_tie_same_sample_lifecycle_and_finite_rest() {
     for i in 2..200 {
         emit(&mut v, &tb, &r, i * 512, &mut out, &space);
     }
-    assert!(
-        v.phonation_engine
-            .clock
-            .shape_mut()
-            .unwrap()
-            .retention_active
-    );
+    assert!(v.phonation_engine.shape.as_ref().unwrap().retention_active);
     assert_eq!(cases + 1, 18);
 }
 
@@ -243,7 +233,7 @@ fn synchronized_unconfirmed_clock_keeps_existing_rate_phase_and_crossings() {
     let mut reference =
         PhonationEngine::from_spec(&v.effective_control.phonation.spec, 21 ^ 2).clock;
     let mut candidates = Vec::new();
-    assert_eq!(r.delta.alpha, 0.);
+    assert_eq!(r.beat.confidence, 0.);
     for i in 0..100 {
         let ctx = CoreTickCtx {
             now_tick: i * 512,
@@ -297,7 +287,7 @@ fn synchronized_mode_and_boundary_changes_keep_clock_and_cancel_pending_pitch() 
     })
     .unwrap();
     assert_eq!(
-        v.phonation_engine.clock.shape_mut().unwrap().state,
+        v.phonation_engine.shape.as_ref().unwrap().state,
         crate::life::shape_policy::Shape::Base
     );
     emit(&mut v, &tb, &r, 1536, &mut out, &space);
@@ -308,16 +298,15 @@ fn synchronized_mode_and_boundary_changes_keep_clock_and_cancel_pending_pitch() 
 fn synchronized_onset_metabolism_and_attack_learning_happen_once_per_actual_on() {
     let (mut v, tb, r, mut out, space) =
         setup(BodyMethod::Sine, PitchApplyMode::GateSnap, 1., 0., 2.);
-    let mut rng = rand::rngs::SmallRng::seed_from_u64(21);
-    v.articulation.core =
-        AnyArticulationCore::from_config(&ArticulationCoreConfig::default(), tb.fs, 2, &mut rng);
-    v.articulation.set_autonomous_attack_enabled(false);
-    let AnyArticulationCore::Entrain(core) = &mut v.articulation.core else {
-        panic!()
-    };
-    core.energy = 0.8;
-    core.metabolism.action_cost_per_attack = 0.1;
-    core.metabolism.recharge_per_attack = 0.;
+    v.life = VoiceLife::from_config(&LifecycleConfig {
+        attack_cost_fraction: Some(0.1),
+        attack_recharge_fraction: Some(0.),
+        ..Default::default()
+    });
+    v.life.energy = 0.8;
+    let metabolism = v.life.metabolism.as_mut().expect("metabolism");
+    metabolism.action_cost_per_attack = 0.1;
+    metabolism.recharge_per_attack = 0.;
     let mut expected = 0.8f32;
     let mut total = 0;
     for i in 0..100 {
@@ -329,10 +318,7 @@ fn synchronized_onset_metabolism_and_attack_learning_happen_once_per_actual_on()
             expected -= 0.1;
             total += 1;
         }
-        let AnyArticulationCore::Entrain(core) = &v.articulation.core else {
-            panic!()
-        };
-        assert_eq!(core.energy.to_bits(), expected.to_bits());
+        assert_eq!(v.life.energy.to_bits(), expected.to_bits());
     }
     assert_eq!(total, 2);
     assert!(!v.phonation_engine.uses_participation());
@@ -376,7 +362,6 @@ fn span_gap_executes_on_real_synchronized_and_participation_paths() {
                     20.0,
                 );
                 if participating {
-                    let shape = v.phonation_engine.clock.shape_slot().unwrap().take();
                     v.phonation_engine.clock = PhonationClock::from_config(
                         &crate::scenario::PhonationClockConfig::Participation {
                             coupling: 0.0,
@@ -386,7 +371,6 @@ fn span_gap_executes_on_real_synchronized_and_participation_paths() {
                         },
                         21,
                     );
-                    *v.phonation_engine.clock.shape_slot().unwrap() = shape;
                 }
                 if finite {
                     v.phonation_engine.enable_rest(
@@ -400,11 +384,11 @@ fn span_gap_executes_on_real_synchronized_and_participation_paths() {
                 let mut gap = SpanGap::new(1.0, 21, 2, 0, tb.fs, 330.0);
                 gap.observe(&evidence, 0);
                 gap.trace_enabled = true;
-                v.phonation_engine.span_gap = Some(gap);
+                v.phonation_engine.span.habituation = Some(gap);
                 emit(&mut v, &tb, &r, 0, &mut out, &space);
                 assert_eq!(out.tones.len(), 1, "initial Hold");
                 let original = out.tones[0].tone_id;
-                v.phonation_engine.span_gap.as_mut().unwrap().target = 0.0;
+                v.phonation_engine.span.habituation.as_mut().unwrap().target = 0.0;
                 let mut released = None;
                 for index in 1..20 {
                     emit(&mut v, &tb, &r, index * 512, &mut out, &space);
@@ -421,12 +405,12 @@ fn span_gap_executes_on_real_synchronized_and_participation_paths() {
                 let (off, index) = released.expect("exit at an existing opportunity");
                 assert!(out.tones.is_empty());
                 assert_eq!(
-                    v.phonation_engine.span_gap.as_ref().unwrap().phase,
+                    v.phonation_engine.span.habituation.as_ref().unwrap().phase,
                     Phase::GapTail
                 );
                 v.phonation_engine.rest_tail_finished(off - 1, tb.fs);
                 assert_eq!(
-                    v.phonation_engine.span_gap.as_ref().unwrap().phase,
+                    v.phonation_engine.span.habituation.as_ref().unwrap().phase,
                     Phase::GapTail
                 );
                 let quiet = (index + 1) * 512;
@@ -440,7 +424,7 @@ fn span_gap_executes_on_real_synchronized_and_participation_paths() {
                     );
                 }
                 v.phonation_engine.rest_tail_finished(quiet, tb.fs);
-                let gap = v.phonation_engine.span_gap.as_mut().unwrap();
+                let gap = v.phonation_engine.span.habituation.as_mut().unwrap();
                 assert_eq!(gap.phase, Phase::GapActive);
                 if finite {
                     assert_eq!(gap.return_integral, 0.0);
@@ -476,14 +460,14 @@ fn span_gap_executes_on_real_synchronized_and_participation_paths() {
                     assert!(returned >= quiet + 2400);
                 }
                 assert_eq!(
-                    v.phonation_engine.span_gap.as_ref().unwrap().phase,
+                    v.phonation_engine.span.habituation.as_ref().unwrap().phase,
                     Phase::Span
                 );
                 v.release.pending = true;
                 emit(&mut v, &tb, &r, returned + 512, &mut out, &space);
                 assert!(out.tones.is_empty());
                 assert_eq!(
-                    v.phonation_engine.span_gap.as_ref().unwrap().phase,
+                    v.phonation_engine.span.habituation.as_ref().unwrap().phase,
                     Phase::Finished
                 );
             }
@@ -538,14 +522,28 @@ fn acoustic_history_changes_a_legal_exit_and_clamping_heard_removes_the_differen
             let start = 500 * 512;
             let mut gap = SpanGap::new(1.0, 21, 2, 0, 48000.0, 330.0);
             gap.observe(&evidence, start);
-            voice.phonation_engine.span_gap = Some(gap);
+            voice.phonation_engine.span.habituation = Some(gap);
             emit(&mut voice, &tb, &r, start, &mut out, &space);
             // This target lies strictly between the two held-history integrals.
-            voice.phonation_engine.span_gap.as_mut().unwrap().target = 0.001;
+            voice
+                .phonation_engine
+                .span
+                .habituation
+                .as_mut()
+                .unwrap()
+                .target = 0.001;
             for hop in 1..12 {
                 emit(&mut voice, &tb, &r, start + hop * 512, &mut out, &space);
             }
-            outcomes.push(voice.phonation_engine.span_gap.as_ref().unwrap().phase);
+            outcomes.push(
+                voice
+                    .phonation_engine
+                    .span
+                    .habituation
+                    .as_ref()
+                    .unwrap()
+                    .phase,
+            );
         }
         assert_eq!(outcomes[1], Phase::Span);
         assert_eq!(
@@ -564,30 +562,20 @@ fn span_gap_private_pitch_cancels_with_a_live_application_mode_change() {
         0.0,
         2.0,
     );
-    v.phonation_engine.span_gap = Some(crate::life::span_gap::SpanGap::new(
+    v.phonation_engine.span.habituation = Some(crate::life::span_gap::SpanGap::new(
         0.25, 21, 2, 0, tb.fs, 330.0,
     ));
     emit(&mut v, &tb, &r, 0, &mut out, &space);
     adoption(&mut v, 512, 440.0);
     emit(&mut v, &tb, &r, 512, &mut out, &space);
     assert!(v.participation_pitch.pending.is_some());
-    assert!(
-        v.phonation_engine
-            .span_gap
-            .as_ref()
-            .unwrap()
-            .pending_pitch
-            .is_some()
-    );
     v.apply_patch(&ControlUpdate {
         pitch_apply_mode: Some(PitchApplyMode::Glide),
         ..Default::default()
     })
     .unwrap();
-    let gap = v.phonation_engine.span_gap.as_ref().unwrap();
-    assert!(gap.pending_pitch.is_none());
-    assert!(gap.glide_target.is_none());
     assert!(v.participation_pitch.pending.is_none());
+    assert!(v.participation_pitch.glide_target.is_none());
 }
 
 #[test]
@@ -677,7 +665,7 @@ fn dwell_gap_clock_keeps_running_and_private_recovery_uses_real_time() {
         gap.phase = Phase::GapActive;
         gap.own = 0.8;
         gap.target = 1000.0;
-        v.phonation_engine.span_gap = Some(gap);
+        v.phonation_engine.span.habituation = Some(gap);
         for step in 0..100 {
             let at = step * 512;
             v.control_tick = Some(at);
@@ -693,14 +681,14 @@ fn dwell_gap_clock_keeps_running_and_private_recovery_uses_real_time() {
             emit(&mut v, &tb, &r, at, &mut out, &space);
             assert!(out.tones.is_empty());
         }
-        let gap = v.phonation_engine.span_gap.as_ref().unwrap();
+        let gap = v.phonation_engine.span.habituation.as_ref().unwrap();
         assert_eq!(gap.phase, Phase::GapActive);
         assert!(gap.own < 0.8);
         recovery.push(gap.own);
         if weight > 0.0 {
             assert!(v.pitch_ctl.dwell_trace.len() > 5);
             let before = v.pitch_ctl.dwell_state.unwrap().remainder;
-            v.phonation_engine.span_gap.as_mut().unwrap().phase = Phase::Ready;
+            v.phonation_engine.span.habituation.as_mut().unwrap().phase = Phase::Ready;
             emit(&mut v, &tb, &r, 100 * 512, &mut out, &space);
             assert_eq!(
                 v.pitch_ctl.dwell_state.unwrap().remainder,
@@ -741,10 +729,10 @@ fn dwell_adoption_at_exit_waits_for_tail_and_ready_veto_then_consumes_once() {
         evidence.acoustic.onset_habituation_state_scan = vec![1.0; space.n_bins()].into();
         let mut gap = SpanGap::new(1.0, 21, 2, 0, tb.fs, 330.0);
         gap.observe(&evidence, 0);
-        v.phonation_engine.span_gap = Some(gap);
+        v.phonation_engine.span.habituation = Some(gap);
         emit(&mut v, &tb, &r, 0, &mut out, &space);
         let first = out.tones[0].tone_id;
-        v.phonation_engine.span_gap.as_mut().unwrap().target = 1000.0;
+        v.phonation_engine.span.habituation.as_mut().unwrap().target = 1000.0;
         let mut exit = None;
         for step in 1..100 {
             let ctx = CoreTickCtx {
@@ -760,7 +748,7 @@ fn dwell_adoption_at_exit_waits_for_tail_and_ready_veto_then_consumes_once() {
                 v.update_pitch_target(&r, 0.5, &evidence, &[], &[]);
                 assert!(v.participation_pitch.adopted);
                 v.update_articulation_autonomous(0.5, &r);
-                v.phonation_engine.span_gap.as_mut().unwrap().target = 0.0;
+                v.phonation_engine.span.habituation.as_mut().unwrap().target = 0.0;
                 emit(&mut v, &tb, &r, ctx.now_tick, &mut out, &space);
                 assert!(
                     out.tones.is_empty(),
@@ -774,7 +762,7 @@ fn dwell_adoption_at_exit_waits_for_tail_and_ready_veto_then_consumes_once() {
         }
         let step = exit.expect("legal exit");
         assert_eq!(
-            v.phonation_engine.span_gap.as_ref().unwrap().phase,
+            v.phonation_engine.span.habituation.as_ref().unwrap().phase,
             Phase::GapTail
         );
         emit(&mut v, &tb, &r, (step + 1) * 512, &mut out, &space);
@@ -782,10 +770,10 @@ fn dwell_adoption_at_exit_waits_for_tail_and_ready_veto_then_consumes_once() {
         v.phonation_engine
             .rest_tail_finished((step + 1) * 512, tb.fs);
         assert_eq!(
-            v.phonation_engine.span_gap.as_ref().unwrap().phase,
+            v.phonation_engine.span.habituation.as_ref().unwrap().phase,
             Phase::GapActive
         );
-        v.phonation_engine.span_gap.as_mut().unwrap().phase = Phase::Ready;
+        v.phonation_engine.span.habituation.as_mut().unwrap().phase = Phase::Ready;
         v.apply_patch(&ControlUpdate {
             amp: Some(0.0),
             ..Default::default()
@@ -795,7 +783,7 @@ fn dwell_adoption_at_exit_waits_for_tail_and_ready_veto_then_consumes_once() {
             emit(&mut v, &tb, &r, i * 512, &mut out, &space);
             assert!(out.tones.is_empty());
             assert_eq!(
-                v.phonation_engine.span_gap.as_ref().unwrap().phase,
+                v.phonation_engine.span.habituation.as_ref().unwrap().phase,
                 Phase::Ready
             );
         }

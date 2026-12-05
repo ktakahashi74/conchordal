@@ -34,17 +34,17 @@ impl Flora {
                 pitch += power * f64::from(lane.sounding_log2.exp2());
             }
         }
-        gap.heard_override = Some(if mass > 0.0 {
+        let heard_val = if mass > 0.0 {
             (heard / mass) as f32
         } else {
             0.0
-        });
-        gap.pitch = if mass > 0.0 {
+        };
+        let hz = if mass > 0.0 {
             (pitch / mass) as f32
         } else {
             0.0
         };
-        gap.next_pitch = gap.pitch;
+        gap.set_heard_value(heard_val, hz, hz);
         if gap.phase == SpanPhase::GapTail && self.lanes.iter().all(|lane| lane.r == 0.0) {
             gap.quiet(at, Some(at));
         }

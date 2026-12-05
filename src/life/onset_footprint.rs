@@ -1,5 +1,5 @@
 //! Representative-onset body footprint: a declared approximation frozen from the recipe
-//! alone, not a prediction of the tone that will actually sound.
+//! alone. The rendered approximation is a research Author rule.
 
 #[cfg(feature = "research")]
 #[path = "onset_footprint/renderer/active.rs"]
@@ -8,19 +8,16 @@ mod renderer;
 #[path = "onset_footprint/renderer/inactive.rs"]
 mod renderer;
 
-use crate::core::modulation::NeuralRhythms;
+use crate::core::meter::MeterState;
 use crate::core::timebase::Tick;
 use crate::core::timebase::Timebase;
 use crate::handoff::{Receiver, Sender};
 #[cfg(feature = "native")]
 use crate::handoff::{bounded, select};
 use crate::life::energy_window::project_window;
-use crate::life::phonation_engine::OnsetKick;
 use crate::life::schedule_renderer::modal_phase_seed;
 use crate::life::sound::Tone;
-use crate::life::sound::{
-    AutonomousPulseSpec, BodySnapshot, RenderModulatorSpec, RenderModulatorStateKind, ToneAdsr,
-};
+use crate::life::sound::{BodySnapshot, RenderModulatorSpec, ToneAdsr};
 use crate::life::tone_energy::ToneEnergy;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -38,38 +35,6 @@ const CAP_SECONDS: f32 = 4.0;
 const HOP: usize = 64;
 const CAPACITY: usize = 64;
 
-/// Pins the live envelope state out of the recipe. The representative kick restarts an
-/// entrained envelope from zero and the prediction never reads the autonomous pulse phase,
-/// so these values cannot reach the footprint; left live, they change the identity every
-/// hop. `DroneSway.phase` survives a kick and stays a generation input.
-pub(crate) fn representative_modulator(spec: RenderModulatorSpec) -> RenderModulatorSpec {
-    match spec {
-        RenderModulatorSpec::EntrainPulse {
-            attack_step,
-            decay_rate,
-            sustain_level,
-            alpha_gain,
-            beta_gain,
-            autonomous_pulse,
-            ..
-        } => RenderModulatorSpec::EntrainPulse {
-            attack_step,
-            decay_rate,
-            sustain_level,
-            initial_state: RenderModulatorStateKind::Idle,
-            initial_env_level: 0.,
-            alpha_gain,
-            beta_gain,
-            autonomous_pulse: autonomous_pulse.map(|pulse| AutonomousPulseSpec {
-                phase_0_1: 0.,
-                ..pulse
-            }),
-        },
-        spec => spec,
-    }
-}
-
-/// Generation inputs of the representative tone. Everything here is hashed into `Identity`.
 #[derive(Clone, Debug)]
 pub(crate) struct Recipe {
     pub renderer_phase3: bool,
@@ -129,52 +94,7 @@ impl Identity {
 /// `RenderModulatorSpec` carries no release-build `Serialize`, so the encoding is spelled out.
 fn hash_modulator(hasher: &mut Sha256, spec: &RenderModulatorSpec) {
     match spec {
-        RenderModulatorSpec::EntrainPulse {
-            attack_step,
-            decay_rate,
-            sustain_level,
-            initial_state,
-            initial_env_level,
-            alpha_gain,
-            beta_gain,
-            autonomous_pulse,
-        } => {
-            hasher.update([0u8]);
-            for value in [
-                attack_step,
-                decay_rate,
-                sustain_level,
-                initial_env_level,
-                alpha_gain,
-                beta_gain,
-            ] {
-                hasher.update(value.to_bits().to_le_bytes());
-            }
-            hasher.update([match initial_state {
-                crate::life::sound::RenderModulatorStateKind::Idle => 0u8,
-                crate::life::sound::RenderModulatorStateKind::Attack => 1,
-                crate::life::sound::RenderModulatorStateKind::Decay => 2,
-            }]);
-            match autonomous_pulse {
-                None => hasher.update([0u8]),
-                Some(pulse) => {
-                    hasher.update([1u8, u8::from(pulse.retrigger)]);
-                    for value in [
-                        pulse.rate_hz,
-                        pulse.phase_0_1,
-                        pulse.env_open_threshold,
-                        pulse.mag_threshold,
-                        pulse.alpha_threshold,
-                    ] {
-                        hasher.update(value.to_bits().to_le_bytes());
-                    }
-                }
-            }
-        }
-        RenderModulatorSpec::SeqGate { duration_sec } => {
-            hasher.update([1u8]);
-            hasher.update(duration_sec.to_bits().to_le_bytes());
-        }
+        RenderModulatorSpec::Unmodulated => hasher.update([3u8]),
         RenderModulatorSpec::DroneSway { phase, sway_rate } => {
             hasher.update([2u8]);
             hasher.update(phase.to_bits().to_le_bytes());
@@ -275,9 +195,6 @@ pub(crate) fn compute(request: &Request) -> Record {
     renderer::enable(recipe, &mut tone);
     tone.set_smoothing_tau_sec(recipe.smoothing_tau_sec);
     tone.seed_modal_phases(seed);
-    tone.schedule_planned_kick(OnsetKick {
-        strength: KICK_STRENGTH,
-    });
     tone.arm_onset_trigger(KICK_STRENGTH);
 
     let mut energies = [0.; 16];
@@ -290,12 +207,11 @@ pub(crate) fn compute(request: &Request) -> Record {
         if record.d_samples < 16 {
             return finish(record);
         }
-        let rhythms = NeuralRhythms::default();
+        let rhythms = MeterState::default();
         for (k, energy) in energies.iter_mut().enumerate() {
             let [left, right] = [k, k + 1]
                 .map(|edge| (u128::from(record.d_samples) * edge as u128).div_ceil(16) as Tick);
             for tick in left..right {
-                tone.kick_planned_if_due(tick);
                 let sample = f64::from(tone.render_tick(tick, recipe.fs, 1. / recipe.fs, &rhythms));
                 *energy += sample * sample;
             }
@@ -307,10 +223,10 @@ pub(crate) fn compute(request: &Request) -> Record {
         let frozen = ToneEnergy {
             amplitude,
             envelope,
-            control: Some(tone.prediction_control(0, &NeuralRhythms::default())),
+            control: Some(tone.prediction_control(0, &MeterState::default())),
             scheduled_release: None,
             sine: tone.prediction_sine(0),
-            bank: tone.prediction_bank(0, &NeuralRhythms::default()),
+            bank: tone.prediction_bank(0, &MeterState::default()),
         };
 
         record.state = State::Unsupported("window");
@@ -601,7 +517,7 @@ mod tests {
                 sustain_level: 1.,
                 release_sec: 0.1,
             }),
-            modulator: RenderModulatorSpec::SeqGate { duration_sec: 10. },
+            modulator: RenderModulatorSpec::Unmodulated,
             smoothing_tau_sec: 0.002,
             fs: FS,
         }
@@ -617,7 +533,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "research")]
-    fn native_footprints_preserve_support_and_silent_status() {
+    fn native_footprints_preserve_support_and_minimum_attack() {
         for kind in [BodyKind::Sine, BodyKind::Harmonic] {
             let mut body = recipe(kind, Tick::MAX);
             body.renderer_phase3 = true;
@@ -643,11 +559,10 @@ mod tests {
                 State::Unsupported("window")
             );
             body.hold = 1000;
-            body.modulator = RenderModulatorSpec::SeqGate { duration_sec: 0. };
-            let silent = compute(&request(body));
-            assert_eq!(silent.state, State::BodySilent);
-            assert!(silent.d_samples > 0);
-            assert_eq!(silent.power, [0.; 16]);
+            let short = compute(&request(body));
+            assert_eq!(short.state, State::Body);
+            assert!(short.d_samples > 0);
+            assert_eq!(short.power.into_iter().fold(0.0, f64::max), 1.0);
         }
     }
 
@@ -713,7 +628,10 @@ mod tests {
                 ..base.clone()
             },
             Recipe {
-                modulator: RenderModulatorSpec::SeqGate { duration_sec: 11. },
+                modulator: RenderModulatorSpec::DroneSway {
+                    phase: 0.3,
+                    sway_rate: 1.,
+                },
                 ..base.clone()
             },
             Recipe {
@@ -739,85 +657,6 @@ mod tests {
         }
         assert_ne!(identity, Identity::new(4, 1, &base));
         assert_ne!(identity, Identity::new(3, 2, &base));
-    }
-
-    #[test]
-    fn the_live_envelope_state_moves_neither_the_footprint_nor_the_pinned_identity() {
-        let entrain =
-            |initial_state, initial_env_level, phase_0_1| RenderModulatorSpec::EntrainPulse {
-                attack_step: 40.,
-                decay_rate: 3.,
-                sustain_level: 0.5,
-                initial_state,
-                initial_env_level,
-                alpha_gain: 0.3,
-                beta_gain: 0.2,
-                autonomous_pulse: Some(AutonomousPulseSpec {
-                    rate_hz: 2.,
-                    phase_0_1,
-                    retrigger: true,
-                    env_open_threshold: 0.1,
-                    mag_threshold: 0.1,
-                    alpha_threshold: 0.1,
-                }),
-            };
-        for kind in [BodyKind::Sine, BodyKind::Harmonic, BodyKind::Modal] {
-            let with = |modulator| Recipe {
-                modulator,
-                ..recipe(kind, 24000)
-            };
-            let rest = with(entrain(RenderModulatorStateKind::Idle, 0., 0.));
-            let reference = compute(&request(rest.clone()));
-            assert_eq!(reference.state, State::Body, "{kind:?}");
-            let pinned = Identity::new(3, 1, &with(representative_modulator(rest.modulator)));
-            for (state, level, phase) in [
-                (RenderModulatorStateKind::Attack, 0.9, 0.3),
-                (RenderModulatorStateKind::Decay, 0.37, 0.8),
-            ] {
-                let live = with(entrain(state, level, phase));
-                // The representative kick overwrites the live state, bit for bit.
-                let record = compute(&request(live.clone()));
-                assert_eq!(record.state, reference.state, "{kind:?}");
-                assert_eq!(record.d_samples, reference.d_samples, "{kind:?}");
-                assert_eq!(
-                    record.energies.map(f64::to_bits),
-                    reference.energies.map(f64::to_bits),
-                    "{kind:?}"
-                );
-                assert_ne!(Identity::new(3, 1, &live), pinned, "{kind:?}");
-                assert_eq!(
-                    Identity::new(3, 1, &with(representative_modulator(live.modulator))),
-                    pinned,
-                    "{kind:?}"
-                );
-            }
-        }
-        // A sway keeps its phase through a kick, so the phase stays in the identity.
-        let sway = |phase| {
-            representative_modulator(RenderModulatorSpec::DroneSway {
-                phase,
-                sway_rate: 1.,
-            })
-        };
-        let base = recipe(BodyKind::Sine, 24000);
-        assert_ne!(
-            Identity::new(
-                3,
-                1,
-                &Recipe {
-                    modulator: sway(0.),
-                    ..base.clone()
-                }
-            ),
-            Identity::new(
-                3,
-                1,
-                &Recipe {
-                    modulator: sway(1.),
-                    ..base
-                }
-            )
-        );
     }
 
     #[test]
@@ -876,13 +715,11 @@ mod tests {
             }
             tone.set_smoothing_tau_sec(recipe.smoothing_tau_sec);
             tone.seed_modal_phases(modal_phase_seed(3, 0, 0));
-            tone.schedule_planned_kick(OnsetKick { strength: 1. });
             tone.arm_onset_trigger(1.);
-            let rhythms = NeuralRhythms::default();
+            let rhythms = MeterState::default();
             let width = record.d_samples;
             let mut rendered = [0.; 16];
             for tick in 0..width {
-                tone.kick_planned_if_due(tick);
                 let sample = f64::from(tone.render_tick(tick, FS, 1. / FS, &rhythms));
                 let bin = ((u128::from(tick) * 16 / u128::from(width)) as usize).min(15);
                 rendered[bin] += sample * sample;

@@ -468,7 +468,7 @@ fn oversized_scope_cleanup_fails_without_publishing_a_partial_release() {
 
 #[test]
 fn tonal_context_reservation_controls_endless_admission() {
-    let voice = "sine().sustain().steady().seek_consonance().pitch_apply_mode(\"rearticulate\").follow_tonal_context(0.5)";
+    let voice = "sine().sustain().entrained().seek_consonance().reattack_above(0).follow_tonal_context(0.5)";
     for source in [
         format!("endless(); place({voice}, at(220)); wait(1);"),
         format!("endless(); wait(0.01); place({voice}, at(220));"),
@@ -560,9 +560,9 @@ fn endless_harmonic_patches_preserve_birth_membership_and_unrelated_controls() {
     let (items, _, result) = evaluate(
         r#"
         endless();
-        let p=place(sine().sustain().seek_consonance().pitch_apply_mode("rearticulate").rearticulate_above(0), at(220));
+        let p=place(sine().sustain().seek_consonance().reattack_above(0), at(220));
         p.freq(330); p.amp(0.2); flush(); harmonic_rhythm(1); wait(0.01);
-        p.pitch_apply_mode("glide"); p.rearticulate_above(20); p.amp(0.3); wait(0.01);
+        p.glide(0.2); wait(0.01); p.reattack_above(20); p.amp(0.3); wait(0.01);
     "#,
         0.03,
         32,
@@ -574,7 +574,8 @@ fn endless_harmonic_patches_preserve_birth_membership_and_unrelated_controls() {
             for action in event.actions {
                 if let Action::UpdatePopulation { patch, .. } = action {
                     assert!(patch.freq.is_none());
-                    assert!(patch.pitch_apply_mode.is_none());
+                    assert_ne!(patch.pitch_apply_mode, Some(PitchApplyMode::Glide));
+                    assert!(patch.pitch_glide_tau_sec.is_none());
                     assert!(patch.rearticulate_above_cents.is_none());
                     amplitudes.extend(patch.amp);
                 }
@@ -664,4 +665,39 @@ fn finite_harmonic_reservation_keeps_event_prescan() {
             !declaration.is_empty()
         );
     }
+}
+
+#[test]
+fn endless_ramp_emits_steps_up_to_bound_without_truncation_warning() {
+    let source = r#"
+        endless();
+        let r = place(rain().amp(0.01).rate(0.5).fade(1.0), consonance(150.0, 1200.0));
+        r.rate(ramp(0.5, 2.0, 4.0).exp());
+        loop {
+            wait(1.0);
+        }
+    "#;
+    let session = ScriptHost::start_source(source.into(), Some(1), Some(2.5), 32);
+    let mut rates = Vec::new();
+    session
+        .drain(timebase(), &AtomicBool::new(false), |item| {
+            if let ScoreItem::Event(ev) = item {
+                for action in ev.actions {
+                    if let Action::UpdateRain { patch, .. } = action
+                        && let Some(rate) = patch.rate
+                    {
+                        rates.push((ev.time, rate));
+                    }
+                }
+            }
+        })
+        .unwrap();
+    let warnings = session.stream.warnings.lock().unwrap().snapshot();
+    assert!(
+        !warnings.iter().any(|w| w.kind == "ramp_truncated"),
+        "{warnings:?}"
+    );
+    assert_eq!(rates.len(), 2, "{rates:?}");
+    assert!((rates[0].0 - 1.0).abs() < 1e-12);
+    assert!((rates[1].0 - 2.0).abs() < 1e-12);
 }

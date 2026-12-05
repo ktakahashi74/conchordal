@@ -7,7 +7,6 @@ let root_hz = 146.83;
 
 // The field feeds the habitat bus only; the bars reveal it.
 let field = harmonic()
-    .brain("drone")
     .send(habitat_bus)
     .amp(0.05)
     .sustain()

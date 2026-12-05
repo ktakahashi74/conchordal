@@ -1,32 +1,23 @@
 # エディタ設定（LSP）
 
-Conchordalには、名前を持つ呼び出し可能なスクリプティングAPIとhover documentationを
-記述したRhai LSP定義ファイルが付属します。対応するclientへ接続すると、`place`、
-`harmonic`、`.brain()`、`.send(habitat_bus)`などでcompletion、hover、定義への移動、
-diagnosticsを利用できます。busを結合する`|` overloadは名前付き宣言ではなくoperatorなので、
-定義ファイルには出力されません。
+Conchordal には、名前付きで呼び出せる全 API とホバー説明を収めた Rhai LSP 定義ファイルが付属している。対応エディタと接続すれば、`place`、`harmonic`、`.sustain()`、`.send(habitat_bus)` などの補完、ホバー表示、定義ジャンプ、診断を利用できる。なお、バスを結合する `|` は演算子であり名前付き関数ではないため、定義ファイルには含まれない。
 
-repository rootにある次の2ファイルが設定の中心です。
+設定の核になるファイルはリポジトリ最上位の二つである。
 
-- `Rhai.toml` — `rhai-lsp`が読むworkspace設定
-- `rhai-defs/conchordal.d.rhai` — doc comment付きの自動生成type/function宣言
+- `Rhai.toml` — `rhai-lsp` が読み込むワークスペース設定
+- `rhai-defs/conchordal.d.rhai` — 説明コメント付きの自動生成型・関数定義
 
-upstreamの[rhai-lsp](https://github.com/rhaiscript/lsp)は、自らをexperimentalかつ
-incompleteとし、一般利用を推奨していません。保証されたproduction toolingではなく、
-任意の開発補助として扱ってください。それでも使う場合は、crates.ioにはないため
-git repositoryから直接installします。
+開発元の [rhai-lsp](https://github.com/rhaiscript/lsp) は自らを実験的かつ未完成と位置づけており、一般用途での安定動作は保証していない。補助ツールとして割り切ったうえで利用する場合、crates.io には公開されていないため Git リポジトリから直接インストールする。
 
 ```bash
 cargo install --git https://github.com/rhaiscript/lsp rhai-cli
 ```
 
-これにより、`lsp` subcommandを持つ`rhai` binaryが生成されます。
+これにより、`lsp` サブコマンドを持つ `rhai` 実行ファイルが入る。
 
 ## VS Code
 
-公式[Rhai extension](https://marketplace.visualstudio.com/items?itemName=rhaiscript.vscode-rhai)
-が現在提供するのはsyntax highlightだけで、`rhai-lsp`は起動しません。LSP機能には、
-Conchordal workspaceから次のcommandを起動できるLSP client/extensionを使います。
+公式の [Rhai](https://marketplace.visualstudio.com/items?itemName=rhaiscript.vscode-rhai) 拡張機能は現在構文強調のみを提供しており、`rhai-lsp` を起動しない。LSP 機能を使うには、Conchordal のワークスペース直下から次のコマンドを起動できる LSP クライアント拡張機能を使う。
 
 ```bash
 rhai lsp stdio --config Rhai.toml
@@ -45,7 +36,7 @@ vim.lsp.enable("rhai")
 
 ## Helix
 
-`~/.config/helix/languages.toml`へ追加します。
+`~/.config/helix/languages.toml` に次を追記する。
 
 ```toml
 [[language]]
@@ -69,14 +60,10 @@ args = ["lsp", "stdio", "--config", "Rhai.toml"]
 
 ## 定義ファイルを再生成する
 
-定義ファイル、英語版[API Reference](/docs/rhai/reference/api.html)、日本語版
-[APIリファレンス](../reference/api.md)は、engineの`register_fn` surfaceと
-documentation registry（`src/scripting/docs.rs`）を結合して生成されます。
-新しいConchordal versionを取得した後にdiagnosticsが欠ける場合は、すべてを再生成します。
+定義ファイルと日英の [APIリファレンス](../reference/api.md) は、スクリプトエンジンへの登録面と `src/scripting/docs.rs` を結合して自動生成される。新しい版を取り込んだ際に補完や診断が噛み合わない場合は、次を実行して三ファイルを同期させる。
 
 ```bash
 cargo run --bin gen_rhai_defs
 ```
 
-commit済みartifactが古いとCI testが失敗します。これは登録signatureと生成textを検査しますが、
-editor上の挙動はexperimentalなupstream serverとclient設定にも依存します。
+生成物がエンジンと食い違うと自動テストが失敗する仕組みになっている。ただしエディタ上の実際の挙動は、実験的な言語サーバー本体とクライアント側の設定にも依存する。

@@ -10,14 +10,16 @@ mod placement;
 mod spec;
 
 use context::ScriptWarnings;
-use context::{PopulationStatus, update_flora_numeric, update_rain_numeric};
+use context::{
+    PopulationStatus, RampPatch, RampResident, update_flora_numeric, update_rain_numeric,
+};
 pub use context::{ScriptContext, ScriptWarning};
 pub use placement::{Bus, BusSet, Placement};
 use spec::{
-    BrainKind, FloraHandle, FloraSpecHandle, PhonationKind, PopulationSpec, RainHandle,
-    RainSpecHandle, validate_flora_numeric,
+    FloraHandle, FloraPitchChange, FloraSpecHandle, PitchChange, PopulationSpec, RainHandle,
+    RainSpecHandle, RampCurve, TimingAxis, validate_flora_numeric,
 };
-pub use spec::{PopulationHandle, PopulationSpecHandle};
+pub use spec::{PopulationHandle, PopulationSpecHandle, Ramp};
 
 use std::collections::BTreeMap;
 #[cfg(feature = "native")]
@@ -40,12 +42,10 @@ use crate::scenario::control::{
 };
 use crate::scenario::lifecycle::LifecycleConfig;
 use crate::scenario::{
-    Action, ArticulationCoreConfig, ControlUpdateMode, CoupledTimingSpec, DurationSpec,
-    EnvelopeConfig, FieldDurationSpec, FieldSampling, FieldTarget, FloraPatch, FloraSeeding,
-    FloraSpec, FloraTone, MetabolismRhythmReward, PhonationSpec, RainPatch, RainSpec,
-    RespawnPeakBiasConfig, RespawnPolicy, RhythmCouplingMode, RhythmRelation, RhythmRewardMetric,
-    RhythmRole, ScaffoldConfig, Scenario, ScenarioEnd, SceneMarker, SpawnStrategy, TimedEvent,
-    VoiceSpec,
+    Action, ControlUpdateMode, CoupledTimingSpec, DurationSpec, EnvelopeConfig, FieldSampling,
+    FieldTarget, FloraPatch, FloraSeeding, FloraSpec, FloraTone, PhonationSpec, RainPatch,
+    RainSpec, RespawnPeakBiasConfig, RespawnPolicy, RhythmRelation, RhythmRole, ScaffoldConfig,
+    Scenario, ScenarioEnd, SceneMarker, SpawnStrategy, TimedEvent, VoiceSpec,
 };
 
 fn parse_enum<T: Copy>(
@@ -72,9 +72,6 @@ fn parse_enum<T: Copy>(
         })
 }
 
-const DEFAULT_SEQ_DURATION_SEC: f32 = 1.0;
-const DEFAULT_PULSE_RATE: f32 = 2.25;
-const DEFAULT_PULSE_SYNC: f32 = 0.5;
 const DEFAULT_GATE_COUNT: u32 = 5;
 const DEFAULT_CONSONANCE_MOVEMENT_GLIDE_TAU_SEC: f32 = 0.30;
 

@@ -111,7 +111,7 @@ impl Community {
                 Some(landscape),
                 &mut preview_rng,
             );
-            let signal = crate::life::voice::articulation_core::ArticulationSignal {
+            let signal = crate::life::voice::ArticulationSignal {
                 amplitude: 1.,
                 is_active: true,
                 ..Default::default()

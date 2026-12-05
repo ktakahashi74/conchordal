@@ -7,7 +7,6 @@ temporal_basin(1.8, 2.2);
 meter_stability(0.65);
 
 let stone = harmonic()
-    .brain("drone")
     .metric()
     .cycles(1)
     .seek_consonance()
@@ -18,14 +17,13 @@ let stone = harmonic()
     .leave_self_out(true)
     .adsr(0.015, 0.08, 0.4, 0.12);
 let wire = harmonic()
-    .brain("drone")
     .sustain()
     .seek_consonance()
     .amp(0.045)
     .brightness(0.35)
     .temperature(0.12)
     .proposal_interval(0.75)
-    .pitch_apply_mode("rearticulate")
+    .reattack_above(0)
     .leave_self_out(true)
     .adsr(0.015, 0.08, 0.4, 0.12);
 

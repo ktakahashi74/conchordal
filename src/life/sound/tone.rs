@@ -1,16 +1,16 @@
+use crate::core::meter::MeterAdvance;
 #[cfg(any(test, feature = "research"))]
 #[path = "tone/body_probe.rs"]
 mod body_probe;
 
 use super::envelope::Envelope;
-use crate::core::modulation::NeuralRhythms;
+use crate::core::meter::MeterState;
 use crate::core::timebase::{Tick, Timebase};
-use crate::life::phonation_engine::{OnsetKick, ToneUpdate};
+use crate::life::phonation_engine::ToneUpdate;
 use crate::life::sound::any_backend::{AnyBackend, DriveMode};
 use crate::life::sound::control::{ControlRamp, ToneControlBlock};
 use crate::life::sound::{BodyKind, BodySnapshot, RenderModulator, RenderModulatorSpec};
 use crate::life::voice::ArticulationSignal;
-use crate::scenario::lifecycle::default_decay_attack;
 use std::collections::VecDeque;
 
 const SINE_IMPULSE_BOOST_GAIN: f32 = 0.2;
@@ -60,7 +60,6 @@ pub struct Tone {
     render_modulator: Option<RenderModulator>,
     pending_impulse_energy: f32,
     envelope: Envelope,
-    planned_kick_pending: Option<OnsetKick>,
     pending_updates: VecDeque<PendingUpdate>,
     pending_trigger: Option<PendingTrigger>,
     current_amp: f32,
@@ -133,10 +132,6 @@ impl Tone {
             format!("{:?}", other.pending_trigger)
         );
         assert_eq!(
-            format!("{:?}", self.planned_kick_pending),
-            format!("{:?}", other.planned_kick_pending)
-        );
-        assert_eq!(
             format!("{:?}", self.render_modulator),
             format!("{:?}", other.render_modulator)
         );
@@ -158,6 +153,29 @@ impl Tone {
         render_modulator: Option<RenderModulatorSpec>,
         adsr: Option<ToneAdsr>,
     ) -> Option<Self> {
+        Self::from_snapshot_ref(
+            time,
+            onset,
+            duration,
+            freq_hz,
+            amp,
+            body.as_ref(),
+            render_modulator,
+            adsr,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn from_snapshot_ref(
+        time: Timebase,
+        onset: Tick,
+        duration: Tick,
+        freq_hz: f32,
+        amp: f32,
+        body: Option<&BodySnapshot>,
+        render_modulator: Option<RenderModulatorSpec>,
+        adsr: Option<ToneAdsr>,
+    ) -> Option<Self> {
         if duration == 0 || freq_hz <= 0.0 {
             return None;
         }
@@ -168,14 +186,21 @@ impl Tone {
             return None;
         }
 
-        let snapshot = body.unwrap_or_else(default_body_snapshot);
+        let default_snapshot;
+        let snapshot = match body {
+            Some(snapshot) => snapshot,
+            None => {
+                default_snapshot = default_body_snapshot();
+                &default_snapshot
+            }
+        };
         let amp_scale = snapshot.amp_scale;
         let amp = amp * amp_scale.clamp(0.0, 1.0);
         if !amp.is_finite() || amp <= 0.0 {
             return None;
         }
 
-        let backend = AnyBackend::from_snapshot(time.fs, &snapshot).ok()?;
+        let backend = AnyBackend::from_snapshot(time.fs, snapshot).ok()?;
 
         let envelope = preview_envelope(time, onset, duration, adsr);
 
@@ -205,7 +230,6 @@ impl Tone {
             render_modulator: render_modulator.map(RenderModulator::from_spec),
             pending_impulse_energy: 0.0,
             envelope,
-            planned_kick_pending: None,
             // Pre-sized so the common worker_loop insert path does not reallocate.
             // Deeper queues still grow; the capacity is a budget, not a bound.
             pending_updates: VecDeque::with_capacity(16),
@@ -226,6 +250,65 @@ impl Tone {
             #[cfg(test)]
             radiated_amplitude: 0.0,
         })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn reset_for_reuse(
+        &mut self,
+        time: Timebase,
+        onset: Tick,
+        duration: Tick,
+        freq_hz: f32,
+        amp: f32,
+        snapshot: &BodySnapshot,
+        render_modulator: Option<RenderModulatorSpec>,
+        adsr: Option<ToneAdsr>,
+    ) -> bool {
+        if duration == 0 || freq_hz <= 0.0 || !freq_hz.is_finite() || !amp.is_finite() || amp == 0.0
+        {
+            return false;
+        }
+        let amp = amp * snapshot.amp_scale.clamp(0.0, 1.0);
+        if !amp.is_finite() || amp <= 0.0 {
+            return false;
+        }
+        let sample_dt = if time.fs.is_finite() && time.fs > 0.0 {
+            1.0 / time.fs
+        } else {
+            0.0
+        };
+        let current_amp = amp.max(0.0);
+        self.phrase = None;
+        self.phrase_on = false;
+        self.phrase_off = false;
+        self.phrase_pitch_changed = false;
+        self.phrase_off_origin = "materialized_duration";
+        self.phrase_gain = 1.;
+        self.prototype = Default::default();
+        self.backend.reset_state(snapshot);
+        self.render_modulator = render_modulator.map(RenderModulator::from_spec);
+        self.pending_impulse_energy = 0.0;
+        self.envelope = preview_envelope(time, onset, duration, adsr);
+        self.pending_updates.clear();
+        self.pending_trigger = None;
+        self.current_amp = current_amp;
+        self.target_amp = current_amp;
+        self.current_pitch_hz = freq_hz;
+        self.target_pitch_hz = freq_hz;
+        self.amp_tau_sec = 0.0;
+        self.pitch_tau_sec = 0.0;
+        self.amp_alpha = smoothing_alpha(sample_dt, 0.0);
+        self.pitch_alpha = smoothing_alpha(sample_dt, 0.0);
+        self.sample_dt = sample_dt;
+        self.continuous_drive = 0.0;
+        self.noise_state = 0x9E3779B97F4A7C15_u64.wrapping_add(onset);
+        self.started = false;
+        self.sine_impulse_boost = 0.0;
+        #[cfg(test)]
+        {
+            self.radiated_amplitude = 0.0;
+        }
+        true
     }
 
     pub(crate) fn update_motion(
@@ -269,7 +352,7 @@ impl Tone {
         amp_scale: f32,
         adsr: Option<ToneAdsr>,
         modulator: RenderModulatorSpec,
-        rhythms: &NeuralRhythms,
+        rhythms: &MeterState,
         renderer_phase3: bool,
     ) -> Option<crate::life::tone_energy::ToneEnergy> {
         if renderer_phase3 {
@@ -283,7 +366,6 @@ impl Tone {
         self.target_amp = self.current_amp;
         self.render_modulator = Some(RenderModulator::from_spec(modulator));
         self.note_on(onset);
-        self.schedule_planned_kick(OnsetKick { strength: 1. });
         self.arm_onset_trigger(1.);
         let (_, amplitude, envelope) = self.prediction_parameters(None);
         Some(crate::life::tone_energy::ToneEnergy {
@@ -353,18 +435,6 @@ impl Tone {
         self.pending_impulse_energy += energy;
     }
 
-    pub fn kick_planned(&mut self, kick: OnsetKick) -> bool {
-        if let Some(render_modulator) = self.render_modulator.as_mut() {
-            render_modulator.kick_planned(kick);
-            return true;
-        }
-        false
-    }
-
-    pub fn schedule_planned_kick(&mut self, kick: OnsetKick) {
-        self.planned_kick_pending = Some(kick);
-    }
-
     pub fn schedule_update(&mut self, at_tick: Tick, update: ToneUpdate) -> bool {
         if self
             .prototype
@@ -405,19 +475,34 @@ impl Tone {
         }
     }
 
-    pub fn kick_planned_if_due(&mut self, tick: Tick) -> bool {
-        if self.prototype.enabled() && tick >= self.envelope.release_end {
-            self.planned_kick_pending = None;
-            return false;
+    pub(crate) fn next_phrase_event(&self, at: Tick, end: Tick) -> Tick {
+        if self.phrase.is_none() {
+            return end;
         }
-        let Some(kick) = self.planned_kick_pending else {
-            return false;
-        };
-        if tick >= self.envelope.onset {
-            self.planned_kick_pending = None;
-            return self.kick_planned(kick);
+        let mut next = end;
+        if let Some(update) = self.pending_updates.front() {
+            next = next.min(update.at_tick);
+            let clear_at = if self.prototype.enabled() {
+                self.envelope.release_end
+            } else {
+                self.envelope.hold_end
+            };
+            if clear_at > at {
+                next = next.min(clear_at);
+            }
         }
-        false
+        if self.phrase_on && !self.phrase_off {
+            next = next.min(self.phrase_release());
+        } else if !self.phrase_on && self.onset() > at {
+            next = next.min(self.onset());
+        }
+        next.max(at.saturating_add(1)).min(end)
+    }
+
+    pub(crate) fn phrase_receipt_bound(&self) -> usize {
+        // On, Off, late and overlap markers plus validity changes from queued updates.
+        self.phrase
+            .map_or(0, |_| 4 + self.pending_updates.capacity())
     }
 
     pub(crate) fn phrase_start_due(&self, at: Tick) -> bool {
@@ -465,7 +550,7 @@ impl Tone {
         self.envelope.hold_end
     }
 
-    pub fn render_tick(&mut self, tick: Tick, _fs: f32, dt: f32, rhythms: &NeuralRhythms) -> f32 {
+    pub fn render_tick(&mut self, tick: Tick, _fs: f32, dt: f32, rhythms: &MeterState) -> f32 {
         if let AnyBackend::Oscillator(bank) = &mut self.backend {
             bank.at_tick(tick);
         }
@@ -477,21 +562,22 @@ impl Tone {
         }
     }
 
-    fn articulation_signal(&mut self, rhythms: &NeuralRhythms, dt: f32) -> ArticulationSignal {
+    fn articulation_signal(&mut self, rhythms: &MeterState, dt: f32) -> ArticulationSignal {
         if let Some(modulator) = &mut self.render_modulator {
             return modulator.process(rhythms, dt);
         }
-        let gain = 1.0 + 0.05 * rhythms.theta.beta.clamp(0.0, 1.0);
+        // Author rule: retain the weak fallback gain for unmodulated tones.
+        let gain = 1.0 + 0.05 * rhythms.subdivision_prediction_error().clamp(0.0, 1.0);
         ArticulationSignal {
             amplitude: gain,
             strike_gain: gain,
             is_active: true,
-            relaxation: rhythms.theta.alpha,
-            tension: rhythms.theta.beta,
+            relaxation: rhythms.subdivision.confidence,
+            tension: rhythms.subdivision_prediction_error(),
         }
     }
 
-    fn render_unscaled_tick(&mut self, tick: Tick, dt: f32, rhythms: &NeuralRhythms) -> f32 {
+    fn render_unscaled_tick(&mut self, tick: Tick, dt: f32, rhythms: &MeterState) -> f32 {
         #[cfg(test)]
         {
             self.radiated_amplitude = 0.0;
@@ -591,7 +677,7 @@ impl Tone {
         start_tick: Tick,
         fs: f32,
         dt: f32,
-        rhythms: &mut NeuralRhythms,
+        rhythms: &mut MeterState,
         out: &mut [f32],
     ) {
         let end = start_tick.saturating_add(out.len() as Tick);
@@ -668,8 +754,7 @@ impl Tone {
                 .iter()
                 .take(5)
                 .any(|u| u.update.target_freq_hz.is_some() || u.update.continuous_drive.is_some())
-            || (self.started
-                && (self.pending_trigger.is_some() || self.planned_kick_pending.is_some()))
+            || (self.started && self.pending_trigger.is_some())
             || (self.pending_impulse_energy > 0. && self.pending_trigger.is_some())
         {
             return None;
@@ -710,7 +795,7 @@ impl Tone {
     pub(crate) fn prediction_bank(
         &self,
         now: Tick,
-        rhythms: &NeuralRhythms,
+        rhythms: &MeterState,
     ) -> Option<super::bank_forecast::BankForecast> {
         if !self.supports_self_model() {
             return None;
@@ -723,8 +808,7 @@ impl Tone {
                 .iter()
                 .take(5)
                 .any(|u| u.update.target_freq_hz.is_some() || u.update.continuous_drive.is_some())
-            || (self.started
-                && (self.pending_trigger.is_some() || self.planned_kick_pending.is_some()))
+            || (self.started && self.pending_trigger.is_some())
             || (self.pending_impulse_energy > 0. && self.pending_trigger.is_some())
         {
             return None;
@@ -759,10 +843,7 @@ impl Tone {
                         let control = self.prediction_control(now, rhythms);
                         let amp = control
                             .amplitude_at(first_sample, self.current_amp * self.phrase_gain)?;
-                        let gain = match control.model {
-                            super::control_forecast::AmplitudeModel::EntrainPulse { .. } => 1.,
-                            _ => control.gain_at(first_sample)?,
-                        };
+                        let gain = control.gain_at(first_sample)?;
                         burst.rms *= (amp * gain) as f32;
                     } else {
                         burst.rms *= self.phrase_gain;
@@ -777,7 +858,7 @@ impl Tone {
     pub(crate) fn prediction_control(
         &self,
         now: Tick,
-        rhythms: &NeuralRhythms,
+        rhythms: &MeterState,
     ) -> super::control_forecast::ControlForecast {
         assert!(
             self.supports_self_model(),
@@ -820,13 +901,9 @@ impl Tone {
             } else {
                 self.pending_trigger.map(|t| t.at_tick.max(now))
             },
-            kick_at: self
-                .planned_kick_pending
-                .filter(|k| k.strength > 0.)
-                .map(|_| self.envelope.onset.max(now)),
             model: self.render_modulator.as_ref().map_or(
                 AmplitudeModel::Unmodulated {
-                    gain: 1. + 0.05 * rhythms.theta.beta.clamp(0., 1.),
+                    gain: 1. + 0.05 * rhythms.subdivision_prediction_error().clamp(0., 1.),
                 },
                 |m| m.amplitude_model(rhythms),
             ),
@@ -879,11 +956,6 @@ impl Tone {
     fn apply_update(&mut self, update: &ToneUpdate) {
         if self.phrase.is_some() && !self.phrase_off && update.target_freq_hz.is_some() {
             self.phrase_pitch_changed = true;
-        }
-        if let Some(pulse) = update.autonomous_pulse
-            && let Some(modulator) = &mut self.render_modulator
-        {
-            modulator.set_autonomous_pulse(pulse);
         }
         if let Some(freq_hz) = update.target_freq_hz
             && freq_hz.is_finite()
@@ -1000,12 +1072,12 @@ fn impulse_boost_decay(dt: f32) -> f32 {
 }
 
 pub fn default_release_ticks(time: Timebase) -> Tick {
-    let release_sec = default_decay_attack();
+    let release_sec = 0.01;
     sec_to_tick_at_least_one(time, release_sec)
 }
 
 fn default_attack_ticks(time: Timebase) -> Tick {
-    let attack_sec = default_decay_attack();
+    let attack_sec = 0.01;
     sec_to_tick_at_least_one(time, attack_sec)
 }
 
@@ -1093,8 +1165,8 @@ mod tests {
             fs: 48000.,
             hop: 512,
         };
-        let rhythms = NeuralRhythms::default();
-        let spec = RenderModulatorSpec::SeqGate { duration_sec: 1. };
+        let rhythms = MeterState::default();
+        let spec = RenderModulatorSpec::Unmodulated;
         let mut tone = Tone::from_parts(
             tb,
             512,
@@ -1163,7 +1235,7 @@ mod tests {
             293.,
             0.2,
             None,
-            Some(RenderModulatorSpec::SeqGate { duration_sec: 10. }),
+            Some(RenderModulatorSpec::Unmodulated),
             Some(ToneAdsr {
                 attack_sec: 0.,
                 decay_sec: 0.,
@@ -1173,13 +1245,12 @@ mod tests {
         )
         .unwrap();
         plain.arm_onset_trigger(1.);
-        plain.schedule_planned_kick(OnsetKick { strength: 1. });
         let mut soft = plain.clone();
         soft.phrase_gain = 0.8;
         let mut probe = plain.clone();
         probe.reset_representative(&soft, 293.);
         assert_eq!(probe.phrase_gain, 0.8);
-        let rhythms = NeuralRhythms::default();
+        let rhythms = MeterState::default();
         for tone in [&mut plain, &mut soft] {
             tone.set_smoothing_tau_sec(0.05);
             tone.schedule_update(
@@ -1207,7 +1278,6 @@ mod tests {
             }
             for tone in [&mut plain, &mut soft] {
                 tone.apply_updates_if_due(tick);
-                tone.kick_planned_if_due(tick);
             }
             let a = plain.render_tick(tick, time.fs, 1. / time.fs, &rhythms);
             let b = soft.render_tick(tick, time.fs, 1. / time.fs, &rhythms);
@@ -1248,7 +1318,7 @@ mod tests {
             fs: 48_000.0,
             hop: 64,
         };
-        let rhythms = NeuralRhythms::default();
+        let rhythms = MeterState::default();
         for kind in [BodyKind::Sine, BodyKind::Harmonic] {
             let hold = time.sec_to_tick(0.25);
             let mut legacy = Tone::from_parts(
@@ -1262,7 +1332,7 @@ mod tests {
                     brightness: 0.7,
                     ..default_body_snapshot()
                 }),
-                Some(RenderModulatorSpec::SeqGate { duration_sec: 1.0 }),
+                Some(RenderModulatorSpec::Unmodulated),
                 Some(ToneAdsr {
                     attack_sec: 0.0,
                     decay_sec: 0.0,
@@ -1272,15 +1342,12 @@ mod tests {
             )
             .unwrap();
             legacy.seed_modal_phases(73);
-            legacy.schedule_planned_kick(OnsetKick { strength: 1.0 });
             legacy.arm_onset_trigger(1.0);
             let mut native = legacy.clone();
             native.enable_phase3();
             let mut release_differences = 0;
             let mut maximum = 0.0_f32;
             for tick in 0..native.envelope.release_end + 1 {
-                legacy.kick_planned_if_due(tick);
-                native.kick_planned_if_due(tick);
                 let a = legacy.render_tick(tick, time.fs, 1.0 / time.fs, &rhythms);
                 let b = native.render_tick(tick, time.fs, 1.0 / time.fs, &rhythms);
                 if tick < hold {
@@ -1308,7 +1375,7 @@ mod tests {
             fs: 48_000.0,
             hop: 64,
         };
-        let rhythms = NeuralRhythms::default();
+        let rhythms = MeterState::default();
         let mut cases = Vec::new();
         for attack in [0.0, 0.005, 0.010, 0.024, 0.2] {
             for release in [0.0, 0.01, 0.1, 0.26, 2.5] {
@@ -1442,7 +1509,7 @@ mod tests {
             fs: 48_000.0,
             hop: 64,
         };
-        let rhythms = NeuralRhythms::default();
+        let rhythms = MeterState::default();
         for attack_sec in [0.0, 0.005, 0.010, 0.024, 0.2] {
             for continuous_drive in [0.0, 1.25] {
                 let mut old = Tone::from_parts(
@@ -1571,7 +1638,7 @@ mod tests {
         let mut explicit = make(0.2);
         let mut differs = false;
         for tick in 0..24_000 {
-            let rhythms = NeuralRhythms::default();
+            let rhythms = MeterState::default();
             let sample = default.render_tick(tick, time.fs, 1.0 / time.fs, &rhythms);
             assert_eq!(
                 sample,
@@ -1618,7 +1685,7 @@ mod tests {
                         ));
                     }
                     tone.apply_updates_if_due(tick);
-                    let y = tone.render_tick(tick, fs, 1.0 / fs, &NeuralRhythms::default());
+                    let y = tone.render_tick(tick, fs, 1.0 / fs, &MeterState::default());
                     if tick > close_request / 2 {
                         hold_peak = hold_peak.max(y.abs());
                     }
@@ -1637,7 +1704,7 @@ mod tests {
                 ));
                 for tick in close_request..=close {
                     tone.apply_updates_if_due(tick);
-                    tone.render_tick(tick, fs, 1.0 / fs, &NeuralRhythms::default());
+                    tone.render_tick(tick, fs, 1.0 / fs, &MeterState::default());
                 }
                 assert_eq!(tone.debug_current_freq_hz(), 440.0);
                 assert!(!tone.is_done(close));
@@ -1653,7 +1720,6 @@ mod tests {
                 assert!(!tone.schedule_update(
                     close + 1,
                     ToneUpdate {
-                        autonomous_pulse: None,
                         target_freq_hz: Some(880.0),
                         target_amp: Some(0.0),
                         continuous_drive: Some(10.0)
@@ -1663,9 +1729,8 @@ mod tests {
                 let mut tail_peak = 0.0_f32;
                 for tick in close + 1..close + time.sec_to_tick(1.3) {
                     tone.apply_updates_if_due(tick);
-                    let y = tone.render_tick(tick, fs, 1.0 / fs, &NeuralRhythms::default());
-                    let expected =
-                        control.render_tick(tick, fs, 1.0 / fs, &NeuralRhythms::default());
+                    let y = tone.render_tick(tick, fs, 1.0 / fs, &MeterState::default());
+                    let expected = control.render_tick(tick, fs, 1.0 / fs, &MeterState::default());
                     assert_eq!(y.to_bits(), expected.to_bits());
                     assert!(
                         f64::from(y.abs()) <= bound,
@@ -1688,7 +1753,7 @@ mod tests {
                 assert!(!tone.supports_self_model());
                 assert!(tone.prediction_sine(close).is_none());
                 assert!(
-                    tone.prediction_bank(close, &NeuralRhythms::default())
+                    tone.prediction_bank(close, &MeterState::default())
                         .is_none()
                 );
             }
@@ -1707,7 +1772,6 @@ mod tests {
         assert!(!tone.schedule_update(
             0,
             ToneUpdate {
-                autonomous_pulse: None,
                 target_freq_hz: Some(440.0),
                 target_amp: Some(f32::NAN),
                 continuous_drive: None
@@ -1809,13 +1873,13 @@ mod tests {
         let mut tone =
             Tone::from_parts(tb, 0, Tick::MAX, 440.0, 0.5, None, None, None).expect("tone");
 
-        let mut rhythms = NeuralRhythms::default();
+        let mut rhythms = MeterState::default();
         let mut out = vec![0.0f32; tb.hop];
         tone.render_block(0, tb.fs, 1.0 / tb.fs, &mut rhythms, &mut out);
         assert!(out.iter().all(|s| s.abs() <= 1e-6));
 
         tone.trigger_impulse(1.0);
-        let mut rhythms = NeuralRhythms::default();
+        let mut rhythms = MeterState::default();
         let mut out = vec![0.0f32; tb.hop];
         tone.render_block(0, tb.fs, 1.0 / tb.fs, &mut rhythms, &mut out);
         assert!(out.iter().any(|s| s.abs() > 1e-6));
@@ -1836,7 +1900,7 @@ mod tests {
         let mut last_block = vec![0.0f32; tb.hop];
         for b in 0..blocks {
             let tick = (b * tb.hop) as Tick;
-            let mut rhythms = NeuralRhythms::default();
+            let mut rhythms = MeterState::default();
             tone.render_block(tick, tb.fs, dt, &mut rhythms, &mut last_block);
         }
         assert!(last_block.iter().all(|s| s.abs() <= 1e-6));
@@ -1868,7 +1932,7 @@ mod tests {
         let mut last_block = vec![0.0f32; tb.hop];
         for b in 0..blocks {
             let tick = (b * tb.hop) as Tick;
-            let mut rhythms = NeuralRhythms::default();
+            let mut rhythms = MeterState::default();
             tone.render_block(tick, tb.fs, dt, &mut rhythms, &mut last_block);
         }
         let peak = last_block.iter().map(|s| s.abs()).fold(0.0f32, f32::max);
@@ -1903,7 +1967,7 @@ mod tests {
         let mut last_block = vec![0.0f32; tb.hop];
         for b in 0..blocks {
             let tick = (b * tb.hop) as Tick;
-            let mut rhythms = NeuralRhythms::default();
+            let mut rhythms = MeterState::default();
             tone.render_block(tick, tb.fs, dt, &mut rhythms, &mut last_block);
         }
         let peak = last_block.iter().map(|s| s.abs()).fold(0.0f32, f32::max);
@@ -1922,7 +1986,7 @@ mod tests {
         let mut tone =
             Tone::from_parts(tb, 0, Tick::MAX, 440.0, 0.5, None, None, None).expect("tone");
         let dt = 1.0 / tb.fs;
-        let mut rhythms = NeuralRhythms::default();
+        let mut rhythms = MeterState::default();
 
         tone.trigger_impulse(1.0);
         let mut before = vec![0.0f32; tb.hop];
@@ -1952,7 +2016,6 @@ mod tests {
         tone.schedule_update(
             4,
             ToneUpdate {
-                autonomous_pulse: None,
                 target_freq_hz: None,
                 target_amp: Some(0.25),
                 continuous_drive: None,
@@ -1972,7 +2035,7 @@ mod tests {
             hop: 400,
         };
         let mut tone = Tone::from_parts(tb, 0, 4000, 440., 0.5, None, None, None).unwrap();
-        let rhythms = NeuralRhythms::default();
+        let rhythms = MeterState::default();
         tone.trigger_impulse(1.);
         let original = tone.prediction_control(0, &rhythms);
         assert_eq!(original.valid_until, None);
@@ -1980,7 +2043,6 @@ mod tests {
         tone.schedule_update(
             1600,
             ToneUpdate {
-                autonomous_pulse: None,
                 target_freq_hz: Some(220.),
                 target_amp: None,
                 continuous_drive: None,
@@ -1989,7 +2051,6 @@ mod tests {
         tone.schedule_update(
             800,
             ToneUpdate {
-                autonomous_pulse: None,
                 target_freq_hz: None,
                 target_amp: Some(0.25),
                 continuous_drive: None,
@@ -2022,7 +2083,6 @@ mod tests {
         tone.schedule_update(
             800,
             ToneUpdate {
-                autonomous_pulse: None,
                 target_freq_hz: None,
                 target_amp: Some(0.25),
                 continuous_drive: None,
@@ -2071,7 +2131,7 @@ mod tests {
                         .unwrap();
                         tone.seed_modal_phases(7731);
                         tone.arm_onset_trigger(1.);
-                        let rhythms = NeuralRhythms::default();
+                        let rhythms = MeterState::default();
                         for tick in 0..256 {
                             tone.render_tick(tick, fs, 1. / fs, &rhythms);
                         }
@@ -2081,7 +2141,6 @@ mod tests {
                             tone.schedule_update(
                                 at,
                                 ToneUpdate {
-                                    autonomous_pulse: None,
                                     target_freq_hz: None,
                                     target_amp: Some(target),
                                     continuous_drive: None,
@@ -2164,12 +2223,11 @@ mod tests {
             None,
         )
         .unwrap();
-        let rhythms = NeuralRhythms::default();
+        let rhythms = MeterState::default();
         for at in [300, 400, 500, 600, 700, 800] {
             tone.schedule_update(
                 at,
                 ToneUpdate {
-                    autonomous_pulse: None,
                     target_freq_hz: None,
                     target_amp: Some(0.4),
                     continuous_drive: None,
@@ -2200,13 +2258,11 @@ mod tests {
         }
         for update in [
             ToneUpdate {
-                autonomous_pulse: None,
                 target_freq_hz: Some(220.),
                 target_amp: Some(0.1),
                 continuous_drive: None,
             },
             ToneUpdate {
-                autonomous_pulse: None,
                 target_freq_hz: None,
                 target_amp: Some(0.1),
                 continuous_drive: Some(0.1),
@@ -2223,7 +2279,6 @@ mod tests {
         tone.schedule_update(
             300,
             ToneUpdate {
-                autonomous_pulse: None,
                 target_freq_hz: None,
                 target_amp: Some(f32::NAN),
                 continuous_drive: None,
@@ -2245,7 +2300,6 @@ mod tests {
         let mut tone = Tone::from_parts(tb, 0, 1_000, 440.0, 0.5, None, None, None).expect("tone");
         tone.set_smoothing_tau_sec(0.0);
         let amp_update = |amp: f32| ToneUpdate {
-            autonomous_pulse: None,
             target_freq_hz: None,
             target_amp: Some(amp),
             continuous_drive: None,

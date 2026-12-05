@@ -94,13 +94,7 @@ impl Voice {
         };
         self.refresh_support_template(landscape);
         let shape = self.body_snapshot();
-        let spec = self
-            .articulation
-            .render_modulator_spec(if self.harmonic.member {
-                PhonationMode::Gated
-            } else {
-                self.phonation_engine.mode
-            });
+        let spec = self.drone_sway.spec();
         if self
             .support
             .onset
@@ -227,24 +221,6 @@ impl Voice {
         continuous_drive: f32,
         out_cmds: &mut Vec<ToneCmd>,
     ) {
-        let autonomous_pulse = if self.participation_pitch.pulse_update_pending {
-            Some(
-                match self
-                    .articulation
-                    .render_modulator_spec(if self.reports_onset_pitch() {
-                        PhonationMode::Gated
-                    } else {
-                        self.phonation_engine.mode
-                    }) {
-                    RenderModulatorSpec::EntrainPulse {
-                        autonomous_pulse, ..
-                    } => autonomous_pulse,
-                    _ => None,
-                },
-            )
-        } else {
-            None
-        };
         for tracked in &mut self.active_render_notes {
             // Explicit amplitude controls bypass the threshold for autonomous vitality drift.
             let amp_changed = self.amp_update_pending
@@ -254,14 +230,13 @@ impl Voice {
                 && freq_hz > 0.0
                 && (freq_hz - tracked.last_target_freq_hz).abs() > 0.01;
             let drive_changed = (continuous_drive - tracked.last_continuous_drive).abs() > 1e-4;
-            if !amp_changed && !freq_changed && !drive_changed && autonomous_pulse.is_none() {
+            if !amp_changed && !freq_changed && !drive_changed {
                 continue;
             }
             out_cmds.push(ToneCmd::Update {
                 tone_id: tracked.tone_id,
                 at_tick: Some(now),
                 update: ToneUpdate {
-                    autonomous_pulse,
                     target_freq_hz: if freq_changed { Some(freq_hz) } else { None },
                     target_amp: if amp_changed { Some(target_amp) } else { None },
                     continuous_drive: if drive_changed {
@@ -282,7 +257,6 @@ impl Voice {
             }
         }
         self.amp_update_pending = false;
-        self.participation_pitch.pulse_update_pending = false;
     }
 
     pub(super) fn prune_tracked_render_notes(&mut self, cmds: &[ToneCmd]) {
@@ -307,8 +281,7 @@ impl Voice {
     }
 
     pub(crate) fn compute_target_amp(&self) -> f32 {
-        let mut amp =
-            self.body.amp() * self.compute_output_gain() * self.articulation.vitality_scalar();
+        let mut amp = self.body.amp() * self.compute_output_gain() * self.life.vitality_scalar();
         if !amp.is_finite() {
             amp = 0.0;
         }

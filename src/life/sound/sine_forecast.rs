@@ -17,8 +17,8 @@ impl SineForecast {}
 
 #[cfg(test)]
 mod tests {
-    use crate::core::{modulation::NeuralRhythms, timebase::Timebase};
-    use crate::life::phonation_engine::{OnsetKick, ToneUpdate};
+    use crate::core::{meter::MeterState, timebase::Timebase};
+    use crate::life::phonation_engine::ToneUpdate;
     use crate::life::sound::{RenderModulatorSpec, Tone, ToneAdsr};
     use crate::life::tone_energy::ToneEnergy;
 
@@ -35,7 +35,7 @@ mod tests {
                         293.,
                         0.2,
                         None,
-                        Some(RenderModulatorSpec::SeqGate { duration_sec: 10. }),
+                        Some(RenderModulatorSpec::Unmodulated),
                         Some(ToneAdsr {
                             attack_sec: 0.,
                             decay_sec: 0.,
@@ -45,18 +45,15 @@ mod tests {
                     )
                     .unwrap();
                     tone.seed_modal_phases(7731);
-                    tone.schedule_planned_kick(OnsetKick { strength: 1. });
                     tone.arm_onset_trigger(1.);
-                    let rhythms = NeuralRhythms::default();
+                    let rhythms = MeterState::default();
                     for tick in 0..512 {
-                        tone.kick_planned_if_due(tick);
                         tone.render_tick(tick, fs, 1. / fs, &rhythms);
                     }
                     tone.set_smoothing_tau_sec(tau);
                     tone.schedule_update(
                         512,
                         ToneUpdate {
-                            autonomous_pulse: None,
                             target_freq_hz: None,
                             target_amp: Some(target),
                             continuous_drive: None,
@@ -109,7 +106,7 @@ mod tests {
                         frequency,
                         0.2,
                         None,
-                        Some(RenderModulatorSpec::SeqGate { duration_sec: 10. }),
+                        Some(RenderModulatorSpec::Unmodulated),
                         Some(ToneAdsr {
                             attack_sec: 0.001,
                             decay_sec: 0.,
@@ -119,11 +116,9 @@ mod tests {
                     )
                     .unwrap();
                     tone.seed_modal_phases(7731);
-                    tone.schedule_planned_kick(OnsetKick { strength: 0.85 });
                     tone.arm_onset_trigger(0.85);
-                    let rhythms = NeuralRhythms::default();
+                    let rhythms = MeterState::default();
                     for tick in 0..prefix {
-                        tone.kick_planned_if_due(tick);
                         tone.render_tick(tick, fs, 1. / fs, &rhythms);
                     }
                     let saved = tone.prediction_sine(prefix).unwrap();
@@ -138,7 +133,6 @@ mod tests {
                     };
                     for offset in 0..=48000 {
                         let tick = prefix + offset;
-                        tone.kick_planned_if_due(tick);
                         let actual = tone.render_tick(tick, fs, 1. / fs, &rhythms);
                         if [0, 36, 37, 64, 1024, 8192, 48000].contains(&offset) {
                             let projected = model.sine_point(tick, None).unwrap().0[1];
@@ -154,7 +148,6 @@ mod tests {
                     tone.schedule_update(
                         100000,
                         ToneUpdate {
-                            autonomous_pulse: None,
                             target_freq_hz: Some(440.),
                             target_amp: None,
                             continuous_drive: None,

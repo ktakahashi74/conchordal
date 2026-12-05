@@ -48,14 +48,21 @@ impl BodyCapture {
         )
     }
 
-    pub(crate) fn record_block(&mut self, slot: &BodyCaptureSlot, pcm: &[f32], routing: Routing) {
+    pub(crate) fn record_block(
+        &mut self,
+        slot: &BodyCaptureSlot,
+        offset: usize,
+        pcm: &[f32],
+        routing: Routing,
+    ) {
         if let (Some(capture), Some(slot)) = (self.as_mut(), slot.0) {
             for (idx, &sample) in pcm.iter().enumerate() {
-                capture.sample(slot, idx, sample, routing);
+                capture.sample(slot, offset + idx, sample, routing);
             }
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn record_sample(
         &mut self,
         slot: &BodyCaptureSlot,

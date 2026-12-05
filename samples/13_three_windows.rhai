@@ -4,20 +4,18 @@
 output_gain(5.0);
 
 let ground = harmonic()
-    .brain("drone")
     .anchor()
     .sustain()
     .amp(0.045)
     .brightness(0.35)
     .send(habitat_bus);
 let strand = harmonic()
-    .brain("drone")
     .sustain()
     .seek_consonance()
     .amp(0.045)
     .brightness(0.35)
     .temperature(0.12)
-    .pitch_apply_mode("rearticulate")
+    .reattack_above(0)
     .glide(0.03)
     .leave_self_out(true)
     .adsr(0.015, 0.08, 0.4, 0.12);

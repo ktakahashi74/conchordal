@@ -2319,7 +2319,7 @@ fn advance_and_render_allocate_nothing_during_continual_turnover() {
         let counts = finish_allocations().unwrap();
         assert!(f.births > 0 && f.retirements > 0 && crossings > 0);
         assert_eq!(f.respond.is_some(), respond > 0.0);
-        assert!(f.respond.as_ref().is_none_or(|r| r.extra_sec > 0.0));
+        assert!(f.respond.as_ref().is_none_or(|r| r.core.extra_sec > 0.0));
         assert_eq!(counts.count, 0, "{counts:?}");
         assert_eq!(counts.bytes, 0, "{counts:?}");
         println!(

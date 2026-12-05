@@ -1,7 +1,6 @@
 //! Offline wiring checks; the extra policy observations exist only in test builds.
 
 use super::*;
-use crate::life::phonation_engine::PhonationClock;
 use crate::life::shape_policy::Shape;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
@@ -74,8 +73,7 @@ fn render_case(
                 continue;
             }
             let item = observed.entry(voice.id()).or_default();
-            if let PhonationClock::Participation(clock) = &mut voice.phonation_engine.clock
-                && let Some(shape) = clock.shape.as_mut()
+            if let Some(shape) = voice.phonation_engine.shape.as_mut()
                 && let Some(changes) = shape.observations.as_mut()
             {
                 for (at, after) in changes.drain(..) {
@@ -254,8 +252,8 @@ fn articulation_persistence_all_bodies_both_renderers_flow_repeat() {
                 .replace("harmonic()", &format!("{body}()"))
                 .replace("entrained()", "flow()")
                 .replace(
-                    "rearticulate_above(50)",
-                    "rearticulate_above(50).articulation_persistence(0.75)",
+                    "reattack_above(50)",
+                    "reattack_above(50).articulation_persistence(0.75)",
                 )
                 .replace("wait(96.0)", "wait(8.0)")
                 .replace("wait(2.0)", "wait(0.5)");
@@ -274,8 +272,8 @@ fn articulation_persistence_audition_materials() {
     let directory = output_directory("audition");
     let changed = |source: &str, p: &str| {
         source.replace(
-            "rearticulate_above(50)",
-            &format!("rearticulate_above(50).articulation_persistence({p})"),
+            "reattack_above(50)",
+            &format!("reattack_above(50).articulation_persistence({p})"),
         )
     };
     let cases = [
@@ -298,8 +296,8 @@ fn articulation_persistence_audition_materials() {
         (
             "rest-p075",
             changed(ONE, "0.75").replace(
-                "rearticulate_above(50)",
-                "cycles(2).rest(1.0).rearticulate_above(50)",
+                "reattack_above(50)",
+                "cycles(2).rest(1.0).reattack_above(50)",
             ),
             false,
         ),
@@ -340,10 +338,7 @@ fn tie_all_bodies_renderers_flow_rest_persistence_and_repeat() {
                 let script = ONE
                     .replace("harmonic()", &format!("{body}()"))
                     .replace("entrained()", "flow().intrinsic_rate(2)")
-                    .replace(
-                        "rearticulate_above(50)",
-                        &format!("rearticulate_above(50){extra}"),
-                    )
+                    .replace("reattack_above(50)", &format!("reattack_above(50){extra}"))
                     .replace("wait(96.0)", "wait(8.0)")
                     .replace("wait(2.0)", "wait(0.5)");
                 let suffix = if extra.is_empty() { "base" } else { "composed" };

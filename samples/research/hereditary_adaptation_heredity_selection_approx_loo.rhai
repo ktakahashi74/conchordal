@@ -21,7 +21,6 @@ let voice_release_sec = 0.220;
 let voice_endurance_sec = 0.10 / (0.12 * audition_speedup);
 
 let anchor = harmonic()
-    .brain("drone")
     .send(habitat_bus)
     .amp(0.05)
     .sustain()

@@ -20,7 +20,7 @@ fn fixture(dcc: bool) -> PathBuf {
         dir.join("scenario.rhai"),
         r#"
 seed(42);
-let voice = place(sine().brain("drone").anchor().sustain().amp(0.01)
+let voice = place(sine().anchor().sustain().amp(0.01)
     .adsr(0.01, 0.01, 1.0, 0.02), at(220.0));
 wait(0.05);
 release(voice);

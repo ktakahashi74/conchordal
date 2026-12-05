@@ -1,6 +1,4 @@
-// Temporal scaffolding: SHARED (single global pulse). Musical demo.
-// All voices receive the same scaffold phase, so attack_phase_match reward
-// aligns the population onto a common temporal grid — expect a steady pulse.
+// Metric voices with a shared 2 Hz phase reference in the onset report.
 
 seed(20260418);
 
@@ -21,7 +19,6 @@ let voice_sustain_level = 0.96;
 let voice_release_sec = 0.900;
 
 let anchor = harmonic()
-    .brain("drone")
     .send(habitat_bus)
     .amp(0.05)
     .sustain()
@@ -38,7 +35,7 @@ let anchor = harmonic()
 
 let assay_voice = harmonic()
     .amp(0.060)
-    .repeat()
+    .metric()
     .anchor()
     .modes(harmonic_modes().count(6))
     .brightness(0.20)
@@ -47,9 +44,6 @@ let assay_voice = harmonic()
     .attack_cost_fraction(0.025)
     .attack_recharge_fraction(0.8333)
     .dissonance_penalty(0.0)
-    .rhythm_freq(scaffold_freq_hz)
-    .rhythm_coupling_vitality(0.8, 0.4)
-    .pulse(scaffold_freq_hz)
     .cycles(voice_cycles)
     .respawn_consonance()
     .respawn_capacity(12)

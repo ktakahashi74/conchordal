@@ -9,13 +9,13 @@ temporal_basin(1.6, 2.4);
 
 let root_hz = 110.0;
 
-let field = harmonic().brain("drone").sustain().anchor()
+let field = harmonic().sustain().anchor()
     .modes(harmonic_modes().count(8)).amp(0.045).brightness(0.32)
     .adsr(6.0, 1.0, 0.95, 8.0);
 let rainfall = rain().amp(0.028).rate(6).sway(1).objects(4).fade(6);
-let moss = flora().amp(0.03).fade(8.0).pace(1.0).pitch_apply_mode("rearticulate");
+let moss = flora().amp(0.03).fade(8.0).pace(1.0).reattack();
 let lichen = flora().tone("resonant").amp(0.02).fade(10.0).pace(1.0)
-    .pitch_apply_mode("rearticulate");
+    .reattack();
 
 // The field is first sensed only by the ecology; the rain reveals it.
 let hidden = place(field.send(habitat_bus), at(root_hz));

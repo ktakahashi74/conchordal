@@ -101,8 +101,7 @@ pub(crate) fn struck_state([r, e]: [f32; 2], [b1, b2]: [f32; 2], impulse: f32) -
 
 #[cfg(test)]
 mod tests {
-    use crate::core::{modulation::NeuralRhythms, timebase::Timebase};
-    use crate::life::phonation_engine::OnsetKick;
+    use crate::core::{meter::MeterState, timebase::Timebase};
     use crate::life::sound::{BodyKind, BodySnapshot, RenderModulatorSpec, Tone, ToneAdsr};
     use crate::life::tone_energy::ToneEnergy;
 
@@ -138,7 +137,7 @@ mod tests {
                 ratios: matches!(kind, BodyKind::Modal)
                     .then(|| (1..=16).map(|k| k as f32).collect::<Vec<_>>().into()),
             }),
-            Some(RenderModulatorSpec::SeqGate { duration_sec: 10. }),
+            Some(RenderModulatorSpec::Unmodulated),
             Some(ToneAdsr {
                 attack_sec: 0.001,
                 decay_sec: 0.,
@@ -148,14 +147,13 @@ mod tests {
         )
         .unwrap();
         tone.seed_modal_phases(seed);
-        tone.schedule_planned_kick(OnsetKick { strength: 0.85 });
         tone.arm_onset_trigger(0.85);
         tone
     }
 
     #[test]
     fn moving_attack_and_ringing_forecast_match_pcm() {
-        let rhythms = NeuralRhythms::default();
+        let rhythms = MeterState::default();
         for pitch in [180., 400., 1100.] {
             let mut tone = Tone::from_parts(
                 Timebase {
@@ -242,8 +240,8 @@ mod tests {
 
     #[test]
     fn seeded_attack_noise_has_the_requested_level_and_decay_on_restrike() {
-        let mut rhythms = NeuralRhythms::default();
-        rhythms.theta.beta = 0.;
+        let rhythms = MeterState::default();
+
         let render = |seed, level: Option<f32>, native: bool, attack_sec| {
             let mut tone = Tone::from_parts(
                 Timebase {
@@ -344,7 +342,7 @@ mod tests {
     #[test]
 
     fn unmodulated_harmonic_render_has_no_steady_allocations() {
-        let rhythms = NeuralRhythms::default();
+        let rhythms = MeterState::default();
         let mut tones: Vec<_> = (0..8)
             .map(|i| {
                 let mut tone = Tone::from_parts(
@@ -414,7 +412,7 @@ mod tests {
         assert_eq!((alloc.count, alloc.bytes), (0, 0));
     }
 
-    fn model(tone: &Tone, now: u64, rhythms: &NeuralRhythms) -> ToneEnergy {
+    fn model(tone: &Tone, now: u64, rhythms: &MeterState) -> ToneEnergy {
         let (_, amplitude, envelope) = tone.prediction_parameters(None);
         ToneEnergy {
             amplitude,
@@ -445,7 +443,7 @@ mod tests {
 
     #[test]
     fn bank_forecast_tracks_the_rendered_harmonic_and_modal_waveforms() {
-        let rhythms = NeuralRhythms::default();
+        let rhythms = MeterState::default();
         for (kind, motion) in [
             (BodyKind::Harmonic, 0.),
             (BodyKind::Modal, 0.),
@@ -456,13 +454,11 @@ mod tests {
                 for frequency in [181., 523., 2900.] {
                     let mut tone = tone_with_motion(kind, 37, frequency, 7731, motion);
                     for tick in 0..prefix {
-                        tone.kick_planned_if_due(tick);
                         tone.render_tick(tick, 48000., 1. / 48000., &rhythms);
                     }
                     let saved = model(&tone, prefix, &rhythms);
                     assert!(saved.sine.is_none() && saved.bank.is_some());
                     for tick in prefix..prefix + 48000 {
-                        tone.kick_planned_if_due(tick);
                         let actual =
                             f64::from(tone.render_tick(tick, 48000., 1. / 48000., &rhythms));
                         peak = peak.max(actual.abs());
@@ -483,7 +479,7 @@ mod tests {
 
     #[test]
     fn delayed_onset_draws_the_phases_of_a_tone_rendered_at_that_onset() {
-        let rhythms = NeuralRhythms::default();
+        let rhythms = MeterState::default();
         for kind in [BodyKind::Harmonic, BodyKind::Modal] {
             let issued = model(&tone(kind, 37, 293., 11), 0, &rhythms);
             let mut delayed = issued;
@@ -492,11 +488,9 @@ mod tests {
             delayed.envelope.release_end += 5000;
             let control = delayed.control.as_mut().unwrap();
             control.starts_at = control.starts_at.map(|at| at + 5000);
-            control.kick_at = control.kick_at.map(|at| at + 5000);
             delayed.bank = delayed.bank.map(|bank| bank.for_new_onset(5037, 99));
             let mut actual = tone(kind, 5037, 293., 99);
             for tick in 0..20000 {
-                actual.kick_planned_if_due(tick);
                 let rendered = f64::from(actual.render_tick(tick, 48000., 1. / 48000., &rhythms));
                 if tick >= 5037 {
                     let error = (sample(delayed, tick) - rendered).abs();
@@ -507,7 +501,7 @@ mod tests {
     }
 
     /// Rendered mean square over `[now, now + width)` against the candidate quadrature.
-    fn window_error(mut tone: Tone, now: u64, width: u64, rhythms: &NeuralRhythms) -> f64 {
+    fn window_error(mut tone: Tone, now: u64, width: u64, rhythms: &MeterState) -> f64 {
         let frozen = model(&tone, now, rhythms);
         assert!(frozen.sine.is_some() || frozen.bank.is_some());
         let predicted = crate::life::energy_window::project_window(
@@ -523,7 +517,6 @@ mod tests {
         assert!(predicted.coherent_energies.iter().all(Option::is_some));
         let mut actual = 0.;
         for tick in now..now + width {
-            tone.kick_planned_if_due(tick);
             tone.apply_updates_if_due(tick);
             actual += f64::from(tone.render_tick(tick, 48000., 1. / 48000., rhythms)).powi(2);
         }
@@ -533,21 +526,19 @@ mod tests {
 
     #[test]
     fn amplitude_steps_and_short_envelopes_match_the_rendered_window_energy() {
-        let rhythms = NeuralRhythms::default();
+        let rhythms = MeterState::default();
         let mut maximum = 0_f64;
         for kind in [BodyKind::Sine, BodyKind::Harmonic, BodyKind::Modal] {
             // A smoothed amplitude step between the quadrature nodes of a long span.
             let mut stepped = tone(kind, 37, 293., 11);
             stepped.set_smoothing_tau_sec(0.002);
             for tick in 0..2048 {
-                stepped.kick_planned_if_due(tick);
                 stepped.render_tick(tick, 48000., 1. / 48000., &rhythms);
             }
             for (at, target) in [(2300, 1.), (2400, 0.2)] {
                 stepped.schedule_update(
                     at,
                     crate::life::phonation_engine::ToneUpdate {
-                        autonomous_pulse: None,
                         target_freq_hz: None,
                         target_amp: Some(target),
                         continuous_drive: None,
@@ -576,7 +567,7 @@ mod tests {
                     ratios: matches!(kind, BodyKind::Modal)
                         .then(|| (1..=16).map(|k| k as f32).collect::<Vec<_>>().into()),
                 }),
-                Some(RenderModulatorSpec::SeqGate { duration_sec: 10. }),
+                Some(RenderModulatorSpec::Unmodulated),
                 Some(ToneAdsr {
                     attack_sec: 0.001,
                     decay_sec: 0.001,
@@ -586,7 +577,6 @@ mod tests {
             )
             .unwrap();
             short.seed_modal_phases(5);
-            short.schedule_planned_kick(OnsetKick { strength: 0.85 });
             short.arm_onset_trigger(0.85);
             for (label, tone) in [("step", stepped), ("short", short)] {
                 let error = window_error(tone, 2048, 12000, &rhythms);
@@ -625,14 +615,13 @@ mod tests {
         )
         .unwrap();
         tone.seed_modal_phases(5);
-        tone.schedule_planned_kick(OnsetKick { strength: 0.85 });
         tone.arm_onset_trigger(0.85);
         tone
     }
 
     #[test]
-    fn a_closing_gate_and_two_sample_spans_match_the_renderer() {
-        let rhythms = NeuralRhythms::default();
+    fn two_sample_spans_match_the_renderer() {
+        let rhythms = MeterState::default();
         let flat = ToneAdsr {
             attack_sec: 0.001,
             decay_sec: 0.,
@@ -640,24 +629,10 @@ mod tests {
             release_sec: 0.1,
         };
         for kind in [BodyKind::Sine, BodyKind::Harmonic, BodyKind::Modal] {
-            // The gate breakpoint is the first sample the renderer silences, on and off a
-            // whole number of samples. Bins around it stay unsupported by rounding doubt.
-            for duration_sec in [3000. / 48000., 3000.5 / 48000.] {
-                let mut gated = custom(kind, RenderModulatorSpec::SeqGate { duration_sec }, flat);
-                let closing = model(&gated, 2048, &rhythms).control.unwrap().steps()[4].unwrap();
-                let mut last_sound = 0;
-                for tick in 2048..8000 {
-                    gated.kick_planned_if_due(tick);
-                    if gated.render_tick(tick, 48000., 1. / 48000., &rhythms) != 0. {
-                        last_sound = tick;
-                    }
-                }
-                assert_eq!(closing, last_sound + 1, "{kind:?} gate {duration_sec}");
-            }
             // A 64-sample attack in 32 spans leaves two samples in each.
             let short = custom(
                 kind,
-                RenderModulatorSpec::SeqGate { duration_sec: 10. },
+                RenderModulatorSpec::Unmodulated,
                 ToneAdsr {
                     attack_sec: 64. / 48000.,
                     ..flat
@@ -671,20 +646,18 @@ mod tests {
 
     #[test]
     fn breakpoints_that_do_not_fit_leave_the_bin_without_a_coherent_value() {
-        let rhythms = NeuralRhythms::default();
+        let rhythms = MeterState::default();
         let mut retained = Vec::new();
         for id in 0..40_u64 {
             let mut tone = tone(BodyKind::Sine, 37, 293., id);
             tone.set_smoothing_tau_sec(0.002);
             for tick in 0..2048 {
-                tone.kick_planned_if_due(tick);
                 tone.render_tick(tick, 48000., 1. / 48000., &rhythms);
             }
             for step in 0..4 {
                 tone.schedule_update(
                     2100 + id * 8 + step * 400,
                     crate::life::phonation_engine::ToneUpdate {
-                        autonomous_pulse: None,
                         target_freq_hz: None,
                         target_amp: Some(0.1 + step as f32 * 0.1),
                         continuous_drive: None,
@@ -711,11 +684,10 @@ mod tests {
 
     #[test]
     fn a_direct_impulse_on_a_ringing_bank_is_not_forecast() {
-        let rhythms = NeuralRhythms::default();
+        let rhythms = MeterState::default();
         for kind in [BodyKind::Harmonic, BodyKind::Modal] {
             let mut tone = tone(kind, 37, 293., 11);
             for tick in 0..512 {
-                tone.kick_planned_if_due(tick);
                 tone.render_tick(tick, 48000., 1. / 48000., &rhythms);
             }
             assert!(tone.prediction_bank(512, &rhythms).is_some());
@@ -726,7 +698,7 @@ mod tests {
 
     #[test]
     fn stochastic_or_moving_bodies_stay_unsupported() {
-        let rhythms = NeuralRhythms::default();
+        let rhythms = MeterState::default();
         let mut driven = tone(BodyKind::Modal, 37, 293., 11);
         driven.set_continuous_drive(0.02);
         assert!(driven.prediction_bank(0, &rhythms).is_none());
@@ -734,7 +706,6 @@ mod tests {
         moving.schedule_update(
             100,
             crate::life::phonation_engine::ToneUpdate {
-                autonomous_pulse: None,
                 target_freq_hz: Some(440.),
                 target_amp: None,
                 continuous_drive: None,

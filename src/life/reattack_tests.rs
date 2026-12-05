@@ -4,7 +4,7 @@ use super::*;
 #[derive(serde::Deserialize)]
 struct Record {
     now: Tick,
-    rhythms: NeuralRhythms,
+    rhythms: MeterState,
     batches: Vec<PhonationBatch>,
 }
 

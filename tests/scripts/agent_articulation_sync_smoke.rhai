@@ -1,6 +1,6 @@
 let ghost = sine()
     .amp(0.3)
-    .repeat()
+    .metric()
     .adsr(0.01, 0.1, 0.0, 0.2);
 place(ghost, at(440.0).count(3));
 flush();

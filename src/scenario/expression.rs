@@ -67,7 +67,7 @@ impl Expression {
             return false;
         }
         match control.phonation.spec.timing {
-            PhonationTiming::Once => {
+            PhonationTiming::None => {
                 matches!(control.phonation.spec.duration, DurationSpec::WhileAlive)
                     && control.phonation.gate == PhonationGate::Immediate
                     && !(control.pitch.mode == PitchMode::Free
@@ -75,12 +75,8 @@ impl Expression {
             }
             PhonationTiming::Coupled(timing) => {
                 timing.relation == RhythmRelation::Synchronized
-                    && matches!(
-                        control.phonation.spec.duration,
-                        DurationSpec::Gates(_) | DurationSpec::Field(_)
-                    )
+                    && matches!(control.phonation.spec.duration, DurationSpec::Gates(_))
             }
-            _ => false,
         }
     }
 
@@ -167,7 +163,7 @@ impl Scenario {
                     spec,
                     ..
                 } = action
-                    && matches!(spec.control.phonation.spec.timing, PhonationTiming::Once)
+                    && matches!(spec.control.phonation.spec.timing, PhonationTiming::None)
                 {
                     for release in &self.events {
                         if release.actions.iter().any(|a| matches!(a, Action::ReleasePopulation {population_id: id, ..} if id == population_id))

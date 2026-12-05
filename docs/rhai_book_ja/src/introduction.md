@@ -1,46 +1,29 @@
 # はじめに
 
-[English version](/docs/rhai/)
+[English](/docs/rhai/)
 
-Conchordalは、生成的な作曲のための心理音響楽器です。Rhaiは、この楽器にシナリオを
-与えるための言語であり、音符を順番に並べるためのものではありません。音から
-Consonance Fieldをつくり、複数のVoiceがその中を移動し、生き残り、世代を重ねながら
-Populationを再編成します。
+Conchordal は生成作曲のための音響心理楽器である。Rhai はそのためのシナリオ言語であり、個々の音符を時刻表のように並べるのではなく、楽器の生態系を方向づける役割を担う。中心にある考え方は、知覚的な協和の場と共有されたリズムの場を整え、その中で生きている Voice のまとまりやスペクトル成長、打音テクスチャを自律的に移動・生存・再編成させることにある。
 
-シナリオでは、まず**PopulationSpec**を定義します。それを`place()`で配置すると、
-世代交代を通じて同一性を保つ**Population**になります。Populationを構成する一個の
-生きた要素が**Voice**です。同じLandscapeを共有するすべてのPopulationを合わせたものを
-**Community**と呼びます。和声は心理音響的なroughnessとharmonicityから生まれ、
-リズムはCommunity自身が駆動する共有拍の上で創発します。スクリプトの役割は、音符を並べる
-シーケンサーではなく、全体の条件と流れを整える演出者です。
+シナリオでは **PopulationSpec**（さらに必要に応じて **FloraSpec** や **RainSpec**）を組み立て、それぞれを安定した **Population** として場へ配置し、**Voice** が生きる環境を形づくる。配置されたすべての構成員が実行時の **Community** を成す。和声は音響心理的な粗さと調和性から生まれ、リズムは Community 自身が放射する音だけから駆動される単一の拍節推定器によって立ち上がる。シナリオはシーケンサーではなく指揮の指示書である。
 
-Conchordal v0.5.0は、こうしたコンセプトを直接検討したい研究者と開発者のための
-Alpha版です。機能は未完成で、不安定な場合があります。作曲家や制作者は
-Beta版を待ってください。一般的な音楽制作の語彙で覆い隠さず、このモデル固有の
-言葉で説明します。
+Conchordal 0.5.0 は、このモデルを直接試すためのアルファ版である。一般的な音楽制作ソフトウェアの用語に言い換えず、楽器自身の概念体系をそのまま記述している。
 
 ## 本書の構成
 
-- **チュートリアル**では、最初の音を鳴らし、エディタを設定し、演奏の実行、analysisの
-  記録、再現を扱います：
+- **チュートリアル** — 最初の音を鳴らし、エディタ補完を整え、演奏・再現・分析までの一連の手順をたどる。
   [クイックスタート](tutorial/quick_start.md)、
-  [エディタ設定](tutorial/editor_setup.md)、
+  [エディタ設定（LSP）](tutorial/editor_setup.md)、
   [演奏](tutorial/observing.md)。
-- **コンセプト**では、一つの生きたVoiceから、生態系と時間構造の全体までを
-  組み立てます：
+- **概念** — 一つの Population から生態学的フィードバック、音高評価、リズム、Flora と Rain、高次記憶と形式までを順に解説する。
   [Population — Voiceをまとめる持続単位](concepts/voice_life.md)、
   [VoiceとLandscape — 音と環境のフィードバック](concepts/ecological_loop.md)、
   [Consonance Field — 音高を評価する地形](concepts/consonance.md)、
-  [リズム](concepts/rhythm.md)、
-  [ルーティングとListenerTwin](concepts/routing.md)、
-  [タイムラインと構造](concepts/timeline.md)。
-- **リファレンス**には、生成された[APIリファレンス](reference/api.md)と、
-  順に試すための[サンプル](reference/samples.md)があります。APIは
-  **Core API**、Core候補を試聴する**Experimental**、**Mechanism Tuning**、
-  **Research Controls**の四層です。まずCoreから始め、作品が必要とするまでは
-  残りを無視してください。登録signatureとtier分類はengineから生成して照合し、
-  意味を説明する文章はdocumentation registryで管理します。
+  [リズム — 発音機会・行為・休止](concepts/rhythm.md)、
+  [FloraとRain](concepts/flora.md)、
+  [音楽記憶と形式](concepts/memory_and_form.md)、
+  [出力経路とListenerTwin](concepts/routing.md)、
+  [時間進行と構成](concepts/timeline.md)、
+  [機構の根拠と作曲者の選択](concepts/evidence.md)。
+- **リファレンス** — 自動生成される [APIリファレンス](reference/api.md) と、18本の [サンプル集](reference/samples.md) を収める。API は **Core API**、**Experimental**、**Mechanism Tuning**、**Research Controls** の四層に分かれている。まずは基本語彙と試聴中候補だけを使い、下位の層は作品が特定の調整を求めるときだけ参照すればよい。
 
-本書のすべての`rhai`コードブロックは、テストスイートによって実際の
-スクリプトengine上で実行されます。これにより、現在のengineでcompile・実行
-できることを確認します。ただし、説明文の意味まで自動的に証明するものではありません。
+本書に載せたすべての `rhai` コード例は、テストスイートで実際のスクリプトエンジンに対してコンパイル検証されており、現行の API と常に一致する。

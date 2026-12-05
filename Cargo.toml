@@ -22,6 +22,11 @@ path = "src/bin/render.rs"
 required-features = ["native"]
 
 [[bin]]
+name = "conchordal-atelier"
+path = "src/bin/atelier.rs"
+required-features = ["native"]
+
+[[bin]]
 name = "gen_rhai_defs"
 path = "src/bin/gen_rhai_defs.rs"
 required-features = ["native"]

@@ -40,6 +40,124 @@ const FORBIDDEN_TRANSLATIONESE: &[&str] = &[
     "作品例",
     "étude",
     "エチュード",
+    "SQ-1",
+    "PE-1",
+    "PX-1",
+    "ME-1",
+    "PRE-1",
+    "VR-1",
+    "undergrowth-v2",
+    "renderer-phase3",
+];
+
+const ALLOWED_BARE_ASCII_WORDS: &[&str] = &[
+    // Ontology and API container nouns kept untranslated per docs/rhai_book_ja/README.md
+    "PopulationSpec",
+    "Population",
+    "Voice",
+    "Community",
+    "Placement",
+    "Consonance",
+    "Field",
+    "Landscape",
+    "ListenerTwin",
+    "Flora",
+    "FloraSpec",
+    "Rain",
+    "RainSpec",
+    "ModePattern",
+    "Ramp",
+    "Bus",
+    "BusSet",
+    // Product, language, tier, and evidence labels
+    "Conchordal",
+    "Rhai",
+    "English",
+    "Core",
+    "Experimental",
+    "Mechanism",
+    "Tuning",
+    "Research",
+    "Controls",
+    "Principle",
+    "Candidate",
+    "Author",
+    "rule",
+    "Not",
+    "mechanism",
+    // Units, technical acronyms, and editor/tooling proper nouns
+    "Hz",
+    "kHz",
+    "ms",
+    "dB",
+    "ERB",
+    "PCM",
+    "WAV",
+    "JSONL",
+    "LSP",
+    "GUI",
+    "CLI",
+    "DCC",
+    "ADSR",
+    "TOML",
+    "API",
+    "AR",
+    "GB",
+    "LBDM",
+    "PPM-Decay",
+    "Git",
+    "VS",
+    "Code",
+    "Neovim",
+    "Helix",
+    "Emacs",
+    "eglot",
+    "crates",
+    "io",
+    "rhai-lsp",
+    "ephemeral",
+    // Cited authors
+    "Harrison",
+    "von",
+    "Hippel",
+    "Cambouropoulos",
+    "Todd",
+    "Friberg",
+    "Sundberg",
+    // Official English titles of the 18 curated samples in reference/samples.md
+    "Single",
+    "Constellation",
+    "Gravity",
+    "Tension",
+    "Settling",
+    "Bells",
+    "Heartbeat",
+    "Murmuration",
+    "Generations",
+    "Autumn",
+    "Cycle",
+    "Emergence",
+    "and",
+    "Resolution",
+    "Three",
+    "Windows",
+    "Stone",
+    "Wire",
+    "Folded",
+    "Air",
+    "Open",
+    "Court",
+    "on",
+    "Glass",
+];
+
+const POLITE_ENDINGS: &[&str] = &[
+    "です。",
+    "ます。",
+    "ません。",
+    "でした。",
+    "ましょう。",
+    "ください。",
 ];
 
 #[test]
@@ -51,6 +169,7 @@ fn authored_japanese_prose_avoids_known_translationese() {
         let path = entry.path();
         if path.extension().and_then(|s| s.to_str()) != Some("md")
             || path.ends_with("reference/api.md")
+            || path.ends_with("SUMMARY.md")
         {
             continue;
         }
@@ -65,11 +184,31 @@ fn authored_japanese_prose_avoids_known_translationese() {
             if in_fence {
                 continue;
             }
-            let prose = without_inline_code(line);
+            let prose = strip_inline_code_and_link_urls(line);
             for phrase in FORBIDDEN_TRANSLATIONESE {
                 if prose.contains(phrase) {
                     violations.push(format!(
                         "{}:{} contains {phrase:?}: {}",
+                        path.display(),
+                        index + 1,
+                        line.trim()
+                    ));
+                }
+            }
+            for ending in POLITE_ENDINGS {
+                if prose.contains(ending) {
+                    violations.push(format!(
+                        "{}:{} mixes polite ending {ending:?} into plain-style book: {}",
+                        path.display(),
+                        index + 1,
+                        line.trim()
+                    ));
+                }
+            }
+            for word in bare_ascii_words(&prose) {
+                if !ALLOWED_BARE_ASCII_WORDS.contains(&word) {
+                    violations.push(format!(
+                        "{}:{} contains bare English word {word:?}: {}",
                         path.display(),
                         index + 1,
                         line.trim()
@@ -115,14 +254,51 @@ fn contains_voice_alias(prose: &str) -> bool {
     })
 }
 
-fn without_inline_code(line: &str) -> String {
-    let mut prose = String::with_capacity(line.len());
+fn strip_inline_code_and_link_urls(line: &str) -> String {
+    let mut no_code = String::with_capacity(line.len());
     let mut in_code = false;
     for part in line.split('`') {
         if !in_code {
-            prose.push_str(part);
+            no_code.push_str(part);
         }
         in_code = !in_code;
     }
-    prose
+    let mut out = String::with_capacity(no_code.len());
+    let mut rest = no_code.as_str();
+    while let Some(open) = rest.find("](") {
+        out.push_str(&rest[..open + 1]);
+        let after = &rest[open + 2..];
+        if let Some(close) = after.find(')') {
+            rest = &after[close + 1..];
+        } else {
+            out.push_str("](");
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn bare_ascii_words(prose: &str) -> Vec<&str> {
+    let bytes = prose.as_bytes();
+    let mut words = Vec::new();
+    let mut idx = 0;
+    while idx < bytes.len() {
+        if bytes[idx].is_ascii_alphabetic() {
+            let start = idx;
+            idx += 1;
+            while idx < bytes.len()
+                && (bytes[idx].is_ascii_alphanumeric() || matches!(bytes[idx], b'-' | b'_'))
+            {
+                idx += 1;
+            }
+            let word = &prose[start..idx];
+            if word.len() > 1 {
+                words.push(word);
+            }
+        } else {
+            idx += 1;
+        }
+    }
+    words
 }

@@ -123,9 +123,9 @@ impl ThetaGrid {
                 None => {
                     // The cursor is already a gate boundary, so the next gate
                     // is a full theta cycle away, not the frame's phase remainder.
-                    let mut theta = ctx.rhythms.theta;
+                    let mut theta = ctx.rhythms.subdivision;
                     theta.phase = 0.0;
-                    match next_gate_tick(cursor_tick, ctx.fs, theta, 0.0) {
+                    match next_gate_tick(cursor_tick, ctx.fs, &theta, 0.0) {
                         Some(tick) => tick,
                         None => break,
                     }
@@ -148,132 +148,5 @@ impl ThetaGrid {
             next_gate = next_gate.saturating_add(1);
             added += 1;
         }
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct TimingField {
-    pub start_gate: u64,
-    pub e_gate: Vec<f32>,
-}
-
-impl TimingField {
-    pub fn from_values(start_gate: u64, e_gate: Vec<f32>) -> Self {
-        Self { start_gate, e_gate }
-    }
-
-    #[cfg(test)]
-    pub fn build_from(
-        ctx: &CoreTickCtx,
-        grid: &ThetaGrid,
-        social: Option<(&SocialDensityTrace, f32)>,
-        extra_gate_gain: f32,
-    ) -> Self {
-        let mut field = Self::default();
-        field.rebuild_from(ctx, grid, social, extra_gate_gain);
-        field
-    }
-
-    /// Uniform field (weight 1.0 at every gate), ignoring `env_open`/social.
-    /// Used by fixed-rate clocks so their onsets are not gated by the adaptive
-    /// theta envelope. Rebuilt in place: this runs every hop on the audio thread.
-    pub fn rebuild_flat(&mut self, grid: &ThetaGrid) {
-        self.e_gate.clear();
-        let Some(start_gate) = grid.boundaries.first().map(|b| b.gate) else {
-            self.start_gate = 0;
-            return;
-        };
-        let last_gate = grid.boundaries.last().map(|b| b.gate).unwrap_or(start_gate);
-        let len = (last_gate.saturating_sub(start_gate) as usize).saturating_add(1);
-        self.start_gate = start_gate;
-        self.e_gate.resize(len, 1.0);
-    }
-
-    /// Rebuild in place, reusing the gate buffer (per-hop audio-thread path).
-    pub fn rebuild_from(
-        &mut self,
-        ctx: &CoreTickCtx,
-        grid: &ThetaGrid,
-        social: Option<(&SocialDensityTrace, f32)>,
-        extra_gate_gain: f32,
-    ) {
-        const MAX_GATES_PER_HOP: u64 = 4096;
-        self.e_gate.clear();
-        if grid.boundaries.is_empty() {
-            self.start_gate = 0;
-            return;
-        }
-        debug_assert!(
-            grid.boundaries
-                .windows(2)
-                .all(|pair| pair[0].tick <= pair[1].tick)
-        );
-        debug_assert!(
-            grid.boundaries
-                .windows(2)
-                .all(|pair| pair[0].gate < pair[1].gate)
-        );
-        let mut rhythms = ctx.rhythms;
-        let mut cursor_tick = ctx.now_tick;
-        let mut expected_gate = grid.boundaries[0].gate;
-        let mut last_weight = None;
-        for boundary in &grid.boundaries {
-            if boundary.tick > cursor_tick {
-                let dt_sec = (boundary.tick - cursor_tick) as f32 / ctx.fs;
-                rhythms.advance_in_place(dt_sec);
-                cursor_tick = boundary.tick;
-            }
-            let mut weight = rhythms.env_open.clamp(0.0, 1.0);
-            match social {
-                Some((trace, coupling)) if coupling != 0.0 => {
-                    let density = trace.density_at(boundary.tick);
-                    if density.is_finite() {
-                        let arg = (coupling * density).clamp(-10.0, 10.0);
-                        weight = (weight * arg.exp()).max(0.0);
-                        if !weight.is_finite() {
-                            weight = 0.0;
-                        }
-                    }
-                }
-                _ => {}
-            }
-            let extra_gain = if extra_gate_gain.is_finite() {
-                extra_gate_gain.max(0.0)
-            } else {
-                1.0
-            };
-            weight *= extra_gain;
-            if !weight.is_finite() {
-                weight = 0.0;
-            }
-            if boundary.gate > expected_gate {
-                let fill_weight = last_weight.unwrap_or(1.0);
-                let missing = boundary.gate - expected_gate;
-                if missing > MAX_GATES_PER_HOP {
-                    // Pathological gap: stop filling instead of aborting the
-                    // performance. Gates past the end of `e_gate` read the 1.0
-                    // fallback in `e()`, so truncating costs nothing a clamped
-                    // fill would have preserved, and it keeps the reused buffer
-                    // from growing by thousands of dead entries.
-                    debug_assert!(false, "timing field gap too large");
-                    break;
-                }
-                // Fill gaps to keep gate-indexed lookups contiguous.
-                self.e_gate
-                    .extend(std::iter::repeat_n(fill_weight, missing as usize));
-            }
-            self.e_gate.push(weight);
-            last_weight = Some(weight);
-            expected_gate = boundary.gate.saturating_add(1);
-        }
-        self.start_gate = grid.boundaries[0].gate;
-    }
-
-    pub fn e(&self, gate: u64) -> f32 {
-        if gate < self.start_gate {
-            return 1.0;
-        }
-        let idx = gate - self.start_gate;
-        self.e_gate.get(idx as usize).copied().unwrap_or(1.0)
     }
 }

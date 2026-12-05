@@ -6,11 +6,11 @@ temporal_basin(1.6, 2.4);
 meter_stability(0.55);
 
 let moss = flora().amp(0.035).fade(6.0)
-    .pitch_apply_mode("rearticulate").rest_on_habituation(0.25).respond_to_onsets(8);
+    .reattack().rest_on_habituation(0.25).respond_to_onsets(8);
 let lichen = flora().tone("resonant").amp(0.025).fade(8.0)
-    .pitch_apply_mode("rearticulate").rest_on_habituation(0.25);
+    .reattack().rest_on_habituation(0.25);
 let rainfall = rain().amp(0.012).sway(2).objects(4).fade(4)
-    .leave_drops_out(true).objects_follow_drops(true).ring(2)
+    .leave_drops_out().objects_follow_drops().ring(2)
     .width(0.0052).impact_modes(harmonic_modes()).object_modes(harmonic_modes())
     .follow_meter(2.0);
 
@@ -18,11 +18,8 @@ let field = place(moss, random(98.0, 1568.0));
 wait(1.5);
 let shower = place(rainfall.rate(0.5), consonance(150.0, 3520.0));
 section("germination", || {
-    for step in 1..=46 {
-        wait(1.0);
-        shower.rate(0.5 * 12.0 ** (step.to_float() / 46.0));
-    }
-    wait(1.0);
+    shower.rate(ramp(0.5, 6.0, 46.0).exp());
+    wait(47.0);
 });
 
 let crust = place(lichen, consonance(392.0, 3136.0));
@@ -30,8 +27,7 @@ section("canopy", || { field.amp(0.05); wait(45.0); });
 
 section("thinning", || { field.amp(0.04); wait(16.0); });
 
-release(crust);
-release(shower);
+release([crust, shower]);
 wait(6.0);
 release(field);
 wait(3.0);

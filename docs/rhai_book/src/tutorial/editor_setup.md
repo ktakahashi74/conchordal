@@ -3,7 +3,7 @@
 Conchordal ships a Rhai LSP definition file describing its named callable
 scripting API, including hover documentation. With a compatible client, it can
 provide completion, hover, go-to-definition, and diagnostics for calls such as
-`place`, `harmonic`, `.brain()`, and `.send(habitat_bus)`. The bus-combining
+`place`, `harmonic`, `.sustain()`, and `.send(habitat_bus)`. The bus-combining
 `|` overloads are operators rather than named declarations and are therefore
 not emitted into the definition file.
 

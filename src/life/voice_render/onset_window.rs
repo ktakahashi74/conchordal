@@ -6,19 +6,10 @@ impl Voice {
         fs: f32,
         hold: Tick,
     ) -> crate::life::onset_footprint::Recipe {
-        let modulator = crate::life::onset_footprint::representative_modulator(
-            self.articulation
-                .render_modulator_spec(self.phonation_engine.mode),
-        );
-        let modulator = match modulator {
-            crate::life::sound::RenderModulatorSpec::DroneSway { sway_rate, .. } => {
-                crate::life::sound::RenderModulatorSpec::DroneSway {
-                    phase: 0.0,
-                    sway_rate,
-                }
-            }
-            other => other,
-        };
+        let mut modulator = self.drone_sway.spec();
+        if let RenderModulatorSpec::DroneSway { phase, .. } = &mut modulator {
+            *phase = 0.0;
+        }
         crate::life::onset_footprint::Recipe {
             renderer_phase3: false,
             body: self.body_snapshot(),

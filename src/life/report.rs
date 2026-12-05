@@ -24,8 +24,8 @@ use crate::core::timebase::Tick;
 use crate::dcc_coupler::ListenerPressure;
 use crate::life::community::{PhonationGateOpenEvent, RuntimeEvent, SpawnReason};
 use crate::life::telemetry::LifeRecord;
+use crate::life::voice::Voice;
 use crate::life::voice::sound_body::SoundBody;
-use crate::life::voice::{AnyArticulationCore, Voice};
 use crate::scenario::{ScaffoldConfig, SceneMarker};
 
 #[derive(Debug)]
@@ -1640,10 +1640,7 @@ pub fn onset_samples_from_batches(
         let Some(agent) = by_agent.get(&batch.source_id).copied() else {
             continue;
         };
-        let plv = match &agent.articulation.core {
-            AnyArticulationCore::Entrain(core) => core.plv(),
-            _ => None,
-        };
+        let plv = None;
         let freq_hz = agent.body.base_freq_hz();
         for onset in &batch.onsets {
             let freq_hz = if agent.reports_onset_pitch() {

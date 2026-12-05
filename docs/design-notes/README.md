@@ -21,6 +21,7 @@
 - [tension](tension.md)。移動の温度と配置の相対level。
 - [並列継続の作業境界](parallel-continuation-20260927.md)。2026-09-27の隔離作業と取得の履歴。
 - [演奏の場 conchordal.org/demo/](demo-site.md)。browserで作品を生で演奏する場のコンセプト・要件・設計（2026-11-16、未実装）。
+- [Python DSL (Monty 1.7.0) 試作の知見と再実装レシピ](python-dsl-monty-findings.md)。Monty 1.7.0 試作の設計判断・技術レシピ・破棄と持ち帰りの記録（2026-12-03）。
 - [技術ノート設計台帳・英語](technote-ledger.md)。節番号とanchorを保った設計判断の履歴。
 - [技術ノート設計台帳・日本語](technote-ledger.ja.md)。同じ台帳の日本語版。
 

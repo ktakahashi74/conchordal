@@ -98,9 +98,8 @@ Run with `--report`, pointing at a file to write:
 cargo run --release -- samples/10_generations.rhai --report run.jsonl
 ```
 
-`--report` is a flag on the `conchordal` instrument (it also works headless,
-with `--nogui`). It is not available on `conchordal-render`, which renders
-audio rather than observing a live run.
+`--report` works on both `conchordal` (including with `--nogui`) and
+`conchordal-render` (recording JSONL telemetry alongside an offline WAV).
 
 The file is JSON Lines — one record per line, tagged by `type`. The record
 families are:
@@ -153,6 +152,25 @@ section IV, and at what consonance?" becomes a direct read. There is no
 bespoke digest tool: which summaries matter depends on the piece, and a
 one-off filter (or a script) shaped to the question beats a fixed report
 format.
+
+## Comparing revisions with `conchordal-atelier`
+
+When revising a scenario across multiple seeds, the separate offline CLI
+`conchordal-atelier` automates rendering, blind listening, and comparison using
+`conchordal-render` (without touching the real-time instrument's air-gap):
+
+- `identity` renders two scores across requested seeds and checks whether every
+  interleaved PCM sample matches bit-for-bit (useful after refactoring a score).
+- `trial` renders named variants across a seed set and summarizes WAV peaks,
+  population turnover, and per-section telemetry.
+- `audition --blind` plays randomized clips through `mpv` while recording a
+  key; `reveal` prints the mapping, `diff` compares variant summaries, and
+  `decide` logs a choice with script, config, and renderer hashes.
+
+```bash
+cargo run --release --bin conchordal-atelier -- \
+    identity --seeds 1,2 before.rhai after.rhai
+```
 
 ## The GUI
 

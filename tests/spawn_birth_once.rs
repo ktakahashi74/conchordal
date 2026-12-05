@@ -6,7 +6,7 @@ use conchordal::life::generator_model::GeneratorModel;
 use conchordal::life::schedule_renderer::ScheduleRenderer;
 use conchordal::life::voice::VoiceMetadata;
 use conchordal::scenario::control::VoiceControl;
-use conchordal::scenario::{ArticulationCoreConfig, VoiceSpec};
+use conchordal::scenario::{LifecycleConfig, VoiceSpec};
 
 fn test_timebase() -> Timebase {
     Timebase {
@@ -21,7 +21,7 @@ fn spawn_agent(freq: f32, amp: f32) -> VoiceSpec {
     control.body.amp = amp;
     VoiceSpec {
         control,
-        articulation: ArticulationCoreConfig::default(),
+        lifecycle: LifecycleConfig::default(),
     }
 }
 

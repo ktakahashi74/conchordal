@@ -1,12 +1,12 @@
 use super::telemetry::LifeRecord;
-use super::voice::{AnyArticulationCore, PhonationBatch, SoundBody, Voice, VoiceMetadata};
+use super::voice::{PhonationBatch, SoundBody, Voice, VoiceMetadata};
 use crate::core::landscape::{Landscape, LandscapeUpdate};
-use crate::core::modulation::NeuralRhythms;
+use crate::core::meter::MeterAdvance;
+use crate::core::meter::MeterState;
 use crate::core::timebase::{Tick, Timebase};
 use crate::dcc_coupler::ListenerPressure;
 use crate::life::arrival_cost::ArrivalSources;
 use crate::life::generator_model::GeneratorModel;
-use crate::life::social_density::SocialDensityTrace;
 use crate::scenario::control::{MAX_FREQ_HZ, MIN_FREQ_HZ};
 use crate::scenario::{ControlUpdateMode, RespawnPolicy, SpawnStrategy, VoiceSpec};
 use rand::{Rng, RngExt, SeedableRng, rngs::SmallRng};
@@ -15,7 +15,6 @@ use std::hash::{Hash, Hasher};
 use tracing::{debug, warn};
 
 const DEFAULT_REPORT_FIRST_K: u32 = 10;
-const DEFAULT_REPORT_PLV_WINDOW: usize = 200;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PredGateStats {
@@ -104,7 +103,6 @@ pub struct Community {
     time: Timebase,
     seed: u64,
     spawn_counter: u64,
-    social_trace: Option<SocialDensityTrace>,
     populations: BTreeMap<u64, RuntimePopulationState>,
     births: u64,
     deaths: u64,
@@ -114,12 +112,12 @@ pub struct Community {
     last_pred_gate_stats: Option<PredGateStats>,
     last_gate_boundary_in_hop: Option<bool>,
     last_phonation_onsets_in_hop: Option<u32>,
-    last_habitat_onset_strength_in_hop: Option<f32>,
     death_records: Vec<LifeRecord>,
     auto_observe: Option<ObservationConfig>,
     runtime_events: Vec<RuntimeEvent>,
     phonation_gate_open_events: Vec<PhonationGateOpenEvent>,
     advance_scratch: AdvanceScratch,
+    sequence_field: Option<Box<Landscape>>,
     // Per-hop scratch buffers, held here so the hop paths reuse the capacity instead
     // of allocating a fresh Vec on the audio thread.
     gate_open_scratch: Vec<PhonationGateOpenEvent>,
@@ -138,7 +136,7 @@ struct SpawnSupportScratch {
 /// Shared 1/f participation process of one Population (`sway()`).
 #[derive(Debug, Clone)]
 struct PopulationSway {
-    process: super::sway::Sway,
+    process: super::time::sway::Sway,
     rng: rand::rngs::SmallRng,
     g: f32,
 }
@@ -173,7 +171,6 @@ struct SpawnParams {
 #[derive(Debug, Clone, Copy)]
 struct ObservationConfig {
     first_k: u32,
-    plv_window: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -233,8 +230,6 @@ mod social;
 
 pub(crate) use frequency::{field_density_mass, field_target_mass};
 
-use social::*;
-
 impl Community {
     #[cfg(test)]
     pub(crate) fn rng_state_for_test(&self) -> String {
@@ -277,7 +272,6 @@ impl Community {
             time,
             seed: 0,
             spawn_counter: 0,
-            social_trace: None,
             populations: BTreeMap::new(),
             births: 0,
             deaths: 0,
@@ -287,12 +281,12 @@ impl Community {
             last_pred_gate_stats: None,
             last_gate_boundary_in_hop: None,
             last_phonation_onsets_in_hop: None,
-            last_habitat_onset_strength_in_hop: None,
             death_records: Vec::new(),
             auto_observe: None,
             runtime_events: Vec::new(),
             phonation_gate_open_events: Vec::new(),
             advance_scratch: AdvanceScratch::default(),
+            sequence_field: None,
             gate_open_scratch: Vec::new(),
             dead_id_scratch: Vec::new(),
             population_sway: BTreeMap::new(),
@@ -344,7 +338,6 @@ impl Community {
     pub fn enable_auto_observe(&mut self) {
         self.auto_observe = Some(ObservationConfig {
             first_k: DEFAULT_REPORT_FIRST_K,
-            plv_window: DEFAULT_REPORT_PLV_WINDOW,
         });
     }
 
@@ -420,7 +413,7 @@ impl Community {
         self.track_runtime_id(id);
         voice.configure_control_hop(self.time.hop, Self::CONTROL_STEP_SAMPLES, self.time.fs);
         if let (Some(gap), Some((params, period))) = (
-            &mut voice.phonation_engine.span_gap,
+            &mut voice.phonation_engine.span.habituation,
             self.onset_habituation_config,
         ) {
             gap.configure(params, period);
@@ -483,20 +476,6 @@ impl Community {
         self.last_phonation_onsets_in_hop
     }
 
-    /// Sum of onset strengths fired this hop by habitat-routed Voices. Accented
-    /// onsets weigh more, so the production meter can sense a recurring downbeat
-    /// (the seed of an emergent measure), not just an onset count. This is the
-    /// meter's motor-side input beside habitat flux; presentation-only decor stays
-    /// outside it. Strength is the commanded accent, not the rendered level.
-    #[cfg(test)]
-    pub(crate) fn set_test_habitat_onset_strength(&mut self, strength: f32) {
-        self.last_habitat_onset_strength_in_hop = Some(strength);
-    }
-
-    pub fn last_habitat_onset_strength_in_hop(&self) -> Option<f32> {
-        self.last_habitat_onset_strength_in_hop
-    }
-
     /// One batch per Voice, including policy facts when no sound command is emitted.
     pub fn collect_phonation_batches(
         &mut self,
@@ -542,7 +521,6 @@ impl Community {
             });
         let mut pred_acc = PredGateAccum::default();
         let mut phonation_onsets_in_hop = 0u32;
-        let mut habitat_onset_strength_in_hop = 0.0f32;
         let mut used = 0usize;
         if self.harmonic_rhythm {
             self.update_loo_ownership(landscape);
@@ -566,7 +544,6 @@ impl Community {
                 }
             }
         }
-        let social_trace = self.social_trace.as_ref();
         let auto_observe_enabled = self.auto_observe.is_some();
         let time_sec = self.current_time_sec();
         for (&population_id, population) in &self.populations {
@@ -576,7 +553,7 @@ impl Community {
                 let mut rng = <rand::rngs::SmallRng as rand::SeedableRng>::seed_from_u64(
                     self.seed ^ population_id.wrapping_mul(0x5357_4159_5f50_4f50),
                 );
-                let process = super::sway::Sway::new(&mut rng);
+                let process = super::time::sway::Sway::new(&mut rng);
                 self.population_sway.insert(
                     population_id,
                     PopulationSway {
@@ -594,9 +571,9 @@ impl Community {
         let population_sway = &self.population_sway;
         let gate_open_events = &mut self.gate_open_scratch;
         gate_open_events.clear();
+        let sequence_field = self.sequence_field.as_deref();
         for voice in &mut self.voices {
             let landscape = landscape.at_site(voice.effective_control.body.site_id);
-            let social_coupling = voice.social_coupling;
             if used == out.len() {
                 out.push(PhonationBatch::default());
             }
@@ -604,19 +581,12 @@ impl Community {
             voice.prepare_phonation_batch(batch);
             let consonance = landscape.evaluate_pitch_level(voice.body.base_freq_hz());
             let was_gate_open = voice.phonation_gate_open();
-            let extra_gate_gain = match pred_scan.as_ref() {
-                Some(scan) => {
-                    let gain_raw = generator_model
-                        .sample_scan_field_level(scan, voice.body.base_freq_hz())
-                        .clamp(0.0, 1.0);
-                    let sync = voice.effective_control.phonation.spec.prediction_sync();
-                    let mixed = mix_pred_gate_gain(sync, gain_raw);
-                    let mixed = if mixed.is_finite() { mixed } else { 1.0 };
-                    pred_acc.push(gain_raw, mixed, sync);
-                    mixed
-                }
-                None => 1.0,
-            };
+            if let Some(scan) = pred_scan.as_ref() {
+                let gain_raw = generator_model
+                    .sample_scan_field_level(scan, voice.body.base_freq_hz())
+                    .clamp(0.0, 1.0);
+                pred_acc.push(gain_raw, 1.0, 0.0);
+            }
             let arrival_context = arrival.for_voice(voice, now);
             let depth = voice.effective_control.phonation.sway;
             voice.phonation_engine.participation_activity = if depth > 0.0 {
@@ -633,7 +603,7 @@ impl Community {
             if let Some(sequence) = &mut voice.pitch_ctl.own_sequence {
                 sequence.trace_enabled = auto_observe_enabled;
             }
-            if let Some(gap) = &mut voice.phonation_engine.span_gap {
+            if let Some(gap) = &mut voice.phonation_engine.span.habituation {
                 gap.observe(landscape, now);
                 gap.trace_enabled = auto_observe_enabled;
             }
@@ -654,12 +624,10 @@ impl Community {
                     &tb,
                     now,
                     &landscape.rhythm,
-                    social_trace,
-                    social_coupling,
-                    extra_gate_gain,
                     consonance,
                     arrival_context.as_ref(),
                     Some(&landscape.acoustic.space),
+                    Self::sequence_site(sequence_field, voice.effective_control.body.site_id),
                     batch,
                 );
             }
@@ -682,37 +650,11 @@ impl Community {
             }
             phonation_onsets_in_hop = phonation_onsets_in_hop
                 .saturating_add(batch.onsets.len().min(u32::MAX as usize) as u32);
-            if batch.routing.to_habitat {
-                habitat_onset_strength_in_hop += batch
-                    .onsets
-                    .iter()
-                    .map(|o| o.strength.max(0.0))
-                    .sum::<f32>();
-            }
             // Silent owners still carry current policy facts and must not appear retired.
             used += 1;
         }
-        let active_batches = &out[..used];
-        let social_enabled =
-            social_trace_enabled_from_couplings(self.voices.iter().map(|a| a.social_coupling));
-        if social_enabled {
-            let (bin_ticks, smooth) = social_trace_params(hop_tick);
-            build_social_trace_from_batches(
-                self.social_trace
-                    .get_or_insert_with(SocialDensityTrace::default),
-                active_batches,
-                frame_end,
-                hop_tick,
-                bin_ticks,
-                smooth,
-                self.voices.len(),
-            );
-        } else {
-            self.social_trace = None;
-        }
         self.last_gate_boundary_in_hop = Some(gate_boundary_in_hop);
         self.last_phonation_onsets_in_hop = Some(phonation_onsets_in_hop);
-        self.last_habitat_onset_strength_in_hop = Some(habitat_onset_strength_in_hop);
         self.last_pred_gate_stats = pred_acc.finalize();
         self.phonation_gate_open_events
             .append(&mut self.gate_open_scratch);
@@ -745,7 +687,7 @@ impl Community {
         };
         let cfg = VoiceSpec {
             control: control.clone(),
-            articulation: spec.articulation.clone(),
+            lifecycle: spec.lifecycle.clone(),
         };
         let landscape = landscape.at_site(spec.control.body.site_id);
         let mut spawned = cfg.spawn_with_landscape(
@@ -758,23 +700,16 @@ impl Community {
         );
         spawned.birth_tick = Some(self.time.frame_start_tick(self.current_frame));
         if let Some(observe) = self.auto_observe {
-            let endurance_sec = match &spawned.articulation.core {
-                AnyArticulationCore::Entrain(core) => core.endurance_sec,
-                AnyArticulationCore::Seq(_) | AnyArticulationCore::Drone(_) => None,
-            };
             spawned.life_accumulator = Some(super::telemetry::LifeAccumulator::new(
                 self.current_frame,
                 observe.first_k,
-                endurance_sec,
+                spawned.life.endurance_sec,
             ));
-            if let AnyArticulationCore::Entrain(ref mut core) = spawned.articulation.core {
-                core.enable_plv(observe.plv_window);
-            }
         }
         spawned.harmonic.member = self.harmonic_rhythm && control.supports_harmonic_rhythm();
         spawned.configure_control_hop(self.time.hop, Self::CONTROL_STEP_SAMPLES, self.time.fs);
         if let (Some(gap), Some((params, period))) = (
-            &mut spawned.phonation_engine.span_gap,
+            &mut spawned.phonation_engine.span.habituation,
             self.onset_habituation_config,
         ) {
             gap.configure(params, period);
@@ -980,6 +915,19 @@ impl Community {
         }
     }
 
+    fn sequence_site(field: Option<&Landscape>, site_id: u32) -> Option<&Landscape> {
+        let field = field?;
+        if field.ecology.sites.is_empty() {
+            return Some(field);
+        }
+        field
+            .ecology
+            .sites
+            .iter()
+            .find(|(id, _)| *id == site_id)
+            .map(|(_, site)| site.as_ref())
+    }
+
     pub(crate) fn advance_with_listener_pressure(
         &mut self,
         samples_len: usize,
@@ -1001,27 +949,17 @@ impl Community {
         // Ownership has consumers beyond self-exclusion (temporal relations, the
         // support warning), so every Voice reads it each hop.
         self.update_loo_ownership(landscape);
-        let sequence_field = self
+        if self
             .voices
             .iter()
-            .any(|v| landscape.ecology.sites.is_empty() && v.sequence_control.is_some())
-            .then(|| std::sync::Arc::new(landscape.clone()));
-        for voice in &mut self.voices {
-            if let Some(deferred) = &mut voice.sequence_control {
-                deferred.field = if landscape.ecology.sites.is_empty() {
-                    sequence_field.clone()
-                } else {
-                    landscape
-                        .ecology
-                        .sites
-                        .iter()
-                        .find(|(id, _)| *id == voice.effective_control.body.site_id)
-                        .map(|(_, field)| field.clone())
-                };
-            }
+            .any(|voice| voice.sequence_control.is_some())
+        {
+            let retained = self
+                .sequence_field
+                .get_or_insert_with(|| Box::new(Landscape::new(landscape.acoustic.space.clone())));
+            retained.copy_sequence_pitch_inputs(landscape);
         }
         let mut rhythms = landscape.rhythm;
-        let global_coupling = self.global_coupling;
         for substep_idx in 0..steps {
             self.apply_background_turnover(dt_step_sec, substep_idx);
             // Control prepares the next unrendered hop; each adoption keeps its sample.
@@ -1043,14 +981,13 @@ impl Community {
                         crowding_active,
                         listener_pressure,
                     );
-                    self.commit_substep(dt_step_sec, &rhythms, landscape, global_coupling);
+                    self.commit_substep(dt_step_sec, &rhythms, landscape);
                 }
                 ControlUpdateMode::SequentialRotating => {
                     self.advance_substep_sequential_current(
                         dt_step_sec,
                         &rhythms,
                         landscape,
-                        global_coupling,
                         crowding_active,
                         current_frame as usize + substep_idx,
                         listener_pressure,
@@ -1077,7 +1014,8 @@ impl Community {
         if !crowding_active {
             return;
         }
-        // Snapshot alive frequencies once per substep to avoid order-dependent updates.
+        // Deferred decision 5: optional crowding reads live Voice pitch, outside acoustic evidence.
+        // Snapshot once per substep to avoid order-dependent updates.
         scratch.freq_snapshot.reserve(self.voices.len());
         for voice in &self.voices {
             if voice.is_alive() {
@@ -1104,7 +1042,7 @@ impl Community {
     fn decide_substep(
         &mut self,
         dt_step_sec: f32,
-        rhythms: &NeuralRhythms,
+        rhythms: &MeterState,
         landscape: &Landscape,
         crowding_active: bool,
         listener_pressure: ListenerPressure,
@@ -1235,13 +1173,7 @@ impl Community {
         }
     }
 
-    fn commit_substep(
-        &mut self,
-        dt_step_sec: f32,
-        rhythms: &NeuralRhythms,
-        landscape: &Landscape,
-        global_coupling: f32,
-    ) {
+    fn commit_substep(&mut self, dt_step_sec: f32, rhythms: &MeterState, landscape: &Landscape) {
         // Commit phase: apply articulation/body/lifecycle after all decisions are fixed.
         // Contract: no insertion/removal/reordering of `self.voices` is allowed between
         // decide and commit; commit entries carry stable indices for this substep only.
@@ -1250,14 +1182,11 @@ impl Community {
                 && voice.is_alive()
             {
                 let landscape = landscape.at_site(voice.effective_control.body.site_id);
-                if !self.body_metabolism.try_commit(
-                    voice,
-                    dt_step_sec,
-                    rhythms,
-                    landscape,
-                    global_coupling,
-                ) {
-                    voice.commit_decided_control(dt_step_sec, rhythms, landscape, global_coupling);
+                if !self
+                    .body_metabolism
+                    .try_commit(voice, dt_step_sec, rhythms, landscape)
+                {
+                    voice.commit_decided_control(dt_step_sec, rhythms, landscape);
                 }
             }
         }
@@ -1267,9 +1196,8 @@ impl Community {
     fn advance_substep_sequential_current(
         &mut self,
         dt_step_sec: f32,
-        rhythms: &NeuralRhythms,
+        rhythms: &MeterState,
         landscape: &Landscape,
-        global_coupling: f32,
         crowding_active: bool,
         order_offset: usize,
         listener_pressure: ListenerPressure,
@@ -1314,14 +1242,11 @@ impl Community {
                     neighbor_weights,
                     listener_pressure,
                 );
-                if !self.body_metabolism.try_commit(
-                    voice,
-                    dt_step_sec,
-                    rhythms,
-                    landscape,
-                    global_coupling,
-                ) {
-                    voice.commit_decided_control(dt_step_sec, rhythms, landscape, global_coupling);
+                if !self
+                    .body_metabolism
+                    .try_commit(voice, dt_step_sec, rhythms, landscape)
+                {
+                    voice.commit_decided_control(dt_step_sec, rhythms, landscape);
                 }
             }
         }
@@ -1342,7 +1267,7 @@ impl Community {
 
     fn apply_background_turnover(&mut self, dt_step_sec: f32, substep_idx: usize) {
         for voice in &mut self.voices {
-            if voice.articulation.drone_depleted() && !voice.release.remove_pending {
+            if voice.life.fade_depleted() && !voice.release.remove_pending {
                 voice.start_remove_fade(0.0);
             }
         }
@@ -1396,15 +1321,11 @@ impl Community {
             if !keep {
                 removed_ids.push(voice.id());
                 if let Some(ref acc) = voice.life_accumulator {
-                    let plv = match &voice.articulation.core {
-                        AnyArticulationCore::Entrain(core) => core.plv(),
-                        _ => None,
-                    };
                     death_records.push(acc.finalize(
                         voice.id(),
                         voice.metadata.population_id,
                         current_frame,
-                        plv,
+                        None,
                         voice.metadata.generation,
                     ));
                 }
@@ -1449,8 +1370,7 @@ mod tests {
     use crate::life::phonation_engine::{OnsetEvent, OnsetKick, ToneCmd};
     use crate::life::sound::{BodyKind, BodySnapshot};
     use crate::scenario::control::{PhonationGate, PitchMode, VoiceControl};
-    use crate::scenario::lifecycle::LifecycleConfig;
-    use crate::scenario::{Action, ArticulationCoreConfig, SpawnStrategy, VoiceSpec};
+    use crate::scenario::{Action, LifecycleConfig, SpawnStrategy, VoiceSpec};
 
     pub(super) fn test_pop() -> Community {
         Community::new(Timebase {
@@ -1629,7 +1549,7 @@ mod tests {
         );
         let voice = &community.voices[0];
         assert!(!voice.effective_control.pitch.leave_self_out);
-        assert!(!voice.selection_environment);
+        assert!(!voice.life.selection_environment);
         assert!(!community.harmonic_rhythm);
         let dt = community.time.hop as f32 / community.time.fs;
         community.advance(64, 0, dt, &landscape);
@@ -1682,7 +1602,7 @@ mod tests {
             community.update_loo_ownership(&landscape);
             let voice = &mut community.voices[0];
             voice.effective_control.pitch.leave_self_out = pitch_exclusion;
-            voice.update_pitch_target(&NeuralRhythms::default(), 0.01, &landscape, &[], &[]);
+            voice.update_pitch_target(&MeterState::default(), 0.01, &landscape, &[], &[]);
             let record = voice.pitch_ctl.dwell_state.unwrap();
             assert_eq!(record.source, expected_source);
             let score = if expected_source == "self_excluded" {
@@ -1731,26 +1651,14 @@ mod tests {
         control.pitch.freq = freq;
         VoiceSpec {
             control,
-            articulation: ArticulationCoreConfig::default(),
+            lifecycle: LifecycleConfig::default(),
         }
     }
 
-    pub(super) fn decay_spawn_spec_with_freq(freq: f32, half_life_sec: f32) -> VoiceSpec {
-        let mut control = VoiceControl::default();
-        control.pitch.freq = freq;
-        VoiceSpec {
-            control,
-            articulation: ArticulationCoreConfig::Entrain {
-                lifecycle: LifecycleConfig::Decay {
-                    half_life_sec,
-                    attack_sec: 0.001,
-                },
-                rhythm_freq: None,
-                rhythm_coupling: crate::scenario::RhythmCouplingMode::TemporalOnly,
-                rhythm_reward: None,
-                breath_gain_init: None,
-            },
-        }
+    pub(super) fn depletion_spawn_spec_with_freq(freq: f32, endurance_sec: f32) -> VoiceSpec {
+        let mut spec = spawn_spec_with_freq(freq);
+        spec.lifecycle.endurance_sec = Some(endurance_sec);
+        spec
     }
 
     pub(super) fn sustain_spawn_spec_with_freq(freq: f32) -> VoiceSpec {
@@ -1758,22 +1666,15 @@ mod tests {
         control.pitch.freq = freq;
         VoiceSpec {
             control,
-            articulation: ArticulationCoreConfig::Entrain {
-                lifecycle: LifecycleConfig::Sustain {
-                    endurance_sec: None,
-                    recovery_sec: None,
-                    attack_cost_fraction: Some(0.0),
-                    attack_recharge_fraction: Some(0.0),
-                    continuous_recharge_score_low: None,
-                    continuous_recharge_score_high: None,
-                    selection_environment: false,
-                    dissonance_penalty: 0.0,
-                    envelope: crate::scenario::EnvelopeConfig::default(),
-                },
-                rhythm_freq: None,
-                rhythm_coupling: crate::scenario::RhythmCouplingMode::TemporalOnly,
-                rhythm_reward: None,
-                breath_gain_init: None,
+            lifecycle: LifecycleConfig {
+                endurance_sec: None,
+                recovery_sec: None,
+                attack_cost_fraction: Some(0.0),
+                attack_recharge_fraction: Some(0.0),
+                continuous_recharge_score_low: None,
+                continuous_recharge_score_high: None,
+                selection_environment: false,
+                dissonance_penalty: 0.0,
             },
         }
     }
@@ -1791,22 +1692,15 @@ mod tests {
         control.phonation.gate = gate;
         VoiceSpec {
             control,
-            articulation: ArticulationCoreConfig::Entrain {
-                lifecycle: LifecycleConfig::Sustain {
-                    endurance_sec: None,
-                    recovery_sec: None,
-                    attack_cost_fraction: Some(0.0),
-                    attack_recharge_fraction: Some(0.0),
-                    continuous_recharge_score_low: Some(viability_low),
-                    continuous_recharge_score_high: Some(0.95),
-                    selection_environment: false,
-                    dissonance_penalty: 0.0,
-                    envelope: crate::scenario::EnvelopeConfig::default(),
-                },
-                rhythm_freq: None,
-                rhythm_coupling: crate::scenario::RhythmCouplingMode::TemporalOnly,
-                rhythm_reward: None,
-                breath_gain_init: None,
+            lifecycle: LifecycleConfig {
+                endurance_sec: None,
+                recovery_sec: None,
+                attack_cost_fraction: Some(0.0),
+                attack_recharge_fraction: Some(0.0),
+                continuous_recharge_score_low: Some(viability_low),
+                continuous_recharge_score_high: Some(0.95),
+                selection_environment: false,
+                dissonance_penalty: 0.0,
             },
         }
     }
@@ -1825,8 +1719,8 @@ mod tests {
             landscape.acoustic.consonance_field_score[idx] = score;
             landscape.acoustic.consonance_field_level[idx] = score.clamp(0.0, 1.0);
         }
-        landscape.rhythm.theta.phase = 0.1;
-        landscape.rhythm.theta.mag = 1.0;
+        landscape.rhythm.subdivision.phase = 0.1;
+        landscape.rhythm.subdivision.confidence = 1.0;
         landscape
     }
 
@@ -1846,8 +1740,8 @@ mod tests {
             landscape.acoustic.consonance_field_score_eff[idx] = score;
             landscape.acoustic.consonance_field_level_eff[idx] = score.clamp(0.0, 1.0);
         }
-        landscape.rhythm.theta.phase = 0.1;
-        landscape.rhythm.theta.mag = 1.0;
+        landscape.rhythm.subdivision.phase = 0.1;
+        landscape.rhythm.subdivision.confidence = 1.0;
         landscape
     }
 

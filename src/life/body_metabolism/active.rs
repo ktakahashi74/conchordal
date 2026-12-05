@@ -2,13 +2,12 @@
 
 use crate::config::BodyMetabolismConfig;
 use crate::core::landscape::{Landscape, LandscapeParams};
-use crate::core::modulation::NeuralRhythms;
+use crate::core::meter::MeterState;
 use crate::core::nsgt_rt::RtNsgtKernelLog2;
 use crate::core::stream::synchronous::SynchronousAnalysis;
 use crate::core::timebase::{Tick, Timebase};
 use crate::life::body_fitness::{BodyFitness, evaluate};
 use crate::life::onset_footprint::{Identity, Recipe};
-use crate::life::phonation_engine::OnsetKick;
 use crate::life::schedule_renderer::{SourcePcm, modal_phase_seed};
 use crate::life::sound::Tone;
 use crate::life::voice::{Voice, sound_body::SoundBody};
@@ -110,9 +109,7 @@ impl Evaluator {
             template.enable_phase3();
         }
         template.set_smoothing_tau_sec(recipe.smoothing_tau_sec);
-        let kick = OnsetKick { strength: 1. };
-        template.schedule_planned_kick(kick);
-        template.arm_onset_trigger(kick.strength);
+        template.arm_onset_trigger(1.);
         let tone = Tone::from_parts(
             self.time,
             0,
@@ -185,10 +182,9 @@ impl Evaluator {
                 .seed_modal_phases(modal_phase_seed(self.id, 0, 0));
             self.representative.reset_density();
             self.density_scan.fill(0.);
-            let mut rhythms = NeuralRhythms::default();
+            let mut rhythms = MeterState::default();
             for frame in 0..self.observation_frames {
                 let start = frame as u64 * self.time.hop as u64;
-                probe.tone.kick_planned_if_due(start);
                 probe.tone.render_block(
                     start,
                     self.time.fs,
@@ -623,9 +619,8 @@ impl BodyMetabolismPort {
         &mut self,
         voice: &mut Voice,
         dt_sec: f32,
-        rhythms: &NeuralRhythms,
+        rhythms: &MeterState,
         landscape: &Landscape,
-        global_coupling: f32,
     ) -> bool {
         let Some((source, params)) = self
             .0
@@ -639,13 +634,7 @@ impl BodyMetabolismPort {
             .score(voice.body.base_freq_hz().max(1.).log2(), params, landscape)
             .ok()
             .map(|value| (value.level, value.score));
-        voice.tick_articulation_lifecycle_with_body(
-            dt_sec,
-            rhythms,
-            landscape,
-            global_coupling,
-            body,
-        );
+        voice.tick_articulation_lifecycle_with_body(dt_sec, rhythms, landscape, body);
         true
     }
 

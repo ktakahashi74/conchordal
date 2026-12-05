@@ -9582,3 +9582,22 @@ Collinsほか2014は刊行前の版の本文を読んだ。Lemanの係数の由�
 **`respawn_settle`。** 本と `10_generations` は `respawn_consonance()` と `respawn_settle()` を組で使うが、`respawn_consonance()` は初代の Placement の範囲から峰を取り、`respawn_settle()` を読んでいなかった。`at()` で置いた初代には範囲が無いので、入れ替わりは声の全域（30〜8000 Hz）に広がった（Colony では 20 秒以降の出生の 45% が 824 Hz より上）。いまは settle の Placement が峰を取る範囲を決める。random と hereditary の候補の規則は変わらない。`10_generations` は変わる。入れ替わりは初代の 90〜900 Hz ではなく、settle の Placement の 70〜1250 Hz から取られる。peak-biased の入れ替わりが settle の範囲に収まることを試験で確かめる。
 
 **Line と Rain。** どちらも `room("both")` を宣言し、Voice も客席と同じく大聖堂を聴く。ブラウザ（blanche、headless Chrome、90 秒、途切れなし）では hop の平均が Line で 3.93 ms から 4.59 ms、Rain で 4.02 ms から 4.54 ms に上がった。M5 Air の余裕は 11 月の受入で約 1.3 倍だったが、約 1.1〜1.2 倍に縮む見込みで、実機で確かめる必要がある。Colony は `presentation` のまま（§9.3.147）。
+
+
+<a id="rhythm-core-redesign-and-doc-split-20261205"></a>
+### 9.3.149 2026-12-05：リズム・拍・DSL 設計見直し（S1〜S7）と文書体系の切り分け
+
+**依頼。** 作者はリズム章の長大化がエンジン内部の世代重積を示していると指摘し、段階的な設計見直し（判断 1a・2a・3a）と、それに続く文書体系の役割整理（Rhai ガイド＝作曲者向け解説、テクニカルノート＝現行機構の数理・信号処理・生態力学、台帳＝設計経緯・検証境界）を承認した。
+
+**本体の変更（S1〜S7）。**
+- **S1〜S4（S0 と 21/21 曲 PCM ビット一致）**：共有時間プリミティブ（`BeatClock`・`OnsetResponseCore`・`Sway`・音高非依存 `ParticipationSpan`）を `src/life/time/` へ集約。代謝を `VoiceLife`（`src/life/voice_life.rs`）へ分離し、`ScheduleRenderer` の `BTreeMap` を定常確保ゼロの再利用 `TonePool` へ置換し、持続参加の5分岐を単一時系列の `VoiceActuator`（`src/life/voice_actuator.rs`）へ統合した。
+- **S5（旧クロック・`ArticulationCore`・`NeuralRhythms` 解体）**：`ShapePolicy` を `PhonationEngine` へ移し、Gen-2（`ThetaGateClock`・`TimingField`・`OnsetRule::Accumulator`・`DurationRule::Field`・`SocialDensityTrace`）を削除した（`S5-A == S0`、21/21 一致）。続いて Gen-1（`KuramotoCore`・`SequencedCore`・`EntrainPulse`・`SeqGate`・`AutonomousPulseSpec`・`brain`・`rhythm_freq`・`rhythm_reward`・`rhythm_coupling_vitality`）を解体し、`Community` の位相読出しを `BeatClock` 直読へ移行した（`DroneSway` は保留判断 4 として作者規則のまま保持。純 `drone` 9曲は S0 と一致、旧 `EntrainPulse` 7曲の試聴 WAV を保存）。最後に `NeuralRhythms`（`src/core/modulation.rs`）を削除し、全経路を `MeterState` へ直結した（`S5-C == S5-B`、21/21 一致）。
+- **S6（単一音響フラックス拍観測器とレンダラ分離）**：`DeferredPitch` の毎 hop `Arc::new(landscape.clone())` を廃止し、`phrase_sources` をブロック合成へ対応させ（`render_sample_major_oracle` はテスト専用化）、認知レシートを事前確保の `ExecutionLog` へ分離した（`S6-A == S5-C`、21/21 一致）。続けて指令オンセット駆動 `onset_drive` と重複 `flora_meter` を削除し、Voice・Flora・Rain・felt・T2 を単一の音響フラックス駆動 `MeterNetwork` へ統一した（判断 2a。前後7曲の試聴 WAV を保存）。通常の `meter_recurrence_tests`（5件）と明示 basin 拡張（19条件）は通過し、ignored の無 basin Harmonic 8 Voice 拡張は seed 21 で同期誤差 62.35 ms（既存 60 ms 窓）で停止した。
+- **S7（軸別型付き IR とフラットな Rhai 面。`S7 == S6-B`、21/21 一致）**：`PopulationSpec` の隠れた履歴フラグを軸別の型付き IR へ置換し、`place()` で純粋解決して同一軸競合を拒否、軸間可換性をテストで保証した。`pitch_apply_mode` と `rearticulate_above` を Population の `glide()`／`glide(tau)`・`reattack_above(cents)`・`gate_snap()` および Flora の `glide()`・`reattack()` へ整理し、`once` と `steady` を削除した。
+
+**文書の切り分け。**
+- **Rhai ガイド（`docs/rhai_book*`）**：作曲・スクリプト執筆者向けの解説と18サンプル同期に徹し、`concepts/rhythm.md` を4節構成（発音機会・行為・休止と応答・全体の事前条件）へ整理、高次記憶・和声文脈・終結表情を新章 `concepts/memory_and_form.md` へ移設、`concepts/flora.md` に Rain を統合した。日本語版は常体（だ・である調）で独立に書き直し、裸の英単語と内部作業単位名を一掃して `tests/rhai_book_ja_style.rs` を強化した。
+- **API リファレンス（`src/scripting/docs*.rs`・`defs_gen.rs`）**：変更履歴口調・内部略号・`defs_gen.rs` 内の個別日本語分岐を削除し、LSP ホバーと共通の簡潔な単一ソース説明＋統一された日本語見出し・枠組みへ整理した。
+- **公開テクニカルノート（`web/content/technote*.md`）**：S1〜S7 の現行構成（削除済みの `NeuralRhythms`・`Kuramoto` 節の除去、単一音響フラックス拍観測器、`VoiceLife`・`TonePool`・`VoiceActuator`・`ExecutionLog`・新 Rhai 面）へ更新し、内部作業単位名やレビュー防衛文・検証境界の詳細を本台帳側へ集約した。
+
+**保留項目。** 保留判断 4（`DroneSway` 作者規則と平坦振幅の比較）および保留判断 5（既定ゼロの非音響 `crowding`・`harmonic_relations` 境界）は、ラベルと境界を保ったまま別判断待ちとして残している。

@@ -2,9 +2,9 @@
 use super::score;
 use super::{
     Action, Arc, Array, BodyMethod, Bus, BusSet, ControlUpdateMode, Dynamic, Engine, EvalAltResult,
-    FLOAT, FnPtr, INT, Mutex, NativeCallContext, PitchObjectiveMode, Placement, PopulationHandle,
-    PopulationSpec, PopulationSpecHandle, ScaffoldConfig, ScenarioEnd, ScriptContext, parse_enum,
-    sanitize01,
+    FLOAT, FloraHandle, FnPtr, INT, Mutex, NativeCallContext, PitchObjectiveMode, Placement,
+    PopulationHandle, PopulationSpec, PopulationSpecHandle, RainHandle, Ramp, ScaffoldConfig,
+    ScenarioEnd, ScriptContext, parse_enum, sanitize01,
 };
 
 pub(super) fn register_scenario_builtins(engine: &mut Engine, ctx: &Arc<Mutex<ScriptContext>>) {
@@ -336,6 +336,60 @@ pub(super) fn register_timeline(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
             ctx.release_population(handle.id, _call_ctx.call_position());
         },
     );
+    let ctx_for_release_array = ctx.clone();
+    engine.register_fn(
+        "release",
+        move |call_ctx: NativeCallContext, handles: Array| -> Result<(), Box<EvalAltResult>> {
+            let mut ctx = ctx_for_release_array.lock().expect("lock script context");
+            let pos = call_ctx.call_position();
+            for value in handles {
+                if let Some(handle) = value.clone().try_cast::<PopulationHandle>() {
+                    ctx.release_population(handle.id, pos);
+                } else if let Some(handle) = value.clone().try_cast::<FloraHandle>() {
+                    ctx.release_flora(handle.id, pos);
+                } else if let Some(handle) = value.try_cast::<RainHandle>() {
+                    ctx.release_rain(handle.id, pos);
+                } else {
+                    return Err(EvalAltResult::ErrorRuntime(
+                        "release() array elements must be Population, Flora, or Rain handles"
+                            .into(),
+                        pos,
+                    )
+                    .into());
+                }
+            }
+            Ok(())
+        },
+    );
+
+    macro_rules! register_ramp_ctor {
+        ($a:ty, $b:ty, $c:ty) => {
+            engine.register_fn(
+                "ramp",
+                |call: NativeCallContext, from: $a, to: $b, over: $c| {
+                    Ramp::new(from as f64, to as f64, over as f64, call.call_position())
+                },
+            );
+        };
+    }
+    register_ramp_ctor!(FLOAT, FLOAT, FLOAT);
+    register_ramp_ctor!(FLOAT, FLOAT, INT);
+    register_ramp_ctor!(FLOAT, INT, FLOAT);
+    register_ramp_ctor!(FLOAT, INT, INT);
+    register_ramp_ctor!(INT, FLOAT, FLOAT);
+    register_ramp_ctor!(INT, FLOAT, INT);
+    register_ramp_ctor!(INT, INT, FLOAT);
+    register_ramp_ctor!(INT, INT, INT);
+    engine.register_fn("linear", |ramp: Ramp| ramp.linear());
+    engine.register_fn("exp", |call: NativeCallContext, ramp: Ramp| {
+        ramp.exp(call.call_position())
+    });
+    engine.register_fn("step", |call: NativeCallContext, ramp: Ramp, sec: FLOAT| {
+        ramp.step(sec, call.call_position())
+    });
+    engine.register_fn("step", |call: NativeCallContext, ramp: Ramp, sec: INT| {
+        ramp.step(sec as f64, call.call_position())
+    });
 
     let ctx_for_profile = ctx.clone();
     engine.register_fn(
@@ -539,7 +593,7 @@ pub(super) fn register_timeline(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
     engine.register_fn(
         "parallel",
         move |call_ctx: NativeCallContext, callbacks: Array| -> Result<(), Box<EvalAltResult>> {
-            let start_time = {
+            let (start_time, outer_ramps, prev_cancelled) = {
                 let mut ctx = ctx_for_parallel.lock().expect("lock script context");
                 if ctx.scenario.end == ScenarioEnd::Open {
                     return Err(EvalAltResult::ErrorRuntime(
@@ -549,11 +603,22 @@ pub(super) fn register_timeline(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
                     .into());
                 }
                 ctx.parallel_used = true;
-                ctx.cursor
+                let (outer_ramps, prev_cancelled) = ctx.begin_parallel_ramps();
+                (ctx.cursor, outer_ramps, prev_cancelled)
             };
             let mut max_end = start_time;
+            let mut branch_ramps = Vec::new();
             for (idx, callback) in callbacks.into_iter().enumerate() {
                 let Some(fn_ptr) = callback.try_cast::<FnPtr>() else {
+                    let mut ctx = ctx_for_parallel.lock().expect("lock script context");
+                    let _ = ctx.finish_parallel_ramps(
+                        start_time,
+                        max_end,
+                        outer_ramps,
+                        prev_cancelled,
+                        branch_ramps,
+                        call_ctx.call_position(),
+                    );
                     return Err(Box::new(EvalAltResult::ErrorRuntime(
                         format!("parallel expects closures (index {idx})").into(),
                         call_ctx.call_position(),
@@ -571,11 +636,29 @@ pub(super) fn register_timeline(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
                 // pending here must be emitted at this branch's end.
                 ctx.emit_pending_actions(call_ctx.call_position());
                 ctx.pop_scope(call_ctx.call_position());
+                branch_ramps.extend(ctx.drain_branch_ramps());
                 max_end = max_end.max(end_time);
-                let _ = result?;
+                if let Err(err) = result {
+                    let _ = ctx.finish_parallel_ramps(
+                        start_time,
+                        max_end,
+                        outer_ramps,
+                        prev_cancelled,
+                        branch_ramps,
+                        call_ctx.call_position(),
+                    );
+                    return Err(err);
+                }
             }
             let mut ctx = ctx_for_parallel.lock().expect("lock script context");
-            ctx.cursor = max_end;
+            ctx.finish_parallel_ramps(
+                start_time,
+                max_end,
+                outer_ramps,
+                prev_cancelled,
+                branch_ramps,
+                call_ctx.call_position(),
+            )?;
             Ok(())
         },
     );

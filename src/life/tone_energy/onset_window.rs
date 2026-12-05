@@ -63,11 +63,9 @@ impl ToneEnergy {
             self.sine.map(|s| s.first_sample),
             self.bank.map(|b| b.first_sample),
             self.control.and_then(|c| c.starts_at),
-            self.control.and_then(|c| c.kick_at),
-            self.control.and_then(|c| c.attack_span()).map(|s| s[1]),
         ]
         .into_iter()
-        .chain(self.control.map_or([None; 5], |c| c.steps()))
+        .chain(self.control.map_or([None; 4], |c| c.steps()))
         .flatten()
         {
             push(at);
@@ -76,8 +74,7 @@ impl ToneEnergy {
     }
 
     /// Span bound when `[from, to)` lies in a fast piece of this tone. The exponential
-    /// envelope decay keeps `2 lambda h <= 0.1`; an envelope or modulator attack, whose two
-    /// ramps make the energy a quartic, uses 32 spans. Partial beats inside a tone ride on
+    /// envelope decay keeps `2 lambda h <= 0.1`; an envelope attack uses 32 spans. Partial beats inside a tone ride on
     /// these pieces, so they need more than the smooth Simpson bound alone would ask for.
     pub(crate) fn fast_span(
         self,
@@ -97,10 +94,6 @@ impl ToneEnergy {
             (self.bank.is_some_and(|b| b.burst.is_some())
                 && inside([envelope.hold_end, envelope.release_end]))
             .then_some(envelope.release_ticks / 32),
-            self.control
-                .and_then(|c| c.attack_span())
-                .filter(|s| inside(*s))
-                .map(|[a, b]| (b - a) / 32),
             self.control.and_then(|c| c.smoothing_span([from, to])),
         ]
         .into_iter()

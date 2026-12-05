@@ -166,11 +166,12 @@ fn acquire() {
             })
             .collect();
         let flux = s.dorsal.last_metrics().flux;
+        let habitat_meter = meter(&s.temporal.meter);
         writeln!(hops,"{}",json!({
             "tick":tick,"frame":s.listener.last_analysis_frame,
             "density":[peak,i,drive(peak),density.iter().map(|&x|drive(x)).sum::<f32>() / density.len() as f32],
-            "h":[h[i],max_h,mean(h)],"prod":meter(&s.temporal.prod_meter),
-            "audio":s.temporal.flora_meter.as_ref().map(meter),"flux":flux,
+            "h":[h[i],max_h,mean(h)],"prod":habitat_meter,
+            "audio":habitat_meter,"flux":flux,
             "voices":voices,"sources":sources,"end":s.lifecycle.scenario_end_tick,
             "hash":fixed.then(|| [hash_samples(pcm[0]),hash_samples(h),hash_samples(density),
                 hash_samples(&land.acoustic.consonance_field_score_eff)]),

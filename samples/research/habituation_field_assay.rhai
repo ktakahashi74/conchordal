@@ -13,7 +13,6 @@ seed(20260717);
 // Persistent shared terrain: anchored sustained harmonics on the habitat bus
 // create consonant basins that survive any single mobile voice leaving.
 let terrain = harmonic()
-    .brain("drone")
     .send(habitat_bus)
     .amp(0.04)
     .sustain()

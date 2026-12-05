@@ -7,7 +7,7 @@ use conchordal::life::schedule_renderer::ScheduleRenderer;
 use conchordal::life::voice::VoiceMetadata;
 use conchordal::scenario::control::VoiceControl;
 use conchordal::scenario::{
-    ArticulationCoreConfig, DurationSpec, PhonationSpec, PhonationTiming, VoiceSpec,
+    CoupledTimingSpec, DurationSpec, LifecycleConfig, PhonationSpec, PhonationTiming, VoiceSpec,
 };
 
 #[test]
@@ -24,16 +24,16 @@ fn agents_publish_notes_and_render_audio() {
     control.body.amp = 0.4;
     control.phonation.spec = PhonationSpec {
         sustain_participation: false,
-        timing: PhonationTiming::Pulse {
-            rate_hz: 3.3,
-            sync: 0.0,
-            social: 0.0,
-        },
+        timing: PhonationTiming::Coupled(CoupledTimingSpec {
+            coupling: 0.0,
+            base_rate_hz: 3.3,
+            ..Default::default()
+        }),
         duration: DurationSpec::Gates(5),
     };
     let agent_cfg = VoiceSpec {
         control,
-        articulation: ArticulationCoreConfig::default(),
+        lifecycle: LifecycleConfig::default(),
     };
     let assigned_id = 1;
     let metadata = VoiceMetadata {
@@ -46,10 +46,8 @@ fn agents_publish_notes_and_render_audio() {
     pop.add_voice(agent);
 
     let mut landscape = Landscape::new(space.clone());
-    landscape.rhythm.theta.freq_hz = 6.0;
-    landscape.rhythm.theta.phase = -0.01;
-    landscape.rhythm.env_open = 1.0;
-    landscape.rhythm.env_level = 1.0;
+    landscape.rhythm.subdivision.freq_hz = 6.0;
+    landscape.rhythm.subdivision.phase = -0.01;
 
     let hop = tb.hop as Tick;
     let mut phonation_batches = Vec::new();
@@ -91,16 +89,16 @@ fn publish_notes_runs_when_gate_in_hop_window() {
     control.body.amp = 0.4;
     control.phonation.spec = PhonationSpec {
         sustain_participation: false,
-        timing: PhonationTiming::Pulse {
-            rate_hz: 3.3,
-            sync: 0.0,
-            social: 0.0,
-        },
+        timing: PhonationTiming::Coupled(CoupledTimingSpec {
+            coupling: 0.0,
+            base_rate_hz: 3.3,
+            ..Default::default()
+        }),
         duration: DurationSpec::Gates(5),
     };
     let agent_cfg = VoiceSpec {
         control,
-        articulation: ArticulationCoreConfig::default(),
+        lifecycle: LifecycleConfig::default(),
     };
     let assigned_id = 1;
     let metadata = VoiceMetadata {
@@ -114,10 +112,8 @@ fn publish_notes_runs_when_gate_in_hop_window() {
 
     let space = Log2Space::new(20.0, 20_000.0, 24);
     let mut landscape = Landscape::new(space.clone());
-    landscape.rhythm.theta.freq_hz = 6.0;
-    landscape.rhythm.theta.phase = -0.01;
-    landscape.rhythm.env_open = 1.0;
-    landscape.rhythm.env_level = 1.0;
+    landscape.rhythm.subdivision.freq_hz = 6.0;
+    landscape.rhythm.subdivision.phase = -0.01;
 
     let hop = tb.hop as Tick;
     let mut now: Tick = 0;
@@ -133,10 +129,8 @@ fn publish_notes_runs_when_gate_in_hop_window() {
     assert!(batches.iter().any(|batch| !batch.onsets.is_empty()));
 
     let mut landscape_off = Landscape::new(space);
-    landscape_off.rhythm.theta.freq_hz = 1.0;
-    landscape_off.rhythm.theta.phase = 0.0;
-    landscape_off.rhythm.env_open = 1.0;
-    landscape_off.rhythm.env_level = 1.0;
+    landscape_off.rhythm.subdivision.freq_hz = 1.0;
+    landscape_off.rhythm.subdivision.phase = 0.0;
     let mut world_off = GeneratorModel::new(tb, Log2Space::new(20.0, 20_000.0, 24));
     let mut pop_off = Community::new(tb);
     let agent = agent_cfg.spawn(assigned_id, 0, metadata, tb.fs, 0);

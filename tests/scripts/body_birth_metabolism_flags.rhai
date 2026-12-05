@@ -1,6 +1,6 @@
 seed(42);
 
-let ground = place(harmonic().brain("drone").amp(0.035).sustain().anchor()
+let ground = place(harmonic().amp(0.035).sustain().anchor()
     .modes(harmonic_modes().count(4)).spread(0.0).unison(1), at(220.0));
 wait(0.4);
 

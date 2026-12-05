@@ -28,7 +28,7 @@ impl FeltVoice {
 
     pub(crate) fn set_hop_input(
         voices: &mut [Voice],
-        meter: Option<&MeterNetwork>,
+        meter: &MeterNetwork,
         rhythm: &TemporalObservation,
         now: Tick,
         trace: bool,
@@ -37,7 +37,7 @@ impl FeltVoice {
             .iter()
             .any(|v| v.phonation_engine.felt.0.is_some())
             .then(|| {
-                meter.and_then(|m| m.felt_beat()).and_then(|snapshot| {
+                meter.felt_beat().and_then(|snapshot| {
                     let end = rhythm.observed_end?;
                     (rhythm.known && end == now).then_some(FeltRhythmInput {
                         snapshot,
@@ -54,7 +54,7 @@ impl FeltVoice {
         }
     }
 
-    pub(crate) fn rhythms(&self, original: NeuralRhythms, now: Tick, fs: f32) -> NeuralRhythms {
+    pub(crate) fn rhythms(&self, original: MeterState, now: Tick, fs: f32) -> MeterState {
         self.0
             .as_ref()
             .map_or(original, |felt| felt.rhythms(original, now, fs))
@@ -126,7 +126,7 @@ impl PhonationEngine {
         let count = self.reserve_synchronized_hop(hop, fs);
         let hold = self
             .duration_rule
-            .estimate_hold(1.0, 0.0)
+            .estimate_hold()
             .unwrap_or(0.0)
             .ceil()
             .clamp(0.0, MAX_EXTRA_GATES as f32) as usize;
@@ -157,8 +157,6 @@ impl PhonationEngine {
         ctx: &CoreTickCtx,
         candidates: &[CandidatePoint],
         c: &CandidatePoint,
-        timing_field: &TimingField,
-        prev_gate_exc: Option<f32>,
         state: &CoreState,
         fixed_period: Option<f64>,
         out_cmds: &mut Vec<ToneCmd>,
@@ -173,7 +171,6 @@ impl PhonationEngine {
             && state.onset_allowed
         {
             self.drain_note_offs(c.tick, out_cmds);
-            let step = self.step_for_candidate(c, timing_field, prev_gate_exc, ctx.fs);
             let felt = self.felt.0.as_mut().unwrap();
             felt.delivering_half = half;
             let mut grid = std::mem::take(&mut felt.delivery_grid);
@@ -182,7 +179,6 @@ impl PhonationEngine {
                 ctx,
                 c,
                 kick,
-                &step,
                 None,
                 &mut grid,
                 fixed_period,

@@ -16,9 +16,6 @@ fn community_steady_hops_reuse_respawn_social_and_sequential_storage() {
         },
         &landscape,
     );
-    for voice in &mut community.voices {
-        voice.social_coupling = 0.5;
-    }
     let mut model = GeneratorModel::new(community.time, landscape.acoustic.space.clone());
     let mut batches = Vec::new();
     let dt = community.time.hop as f32 / community.time.fs;
@@ -48,7 +45,6 @@ fn community_steady_hops_reuse_respawn_social_and_sequential_storage() {
     let counts = crate::runtime_profile::finish_allocations().unwrap();
     assert_eq!((counts.count, counts.bytes), (0, 0));
     assert_eq!(community.voices.len(), 3);
-    assert!(community.social_trace.is_some());
 }
 
 #[test]

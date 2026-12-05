@@ -23,6 +23,8 @@ pub enum Owner {
     Placement,
     /// First param is `ModePattern`.
     ModePattern,
+    /// First param is `Ramp`.
+    Ramp,
 }
 
 /// How the function is idiomatically called in scripts.
@@ -88,17 +90,6 @@ const EXPERIMENTAL_FNS: &[&str] = &[
 /// [`RESEARCH_FNS`] is `Tier::Core`. `defs_gen::check()` verifies that every
 /// listed name exists in [`fn_docs`].
 const TUNING_FNS: &[&str] = &[
-    // phonation tiers 2/3
-    "once",
-    // Explicit-Hz timer: outside the emergent-meter composing surface
-    // (metric/entrained/steady/flow), kept for utility and research scaffolds.
-    "pulse",
-    "adaptive_duration",
-    "pulse_lock",
-    "social",
-    "rhythm_freq",
-    "rhythm_coupling_vitality",
-    "rhythm_reward",
     // pitch movement mechanisms (hill-climb / peak-sampler)
     "move_cost",
     "global_peaks",
@@ -190,7 +181,7 @@ pub const TYPE_DOCS: &[TypeDoc] = &[
     TypeDoc {
         evidence: CONTAINER,
         name: "Flora",
-        summary: "Placed spectral growth; supports pending amplitude and pace patches and release.",
+        summary: "Placed spectral growth returned by `place()`; supports live amplitude, pace, and pitch-application updates and release.",
     },
     TypeDoc {
         evidence: CONTAINER,
@@ -200,7 +191,7 @@ pub const TYPE_DOCS: &[TypeDoc] = &[
     TypeDoc {
         evidence: CONTAINER,
         name: "Rain",
-        summary: "Placed impact texture with its resonant objects; supports live amp, rate, sway, hit, width and ring patches and release.",
+        summary: "Placed impact texture with its resonant objects; supports live amp, rate, sway, hit, width, ring, and follow_meter updates and release.",
     },
     TypeDoc {
         evidence: CONTAINER,
@@ -231,6 +222,11 @@ pub const TYPE_DOCS: &[TypeDoc] = &[
         evidence: CONTAINER,
         name: "BusSet",
         summary: "Combination of buses produced by `bus | bus`, accepted by `send()`.",
+    },
+    TypeDoc {
+        evidence: FORM,
+        name: "Ramp",
+        summary: "Stepped parameter curve built by `ramp(from, to, over)` and passed to live numeric methods on `Population`, `Flora`, or `Rain`.",
     },
 ];
 
@@ -288,17 +284,14 @@ populations automatically.",
     CategoryDoc {
         id: "phonation",
         title: "Phonation & Rhythm",
-        intro: "When and how long a voice sounds. Tier 1 picks a region on the rhythm \
-timing presets (`metric()`, `entrained()`, `steady()`, `flow()`); Tier 2 sets explicit when/duration; \
-Tier 3 is expert tuning. Calls on the same axis are last-write-wins, and modifiers are \
-remembered and applied when their matching preset is selected.",
+        intro: "When and how long a voice sounds. Choose at most one timing verb (`metric()`, `entrained()`, `flow()`), combine freely with `sustain()`, `cycles()`, and `rest()`, and let placement resolve them independent of builder order.",
     },
     CategoryDoc {
         id: "pitch",
         title: "Pitch Movement",
         intro: "How a voice moves through the consonance field. `seek_consonance()`, \
-`glide()`, and `temperature()` (movement tension) form the curated surface; the rest tunes \
-the hill-climb and peak-sampler mechanisms.",
+`glide()`, `reattack_above()`, `gate_snap()`, and `temperature()` form the core surface; \
+the rest tunes the search mechanisms.",
     },
     CategoryDoc {
         id: "neighbors",

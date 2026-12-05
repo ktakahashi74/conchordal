@@ -4,11 +4,7 @@ use crate::scenario::control::ControlUpdate;
 fn test_voice() -> Voice {
     Voice::spawn_from_control(
         VoiceControl::default(),
-        ArticulationCoreConfig::Drone {
-            sway: None,
-            breath_gain_init: None,
-            lifecycle: None,
-        },
+        LifecycleConfig::default(),
         1,
         0,
         VoiceMetadata::default(),
@@ -30,11 +26,7 @@ fn support_partial_cache_reuses_storage_and_rebuilds_after_body_change() {
         control.pitch.freq = 220.;
         let mut voice = Voice::spawn_from_control(
             control,
-            ArticulationCoreConfig::Drone {
-                sway: None,
-                breath_gain_init: None,
-                lifecycle: None,
-            },
+            LifecycleConfig::default(),
             1,
             0,
             VoiceMetadata::default(),
@@ -94,7 +86,7 @@ fn note_ending_in_its_onset_hop_does_not_remain_tracked_for_release() {
             mode: PhonationMode::Gated,
             onset: OnsetConfig::Always { strength: 1.0 },
             duration: DurationConfig::FixedGate { length_gates: 0 },
-            clock: PhonationClockConfig::ThetaGate,
+            clock: PhonationClockConfig::None,
         },
         0,
     );
@@ -104,8 +96,7 @@ fn note_ending_in_its_onset_hop_does_not_remain_tracked_for_release() {
             gate: 0,
         });
     }));
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.env_open = 1.0;
+    let rhythms = MeterState::default();
     let batch = voice.tick_phonation(
         &Timebase {
             fs: 48_000.0,
@@ -113,9 +104,6 @@ fn note_ending_in_its_onset_hop_does_not_remain_tracked_for_release() {
         },
         0,
         &rhythms,
-        None,
-        0.0,
-        1.0,
         1.0,
     );
     assert_eq!(batch.tones.len(), 1);
@@ -192,11 +180,7 @@ fn remove_pending_voice_waits_to_flush_tracked_notes() {
 fn drone_voice_with_control(control: VoiceControl) -> Voice {
     Voice::spawn_from_control(
         control,
-        ArticulationCoreConfig::Drone {
-            sway: None,
-            breath_gain_init: None,
-            lifecycle: None,
-        },
+        LifecycleConfig::default(),
         1,
         0,
         VoiceMetadata::default(),
@@ -222,7 +206,7 @@ fn support_action_held_uses_proposal_clock_and_common_next_window() {
         hop: 64,
     };
     voice.configure_control_hop(tb.hop, tb.hop, tb.fs);
-    let rhythms = NeuralRhythms::default();
+    let rhythms = MeterState::default();
     let mut batch = PhonationBatch::default();
     let mut opportunities = Vec::new();
     let mut comparisons = Vec::new();
@@ -248,7 +232,7 @@ fn support_action_held_uses_proposal_clock_and_common_next_window() {
         voice.support.body = context.body;
         voice.phonation_engine.support_action = Some(context);
         voice.phonation_engine.held_comparison = None;
-        voice.tick_phonation_into(&tb, at, &rhythms, None, 0., 1., 0.5, &mut batch);
+        voice.tick_phonation_into(&tb, at, &rhythms, 0.5, &mut batch);
         if let Some(window) = voice.phonation_engine.held_comparison {
             if at != 512 {
                 assert_eq!(Some(window), opportunity.map(|(t, end)| (t, end.unwrap())));
@@ -296,9 +280,9 @@ fn support_action_hold_keeps_issued_pitch_when_rearticulation_is_declined() {
         fs: 48_000.,
         hop: 512,
     };
-    let rhythms = NeuralRhythms::default();
+    let rhythms = MeterState::default();
     let mut batch = PhonationBatch::default();
-    voice.tick_phonation_into(&timebase, 0, &rhythms, None, 0., 1., 0.5, &mut batch);
+    voice.tick_phonation_into(&timebase, 0, &rhythms, 0.5, &mut batch);
     assert_eq!(batch.tones.len(), 1);
     voice.support.body = context.body;
     voice.phonation_engine.support_action = Some(context);
@@ -312,7 +296,7 @@ fn support_action_hold_keeps_issued_pitch_when_rearticulation_is_declined() {
             pitch_log2: proposed,
         });
     voice.support.held_opportunities.push((1024, Some(1536)));
-    voice.tick_phonation_into(&timebase, 1024, &rhythms, None, 0., 1., 0.5, &mut batch);
+    voice.tick_phonation_into(&timebase, 1024, &rhythms, 0.5, &mut batch);
     assert!(batch.onsets.is_empty());
     assert!(batch.cmds.iter().all(
         |cmd| matches!(cmd, ToneCmd::Update { update, .. } if update.target_freq_hz.is_none())
@@ -332,9 +316,9 @@ fn live_amp_controls_update_quiet_held_notes_including_mute_and_resume() {
         fs: 48_000.0,
         hop: 64,
     };
-    let rhythms = NeuralRhythms::default();
+    let rhythms = MeterState::default();
     let mut batch = PhonationBatch::default();
-    voice.tick_phonation_into(&timebase, 0, &rhythms, None, 0.0, 1.0, 0.5, &mut batch);
+    voice.tick_phonation_into(&timebase, 0, &rhythms, 0.5, &mut batch);
     let tone_id = batch.tones.first().expect("held tone").tone_id;
 
     for (index, amp) in [0.006, 0.0, 0.004].into_iter().enumerate() {
@@ -349,9 +333,6 @@ fn live_amp_controls_update_quiet_held_notes_including_mute_and_resume() {
             &timebase,
             (index as Tick * 2 + 1) * 64,
             &rhythms,
-            None,
-            0.0,
-            1.0,
             0.5,
             &mut batch,
         );
@@ -377,9 +358,6 @@ fn live_amp_controls_update_quiet_held_notes_including_mute_and_resume() {
             &timebase,
             (index as Tick * 2 + 2) * 64,
             &rhythms,
-            None,
-            0.0,
-            1.0,
             0.5,
             &mut batch,
         );
@@ -393,12 +371,10 @@ fn live_amp_controls_update_quiet_held_notes_including_mute_and_resume() {
     }
 }
 
-/// Entrain-brained voice with a consonance-viability window, so
-/// `ArticulationWrapper::consonance_viability_low()` returns `low` instead
-/// of the always-open (0.0) default.
-fn entrain_voice_with_viability_low(control: VoiceControl, low: f32) -> Voice {
-    let lifecycle = crate::scenario::lifecycle::LifecycleConfig::Sustain {
-        endurance_sec: Some(10.0),
+/// A viability threshold can gate phonation without a basal drain.
+fn voice_with_viability_low(control: VoiceControl, low: f32) -> Voice {
+    let lifecycle = LifecycleConfig {
+        endurance_sec: None,
         recovery_sec: None,
         attack_cost_fraction: None,
         attack_recharge_fraction: None,
@@ -406,17 +382,10 @@ fn entrain_voice_with_viability_low(control: VoiceControl, low: f32) -> Voice {
         continuous_recharge_score_high: Some(0.95),
         selection_environment: false,
         dissonance_penalty: 0.0,
-        envelope: crate::scenario::EnvelopeConfig::default(),
     };
     Voice::spawn_from_control(
         control,
-        ArticulationCoreConfig::Entrain {
-            lifecycle,
-            rhythm_freq: None,
-            rhythm_coupling: crate::scenario::RhythmCouplingMode::TemporalOnly,
-            rhythm_reward: None,
-            breath_gain_init: Some(1.0),
-        },
+        lifecycle,
         1,
         0,
         VoiceMetadata::default(),
@@ -438,10 +407,10 @@ fn hold_voice_with_zero_amp_defers_onset_until_amp_rises() {
         fs: 48_000.0,
         hop: 64,
     };
-    let rhythms = NeuralRhythms::default();
+    let rhythms = MeterState::default();
     let mut batch = PhonationBatch::default();
 
-    voice.tick_phonation_into(&tb, 0, &rhythms, None, 0.0, 1.0, 0.5, &mut batch);
+    voice.tick_phonation_into(&tb, 0, &rhythms, 0.5, &mut batch);
     assert!(
         batch.tones.is_empty(),
         "no tone spec while target amp is ~0"
@@ -454,7 +423,7 @@ fn hold_voice_with_zero_amp_defers_onset_until_amp_rises() {
             ..Default::default()
         })
         .expect("amp patch applies");
-    voice.tick_phonation_into(&tb, 64, &rhythms, None, 0.0, 1.0, 0.5, &mut batch);
+    voice.tick_phonation_into(&tb, 64, &rhythms, 0.5, &mut batch);
     assert!(
         !batch.tones.is_empty(),
         "the withheld onset should fire once amp rises above AMP_EPS"
@@ -469,16 +438,16 @@ fn when_viable_gate_blocks_hold_onset_until_consonance_reaches_low_bound() {
     let mut control = VoiceControl::default();
     control.body.amp = 0.5;
     control.phonation.gate = PhonationGate::WhenViable;
-    let mut voice = entrain_voice_with_viability_low(control, 0.5);
+    let mut voice = voice_with_viability_low(control, 0.5);
     let tb = Timebase {
         fs: 48_000.0,
         hop: 64,
     };
-    let rhythms = NeuralRhythms::default();
+    let rhythms = MeterState::default();
     let mut batch = PhonationBatch::default();
 
     for hop in 0..5u64 {
-        voice.tick_phonation_into(&tb, hop * 64, &rhythms, None, 0.0, 1.0, 0.2, &mut batch);
+        voice.tick_phonation_into(&tb, hop * 64, &rhythms, 0.2, &mut batch);
         assert!(
             batch.tones.is_empty(),
             "gated: no tone spec while consonance stays below the low bound"
@@ -487,7 +456,7 @@ fn when_viable_gate_blocks_hold_onset_until_consonance_reaches_low_bound() {
     }
 
     // Consonance reaches the low bound: the withheld onset fires.
-    voice.tick_phonation_into(&tb, 5 * 64, &rhythms, None, 0.0, 1.0, 0.6, &mut batch);
+    voice.tick_phonation_into(&tb, 5 * 64, &rhythms, 0.6, &mut batch);
     assert!(
         !batch.tones.is_empty(),
         "onset should fire once consonance reaches the viability window"
@@ -498,7 +467,7 @@ fn when_viable_gate_blocks_hold_onset_until_consonance_reaches_low_bound() {
     // The latch does not re-close: a later consonance drop must not turn
     // the already-phonating note off (metabolism/viability handles
     // survival, not the gate).
-    voice.tick_phonation_into(&tb, 6 * 64, &rhythms, None, 0.0, 1.0, 0.0, &mut batch);
+    voice.tick_phonation_into(&tb, 6 * 64, &rhythms, 0.0, &mut batch);
     assert!(!batch.cmds.iter().any(|c| matches!(c, ToneCmd::Off { .. })));
     assert!(
         voice.phonation_gate_open,
@@ -527,30 +496,27 @@ fn when_viable_gate_on_coupled_voice_suppresses_then_resumes_and_stays_open() {
             measure_accent: 0.0,
             role: crate::scenario::RhythmRole::Beat,
             social: 0.0,
-            vitality_lambda: 0.0,
-            vitality_floor: 0.0,
-            reward: 0.0,
         }),
         duration: crate::scenario::DurationSpec::Gates(1),
     };
-    let mut voice = entrain_voice_with_viability_low(control, 0.5);
+    let mut voice = voice_with_viability_low(control, 0.5);
     let tb = Timebase {
         fs: 1000.0,
         hop: 50,
     };
-    let rhythms = NeuralRhythms::default();
+    let rhythms = MeterState::default();
     let mut batch = PhonationBatch::default();
 
     let mut gated_onsets = 0usize;
     for hop in 0..6u64 {
-        voice.tick_phonation_into(&tb, hop * 50, &rhythms, None, 0.0, 1.0, 0.1, &mut batch);
+        voice.tick_phonation_into(&tb, hop * 50, &rhythms, 0.1, &mut batch);
         gated_onsets += batch.onsets.len();
     }
     assert_eq!(gated_onsets, 0, "no onsets while gated");
 
     let mut resumed_onsets = 0usize;
     for hop in 6..12u64 {
-        voice.tick_phonation_into(&tb, hop * 50, &rhythms, None, 0.0, 1.0, 0.6, &mut batch);
+        voice.tick_phonation_into(&tb, hop * 50, &rhythms, 0.6, &mut batch);
         resumed_onsets += batch.onsets.len();
     }
     assert!(
@@ -561,7 +527,7 @@ fn when_viable_gate_on_coupled_voice_suppresses_then_resumes_and_stays_open() {
     // Consonance drops again; the latch must stay open (onsets keep firing).
     let mut post_drop_onsets = 0usize;
     for hop in 12..18u64 {
-        voice.tick_phonation_into(&tb, hop * 50, &rhythms, None, 0.0, 1.0, 0.1, &mut batch);
+        voice.tick_phonation_into(&tb, hop * 50, &rhythms, 0.1, &mut batch);
         post_drop_onsets += batch.onsets.len();
     }
     assert!(
@@ -577,11 +543,7 @@ mod expression_release_tests {
     fn expression_stops_late_once_onset_during_population_release_tail() {
         let mut voice = Voice::spawn_from_control(
             VoiceControl::default(),
-            ArticulationCoreConfig::Drone {
-                sway: None,
-                breath_gain_init: None,
-                lifecycle: None,
-            },
+            LifecycleConfig::default(),
             1,
             0,
             VoiceMetadata::default(),
@@ -596,16 +558,7 @@ mod expression_release_tests {
             hop: 512,
         };
         let mut batch = PhonationBatch::default();
-        voice.tick_phonation_into(
-            &tb,
-            0,
-            &NeuralRhythms::default(),
-            None,
-            0.0,
-            1.0,
-            0.5,
-            &mut batch,
-        );
+        voice.tick_phonation_into(&tb, 0, &MeterState::default(), 0.5, &mut batch);
         assert!(batch.tones.is_empty());
         assert!(
             batch

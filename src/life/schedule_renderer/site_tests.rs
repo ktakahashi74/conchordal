@@ -197,7 +197,7 @@ fn routed_sources_keep_placement_through_release_on_both_render_orders() {
                 } else {
                     &[]
                 };
-                let f = r.render(b, now, &NeuralRhythms::default()).unwrap();
+                let f = r.render(b, now, &MeterState::default()).unwrap();
                 for (i, (&p, &h)) in f.presentation.iter().zip(f.habitat).enumerate() {
                     expected[id][0][i] += f64::from(p);
                     expected[id][1][i] += f64::from(h);
@@ -240,7 +240,7 @@ fn routed_sources_keep_placement_through_release_on_both_render_orders() {
                 .render_with_source_pcm(
                     commands,
                     now,
-                    &NeuralRhythms::default(),
+                    &MeterState::default(),
                     &mut [],
                     &mut plants,
                     &mut rains,
@@ -473,7 +473,7 @@ use crate::listener_twin::{ContourEvent, ListenerTwin};
 
 struct Readers {
     dorsal: DorsalStream,
-    flora_meter: MeterNetwork,
+    meter: MeterNetwork,
     listener: ListenerTwin,
     temporal: AcousticTemporalExpectation,
 }
@@ -484,7 +484,7 @@ impl Readers {
         assert!(listener.enable_contour_reporting(FS));
         Self {
             dorsal: DorsalStream::new(FS),
-            flora_meter: MeterNetwork::new(),
+            meter: MeterNetwork::new(),
             listener,
             temporal: AcousticTemporalExpectation::new(FS as u32).unwrap(),
         }
@@ -495,9 +495,9 @@ impl Readers {
         self.dorsal.process(h);
         let flux = self.dorsal.last_metrics().flux;
         let drive = (500. * flux.max(0.)).tanh();
-        let beat = self.flora_meter.process_at(now, HOP, FS, Some(drive)).beat;
+        let beat = self.meter.process_at(now, HOP, FS, Some(drive)).beat;
         let fired = self
-            .flora_meter
+            .meter
             .onset_age()
             .is_some_and(|age| age < HOP as f32 / FS);
         let fast = self.listener.observe_presentation_audio(now, hop as u64, p);

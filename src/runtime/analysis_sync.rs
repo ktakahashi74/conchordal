@@ -266,7 +266,7 @@ pub(super) fn observe_listener_analysis_results(
 }
 
 pub(super) fn apply_scaffold(
-    rhythms: &mut crate::core::modulation::NeuralRhythms,
+    rhythms: &mut crate::core::meter::MeterState,
     scaffold: ScaffoldConfig,
     tick: Tick,
     fs: f32,
@@ -281,13 +281,9 @@ pub(super) fn apply_scaffold(
             freq_hz.max(0.0)
         }
     };
-    rhythms.theta.freq_hz = freq_hz;
-    rhythms.theta.phase = wrap_pm_pi(std::f32::consts::TAU * phase_0_1);
-    rhythms.theta.mag = 1.0;
-    rhythms.theta.alpha = 1.0;
-    rhythms.theta.beta = 0.0;
-    rhythms.env_open = 1.0;
-    rhythms.env_level = 1.0;
+    rhythms.subdivision.freq_hz = freq_hz;
+    rhythms.subdivision.phase = wrap_pm_pi(std::f32::consts::TAU * phase_0_1);
+    rhythms.subdivision.confidence = 1.0;
 }
 
 /// Drain analysis results into the landscape.

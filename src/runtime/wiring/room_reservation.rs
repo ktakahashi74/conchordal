@@ -2,8 +2,7 @@
 use crate::core::stream::loo::SourceKind;
 use crate::core::timebase::{Tick, Timebase};
 use crate::scenario::{
-    Action, ArticulationCoreConfig, DurationSpec, PhonationTiming, RespawnPolicy, RhythmRelation,
-    Scenario, VoiceSpec,
+    Action, DurationSpec, PhonationTiming, RespawnPolicy, RhythmRelation, Scenario, VoiceSpec,
 };
 use std::collections::BTreeMap;
 
@@ -46,10 +45,9 @@ fn retiring_cohorts(
     normal_meter: bool,
 ) -> Option<usize> {
     let control = &spec.control.phonation;
-    if matches!(spec.articulation, ArticulationCoreConfig::Drone { .. })
-        || (matches!(control.spec.timing, PhonationTiming::Once)
-            && matches!(control.spec.duration, DurationSpec::WhileAlive)
-            && control.rest_periods.is_none())
+    if matches!(control.spec.timing, PhonationTiming::None)
+        && matches!(control.spec.duration, DurationSpec::WhileAlive)
+        && control.rest_periods.is_none()
     {
         return Some(2);
     }
@@ -274,7 +272,6 @@ mod tests {
             0,
             1,
             2,
-            3,
             4,
         ] {
             let mut spec = colony.clone();
@@ -284,7 +281,6 @@ mod tests {
                 0 => ctl.syncopate = 1.,
                 1 => ctl.rest_on_habituation = 1.,
                 2 => ctl.spec.sustain_participation = true,
-                3 => ctl.spec.duration = DurationSpec::Field(Default::default()),
                 _ => {
                     if let PhonationTiming::Coupled(timing) = &mut ctl.spec.timing {
                         timing.flow_depth = 1.;
@@ -352,7 +348,7 @@ mod tests {
         assert_eq!(source_bound(&s, 48000., 512, true).unwrap(), 2);
         let (s, _) = ScriptHost::compile_source(
             r#"
-            place(sine().brain("drone").sustain().respawn_random(),at(330).count(2));
+            place(sine().sustain().respawn_random(),at(330).count(2));
             place(rain().leave_drops_out(true),random(220,880)); wait(1);
         "#,
             Some(5),

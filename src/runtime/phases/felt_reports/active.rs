@@ -16,11 +16,7 @@ pub(super) fn write_rhythm(
 
 pub(super) fn write_beat(state: &mut WorkerState, cfg: &WorkerConfig) {
     if state.reporter.is_some()
-        && let Some(felt) = state
-            .temporal
-            .flora_meter
-            .as_ref()
-            .and_then(|m| m.felt_beat())
+        && let Some(felt) = state.temporal.meter.felt_beat()
     {
         let end = state.timebase.frame_end_tick(state.frame_idx);
         report_try(&mut state.reporter, "felt beat", |writer| {

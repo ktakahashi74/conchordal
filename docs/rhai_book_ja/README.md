@@ -16,6 +16,11 @@
 - Consonance Field
 - Landscape
 - ListenerTwin
+- Flora / FloraSpec
+- Rain / RainSpec
+- ModePattern / Ramp / Bus / BusSet
+
+文体は全体を通して常体（だ・である調）で統一する。上記の固有語、標準的な単位・略語（Hz、kHz、ms、dB、ERB、PCM、WAV、JSONL、LSP、GUI、CLI、DCC、ADSR、TOML、API、AR(1)、LBDM、PPM-Decay など）、および人名・固有名詞以外の裸の英単語は本文へ残さない。また内部作業単位名（SQ-1、PE-1、undergrowth-v2 など）は持ち込まない。
 
 たとえばVoiceを「声」、Populationを「集団」とだけ書くと、音響現象としての声や一般的な
 集団との区別が消える。必要なら「一個の生きた構成員であるVoice」のように説明を添えるが、
@@ -38,6 +43,8 @@
 | density / mass | 密度 / 正規化前の重み |
 | lifecycle / viability | 生存過程 / 生存可能性 |
 | respawn | 再生成、世代交代 |
+| meter / MeterNetwork | 拍節（知覚構造） / 拍節推定器（実装機構） |
+| level meter (UI) | レベル計 |
 
 ただし「初代の声」のような説明語を、Voiceそのものの代名詞として使い続けない。
 「初代として生成されるVoice」のように、どのオントロジー要素を説明しているかを残す。

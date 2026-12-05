@@ -1,123 +1,89 @@
 # 演奏
 
-[クイックスタート](quick_start.md)では、最小のscenarioを書いて実行するところまでを
-説明しました。本章では、リアルタイムinstrumentを起動して演奏を始める、終了する、
-GUIなしで演奏する、その結果を記録・再現する、という一連の手順を説明します。
+[クイックスタート](quick_start.md) では最小のシナリオを実行した。本章では、リアルタイム楽器で演奏を開始・終了する操作、GUI なしでの実行、同じ演奏の再現、JSONL レポートの読み方、複数案の比較手順をまとめる。
 
 ## GUIで演奏する
 
-リアルタイムinstrumentでscenarioを起動します。
+リアルタイム楽器でシナリオを起動する。
 
 ```bash
 cargo run --release -- samples/10_generations.rhai
 ```
 
-scenarioをcompileした後にGUIが開き、初期設定では自動的に演奏が始まります。scriptが
-大まかな時間構造を与えます。`place()`がPopulationを導入し、`wait()`がscript上の時刻を進め、
-`section()`と`play()`は内部で作ったPopulationを有効範囲の終了時にreleaseします。その間も、
-Voiceの振る舞い、Landscape、それらのfeedbackはリアルタイムに変化し続けます。
+シナリオがコンパイルされると GUI が開き、既定では自動的に演奏が始まる。スクリプトは大まかな時間構造を指示するだけである。`place()` が Population を導入し、`wait()` が時刻を進め、`section()` と `play()` が区間終了時に内部の Population を解放する。その間も、Voice の挙動と Landscape の循環はリアルタイムに動き続ける。
 
-進行バーはscenario上の時刻を表示します。演奏中は、その右側にあるボタンを押すと
-演奏を終了します。ウィンドウを閉じるかCtrl-Cを押しても終了します。このボタンは一時停止では
-なく、GUI上でscriptを実行中に書き換えることもできません。scenarioを変更するときは、演奏を終了し、
-Rhai fileを編集して、もう一度起動します。
+進行バーはシナリオ上の現在時刻を示す。演奏中に右端の終了ボタンを押すか、ウィンドウを閉じるか、`Ctrl-C` を押すと停止する。このボタンは一時停止ではなく、GUI 上でスクリプトを書き換えることもできない。修正するときは一度終了し、Rhai ファイルを編集してから再起動する。
 
-GUIを先に用意し、合図に合わせて開始するには`--wait-user-start`を付けます。準備ができたら
-Spaceを押すか、開始ボタンをクリックします。
+GUI を先に立ち上げて合図で開始したいときは `--wait-user-start` を付ける。準備ができたらスペースキーを押すか開始ボタンをクリックする。
 
 ```bash
 cargo run --release -- samples/10_generations.rhai --wait-user-start
 ```
 
-scenarioが終わっても、初期設定では最終状態を確認できるようにGUIが残ります。進行バー
-右端のボタンまたはウィンドウの閉じるボタンで終了します。scenarioの終了と同時に閉じるには
-`--wait-user-exit=false`を付けます。
+既定では演奏終了後も最終状態を確認できるよう GUI が残る。終了と同時にウィンドウを閉じたい場合は `--wait-user-exit=false` を指定する。
 
 ## GUIなしで演奏する
 
-`--nogui`を付けると、すぐに演奏を始め、scenarioの終了時にプログラムも終了します。GUIは
-表示しませんが、初期設定では既定の音声出力先から音を出します。
+`--nogui` を付けると画面を出さずにすぐ演奏を始め、終了時にプロセスも終了する。既定の音声出力デバイスから音はそのまま鳴る。
 
 ```bash
 cargo run --release -- samples/10_generations.rhai --nogui
 ```
 
-音を出さず、simulationやreport作成だけを行う場合に限り`--play=false`を使います。
+音を出さずにシミュレーションやレポート生成だけを行いたいときに限り、`--play=false` を併用する。
 
 ```bash
 cargo run --release -- samples/10_generations.rhai --nogui --play=false --report run.jsonl
 ```
 
-`--nogui`では、開始待ちと終了待ちの両方が無効になります。offline WAV出力は別の操作で、
-`conchordal-render`が担当します。リアルタイムinstrumentである`conchordal`はaudioを
-記録しません。
+`--nogui` では開始待ち・終了待ちがいずれも無効になる。オフラインでの WAV 書き出しは別バイナリ `conchordal-render` が担い、リアルタイム楽器である `conchordal` 自体は音声を記録しない。
 
 ## 聴く・確かめる・修正する
 
-scenarioは、どのPopulationをいつ配置し、どのような方針で振る舞わせるかを指定します。
-ただし、演奏中の正確な音高、リズム同期、生存、respawnの結果までは事前に決まりません。
-それらは、変化し続けるLandscapeとの相互作用から生まれます。scenarioを実行して聴き、
-実際に起きたことを確かめ、scriptを修正して、もう一度実行します。
+シナリオはどの Population をいつ配置し、どんな方針で振る舞わせるかを定めるが、実際の音高、拍同期、生存、再生成の細部までは固定しない。それらは変化し続ける Landscape との相互作用から生まれる。したがって制作は「実行して聴く → 必要ならレポートで確かめる → スクリプトを直す → 再実行する」という反復で進める。
 
-instrumentである`conchordal`は、どのbuild profileでもaudioをdiskへ書きません。
-演奏は、音が鳴り終わるとinstrument内には残らない一過的な出来事（ephemeral）として
-設計されています。
+楽器である `conchordal` は、どのビルド設定でも音声をディスクへ書き出さない。演奏は鳴り終えると楽器内に残らない一過的な出来事（ephemeral）として設計されている。
 
 ## 演奏を再現する
 
-各runはseedをlogへ出します。
+実行ごとに乱数シードが標準出力へ表示される。
 
 ```text
 scenario seed: 3821650944810716341 (replay with --seed 3821650944810716341)
 ```
 
-最上位のサンプルは毎回新しいseedから始まり、一つの固定結果ではなくsystemのvariationを
-示します。残したいrunが得られたら、表示された値で正確に再現します。
+最上位のサンプルは毎回異なるシードで起動し、生態系の揺らぎそのものを示す。気に入った演奏をもう一度再現したいときは、表示された値を `--seed` に渡す。
 
 ```bash
 cargo run --release -- samples/10_generations.rhai --seed 3821650944810716341
 ```
 
-`conchordal-render`でも同じ`--seed`を使い、保存した演奏をWAVにできます。
-script内の`seed(...)`は実行中に初期seedを上書きするため、常にcommand-line flagより優先します。
-呼び出し方に関係なくscript自体を再現可能にする必要がある場合だけ使ってください。
+`conchordal-render` でも同じ `--seed` を使えば、その演奏を WAV として書き出せる。なおスクリプト内に `seed(...)` を書くと常にコマンドライン引数より優先されるため、実行方法によらず結果を固定したい研究用スクリプトに限って使う。
 
 ## レポート
 
-`--report`へ書き込み先を指定して実行します。
+`--report` に出力先を指定すると、演奏中の出来事を JSONL 形式で記録できる。
 
 ```bash
 cargo run --release -- samples/10_generations.rhai --report run.jsonl
 ```
 
-`--report`は`conchordal` instrumentのflagで、`--nogui`でも動作します。
-audioを描画する`conchordal-render`にはありません。
+`--report` は `conchordal`（`--nogui` を含む）と `conchordal-render` の両方に対応する。1行が1件の記録であり、`type` 項目で種別を区別する。
 
-fileはJSON Linesで、1行が1 record、`type` fieldで種類を示します。
-
-- `meta` — 最初に記録される有効なscenario seed。
-- `scene_marker` — 各`section("name", || { ... })`の開始位置。以後のrecordを直前の
-  markerごとにまとめられます。
-- `spawn` / `respawn` / `death` — Voiceごとの世代交代。出現周波数、親となるVoice、
-  設定寿命、energy枯渇時刻、envelope tailを含む観測寿命、初期consonance、死亡時PLV。
-- `onset` — Voiceごとの発音開始時刻、強度、周波数、位相同期、足場の状態。
-- `population_step` — 再生成待ちの`alive_count: 0`も含むPopulation size、
-  平均周波数、Consonance Field score/level、周波数entropy。
-- `listener_state` — `ListenerTwin`の4つの知覚level、beat/subdivision/measure追跡、解析遅延。
-- `rhythm_observation` — Community全体の瞬間的なKuramoto orderと環境rhythm state。
-  `rhythm_summary` — Community全体およびPopulationごとのonset density、IOI規則性、
-  burstiness。Kuramoto summaryはCommunity全体にだけ付きます。
-- `listener_confidence_summary` — beat confidenceのpeakと終盤window。
-- `dcc_pressure` — listener由来のtension pressureとDCCが加えたpitch temperature bonus。
-- `phonation_gate_open` — phonation gateが開いた時刻と、その時点のconsonance値。
-
-未加工のJSONLは「Population 3の構成員が実際に入れ替わったのはいつか」「anchorが入った直後、
-`tension_level`はどう変化したか」といった狭い問いに直接答えます。
+- `meta` — 先頭に書かれる有効なシード値。
+- `scene_marker` — 各 `section("name", || { ... })` の開始時刻。後続の記録を区間ごとにまとめる基準になる。
+- `spawn` / `respawn` / `death` — Voice の出生・再生成・死亡。出現周波数、親 Voice、設定寿命、エネルギー枯渇時刻、余韻を含む観測寿命、初期協和度、死亡時の位相同期度を含む。
+- `onset` — Voice ごとの発音時刻、強度、周波数、位相同期、足場の状態。
+- `population_step` — 再生成待ちの `alive_count: 0` を含む生存数、平均周波数、Consonance Field の評価値と水準、周波数エントロピー。
+- `listener_state` — ListenerTwin の四つの知覚水準（安定性・解決可能性・緊張・注意）、拍・細分・小節の推定、解析遅延。
+- `rhythm_observation` / `rhythm_summary` — 拍位相の秩序度、発音密度、発音間隔の規則性、バースト性。
+- `listener_confidence_summary` — 拍確信度の最大値と終盤の集計。
+- `dcc_pressure` — ListenerTwin 由来の緊張圧力と DCC が加えた探索温度の上乗せ。
+- `phonation_gate_open` — `phonate_when_viable()` の発音門が開いた時刻とその時点の協和度。
 
 ## レポートを読む
 
-streamはplain JSONLなので、任意のJSON toolでfilterできます。次は全deathについて寿命と
-初期consonanceを取り出します。
+単純な JSONL なので、`jq` などの汎用ツールで問いに合わせた抽出ができる。たとえば全死亡記録から寿命と初期協和度を取り出す例は次のとおりである。
 
 ```bash
 jq -c 'select(.type == "death")
@@ -125,11 +91,21 @@ jq -c 'select(.type == "death")
           energy_depletion_sec, lifetime_sec, first_k_mean}' run.jsonl
 ```
 
-`scene_marker`の時刻でbucketに分ければ、「第IV sectionでcolonyは飢えたか、その時の
-consonanceはいくつか」を直接読めます。専用digest toolはありません。重要なsummaryは
-作品ごとに異なるため、問いに合わせた一度限りのfilterやscriptの方が固定formatより有効です。
+これを `scene_marker` の時刻で区切れば、「第4区間で枯渇したか、そのときの協和度はいくつか」を直接確認できる。
+
+## `conchordal-atelier` で改訂を比較する
+
+複数シードをまたいでシナリオ改訂を比較するときは、オフライン専用ツール `conchordal-atelier` を使う（リアルタイム楽器の無記録原則には触れない）。
+
+- `identity` — 二つのスクリプトを指定シードで書き出し、全 PCM 標本がビット一致するかを検証する。
+- `trial` — 複数の変種を指定シード群で書き出し、ピーク音量・世代交代・区間別指標を集計する。
+- `audition --blind` — `mpv` で順序を無作為化してブラインド試聴し、`reveal` で対応を開示、`diff` で差分を比較、`decide` でハッシュ付き記録を残す。
+
+```bash
+cargo run --release --bin conchordal-atelier -- \
+    identity --seeds 1,2 before.rhai after.rhai
+```
 
 ## GUI
 
-GUIは実行中のLandscapeとListenerTwinの状態をリアルタイムに表示します。レポートは、聴いて気づいたが
-すべての数値を同時には覚えられなかった瞬間を、演奏後に読むためのものです。
+GUI は実行中の Landscape と ListenerTwin の状態をリアルタイムに可視化する。レポートは聴取中に気になった変化を演奏後に数値で振り返るための記録である。

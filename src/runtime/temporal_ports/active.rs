@@ -432,31 +432,15 @@ pub(super) fn update_meter(
     state: &mut WorkerState,
     channels: &mut TemporalChannels,
     cfg: &WorkerConfig,
-    fast_known: bool,
-    flux_drive: f32,
-    drive: f32,
-) -> Option<crate::core::meter::MeterState> {
+    drive: Option<f32>,
+) -> Option<(crate::core::meter::MeterState, bool)> {
     if let Some(inbox) = channels.t2_inbox.as_mut() {
         let start = state.timebase.frame_start_tick(state.frame_idx);
         let end = state.timebase.frame_end_tick(state.frame_idx);
-        if let Some(meter) = state.temporal.flora_meter.as_mut() {
-            if meter.needs_felt_bands() {
-                let m = state.dorsal.last_metrics();
-                meter.set_felt_bands(end, fast_known.then_some([m.e_low, m.e_mid, m.e_high]));
-            }
-            meter.continuous_fast(
-                start,
-                end,
-                cfg.hop_duration.as_secs_f32(),
-                fast_known.then_some(flux_drive),
-            );
-        }
-        state.temporal.prod_meter.continuous_fast(
-            start,
-            end,
-            cfg.hop_duration.as_secs_f32(),
-            fast_known.then_some(drive),
-        );
+        state
+            .temporal
+            .meter
+            .continuous_fast(start, end, cfg.hop_duration.as_secs_f32(), drive);
         let mut remaining = inbox.rx.len();
         let mut failure = None;
         loop {
@@ -466,13 +450,7 @@ pub(super) fn update_meter(
             match inbox.rx.try_recv() {
                 Ok(delivery) => {
                     let packet = inbox.received(delivery, end);
-                    if let Some(meter) = state.temporal.flora_meter.as_mut()
-                        && let Err(reason) = meter.continuous_ingest(packet)
-                    {
-                        failure = Some(reason);
-                        break;
-                    }
-                    if let Err(reason) = state.temporal.prod_meter.continuous_ingest(packet) {
+                    if let Err(reason) = state.temporal.meter.continuous_ingest(packet) {
                         failure = Some(reason);
                         break;
                     }
@@ -503,15 +481,7 @@ pub(super) fn update_meter(
             cfg.exiting.store(true, Ordering::SeqCst);
             state.lifecycle.failures.push(reason.to_owned());
         }
-        if let Some(meter) = state.temporal.flora_meter.as_mut() {
-            state.temporal.flora_rhythm = crate::life::flora::TemporalObservation {
-                observed_end: Some(end),
-                known: fast_known && failure.is_none(),
-                flux: flux_drive,
-                state: meter.continuous_finish(),
-            };
-        }
-        let result = state.temporal.prod_meter.continuous_finish();
+        let result = state.temporal.meter.continuous_finish();
         if state.reporter.is_some() || state.profile.is_some() {
             let sample = crate::life::report::TemporalMeterSample {
                 sample_rate: cfg.fs as u32,
@@ -520,7 +490,7 @@ pub(super) fn update_meter(
                 input: inbox.diagnostics,
                 recurrence: state
                     .temporal
-                    .prod_meter
+                    .meter
                     .continuous_diagnostics()
                     .expect("continuous mode"),
                 state: result,
@@ -530,7 +500,7 @@ pub(super) fn update_meter(
             });
             state.temporal.observation.t2_sample = Some(sample);
         }
-        Some(result)
+        Some((result, drive.is_some() && failure.is_none()))
     } else {
         None
     }

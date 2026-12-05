@@ -24,10 +24,6 @@ impl FeltConfig {
         }
     }
 
-    pub(crate) fn requested(&self) -> bool {
-        self.params.is_some()
-    }
-
     pub(crate) fn weight(control: &PhonationControl) -> f32 {
         control.syncopate
     }
@@ -43,10 +39,9 @@ impl FeltConfig {
     }
 
     #[cfg(feature = "native")]
-    pub(crate) fn before_action(action: &Action, meter: Option<&mut MeterNetwork>) {
+    pub(crate) fn before_action(action: &Action, meter: &mut MeterNetwork) {
         if let Action::Spawn { spec, .. } = action
             && spec.control.phonation.syncopate > 0.0
-            && let Some(meter) = meter
         {
             meter.enable_felt_period_guard();
         }

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use conchordal::core::MeterState;
 use conchordal::core::log2space::Log2Space;
-use conchordal::core::modulation::NeuralRhythms;
 use conchordal::core::timebase::Timebase;
 use conchordal::life::generator_model::GeneratorModel;
 
@@ -13,10 +13,10 @@ fn generator_model_pred_cache_resets_on_updates() {
     };
     let space = Log2Space::new(55.0, 8000.0, 96);
     let mut world = GeneratorModel::new(time, space.clone());
-    let mut rhythm = NeuralRhythms::default();
-    rhythm.theta.freq_hz = 6.0;
-    rhythm.theta.phase = 0.0;
-    rhythm.delta.freq_hz = 2.0;
+    let mut rhythm = MeterState::default();
+    rhythm.subdivision.freq_hz = 6.0;
+    rhythm.subdivision.phase = 0.0;
+    rhythm.beat.freq_hz = 2.0;
 
     world.update_gate_from_rhythm(0, &rhythm);
     let scan = Arc::from(vec![0.5f32; space.n_bins()]);

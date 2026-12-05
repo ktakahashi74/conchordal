@@ -2,6 +2,57 @@ use super::*;
 
 // Change only after author adoption of the bundled audition.
 const DEFAULT_LISTENER_PROFILE: &str = "sensory";
+const MAX_RAMP_STEPS: usize = 65_536;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum RampResident {
+    Population,
+    Flora,
+    Rain,
+}
+
+type RampKey = (RampResident, u64, &'static str);
+
+#[derive(Clone, Copy, Debug)]
+pub(super) enum RampPatch {
+    Population {
+        spec_setter: fn(&mut PopulationSpec, f32),
+        patch_setter: fn(&mut ControlUpdate, f32),
+    },
+    PopulationCrowding,
+    PopulationReattackAbove,
+    Flora,
+    Rain,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct PendingRamp {
+    patch: RampPatch,
+    start: f64,
+    step: f64,
+    from: f64,
+    to: f64,
+    exp: bool,
+    index: usize,
+    count: usize,
+    order: u64,
+    position: Position,
+}
+
+impl PendingRamp {
+    fn next_time(&self) -> f64 {
+        self.start + self.index as f64 * self.step
+    }
+
+    fn value(&self) -> f64 {
+        let fraction = self.index as f64 / self.count as f64;
+        if self.exp {
+            self.from * (self.to / self.from).powf(fraction)
+        } else {
+            self.from + (self.to - self.from) * fraction
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum PopulationStatus {
@@ -80,6 +131,9 @@ pub struct ScriptContext {
     rain: BTreeMap<u64, RainState>,
     pub(super) next_voice_id: u64,
     pub(super) populations: BTreeMap<u64, PopulationState>,
+    ramps: BTreeMap<RampKey, PendingRamp>,
+    parallel_depth: usize,
+    parallel_cancelled_ramps: Vec<RampKey>,
     pub(super) scopes: Vec<ScopeFrame>,
     pub(super) temporal_mode_declared: bool,
     pub(super) parallel_used: bool,
@@ -161,6 +215,9 @@ impl ScriptContext {
             rain: BTreeMap::new(),
             next_voice_id: 1,
             populations: BTreeMap::new(),
+            ramps: BTreeMap::new(),
+            parallel_depth: 0,
+            parallel_cancelled_ramps: Vec::new(),
             scopes: Vec::new(),
             temporal_mode_declared: false,
             parallel_used: false,
@@ -193,6 +250,9 @@ impl ScriptContext {
         placement: Placement,
         position: Position,
     ) -> Result<FloraHandle, Box<EvalAltResult>> {
+        if let Some(change) = spec.pitch_change {
+            spec.spec.pitch_apply_mode = change.into();
+        }
         spec.spec.site_id = self.register_site(placement.site)?;
         let error =
             |message: String| Box::new(EvalAltResult::ErrorRuntime(message.into(), position));
@@ -282,7 +342,10 @@ impl ScriptContext {
             return;
         };
         match flora.status {
-            PopulationStatus::Live => flora.status = PopulationStatus::ReleasePending,
+            PopulationStatus::Live => {
+                flora.status = PopulationStatus::ReleasePending;
+                self.cancel_resident_ramps(RampResident::Flora, flora_id);
+            }
             PopulationStatus::ReleasePending => {
                 self.warn(
                     "flora_release_pending",
@@ -405,7 +468,10 @@ impl ScriptContext {
             return;
         };
         match rain.status {
-            PopulationStatus::Live => rain.status = PopulationStatus::ReleasePending,
+            PopulationStatus::Live => {
+                rain.status = PopulationStatus::ReleasePending;
+                self.cancel_resident_ramps(RampResident::Rain, rain_id);
+            }
             PopulationStatus::ReleasePending => self.warn(
                 "rain_release_pending",
                 format!("release ignored for Rain {rain_id}: release already pending"),
@@ -722,9 +788,20 @@ impl ScriptContext {
             .retain(|_, f| f.status != PopulationStatus::Released);
         self.rain
             .retain(|_, r| r.status != PopulationStatus::Released);
+        self.cancel_inactive_ramps();
     }
 
     pub(super) fn finish(&mut self) {
+        if !self.ramps.is_empty() {
+            if self.scenario.end != ScenarioEnd::Open {
+                self.warn(
+                    "ramp_truncated",
+                    "ramp steps after the final score cursor were discarded".into(),
+                    Position::NONE,
+                );
+            }
+            self.ramps.clear();
+        }
         self.emit_pending_actions(Position::NONE);
         if self.scenario.end != ScenarioEnd::Open && self.scenario.harmonic_rhythm > 0 {
             let mut members = BTreeMap::new();
@@ -763,7 +840,7 @@ impl ScriptContext {
                                 && spec.control.pitch.mode == PitchMode::Free
                                 && matches!(
                                     spec.control.phonation.spec.timing,
-                                    PhonationTiming::Once
+                                    PhonationTiming::None
                                 )
                                 && matches!(
                                     spec.control.phonation.spec.duration,
@@ -933,7 +1010,11 @@ impl ScriptContext {
             return Err(EvalAltResult::ErrorRuntime(
                 "declare observe_tonal_context() before time advances to use follow_tonal_context in an endless scenario".into(), position).into());
         }
-        population_spec.spec.diagnostics = self.warnings.clone();
+        population_spec.spec.control = population_spec
+            .spec
+            .resolve_control()
+            .map_err(|message| Box::new(EvalAltResult::ErrorRuntime(message.into(), position)))?;
+        let control = &mut population_spec.spec.control;
         let specified = population_spec.spec.specified.clone();
         let warn_at = |label: &str, message: &str| {
             self.warn(
@@ -943,85 +1024,22 @@ impl ScriptContext {
             );
         };
         #[cfg(feature = "research")]
-        if population_spec.spec.control.phonation.syncopate > 0.0
-            && (!population_spec.spec.explicit_metric
-                || population_spec.spec.microtiming_or(0.0) != 0.0)
+        if control.phonation.syncopate > 0.0
+            && (population_spec.spec.timing != Some(TimingAxis::Metric)
+                || population_spec.spec.microtiming.unwrap_or(0.0) != 0.0)
         {
             warn_at(
                 "syncopate",
                 "felt-beat generation requires metric() with microtiming(0); ignored",
             );
-            population_spec.spec.control.phonation.syncopate = 0.0;
+            control.phonation.syncopate = 0.0;
         }
         #[cfg(feature = "research")]
         if self.scenario.end == ScenarioEnd::Open
-            && population_spec.spec.control.phonation.syncopate > 0.0
+            && control.phonation.syncopate > 0.0
             && !self.scenario.observe_felt_beat
         {
             return Err(EvalAltResult::ErrorRuntime("declare observe_felt_beat() before time advances to use syncopate in an endless scenario".into(), position).into());
-        }
-        if !matches!(population_spec.spec.brain, BrainKind::Entrain) {
-            let drone = matches!(population_spec.spec.brain, BrainKind::Drone);
-            for label in [
-                "endurance",
-                "recovery",
-                "consonance_viability",
-                "viability_scope",
-                "dissonance_penalty",
-            ] {
-                if !specified.contains_key(label) {
-                    continue;
-                }
-                if !drone {
-                    warn_at(label, &format!("{label}() ignored by brain(\"seq\")"));
-                } else if !specified.contains_key("endurance") {
-                    warn_at(
-                        label,
-                        &format!("{label}() ignored by brain(\"drone\") without endurance()"),
-                    );
-                }
-            }
-            for label in [
-                "attack_cost_fraction",
-                "attack_recharge_fraction",
-                "rhythm_freq",
-                "rhythm_reward",
-                "rhythm_coupling_vitality",
-            ] {
-                if specified.contains_key(label) {
-                    warn_at(
-                        label,
-                        &format!("{label}() ignored by brain(\"seq\")/brain(\"drone\")"),
-                    );
-                }
-            }
-        } else if population_spec.spec.rhythm_reward_user_enabled
-            && population_spec.spec.rhythm_reward.is_none()
-        {
-            warn_at(
-                "rhythm_reward",
-                "rhythm_reward() cleared by a later timing preset; specify it after the preset",
-            );
-        } else if specified.contains_key("rhythm_reward")
-            && population_spec.spec.rhythm_reward_user_enabled
-            && (!matches!(
-                population_spec.spec.phonation_spec.timing,
-                PhonationTiming::Once
-            ) || !matches!(
-                population_spec.spec.phonation_spec.duration,
-                DurationSpec::WhileAlive
-            ) || population_spec
-                .spec
-                .spawn_spec()
-                .control
-                .pitch
-                .pitch_apply_mode
-                == PitchApplyMode::Rearticulate)
-        {
-            warn_at(
-                "rhythm_reward",
-                "rhythm_reward() only affects autonomous attacks in sustained Hold phonation; ignored here",
-            );
         }
         let count = count as usize;
         if let Some(capacity) = population_spec.spec.respawn_capacity
@@ -1032,176 +1050,100 @@ impl ScriptContext {
                 position,
             )));
         }
-        if let Some(rate) = population_spec.spec.intrinsic_rate.take() {
-            if let PhonationTiming::Coupled(timing) =
-                &mut population_spec.spec.phonation_spec.timing
-                && timing.relation == RhythmRelation::Participating
-            {
-                let max = crate::life::phonation_engine::MAX_ONSET_RATE_HZ as FLOAT;
-                if !rate.is_finite() || !(0.01..=max).contains(&rate) {
-                    return Err(Box::new(EvalAltResult::ErrorRuntime(
-                        format!(
-                            "intrinsic_rate(hz) requires a finite value within 0.01..={max} Hz; these are execution protection limits, not a musically recommended range"
-                        )
-                        .into(),
-                        position,
-                    )));
-                }
-                timing.base_rate_hz = rate as f32;
-            } else {
-                warn_at(
-                    "intrinsic_rate",
-                    "intrinsic_rate() ignored outside entrained()/steady()/flow()",
-                );
-            }
-        }
-        population_spec
-            .spec
-            .spawn_spec()
-            .control
-            .validate_pitch_application()
-            .map_err(|message| Box::new(EvalAltResult::ErrorRuntime(message.into(), position)))?;
-        if population_spec
-            .spec
-            .spawn_spec()
-            .control
-            .pitch
-            .pitch_apply_mode
-            != PitchApplyMode::Rearticulate
-            && specified.contains_key("rearticulate_above")
+        if population_spec.spec.intrinsic_rate.is_some()
+            && !matches!(control.phonation.spec.timing, PhonationTiming::Coupled(timing)
+                if timing.relation == RhythmRelation::Participating)
         {
             warn_at(
-                "rearticulate_above",
-                "rearticulate_above() ignored outside pitch_apply_mode(\"rearticulate\")",
+                "intrinsic_rate",
+                "intrinsic_rate() ignored outside entrained()/flow()",
             );
-            population_spec.spec.control.pitch.rearticulate_above_cents = 0.0;
         }
         if specified.contains_key("articulation_persistence")
-            && !population_spec
-                .spec
-                .spawn_spec()
-                .control
-                .supports_articulation_persistence()
+            && !control.supports_articulation_persistence()
         {
             warn_at(
                 "articulation_persistence",
-                "articulation_persistence() ignored outside free-pitch sustain() with metric()/entrained()/steady()/flow(), rearticulate, and a positive rearticulate_above()",
+                "articulation_persistence() ignored outside free-pitch sustain() with metric()/entrained()/flow() and a positive reattack_above()",
             );
-            population_spec
-                .spec
-                .control
-                .phonation
-                .articulation_persistence = 0.0;
+            control.phonation.articulation_persistence = 0.0;
         }
-        if population_spec.spec.control.phonation.phrase_boundary > 0.0
-            && !population_spec
-                .spec
-                .spawn_spec()
-                .control
-                .supports_phrase_boundary()
-        {
+        if control.phonation.phrase_boundary > 0.0 && !control.supports_phrase_boundary() {
             warn_at(
                 "phrase_boundary",
-                "phrase_boundary() requires Sine, sustained metric/entrained/steady/flow and discrete pitch; ignored",
+                "phrase_boundary() requires Sine, sustained metric/entrained/flow and discrete pitch; ignored",
             );
-            population_spec.spec.control.phonation.phrase_boundary = 0.0;
+            control.phonation.phrase_boundary = 0.0;
         }
-        if population_spec.spec.control.pitch.follow_own_sequence > 0.0
-            && (!population_spec.spec.consonance_movement
-                || !population_spec
-                    .spec
-                    .spawn_spec()
-                    .control
-                    .supports_own_sequence())
+        if control.pitch.follow_own_sequence > 0.0
+            && (!population_spec.spec.consonance_movement || !control.supports_own_sequence())
         {
             warn_at(
                 "follow_own_sequence",
                 "follow_own_sequence() requires free seek_consonance(), stepwise sustained participation, no glide or articulation persistence; ignored",
             );
-            population_spec.spec.control.pitch.follow_own_sequence = 0.0;
+            control.pitch.follow_own_sequence = 0.0;
         }
-        if population_spec.spec.control.pitch.follow_tonal_context > 0.0
-            && (!population_spec.spec.consonance_movement
-                || !population_spec
-                    .spec
-                    .spawn_spec()
-                    .control
-                    .supports_own_sequence())
+        if control.pitch.follow_tonal_context > 0.0
+            && (!population_spec.spec.consonance_movement || !control.supports_own_sequence())
         {
             warn_at(
                 "follow_tonal_context",
                 "follow_tonal_context() requires free seek_consonance(), stepwise sustained participation, no glide or articulation persistence; ignored",
             );
-            population_spec.spec.control.pitch.follow_tonal_context = 0.0;
+            control.pitch.follow_tonal_context = 0.0;
         }
-        if population_spec.spec.control.pitch.melodic_continuity > 0.0
-            && (!population_spec.spec.consonance_movement
-                || !population_spec
-                    .spec
-                    .spawn_spec()
-                    .control
-                    .supports_own_sequence())
+        if control.pitch.melodic_continuity > 0.0
+            && (!population_spec.spec.consonance_movement || !control.supports_own_sequence())
         {
             warn_at(
                 "melodic_continuity",
                 "melodic_continuity() requires free seek_consonance(), stepwise sustained participation, no glide or articulation persistence; ignored",
             );
-            population_spec.spec.control.pitch.melodic_continuity = 0.0;
+            control.pitch.melodic_continuity = 0.0;
         }
-        if population_spec.spec.control.pitch.dwell > 0.0
-            && (!population_spec.spec.consonance_movement
-                || population_spec.spec.control.pitch.mode != PitchMode::Free)
+        if control.pitch.dwell > 0.0
+            && (!population_spec.spec.consonance_movement || control.pitch.mode != PitchMode::Free)
         {
             warn_at(
                 "dwell",
                 "dwell() requires free pitch with seek_consonance(); ignored",
             );
-            population_spec.spec.control.pitch.dwell = 0.0;
+            control.pitch.dwell = 0.0;
         }
-        let weight = population_spec.spec.control.phonation.rest_on_habituation;
+        let weight = control.phonation.rest_on_habituation;
         if !weight.is_finite()
             || weight < 0.0
-            || (weight > 0.0
-                && !population_spec
-                    .spec
-                    .spawn_spec()
-                    .control
-                    .phonation
-                    .spec
-                    .is_sustained_participation())
+            || (weight > 0.0 && !control.phonation.spec.is_sustained_participation())
         {
             warn_at(
                 "rest_on_habituation",
-                "rest_on_habituation() requires a finite nonnegative f32 weight and explicit sustain() with metric()/entrained()/steady()/flow(); ignored",
+                "rest_on_habituation() requires a finite nonnegative f32 weight and explicit sustain() with metric()/entrained()/flow(); ignored",
             );
-            population_spec.spec.control.phonation.rest_on_habituation = 0.0;
+            control.phonation.rest_on_habituation = 0.0;
         }
-        if population_spec.spec.tie_user_set
-            && !population_spec.spec.spawn_spec().control.supports_tie()
-        {
+        if specified.contains_key("tie") && !control.supports_tie() {
             warn_at(
                 "tie",
-                "tie() ignored outside free-pitch sustain() with metric()/entrained()/steady()/flow() and gate_snap/rearticulate",
+                "tie() ignored outside free-pitch sustain() with metric()/entrained()/flow() and gate_snap()/reattack_above()",
             );
-            population_spec.spec.control.phonation.tie = 0.0;
+            control.phonation.tie = 0.0;
         }
         // Resolve the preset after final-form validation; explicit zero also wins.
         if self.listener_profile == "tonal" {
-            let control = population_spec.spec.spawn_spec().control;
             if control.supports_phrase_boundary() && !specified.contains_key("phrase_boundary") {
-                population_spec.spec.control.phonation.phrase_boundary = 1.0;
+                control.phonation.phrase_boundary = 1.0;
             }
             if population_spec.spec.consonance_movement && control.supports_own_sequence() {
                 if !specified.contains_key("follow_own_sequence") {
-                    population_spec.spec.control.pitch.follow_own_sequence = 0.05;
+                    control.pitch.follow_own_sequence = 0.05;
                 }
                 if !specified.contains_key("melodic_continuity") {
-                    population_spec.spec.control.pitch.melodic_continuity = 0.00076066292;
+                    control.pitch.melodic_continuity = 0.00076066292;
                 }
             }
         }
         // Checked on the final form, after the listener preset may add deferred execution.
-        let control = population_spec.spec.spawn_spec().control;
         if control.pitch.respond_to_onsets > 0.0
             && !(population_spec.spec.consonance_movement
                 && control.pitch.mode == PitchMode::Free
@@ -1214,18 +1156,17 @@ impl ScriptContext {
         {
             warn_at(
                 "respond_to_onsets",
-                "respond_to_onsets() requires free seek_consonance() with sustain(), pitch_apply_mode(\"rearticulate\"), rearticulate_above(0), and no follow_own_sequence() or melodic_continuity(); ignored",
+                "respond_to_onsets() requires free seek_consonance() with sustain(), reattack_above(0), and no follow_own_sequence() or melodic_continuity(); ignored",
             );
-            population_spec.spec.control.pitch.respond_to_onsets = 0.0;
+            control.pitch.respond_to_onsets = 0.0;
         } else if control.pitch.respond_to_onsets > 0.0 && !control.pitch.leave_self_out {
             warn_at(
                 "respond_to_onsets",
                 "respond_to_onsets() has no effect without leave_self_out(true)",
             );
         }
-        let tail_roughness_warned = population_spec.spec.control.pitch.tail_roughness_aversion
-            > 0.0
-            && !population_spec.spec.control.pitch.leave_self_out;
+        let tail_roughness_warned =
+            control.pitch.tail_roughness_aversion > 0.0 && !control.pitch.leave_self_out;
         if tail_roughness_warned {
             warn_at(
                 "tail_roughness_aversion",
@@ -1242,11 +1183,7 @@ impl ScriptContext {
             crate::scenario::SpawnIds::Assigned(ids)
         };
         let population = PopulationState {
-            harmonic_supported: population_spec
-                .spec
-                .spawn_spec()
-                .control
-                .supports_harmonic_rhythm(),
+            harmonic_supported: control.supports_harmonic_rhythm(),
             respawn_policy: population_spec.spec.respawn_policy,
             loo_at_placement: population_spec.spec.control.pitch.leave_self_out,
             tail_roughness_warned,
@@ -1287,7 +1224,10 @@ impl ScriptContext {
             actions.push(Action::Spawn {
                 population_id: id,
                 ids,
-                spec: population.spec.spawn_spec(),
+                spec: VoiceSpec {
+                    control: population.spec.control.clone(),
+                    lifecycle: population.spec.lifecycle_config(),
+                },
                 strategy,
             });
             actions.push(Action::SetPopulationCrowdingTarget {
@@ -1391,12 +1331,252 @@ impl ScriptContext {
         Ok(())
     }
 
-    pub(super) fn wait(&mut self, sec: f64, position: Position) -> Result<(), Box<EvalAltResult>> {
+    pub(super) fn cancel_ramp(&mut self, resident: RampResident, id: u64, name: &'static str) {
+        let key = (resident, id, name);
+        self.ramps.remove(&key);
+        if self.parallel_depth > 0 {
+            self.parallel_cancelled_ramps.push(key);
+        }
+    }
+
+    pub(super) fn begin_parallel_ramps(
+        &mut self,
+    ) -> (BTreeMap<RampKey, PendingRamp>, Vec<RampKey>) {
+        self.parallel_depth += 1;
+        let outer = std::mem::take(&mut self.ramps);
+        let prev_cancelled = std::mem::take(&mut self.parallel_cancelled_ramps);
+        (outer, prev_cancelled)
+    }
+
+    pub(super) fn drain_branch_ramps(&mut self) -> Vec<(RampKey, PendingRamp)> {
+        std::mem::take(&mut self.ramps).into_iter().collect()
+    }
+
+    pub(super) fn finish_parallel_ramps(
+        &mut self,
+        start_time: f64,
+        max_end: f64,
+        mut outer: BTreeMap<RampKey, PendingRamp>,
+        prev_cancelled: Vec<RampKey>,
+        branch_ramps: Vec<(RampKey, PendingRamp)>,
+        position: Position,
+    ) -> Result<(), Box<EvalAltResult>> {
+        self.parallel_depth = self.parallel_depth.saturating_sub(1);
+        let cancelled = std::mem::replace(&mut self.parallel_cancelled_ramps, prev_cancelled);
+        for key in cancelled {
+            outer.remove(&key);
+            if self.parallel_depth > 0 {
+                self.parallel_cancelled_ramps.push(key);
+            }
+        }
+        for (key, ramp) in branch_ramps {
+            outer.insert(key, ramp);
+        }
+        self.ramps = outer;
+        self.cancel_inactive_ramps();
+        self.cursor = start_time;
+        let advanced_to_target = self.materialize_ramps_to(max_end, position)?;
+        if !advanced_to_target {
+            self.advance_cursor_to(max_end, position)?;
+        }
+        Ok(())
+    }
+
+    fn cancel_resident_ramps(&mut self, resident: RampResident, id: u64) {
+        self.ramps
+            .retain(|&(kind, target_id, _), _| kind != resident || target_id != id);
+    }
+
+    fn cancel_inactive_ramps(&mut self) {
+        self.ramps.retain(|&(kind, id, _), _| match kind {
+            RampResident::Population => self
+                .populations
+                .get(&id)
+                .is_some_and(|p| p.status == PopulationStatus::Live),
+            RampResident::Flora => self
+                .flora
+                .get(&id)
+                .is_some_and(|f| f.status == PopulationStatus::Live),
+            RampResident::Rain => self
+                .rain
+                .get(&id)
+                .is_some_and(|r| r.status == PopulationStatus::Live),
+        });
+    }
+
+    fn schedule_ramp(
+        &mut self,
+        resident: RampResident,
+        id: u64,
+        name: &'static str,
+        ramp: Ramp,
+        patch: RampPatch,
+        position: Position,
+    ) -> Result<(), Box<EvalAltResult>> {
+        let start = self.cursor;
+        let step = ramp.step_sec;
+        let count = (ramp.over_sec / step).round().max(1.0) as usize;
+        if start + step <= start || !(start + count as f64 * step).is_finite() {
+            return Err(Box::new(EvalAltResult::ErrorRuntime(
+                "ramp step or end falls outside representable score time".into(),
+                position,
+            )));
+        }
+        if count > MAX_RAMP_STEPS {
+            return Err(Box::new(EvalAltResult::ErrorRuntime(
+                format!("ramp exceeds maximum of {MAX_RAMP_STEPS} steps").into(),
+                position,
+            )));
+        }
+        let order = self.next_event_order;
+        self.next_event_order += 1;
+        self.ramps.insert(
+            (resident, id, name),
+            PendingRamp {
+                patch,
+                start,
+                step,
+                from: ramp.from,
+                to: ramp.to,
+                exp: ramp.curve == RampCurve::Exp,
+                index: 1,
+                count,
+                order,
+                position,
+            },
+        );
+        Ok(())
+    }
+
+    pub(super) fn schedule_population_ramp_patch(
+        &mut self,
+        handle: PopulationHandle,
+        name: &'static str,
+        ramp: Ramp,
+        patch: RampPatch,
+        position: Position,
+    ) -> Result<PopulationHandle, Box<EvalAltResult>> {
+        self.record_harmonic_site(handle.id, name, position);
+        let Some(population) = self.populations.get(&handle.id) else {
+            self.warn(
+                "population_patch",
+                format!(
+                    "{name} ignored for {} population {}",
+                    self.population_absence(handle.id),
+                    handle.id
+                ),
+                position,
+            );
+            return Ok(handle);
+        };
+        if population.status != PopulationStatus::Live {
+            self.warn(
+                "population_patch",
+                format!("{name} ignored for inactive population {}", handle.id),
+                position,
+            );
+            return Ok(handle);
+        }
+        self.schedule_ramp(
+            RampResident::Population,
+            handle.id,
+            name,
+            ramp,
+            patch,
+            position,
+        )?;
+        Ok(handle)
+    }
+
+    pub(super) fn schedule_flora_ramp(
+        &mut self,
+        handle: FloraHandle,
+        name: &'static str,
+        ramp: Ramp,
+        position: Position,
+    ) -> Result<FloraHandle, Box<EvalAltResult>> {
+        for endpoint in [ramp.from, ramp.to] {
+            validate_flora_numeric(name, endpoint, position, &self.warnings)?;
+        }
+        let Some(flora) = self.flora.get(&handle.id) else {
+            self.warn(
+                "flora_update_absent",
+                format!(
+                    "{name} ignored for {} Flora {}",
+                    if handle.id < self.next_flora_id {
+                        "inactive"
+                    } else {
+                        "unknown"
+                    },
+                    handle.id
+                ),
+                position,
+            );
+            return Ok(handle);
+        };
+        if flora.status != PopulationStatus::Live {
+            self.warn(
+                "flora_update_inactive",
+                format!("{name} ignored for inactive Flora {}", handle.id),
+                position,
+            );
+            return Ok(handle);
+        }
+        self.schedule_ramp(
+            RampResident::Flora,
+            handle.id,
+            name,
+            ramp,
+            RampPatch::Flora,
+            position,
+        )?;
+        Ok(handle)
+    }
+
+    pub(super) fn schedule_rain_ramp(
+        &mut self,
+        handle: RainHandle,
+        name: &'static str,
+        ramp: Ramp,
+        position: Position,
+    ) -> Result<RainHandle, Box<EvalAltResult>> {
+        for endpoint in [ramp.from, ramp.to] {
+            super::spec::validate_rain_numeric(name, endpoint, position)?;
+        }
+        let Some(rain) = self.rain.get(&handle.id) else {
+            self.warn(
+                "rain_update_absent",
+                format!("{name} ignored for unknown Rain {}", handle.id),
+                position,
+            );
+            return Ok(handle);
+        };
+        if rain.status != PopulationStatus::Live {
+            self.warn(
+                "rain_update_inactive",
+                format!("{name} ignored for inactive Rain {}", handle.id),
+                position,
+            );
+            return Ok(handle);
+        }
+        self.schedule_ramp(
+            RampResident::Rain,
+            handle.id,
+            name,
+            ramp,
+            RampPatch::Rain,
+            position,
+        )?;
+        Ok(handle)
+    }
+
+    fn advance_cursor_to(
+        &mut self,
+        next: f64,
+        _position: Position,
+    ) -> Result<(), Box<EvalAltResult>> {
         #[cfg(feature = "native")]
         use std::sync::atomic::Ordering;
-        self.emit_pending_actions(position);
-        self.check_emission()?;
-        let next = self.cursor + sec.max(0.0);
         #[cfg(feature = "native")]
         if self.scenario.end == ScenarioEnd::Open
             && let Some(stream) = &self.stream
@@ -1427,6 +1607,111 @@ impl ScriptContext {
             return Ok(());
         }
         self.cursor = next;
+        Ok(())
+    }
+
+    fn materialize_ramps_to(
+        &mut self,
+        target: f64,
+        position: Position,
+    ) -> Result<bool, Box<EvalAltResult>> {
+        let mut advanced_to_target = false;
+        while let Some(step_time) = self
+            .ramps
+            .values()
+            .map(PendingRamp::next_time)
+            .min_by(f64::total_cmp)
+        {
+            if step_time > target {
+                break;
+            }
+            #[cfg(feature = "native")]
+            if self.scenario.end == ScenarioEnd::Open
+                && self
+                    .stream
+                    .as_ref()
+                    .and_then(|s| s.bound)
+                    .is_some_and(|bound| step_time > bound)
+            {
+                break;
+            }
+            self.advance_cursor_to(step_time, position)?;
+            if step_time == target {
+                advanced_to_target = true;
+            }
+            let mut due: Vec<(RampKey, PendingRamp)> = self
+                .ramps
+                .iter()
+                .filter(|(_, r)| r.next_time() == step_time)
+                .map(|(&k, r)| (k, r.clone()))
+                .collect();
+            due.sort_unstable_by_key(|(_, r)| r.order);
+            for (key, mut ramp) in due {
+                let value = ramp.value();
+                ramp.index += 1;
+                if ramp.index <= ramp.count {
+                    self.ramps.insert(key, ramp.clone());
+                } else {
+                    self.ramps.remove(&key);
+                }
+                let (_, id, name) = key;
+                match ramp.patch {
+                    RampPatch::Population {
+                        spec_setter,
+                        patch_setter,
+                    } => {
+                        super::engine::population_live::apply_population_numeric_patch(
+                            self,
+                            PopulationHandle { id },
+                            name,
+                            value as f32,
+                            spec_setter,
+                            patch_setter,
+                            ramp.position,
+                        )?;
+                    }
+                    RampPatch::PopulationCrowding => {
+                        super::engine::population_live::apply_population_crowding(
+                            self,
+                            PopulationHandle { id },
+                            name,
+                            value as f32,
+                            None,
+                            ramp.position,
+                        )?;
+                    }
+                    RampPatch::PopulationReattackAbove => {
+                        super::engine::population_live::apply_population_reattack_above(
+                            self,
+                            PopulationHandle { id },
+                            value as f32,
+                            ramp.position,
+                        )?;
+                    }
+                    RampPatch::Flora => {
+                        update_flora_numeric(self, FloraHandle { id }, name, value, ramp.position)?;
+                    }
+                    RampPatch::Rain => {
+                        update_rain_numeric(self, RainHandle { id }, name, value, ramp.position)?;
+                    }
+                }
+            }
+            if step_time < target {
+                self.emit_pending_actions(position);
+                self.check_emission()?;
+            }
+        }
+        Ok(advanced_to_target)
+    }
+
+    pub(super) fn wait(&mut self, sec: f64, position: Position) -> Result<(), Box<EvalAltResult>> {
+        self.emit_pending_actions(position);
+        self.check_emission()?;
+        let target = self.cursor + sec.max(0.0);
+        let advanced_to_target = self.materialize_ramps_to(target, position)?;
+        if !advanced_to_target {
+            self.advance_cursor_to(target, position)?;
+        }
         Ok(())
     }
 
@@ -1467,6 +1752,7 @@ impl ScriptContext {
             PopulationStatus::Live => {
                 population.pending_release = true;
                 population.status = PopulationStatus::ReleasePending;
+                self.cancel_resident_ramps(RampResident::Population, population_id);
             }
             PopulationStatus::ReleasePending => {
                 self.warn(
@@ -1511,16 +1797,20 @@ impl ScriptContext {
 
 pub(super) fn filter_harmonic_patch(patch: &mut ControlUpdate) -> [Option<&'static str>; 3] {
     let mut rejected = [None; 3];
-    if patch
-        .pitch_apply_mode
-        .is_some_and(|p| p != PitchApplyMode::Rearticulate)
-    {
+    match patch.pitch_apply_mode {
+        Some(PitchApplyMode::Glide) => {
+            rejected[0] = Some("glide");
+            patch.pitch_glide_tau_sec = None;
+        }
+        Some(PitchApplyMode::GateSnap) => rejected[0] = Some("gate_snap"),
+        _ => {}
+    }
+    if rejected[0].is_some() {
         patch.pitch_apply_mode = None;
-        rejected[0] = Some("pitch_apply_mode");
     }
     if patch.rearticulate_above_cents.is_some_and(|v| v > 0.0) {
         patch.rearticulate_above_cents = None;
-        rejected[1] = Some("rearticulate_above");
+        rejected[1] = Some("reattack_above");
     }
     if patch.freq.take().is_some() {
         rejected[2] = Some("freq");
@@ -1531,7 +1821,7 @@ pub(super) fn filter_harmonic_patch(patch: &mut ControlUpdate) -> [Option<&'stat
 pub(super) fn update_rain_numeric(
     ctx: &mut ScriptContext,
     handle: RainHandle,
-    name: &str,
+    name: &'static str,
     value: FLOAT,
     position: Position,
 ) -> Result<RainHandle, Box<EvalAltResult>> {
@@ -1569,7 +1859,7 @@ pub(super) fn update_rain_numeric(
 pub(super) fn update_flora_numeric(
     ctx: &mut ScriptContext,
     handle: FloraHandle,
-    name: &str,
+    name: &'static str,
     value: FLOAT,
     position: Position,
 ) -> Result<FloraHandle, Box<EvalAltResult>> {
@@ -1607,19 +1897,17 @@ pub(super) fn update_flora_numeric(
     Ok(handle)
 }
 
-pub(super) fn update_flora_pitch_apply_mode(
+pub(super) fn update_flora_pitch(
     ctx: &mut ScriptContext,
     handle: FloraHandle,
     name: &str,
+    mode: PitchApplyMode,
     position: Position,
 ) -> FloraHandle {
-    let Some(mode) = super::spec::flora_pitch_apply_mode(name, position, &ctx.warnings) else {
-        return handle;
-    };
     let Some(flora) = ctx.flora.get_mut(&handle.id) else {
         ctx.warn(
             "flora_pitch_mode_absent",
-            format!("pitch_apply_mode ignored for unknown Flora {}", handle.id),
+            format!("{name} ignored for unknown Flora {}", handle.id),
             position,
         );
         return handle;
@@ -1632,7 +1920,7 @@ pub(super) fn update_flora_pitch_apply_mode(
     } else {
         ctx.warn(
             "flora_pitch_mode_inactive",
-            format!("pitch_apply_mode ignored for inactive Flora {}", handle.id),
+            format!("{name} ignored for inactive Flora {}", handle.id),
             position,
         );
     }

@@ -18,7 +18,7 @@ mod global;
 mod inhabitants;
 mod placement_modes;
 mod population;
-mod population_live;
+pub(super) mod population_live;
 
 use super::*;
 
@@ -149,6 +149,7 @@ impl ScriptHost {
         engine.register_type_with_name::<Bus>("Bus");
         engine.register_type_with_name::<BusSet>("BusSet");
         engine.register_type_with_name::<ModePattern>("ModePattern");
+        engine.register_type_with_name::<Ramp>("Ramp");
 
         // Keep registration order across owners: Rhai replaces duplicate signatures.
         global::register_bus_constants(&mut engine);

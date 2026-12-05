@@ -19,7 +19,6 @@ impl Tone {
         self.render_modulator = template.render_modulator.clone();
         self.pending_impulse_energy = template.pending_impulse_energy;
         self.envelope = template.envelope;
-        self.planned_kick_pending = template.planned_kick_pending;
         self.pending_updates.clear();
         self.pending_trigger = template.pending_trigger;
         self.current_amp = template.current_amp;

@@ -2,12 +2,8 @@ use super::*;
 use crate::core::landscape::Landscape;
 use crate::core::timebase::Timebase;
 use crate::life::community::Community;
-use crate::life::voice::AnyArticulationCore;
 use crate::life::voice::sound_body::SoundBody;
-use crate::scenario::{
-    DurationSpec, FieldSampling, FieldTarget, PhonationTiming, RhythmCouplingMode, RhythmRole,
-};
-use rand::SeedableRng;
+use crate::scenario::{DurationSpec, FieldSampling, FieldTarget, PhonationTiming, RhythmRole};
 
 fn run_script(src: &str) -> (Scenario, ScriptWarnings) {
     let ctx = Arc::new(Mutex::new(ScriptContext::default()));

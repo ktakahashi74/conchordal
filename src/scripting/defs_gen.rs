@@ -61,6 +61,7 @@ impl Sig {
             Some("RainSpec") | Some("Rain") => Owner::Rain,
             Some("Placement") => Owner::Placement,
             Some("ModePattern") => Owner::ModePattern,
+            Some("Ramp") => Owner::Ramp,
             _ => Owner::Global,
         }
     }
@@ -89,6 +90,7 @@ impl Sig {
                     "RainSpec" => "rain_spec",
                     "Rain" => "rain",
                     "Placement" => "placement",
+                    "Ramp" => "ramp",
                     _ => "pattern",
                 },
             );
@@ -486,9 +488,9 @@ the documentation registry (`src/scripting/docs.rs`). A CI test fails whenever t
 drifts from the engine. Regenerate with:\n\n```bash\ncargo run --bin gen_rhai_defs\n```\n\n",
         ),
         ReferenceLanguage::Japanese => out.push_str(
-            "このページは、engineに登録されたスクリプティング面とドキュメントregistry \
-（`src/scripting/docs.rs`）から生成されます。engineとの差異はCIテストで検出されます。\
-再生成するには次を実行します：\n\n```bash\ncargo run --bin gen_rhai_defs\n```\n\n",
+            "このページは、エンジンに登録されたスクリプティング面とドキュメント登録表\
+（`src/scripting/docs.rs`）から自動生成される。実装との差異はテストで検出される。\
+再生成するには次を実行する。\n\n```bash\ncargo run --bin gen_rhai_defs\n```\n\n",
         ),
     }
     match language {
@@ -498,9 +500,9 @@ are interchangeable wherever both overloads are registered; the generated LSP de
 (`rhai-defs/conchordal.d.rhai`) list the exact overloads.\n\n",
         ),
         ReferenceLanguage::Japanese => out.push_str(
-            "文字列の選択肢は小文字の正規名を使います。大文字、別名、前後の空白は受け付けず、入力位置を示すエラーで停止します。\n\n構築用のメソッドは操作対象を返すため、続けて呼び出せます。整数と小数は、\
-両方のoverloadが登録されている箇所では交換可能です。正確なoverloadは生成されたLSP定義\
-（`rhai-defs/conchordal.d.rhai`）に記載されています。\n\n",
+            "文字列の選択肢は小文字の正規名を使う。大文字、別名、前後の空白は受け付けず、入力位置を示すエラーで停止する。\n\n構築用メソッドは対象自身を返すため連結して呼べる。整数と小数は、\
+両方の多重定義が登録されている箇所では相互に置き換えられる。正確な多重定義は生成された LSP 定義\
+（`rhai-defs/conchordal.d.rhai`）に記載される。\n\n",
         ),
     }
     match language {
@@ -512,10 +514,9 @@ when a piece needs a behavior the core surface does not express. **Research Cont
 exist for studying the instrument, not composing with it.\n\n",
         ),
         ReferenceLanguage::Japanese => out.push_str(
-            "スクリプティング面は四層に分かれます。**Core API**は作曲用の基本語彙です。Experimentalと併せてトップレベルのサンプルを記述できます。**Experimental**は試聴中のCore候補です。\
-**Mechanism Tuning**は、Coreでは表せない挙動を作品が必要とするとき、動詞の背後にある\
-機構を調整します。**Research Controls**は作曲ではなく、instrumentを研究するためのものです。\
-関数ごとの技術説明は、LSP hoverと同じ英語の単一ソースを掲載しています。\n\n",
+            "スクリプティング面は四層に分かれる。**Core API** は作曲用の基本語彙であり、Experimental と併せてトップレベルのサンプルをすべて記述できる。**Experimental** は試聴中の基本語彙候補である。\
+**Mechanism Tuning** は、基本語彙だけでは表せない挙動を作品が必要とするとき、背後にある機構を調整する。**Research Controls** は作曲ではなく楽器の研究に用いる。\
+各関数の個別説明は、LSP ホバーと同一の英語原文を単一ソースとして掲載している。\n\n",
         ),
     }
 
@@ -524,7 +525,7 @@ exist for studying the instrument, not composing with it.\n\n",
             out.push_str("Evidence labels describe parts of a mechanism, independently of disclosure tiers. See [Mechanism evidence and choices](../concepts/evidence.md). Labels do not change defaults or certify acceptance.\n\n## Types\n\n| Type | Description | Evidence |\n|------|-------------|----------|\n")
         }
         ReferenceLanguage::Japanese => {
-            out.push_str("根拠の札は機構の部分ごとに付き、公開用途の区分とは独立です。[機構の根拠と作曲者の選択](../concepts/evidence.md)を参照してください。札の追加は既定値の変更や受入の認定ではありません。\n\n## 型\n\n| 型 | 説明 | 根拠 |\n|------|-------------|----------|\n")
+            out.push_str("根拠ラベルは機構の部分ごとに付き、公開用途の層分けとは独立している。詳細は[機構の根拠と作曲者の選択](../concepts/evidence.md)を参照。ラベルは既定値の変更や受入の認定を意味しない。\n\n## 型\n\n| 型 | 説明 | 根拠 |\n|------|-------------|----------|\n")
         }
     }
     for t in docs::TYPE_DOCS {
@@ -586,22 +587,22 @@ disappear as their research questions settle.",
         (
             Tier::Core,
             "Core API",
-            "作曲用の基本語彙です。Experimentalと併せてトップレベルのサンプルを記述できます。",
+            "作曲用の基本語彙。Experimental と併せてトップレベルのサンプルをすべて記述できる。",
         ),
         (
             Tier::Experimental,
             "Experimental",
-            "Core候補として試聴中の動詞です。作曲用ですが、検証が済むまでは研究段階の安定性です。",
+            "基本語彙候補として試聴中の動詞。作曲向けだが、検証が済むまでは研究段階の安定性にとどまる。",
         ),
         (
             Tier::Tuning,
             "Mechanism Tuning",
-            "Core動詞の背後にある機構を細かく制御します。既定値は調整済みです。Coreでは表せない特定の挙動を作品が必要とするときに使います。",
+            "基本語彙の背後にある機構を細かく調整する。既定値は調整済みであり、基本語彙では表せない特定の挙動を作品が必要とするときに用いる。",
         ),
         (
             Tier::Research,
             "Research Controls",
-            "instrumentを研究するための面であり、作曲用ではありません。通常の作曲では触れません。研究上の問いが定まるにつれて変更または削除される可能性があります。",
+            "楽器を研究するための面であり、通常の作曲では用いない。研究上の問いが定まるにつれて変更または削除される場合がある。",
         ),
     ];
     let parts = match language {
@@ -614,7 +615,7 @@ disappear as their research questions settle.",
         if !docs::fn_docs().any(|d| docs::tier_of(d.name) == *tier) {
             out.push_str(match language {
                 ReferenceLanguage::English => "\nEmpty right now.\n",
-                ReferenceLanguage::Japanese => "\n現在は空です。\n",
+                ReferenceLanguage::Japanese => "\n現在、該当する項目はない。\n",
             });
             continue;
         }
@@ -653,70 +654,10 @@ disappear as their research questions settle.",
                 if let Some(applies) = applies_line(doc, sigs, language) {
                     let _ = writeln!(out, "{applies}\n");
                 }
-                if language == ReferenceLanguage::Japanese
-                    && doc.name == "observe_harmonic_relations"
-                {
-                    out.push_str("終わりを定めない曲で、時刻を進める前に和声関係の履歴を予約する作者規則。二つのfollow_harmonic語を正負いずれかの非零の重みで使う場合に必要。max_sourcesは退役中を含む同時VoiceとFlora laneの最大音源数を表す正の整数で、構造記録の容量38400を超えられない。観測は演奏開始時から行う。遅い宣言と未予約の非零制御は位置付きの脚本エラー。有限の曲では警告して宣言を無視し、従来どおりeventを先読みする。縦の支持scanはendlessで宣言なしに開始時から観測する。");
-                } else if language == ReferenceLanguage::Japanese
-                    && doc.name == "observe_tonal_context"
-                {
-                    out.push_str("終わりを定めない曲で、時刻を進める前に調的文脈の観測を予約する作者規則。正のfollow_tonal_contextを配置する前に宣言すると、演奏開始時から観測器と共有の表を用意する。遅い宣言と未予約の正の配置は位置付きの脚本エラー。有限の曲では宣言は不要で、書いた場合は警告して無効にする。有限の曲の表の要否は従来どおり配置の先読みで決まる。");
-                } else if language == ReferenceLanguage::Japanese
-                    && doc.name == "remember_pitch_set"
-                {
-                    out.push_str("実際のhabitat音から周期性の経験分布を作り、自由音高のHillClimbで山を再提案する実験的な作者規則。場面の動作とscopeより前に有限非負の重みを指定する。省略と0は中立。入力は48 kHz、問い合わせ範囲は約15.84〜1378.13 Hz。自己を含む音を聴き、有効な聴取時間で累積平均する。候補と現在目標へ同じ記憶を加点し、Floraのlane選択には接続しない。PPの観測部分はIPEM候補、連続化・記憶・候補化・採点は作者規則。部分調波や平均で移動した山も含むため、発音基音の台帳とは呼ばない。欠測では経験を保持してPS観測を再開し、TCは従来どおり無効のまま。固定音階、オクターブ折り畳み、忘却時間の指定、listener profileへの追加はない。");
-                } else if language == ReferenceLanguage::Japanese
-                    && matches!(
-                        doc.name,
-                        "follow_harmonic_relations" | "follow_harmonic_continuation"
-                    )
-                {
-                    let text = if doc.name == "follow_harmonic_relations" {
-                        "作者規則。cursor event、有限の[-1,1]、既定0。動く候補どうしで、正は学んだ関係への適合、負は離脱を好む。既定の勝者との支持された差を有界化し、慣れや身体費用を含む既存scoreへ加算する。継続0なら、関係だけでは保持・待機・出生見送りを増やさない。"
-                    } else {
-                        "作者規則。cursor event、有限の[-1,1]、既定0。学んだ継続への支持を既定候補との差として既存scoreへ加算する。正は保持・合法な機会での待機・Flora laneの保持・出生見送りを支持に応じて好み、負はその支持からの離脱を好む。機会の時刻は新設しない。"
-                    };
-                    out.push_str(text);
-                    out.push_str(" 支持されない比較は中立。両方0なら既存の選択と乱数列を保つ。性向の変更でも履歴は残り、不正値は警告して無視する。固定の調や進行のprofileは用いない。");
-                } else if language == ReferenceLanguage::Japanese
-                    && matches!(
-                        doc.name,
-                        "set_support_focus_preference"
-                            | "set_support_conflict_preference"
-                            | "set_related_novelty_preference"
-                    )
-                {
-                    out.push_str(match doc.name {
-                        "set_support_focus_preference" => "支持の集中への選好。符号付きの有限値を指定し、正で集中を好み、負で避ける。",
-                        "set_support_conflict_preference" => "支持されるテンプレート間の競合への選好。符号付きの有限値を指定し、正で競合を好み、負で避ける。",
-                        _ => "既存の音と支持を共有する新しい成分への選好。0以上の有限値を指定し、既存密度に覆われた成分には加点しない。",
-                    });
-                    out.push_str("既定値0のcursor eventで、上限は設けない。聴いた音の一次の支持場を身体の部分音で積分する作者規則。Voiceの移動にはleave_self_out(true)が必要で、出生とFloraのlane選択にも作用する。Floraの成長と慣れの入力は維持する。部分音の密度は身体の自己申告から出生・再構成時に保存する。自己申告がない身体は基本周波数の単一部分音として読み、その旨を表示する。");
-                    if doc.name != "set_support_conflict_preference" {
-                        out.push_str(" C/Nは合法な発音・保留・継続・release・出生見送りにも作用する。次の意思決定窓における身体の部分音の時間平均を既定の行為と比較し、既存のscoreと身体費用へ加える。heldは既存の提案・共有機会で比較し、Wは次の機会までとする。機会間のOff/Onは増やさない。releaseの尾を残し、新規音の支持はToneの予測APIで別に確認する。Voiceの出生は発音予定が未確定なのでC/Nの行為差分を中立とし、静的な出生位置の順位は維持する。Floraは選択後のtargetをpreviewと実行で共用し、rearticulateの既存laneは実音高を保持する。Wはallocationの絶対時刻から公表された次の拍・共有機会までとし、非同期fallbackの場合だけ次のhopまでとする。全laneと尾を共通の観測基準で評価し、出生は選択済みの経過に新しいlaneを加えた差分とする。Nは重なる部分音密度を合算してから求める。新規residualの身体予測は未支持なので、行為予測はresidual(false)の場合に限る。未支持の次の機会・身体経過・窓は中立とする。時間の継続の語を有効にする必要はない。 非ゼロのC/Nは身体の時間積分とFloraの全lane・尾の合成比較を加える。個体・lane・候補の数、支持された窓、積分の細分化で費用が増え、非ゼロの重みを小さくしても費用が比例して下がる保証はない。作曲者は場面全体の実時間費用を確かめる。詳細はtechnoteの「C/Nの行為比較の計算費用」を参照。");
-                    }
-                } else if language == ReferenceLanguage::Japanese
-                    && doc.name == "leave_self_out"
-                    && doc.owner == docs::Owner::Population
-                {
-                    out.push_str("Voiceの既定はfalse、Floraはtrue。自己の実habitat PCMを聴覚解析前に除く。tail_roughness_aversionの既定値0では、従来どおりH/Rの両方から全自己を除く。正の重みを選んだ場合だけ、実際に旧ToneをOff・新ToneをOnする音高候補のRに混合Rを加える。H、environmentの継続回復、共有snapshot、Floraの契約は変えない。");
-                } else if language == ReferenceLanguage::Japanese
-                    && doc.owner == Owner::Population
-                    && doc.name == "tail_roughness_aversion"
-                {
-                    out.push_str("作者規則。初期設定と実行中の更新に対応し、既定値は0。有限の[0,1]を指定する。範囲外・非有限は警告し、有限値は範囲内へ制限、正の無限大は1、負の無限大とNaNは0にする。leave_self_out(true)で実際に旧ToneをOff・新ToneをOnする音高候補だけ、自己除外Rと混合Rを1-wとwで混ぜる。Hは自己除外のまま、既存の場の係数とsigmoidを使う。0は従来の既定経路、1は採択したVR-1の場。Lock、保持、Glide、GateSnap、提案によるOnのない待機には効かない。leave_self_out(false)で正の重みは効かず、Populationごとに一度だけ警告する。共有の和声機会でも同じ行為判定を使う。未来のreleaseや候補の全身体の予測ではない。environment、Flora、routing、releaseは変えない。");
-                } else if language == ReferenceLanguage::Japanese && doc.name == "site" {
-                    out.push_str("有限の offline 描画で、配置にメートル単位の固定座標を与える。客席と共有の観測点は (0,0)。一つでも地点を使うと曲頭から全配置に距離が効き、無指定の配置は (0,12) になる。全地点を省略すると、客席は presentation では 12 m（測定距離がそれより短い部屋では測定距離）、both では部屋の測定距離の響きで聴く。直接音の振幅は 1 m を下限として距離で割る。both では個体の耳に届く直接音と反射音の比も変わる。詳しくは「部屋の響きを選ぶ」を参照。");
-                } else if language == ReferenceLanguage::Japanese && doc.name == "room" {
-                    out.push_str("曲全体の響きを選ぶ。off はモノラルの直接音、presentation は客席にステレオの反射音を加え、both は生態系が聴く音にも反射を加える。kind は測定した部屋の名前で、maes_howe（石室、T30 約 0.5 秒）、st_andrews_lyddington（村の教会、1.3 秒）、r1_reactor_hall（コンクリートのホール、5 秒）、york_minster（大聖堂、7 秒、既定）から選ぶ。地点を一つも指定しない場合、客席から音源までの距離は presentation で 12 m（測定距離がそれより短い部屋では測定距離）、both で測定距離。有限の曲では最後の宣言が曲頭から効き、設定ファイルの [room].mode（kind を書いた場合は [room].kind も）に優先する。反射音を使う場合は 48 kHz。room() も [room] も無い場合、48 kHz では presentation、ほかのレートでは直接音だけになる。endless では時刻を進める前に宣言する。both は有限の曲で使える。");
-                } else if language == ReferenceLanguage::Japanese && doc.name == "harmonic_rhythm" {
-                    out.push_str("背景の変化をN拍ごとの共有機会にまとめる作者規則。Nは作曲者が置く非負整数で、0と省略は中立。最後の有効な指定を場面全体の初期前提とし、有限の曲ではwait()後の記述も途中変更にはならない。endlessでは最初に時刻を進めるwait()より前に宣言する。対象は全Floraと、出生時にOnce／WhileAlive、Free、Rearticulate、閾値0のVoice。準備が整わなければ機会を見送る。解放と支持喪失は優先し、競合する実行中の音高設定はwarningとともに拒否する。調・和音・進行の表や、小節頭への再整列は導入しない。Nは推定小節長ではない。");
-                } else {
-                    out.push_str(doc.summary);
-                    if !doc.details.is_empty() {
-                        out.push(' ');
-                        out.push_str(doc.details);
-                    }
+                out.push_str(doc.summary);
+                if !doc.details.is_empty() {
+                    out.push(' ');
+                    out.push_str(doc.details);
                 }
                 out.push('\n');
                 let label = match language {
@@ -732,8 +673,8 @@ disappear as their research questions settle.",
         }
     }
     match language {
-        ReferenceLanguage::English => out.push_str("\n## Configuration evidence\n\nThese are AppConfig leaf keys, not additional Rhai functions. Research settings retain their layer-1/4 restrictions; raw consonance valuation coefficients are not exposed as Rhai controls. Optional records remain optional. Bus combination (`|`) is not a mechanism (routing); see `send()` and the built-in buses.\n\n| Key | Evidence |\n|-----|----------|\n"),
-        ReferenceLanguage::Japanese => out.push_str("\n## 設定の根拠\n\n以下はAppConfigの末端キーであり、新たなRhai関数ではありません。研究設定の層1・4の制約は維持され、協和の評価係数をRhaiへ直接公開する変更もありません。任意の設定は引き続き省略できます。busの結合（`|`）は該当なし（経路）です。`send()`と組み込みbusの説明を参照してください。\n\n| キー | 根拠 |\n|-----|----------|\n"),
+        ReferenceLanguage::English => out.push_str("\n## Configuration evidence\n\nThese are `config.toml` keys, not Rhai functions. Bus combination (`|`) is routing rather than a mechanism; see `send()` and the built-in buses.\n\n| Key | Evidence |\n|-----|----------|\n"),
+        ReferenceLanguage::Japanese => out.push_str("\n## 設定ファイルの根拠\n\n以下は `config.toml` の設定キーであり、Rhai 関数ではない。バスの結合（`|`）は機構ではなく経路指定に該当するため、`send()` と組み込みバスの説明を参照。\n\n| キー | 根拠 |\n|-----|----------|\n"),
     }
     for doc in docs::CONFIG_DOCS {
         let _ = writeln!(
@@ -752,28 +693,31 @@ fn localized_type_summary(doc: &docs::TypeDoc, language: ReferenceLanguage) -> &
     }
     match doc.name {
         "FloraSpec" => {
-            "`flora()`で作る、スペクトル成長の再利用可能な設定。周波数範囲に配置するとFloraになる。"
+            "`flora()` で作る、スペクトル成長の再利用可能な設計。周波数範囲に配置すると Flora になる。"
         }
         "Flora" => {
-            "配置されたスペクトル成長。振幅と拍に対する生態時間の倍率を更新でき、解放を指定できる。"
+            "`place()` が返す配置済みの Flora。実行中に振幅・生態速度・音高適用を更新でき、解放できる。"
         }
         "PopulationSpec" => {
-            "再利用可能なPopulationSpec。初代のVoiceの特性に、生存過程、respawn、個体数の規則を組み合わせる。"
+            "再利用可能な PopulationSpec。初代 Voice の特性と、生存過程・再生成・個体数の規則を組み合わせる。"
         }
         "Population" => {
-            "`place()`が返すPopulation。Voiceが死亡し世代交代しても、同一性を保つ安定した参照。"
+            "`place()` が返す配置済みの Population。Voice が死亡して世代交代しても同一性を保つ参照。"
         }
         "Placement" => {
-            "初代のVoiceをどこへ配置するかを表す。`at()`、`consonance()`、`dissonance()`、`edge()`、`gap()`、`random()`、`line()`で作る。"
+            "初代 Voice を周波数空間へ置く位置と分布。`at()`、`consonance()`、`dissonance()`、`edge()`、`gap()`、`random()`、`line()` で作る。"
         }
-        "ModePattern" => "モーダル合成の発音体に使う周波数構成。`*_modes()`関数で作る。",
-        "Bus" => "二つのmono出力busの一つ。`|`で結合すると`BusSet`になる。",
-        "BusSet" => "`bus | bus`で作るbusの組み合わせ。`send()`へ渡す。",
+        "ModePattern" => "モーダル合成の発音体に使う部分音構成。`*_modes()` 関数で作る。",
+        "Bus" => "二つのモノラル出力バスの一つ。`|` で結合すると `BusSet` になる。",
+        "BusSet" => "`bus | bus` で作るバスの組み合わせ。`send()` へ渡す。",
         "RainSpec" => {
-            "`rain()`で作る、打音のtextureの再利用可能な設定。周波数範囲に配置するとRainになる。"
+            "`rain()` で作る、打音テクスチャの再利用可能な設計。周波数範囲に配置すると Rain になる。"
         }
         "Rain" => {
-            "配置された打音のtextureと共鳴する物。amp、rate、sway、hit、widthの更新と解放を指定できる。"
+            "`place()` が返す配置済みの Rain と共鳴体。実行中に振幅・発生率・揺らぎ・打撃確率・幅・残響・拍追従を更新でき、解放できる。"
+        }
+        "Ramp" => {
+            "`ramp(from, to, over)` で作る段階的な数値変化。`Population`、`Flora`、`Rain` の実行時数値メソッドへ渡す。"
         }
         _ => doc.summary,
     }
@@ -784,8 +728,10 @@ fn localized_const_summary(doc: &docs::ConstDoc, language: ReferenceLanguage) ->
         return doc.summary;
     }
     match doc.name {
-        "habitat_bus" => "解析bus：聴覚解析を経てLandscapeへ送られ、生態系が知覚する。",
-        "presentation_bus" => "提示bus：cpal出力、録音、UI meterへ送られ、聴き手が耳にする。",
+        "habitat_bus" => "解析バス：聴覚解析を経て Landscape へ送られ、生態系が知覚する。",
+        "presentation_bus" => {
+            "提示バス：音声出力、録音、画面のレベル計へ送られ、聴き手が耳にする。"
+        }
         _ => doc.summary,
     }
 }
@@ -801,17 +747,17 @@ fn localized_category_title(
         "flora" => "Flora",
         "rain" => "Rain",
         "population_specs" => "PopulationSpec",
-        "placement" => "配置",
-        "timeline" => "TimelineとPopulation",
-        "body" => "Bodyと音色",
-        "phonation" => "Phonationとリズム",
-        "pitch" => "Pitch Movement",
+        "placement" => "配置（Placement）",
+        "timeline" => "時間進行と Population",
+        "body" => "発音体と音色",
+        "phonation" => "発音とリズム",
+        "pitch" => "音高移動",
         "neighbors" => "近傍の知覚",
-        "lifecycle" => "LifecycleとViability",
-        "respawn" => "Respawn",
-        "modes" => "Mode Pattern",
-        "routing" => "Routing",
-        "director" => "Directorとglobal parameter",
+        "lifecycle" => "生存過程と生存可能性",
+        "respawn" => "再生成（世代交代）",
+        "modes" => "部分音構成（ModePattern）",
+        "routing" => "出力経路",
+        "director" => "全体制御と事前条件",
         _ => category.title,
     }
 }
@@ -825,44 +771,44 @@ fn localized_category_intro(
     }
     match category.id {
         "flora" => {
-            "Floraは、Landscapeを入力とする作曲上の規則で、指定した周波数範囲にスペクトルの重みを成長させる。聴覚認知のモデルではない。"
+            "Flora は Landscape を入力とする作曲規則であり、指定した周波数範囲にスペクトルの重みを成長させる。聴覚認知のモデルではない。"
         }
         "rain" => {
-            "Rainは、打音を一つずつ分布から引き直して周波数範囲に降らせる。配置の指定で、自由な分布かLandscapeに従う分布かを選ぶ。打音は一つの素材を毎回少しずつ変えて鳴らす。共鳴する物は協和の山に置かれ、打音が当たると鳴り、当たるたびに半音まで協和の高い方へ移る。`anchor()`で高さを固定できる。作曲上のtextureの規則で、聴覚認知のモデルではない。"
+            "Rain は打音を一つずつ分布から引き直して周波数範囲へ降らせる。配置によって自由分布か Landscape に従う分布かを選ぶ。打音は同じ素材を毎回わずかに変えて鳴らし、共鳴体は協和の山に置かれて打たれるたびに協和側へ移動する（`anchor()` で固定可能）。聴覚認知のモデルではなく作曲上のテクスチャ規則である。"
         }
         "population_specs" => {
-            "PopulationSpecは、初代のVoiceの特性とPopulation全体の生存規則を定める。生成関数で作り、構築用メソッドで調整し、`place()`でPopulationにする。"
+            "PopulationSpec は初代 Voice の特性と Population 全体の生存規則を定める。生成関数で作り、構築用メソッドで調整し、`place()` で Population として配置する。"
         }
         "placement" => {
-            "Placementは、初代のVoiceが周波数空間へ入る場所を決める。生成関数で作り、`place()`へ渡す前に調整する。"
+            "Placement は初代 Voice が周波数空間へ入る位置と分布を決める。生成関数で作り、`place()` へ渡す前に修飾子で調整する。"
         }
         "timeline" => {
-            "`place()`は現在のスクリプト時刻にPopulationを配置する。`wait()`は時刻を進め、`flush()`は時刻を進めずに保留中の更新を発行する。有効範囲が終わると、内部のPopulationは自動的に解放される。"
+            "`place()` は現在のスクリプト時刻に Population を配置する。`wait()` は時刻を進め、`flush()` は時刻を進めずに保留中の更新を発行する。`section()` や `play()` の範囲が終わると、内部で配置した対象は自動的に解放される。"
         }
-        "body" => "Voiceの音響bodyを構成するlevel、spectrum、detuning、envelope。",
+        "body" => "Voice の発音体を構成する音量・スペクトル・ユニゾン広がり・包絡線。",
         "phonation" => {
-            "Voiceがいつ、どれだけの間鳴るかを決める。Tier 1はリズム結合連続体の領域を選び、Tier 2はwhen/durationを明示し、Tier 3は専門的な調整を行う。同じ軸では最後の指定が優先される。"
+            "Voice がいつ、どのくらい鳴るかを定める。タイミング語（`metric()`、`entrained()`、`flow()`）を最大一つ選び、`sustain()`、`cycles()`、`rest()` と任意の順序で組み合わせると、配置時に一意に解決される。"
         }
         "pitch" => {
-            "VoiceがConsonance Field内をどう移動するかを決める。`seek_consonance()`、`glide()`、`temperature()`が基本の作曲用APIで、残りは山登り探索とpeak samplerを調整する。"
+            "Voice が Consonance Field 内をどう動くかを定める。`seek_consonance()`、`glide()`、`reattack_above()`、`gate_snap()`、`temperature()` が基本語彙であり、残りは探索機構の細部を調整する。"
         }
         "neighbors" => {
-            "Fieldを評価するとき、ほかのVoiceと自分自身のspectrum footprintをどう知覚するかを決める。"
+            "Consonance Field を評価するとき、他の Voice や自身の音響寄与をどう扱うかを定める。"
         }
         "lifecycle" => {
-            "時間に沿った生存と回復。`endurance()`は適合度がゼロのときの寿命、`recovery()`は最大の連続回復に要する時間を表す。`consonance_viability()`は回復範囲を定め、既定では環境相対評価を使う。"
+            "時間に沿った生存と回復。`endurance()` は適合度ゼロ時の寿命、`recovery()` は最大の連続回復に要する時間を表す。`consonance_viability()` が回復範囲を定め、既定では環境相対評価を用いる。"
         }
         "respawn" => {
-            "Populationの世代交代。respawn policyはVoiceが死亡したときのreplacementの出現位置を決め、capacityとacceptance thresholdが生態系規模の挙動を形づくる。"
+            "Population の世代交代。再生成方策が死亡後の交代個体の出現位置を決め、定員と受入閾値が生態系全体の振る舞いを形づくる。"
         }
         "modes" => {
-            "`modal()`の発音体に使う周波数関係。生成関数は`ModePattern`を返し、構築用メソッドで調整できる。Landscape-awareな構成は実行中のLandscapeから値を取る。"
+            "`modal()` の発音体に使う部分音構成。生成関数は `ModePattern` を返し、修飾子を連結できる。Landscape を参照する構成は実行中の地形から位置を決定論的に選ぶ。"
         }
         "routing" => {
-            "各Voiceは、独立した二つのモノラルバスへ寄与する。presentation busは作品として聴かれる音、habitat busは聴覚解析を通じて生態系が知覚する音である。初期状態では両方へ送る。"
+            "各 Voice は独立した二つのモノラルバスへ送られる。提示バスは聴き手に届く音、解析バスは聴覚解析を通じて生態系が知覚する音である。既定では両方へ送る。"
         }
         "director" => {
-            "scene全体の地形形成と研究用control。director verbはsoft priorであり、地形を形づくるが、beatをscheduleしたりmeasureを強制したりはしない。"
+            "場面全体の地形形成と研究用制御。全体制御は柔らかい事前条件として地形を形づくり、拍の時刻を直接予定したり小節を強制したりはしない。"
         }
         _ => category.intro,
     }
@@ -884,6 +830,14 @@ fn applies_line(doc: &FnDoc, sigs: &[Sig], language: ReferenceLanguage) -> Optio
     if doc.style != Style::Method {
         return None;
     }
+    let accepts_ramp = sigs
+        .iter()
+        .any(|s| s.params.last().map(String::as_str) == Some("Ramp"));
+    let ramp_note = match (language, accepts_ramp) {
+        (ReferenceLanguage::English, true) => " Accepts a `Ramp` on a placed handle.",
+        (ReferenceLanguage::Japanese, true) => " 配置済み参照では`Ramp`も渡せる。",
+        (_, false) => "",
+    };
     match doc.owner {
         Owner::Flora => {
             let receivers = match doc.patch {
@@ -892,8 +846,8 @@ fn applies_line(doc: &FnDoc, sigs: &[Sig], language: ReferenceLanguage) -> Optio
                 Patch::Na => unreachable!("Flora method patch contract"),
             };
             Some(match language {
-                ReferenceLanguage::English => format!("Applies to: {receivers}."),
-                ReferenceLanguage::Japanese => format!("適用対象：{receivers}。"),
+                ReferenceLanguage::English => format!("Applies to: {receivers}.{ramp_note}"),
+                ReferenceLanguage::Japanese => format!("適用対象：{receivers}。{ramp_note}"),
             })
         }
         Owner::Rain => {
@@ -903,8 +857,8 @@ fn applies_line(doc: &FnDoc, sigs: &[Sig], language: ReferenceLanguage) -> Optio
                 Patch::Na => unreachable!("Rain method patch contract"),
             };
             Some(match language {
-                ReferenceLanguage::English => format!("Applies to: {receivers}."),
-                ReferenceLanguage::Japanese => format!("適用対象：{receivers}。"),
+                ReferenceLanguage::English => format!("Applies to: {receivers}.{ramp_note}"),
+                ReferenceLanguage::Japanese => format!("適用対象：{receivers}。{ramp_note}"),
             })
         }
         Owner::Population => {
@@ -939,8 +893,12 @@ fn applies_line(doc: &FnDoc, sigs: &[Sig], language: ReferenceLanguage) -> Optio
                 (_, Patch::Na) => "",
             };
             Some(match language {
-                ReferenceLanguage::English => format!("Applies to: {receivers}.{patch}"),
-                ReferenceLanguage::Japanese => format!("適用対象：{receivers}。{patch}"),
+                ReferenceLanguage::English => {
+                    format!("Applies to: {receivers}.{patch}{ramp_note}")
+                }
+                ReferenceLanguage::Japanese => {
+                    format!("適用対象：{receivers}。{patch}{ramp_note}")
+                }
             })
         }
         Owner::Placement => Some(match language {
@@ -950,6 +908,10 @@ fn applies_line(doc: &FnDoc, sigs: &[Sig], language: ReferenceLanguage) -> Optio
         Owner::ModePattern => Some(match language {
             ReferenceLanguage::English => "Applies to: `ModePattern`.".to_string(),
             ReferenceLanguage::Japanese => "適用対象：`ModePattern`。".to_string(),
+        }),
+        Owner::Ramp => Some(match language {
+            ReferenceLanguage::English => "Applies to: `Ramp`.".to_string(),
+            ReferenceLanguage::Japanese => "適用対象：`Ramp`。".to_string(),
         }),
         Owner::Global => None,
     }

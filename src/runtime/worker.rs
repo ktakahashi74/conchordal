@@ -6,7 +6,6 @@ pub(super) struct WorkerConfig {
     pub(super) felt: crate::core::felt_config::FeltConfig,
     pub(super) harmonic_relations: Option<(Arc<crate::core::harmonic_support::Geometry>, usize)>,
     /// Reserve the habitat audio-only meter (Flora, harmonic rhythm, Rain follow_meter).
-    pub(super) habitat_meter: bool,
     pub(super) render_prototype: crate::life::sound::render_prototype::RenderPrototype,
     pub(super) temporal_config: TemporalConfig,
     pub(super) onset: super::onset_ports::OnsetConfig,
@@ -118,13 +117,11 @@ pub(super) struct TemporalState {
     pub(super) observation: TemporalObservation,
     pub(super) harmonic_relations:
         Option<crate::temporal_cognition::harmonic_relations::runtime::Runtime>,
-    // Production-side meter core (auditory-motor coupling), separate from the
-    // perception meter inside ListenerTwin. See "Perception vs Production".
-    // Composer-set terrain priors (meter_stability / temporal_basin) seed it.
-    pub(super) prod_meter: MeterNetwork,
+    // The ecology follows habitat flux. ListenerTwin observes presentation separately.
+    pub(super) meter: MeterNetwork,
     pub(super) harmonic_clock: Option<crate::life::harmonic_rhythm::HarmonicRhythm>,
-    pub(super) flora_meter: Option<MeterNetwork>,
-    pub(super) flora_rhythm: crate::life::flora::TemporalObservation,
+    pub(super) metric_rate_bounds: Option<(f32, f32)>,
+    pub(super) habitat_rhythm: crate::life::flora::TemporalObservation,
     pub(super) temporal_expectation:
         Option<crate::core::temporal_expectation::AcousticTemporalExpectation>,
     pub(super) onset: super::onset_ports::OnsetRuntime,
@@ -240,20 +237,19 @@ impl WorkerState {
             fs: cfg.fs,
             hop: cfg.hop,
         };
-        let new_meter = || {
-            cfg.temporal_config
-                .make_meter(cfg.fs as u32, cfg.hop as u64)
-        };
-        let mut prod_meter = new_meter();
-        prod_meter.set_shaping(cfg.meter_shaping);
-        let needs_flora_meter =
-            cfg.habitat_meter || cfg.harmonic_rhythm > 0 || cfg.felt.requested();
-        let flora_meter = needs_flora_meter.then(|| {
-            let mut meter = new_meter();
-            meter.set_shaping(cfg.meter_shaping);
-            cfg.felt.setup_meter(&mut meter, cfg.fs, cfg.hop);
-            meter
+        // Quantize inward so rounding clock crossings to samples preserves the hard basin.
+        let metric_rate_bounds = cfg.meter_shaping.basin_hz.and_then(|(lo, hi)| {
+            let (lo, hi) = crate::core::meter::sane_basin(lo, hi);
+            let fs = f64::from(cfg.fs);
+            let lo = ((fs / (fs / f64::from(lo)).floor()) as f32).next_up();
+            let hi = ((fs / (fs / f64::from(hi)).ceil()) as f32).next_down();
+            (lo <= hi).then_some((lo, hi))
         });
+        let mut meter = cfg
+            .temporal_config
+            .make_meter(cfg.fs as u32, cfg.hop as u64);
+        meter.set_shaping(cfg.meter_shaping);
+        cfg.felt.setup_meter(&mut meter, cfg.fs, cfg.hop);
         let mut generator_model =
             crate::life::generator_model::GeneratorModel::new(timebase, log_space.clone());
         generator_model.advance_to(timebase.frame_start_tick(0));
@@ -346,10 +342,10 @@ impl WorkerState {
             temporal: TemporalState {
                 observation: Default::default(),
                 harmonic_relations,
-                prod_meter,
+                meter,
                 harmonic_clock,
-                flora_meter,
-                flora_rhythm: Default::default(),
+                metric_rate_bounds,
+                habitat_rhythm: Default::default(),
                 temporal_expectation,
                 onset: cfg.onset.prepare(),
                 participation_predictions: Vec::new(),
@@ -471,7 +467,8 @@ pub(super) fn worker_loop(
                     .iter()
                     .filter(|v| {
                         v.is_alive()
-                            && (v.effective_control.pitch.leave_self_out || v.selection_environment)
+                            && (v.effective_control.pitch.leave_self_out
+                                || v.life.selection_environment)
                     })
                     .count();
                 p.after(
@@ -787,7 +784,7 @@ pub(super) fn process_hop(
     let channel_peak = [max_abs, max_abs];
 
     temporal_ports::send_before_meter(state, channels, cfg, &habitat_chunk, &mut loo_chunk);
-    drive_production_meter(
+    drive_habitat_meter(
         state,
         cfg,
         &mut channels.observation,

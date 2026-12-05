@@ -1,229 +1,10 @@
 use super::*;
+use crate::scenario::control::ControlUpdate;
+use crate::scenario::{DurationConfig, OnsetConfig, PhonationClockConfig, PhonationConfig};
 
-impl Voice {
-    fn emit_deferred_participation(
-        &mut self,
-        state: &CoreState,
-        consonance: f32,
-        target_amp: f32,
-        now: Tick,
-        out: &mut PhonationBatch,
-    ) {
-        self.apply_phonation_onsets(consonance, out);
-        let mut pitch = self.body.base_freq_hz().log2();
-        let mut index = 0;
-        let body = self.body_snapshot();
-        let modulator = self
-            .articulation
-            .render_modulator_spec(PhonationMode::Gated);
-        for event in &self.phonation_scratch.events {
-            // Same-sample adoption precedes the opportunity; future adoptions stay pending.
-            while index < self.participation_pitch.rearticulations.len()
-                && self.participation_pitch.rearticulations[index].at <= event.onset_tick
-            {
-                if state.is_alive {
-                    self.participation_pitch.pending =
-                        Some(self.participation_pitch.rearticulations[index].pitch_log2);
-                }
-                index += 1;
-            }
-            if event.participation_onset
-                && let Some(target) = self.participation_pitch.pending.take()
-            {
-                pitch = target;
-            }
-            out.tones.push(ToneSpec::from_event(
-                *event,
-                pitch.exp2(),
-                target_amp,
-                Some(Tick::MAX),
-                body.clone(),
-                modulator.clone(),
-                self.voice_adsr,
-            ));
-        }
-        if state.is_alive {
-            if let Some(adoption) = self
-                .participation_pitch
-                .rearticulations
-                .get(index..)
-                .and_then(|ms| ms.last())
-            {
-                self.participation_pitch.pending = Some(adoption.pitch_log2);
-            }
-            self.body.set_pitch_log2(pitch);
-        } else {
-            self.participation_pitch.pending = None;
-        }
-        self.update_surviving_render_notes(now, target_amp, out);
-        self.finish_participation_batch(out);
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn emit_sustained_participation(
-        &mut self,
-        ctx: &CoreTickCtx,
-        state: &CoreState,
-        consonance: f32,
-        target_amp: f32,
-        arrival: Option<&crate::life::arrival_cost::ArrivalContext<'_>>,
-        space: Option<&Log2Space>,
-        out: &mut PhonationBatch,
-    ) {
-        let deferred = self.defers_participation_pitch();
-        // Release drops out-of-hop control samples before either sound-production path.
-        self.participation_pitch.steps.retain(|step| {
-            let in_hop = step.at >= ctx.now_tick && step.at < ctx.frame_end;
-            debug_assert!(in_hop);
-            in_hop
-        });
-        let previous_tone = self.active_render_notes.last().map(|n| n.tone_id);
-        self.prepare_participation_hop(ctx, state, out);
-        let mut cursor = ctx.now_tick;
-        if state.is_alive {
-            for step_index in 0..self.participation_pitch.steps.len() {
-                let step = self.participation_pitch.steps[step_index];
-                if cursor < step.at {
-                    let segment = self.phonation_segment(ctx, cursor, step.at);
-                    self.phonation_engine.set_adoption_candidate(
-                        self.participation_pitch
-                            .rearticulations
-                            .iter()
-                            .filter(|_| !deferred)
-                            .find(|m| m.at >= cursor)
-                            .map(|m| m.at),
-                    );
-                    self.prepare_span_segment(&segment, space);
-                    self.tick_participation_segment(&segment, state, arrival, out);
-                }
-                let segment = self.phonation_segment(ctx, step.at, step.at.saturating_add(1));
-                self.phonation_engine.set_adoption_candidate(
-                    self.participation_pitch
-                        .rearticulations
-                        .iter()
-                        .filter(|_| !deferred)
-                        .find(|m| m.at >= step.at)
-                        .map(|m| m.at),
-                );
-                self.prepare_span_segment(&segment, space);
-                self.tick_participation_segment(&segment, state, arrival, out);
-                cursor = step.at.saturating_add(1);
-            }
-            if cursor < ctx.frame_end {
-                let segment = self.phonation_segment(ctx, cursor, ctx.frame_end);
-                self.prepare_span_segment(&segment, space);
-                self.tick_participation_segment(&segment, state, arrival, out);
-            }
-        }
-        if deferred
-            && self.participation_pitch.application == PitchApplyMode::Rearticulate
-            && (self.effective_control.pitch.rearticulate_above_cents > 0.0
-                || self.participation_pitch.glide_target.is_some())
-        {
-            self.emit_bounded_participation(
-                state,
-                consonance,
-                target_amp,
-                ctx.now_tick,
-                space,
-                out,
-            );
-            return;
-        }
-        if deferred {
-            self.emit_deferred_participation(state, consonance, target_amp, ctx.now_tick, out);
-            return;
-        }
-        // Resolve sound production at sample times; never apply a future target to an earlier On.
-        let mut pitch = self
-            .participation_pitch
-            .steps
-            .first()
-            .map_or(self.body.base_freq_hz().log2(), |s| s.before_log2);
-        let initial_pitch = pitch;
-        let tau = self.effective_control.pitch.pitch_glide_tau_sec.max(0.0);
-        for step in &mut self.participation_pitch.steps {
-            let onset = self
-                .phonation_scratch
-                .events
-                .iter()
-                .any(|e| e.onset_tick == step.at);
-            let adoption = self
-                .participation_pitch
-                .rearticulations
-                .iter()
-                .find(|m| m.at == step.at);
-            if onset && adoption.is_some() {
-                pitch = step.target_log2;
-            } else {
-                pitch = Self::glide_pitch(pitch, step.target_log2, step.dt, tau);
-            }
-            step.before_log2 = pitch;
-            // Updates follow only the tone that survives at this sample. Released tails keep pitch.
-            if state.is_alive {
-                let tone = self
-                    .phonation_scratch
-                    .events
-                    .iter()
-                    .rev()
-                    .find(|e| e.onset_tick <= step.at)
-                    .map(|e| e.tone_id)
-                    .or(previous_tone);
-                let tone = Self::surviving_tone(
-                    tone,
-                    self.phonation_engine.tracks_tails(),
-                    &out.cmds,
-                    step.at,
-                );
-                if let Some(tone_id) = tone.filter(|_| !onset) {
-                    out.cmds.push(ToneCmd::Update {
-                        tone_id,
-                        at_tick: Some(step.at),
-                        update: ToneUpdate {
-                            target_freq_hz: Some(pitch.exp2()),
-                            ..Default::default()
-                        },
-                    });
-                }
-            }
-        }
-        if state.is_alive {
-            self.body.set_pitch_log2(pitch);
-        }
-        self.apply_phonation_onsets(consonance, out);
-        self.update_surviving_render_notes(ctx.now_tick, target_amp, out);
-        let body = self.body_snapshot();
-        let modulator = self
-            .articulation
-            .render_modulator_spec(PhonationMode::Gated);
-        for event in self.phonation_scratch.events.drain(..) {
-            let pitch = self
-                .participation_pitch
-                .steps
-                .iter()
-                .rev()
-                .find(|s| s.at <= event.onset_tick)
-                .map_or(initial_pitch, |s| s.before_log2);
-            out.tones.push(ToneSpec::from_event(
-                event,
-                pitch.exp2(),
-                target_amp,
-                Some(Tick::MAX),
-                body.clone(),
-                modulator.clone(),
-                self.voice_adsr,
-            ));
-        }
-        self.finish_participation_batch(out);
-    }
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scenario::control::ControlUpdate;
-    use crate::scenario::{DurationConfig, OnsetConfig, PhonationClockConfig, PhonationConfig};
-    fn setup(entrain: bool) -> (Voice, Timebase, NeuralRhythms, PhonationBatch) {
+    fn setup(entrain: bool) -> (Voice, Timebase, MeterState, PhonationBatch) {
         let mut control = VoiceControl::default();
         control.pitch.mode = PitchMode::Free;
         control.pitch.freq = 330.0;
@@ -237,14 +18,10 @@ mod tests {
             duration: crate::scenario::DurationSpec::WhileAlive,
             sustain_participation: true,
         };
-        let core = if entrain {
-            ArticulationCoreConfig::default()
-        } else {
-            ArticulationCoreConfig::Drone {
-                sway: None,
-                breath_gain_init: None,
-                lifecycle: None,
-            }
+        let core = LifecycleConfig {
+            attack_cost_fraction: entrain.then_some(0.02),
+            attack_recharge_fraction: entrain.then_some(0.0),
+            ..Default::default()
         };
         let mut v = Voice::spawn_from_control(
             control,
@@ -271,7 +48,6 @@ mod tests {
             },
             21,
         );
-        v.articulation.set_autonomous_attack_enabled(false);
         v.configure_control_hop(512, 64, 48_000.0);
         let mut out = PhonationBatch::default();
         v.prepare_phonation_batch(&mut out);
@@ -281,16 +57,12 @@ mod tests {
                 fs: 48_000.0,
                 hop: 512,
             },
-            NeuralRhythms::default(),
+            MeterState::default(),
             out,
         )
     }
     fn use_steady(v: &mut Voice) {
-        let PhonationClock::Participation(old) = &mut v.phonation_engine.clock else {
-            panic!()
-        };
-        let shape = old.shape.take();
-        let mut clock = PhonationClock::from_config(
+        let clock = PhonationClock::from_config(
             &PhonationClockConfig::Participation {
                 coupling: 0.8,
                 base_rate_hz: 2.0,
@@ -299,10 +71,6 @@ mod tests {
             },
             21,
         );
-        let PhonationClock::Participation(new) = &mut clock else {
-            panic!()
-        };
-        new.shape = shape;
         v.phonation_engine.clock = clock;
         let crate::scenario::PhonationTiming::Coupled(timing) =
             &mut v.effective_control.phonation.spec.timing
@@ -311,10 +79,10 @@ mod tests {
         };
         timing.steady = true;
     }
-    fn emit(v: &mut Voice, tb: &Timebase, r: &NeuralRhythms, at: Tick, out: &mut PhonationBatch) {
-        v.tick_phonation_into(tb, at, r, None, 0.0, 1.0, 0.8, out);
+    fn emit(v: &mut Voice, tb: &Timebase, r: &MeterState, at: Tick, out: &mut PhonationBatch) {
+        v.tick_phonation_into(tb, at, r, 0.8, out);
     }
-    fn deferred() -> (Voice, Timebase, NeuralRhythms, PhonationBatch) {
+    fn deferred() -> (Voice, Timebase, MeterState, PhonationBatch) {
         let (mut v, tb, r, out) = setup(false);
         v.apply_patch(&ControlUpdate {
             pitch_apply_mode: Some(PitchApplyMode::GateSnap),
@@ -406,7 +174,7 @@ mod tests {
             fs: tb.fs,
             rhythms: r,
         };
-        v.emit_deferred_participation(
+        v.materialize_participation_events(
             &CoreState {
                 is_alive: true,
                 onset_allowed: true,
@@ -414,6 +182,7 @@ mod tests {
             0.8,
             0.1,
             ctx.now_tick,
+            None,
             &mut out,
         );
         assert_eq!(out.tones.len(), 2);
@@ -447,7 +216,7 @@ mod tests {
             fs: tb.fs,
             rhythms: r,
         };
-        v.emit_sustained_participation(
+        v.emit_participation(
             &ctx,
             &CoreState {
                 is_alive: true,
@@ -455,6 +224,7 @@ mod tests {
             },
             0.8,
             0.1,
+            None,
             None,
             None,
             &mut out,
@@ -559,13 +329,8 @@ mod tests {
                 0 => v.release.pending = true,
                 1 => v.release.remove_pending = true,
                 _ => {
-                    let crate::life::articulation_core::AnyArticulationCore::Entrain(core) =
-                        &mut v.articulation.core
-                    else {
-                        unreachable!()
-                    };
-                    core.energy = 0.0;
-                    core.state = crate::life::articulation_core::ArticulationState::Idle;
+                    v.life.energy = 0.0;
+                    v.release.gain = 0.0;
                 }
             }
             emit(&mut v, &tb, &r, 512, &mut out);
@@ -651,7 +416,7 @@ mod tests {
             onset_tick: 576,
             participation_onset: true,
         });
-        v.emit_deferred_participation(
+        v.materialize_participation_events(
             &CoreState {
                 is_alive: true,
                 onset_allowed: true,
@@ -659,6 +424,7 @@ mod tests {
             0.8,
             0.1,
             512,
+            None,
             &mut out,
         );
         assert_eq!(out.tones.len(), 1);
@@ -742,13 +508,8 @@ mod tests {
                 0 => v.release.pending = true,
                 1 => v.release.remove_pending = true,
                 _ => {
-                    let crate::life::articulation_core::AnyArticulationCore::Entrain(core) =
-                        &mut v.articulation.core
-                    else {
-                        unreachable!()
-                    };
-                    core.energy = 0.0;
-                    core.state = crate::life::articulation_core::ArticulationState::Idle;
+                    v.life.energy = 0.0;
+                    v.release.gain = 0.0;
                 }
             }
             emit(&mut v, &tb, &r, 512, &mut out);
@@ -795,40 +556,28 @@ mod tests {
         }
     }
     #[test]
-    fn sustained_participation_energy_changes_once_per_on_and_autonomous_pulse_is_absent() {
+    fn sustained_participation_energy_changes_once_per_on() {
         for steady in [false, true] {
             {
                 let (mut v, tb, r, mut out) = setup(true);
                 if steady {
                     use_steady(&mut v);
                 }
-                let crate::life::articulation_core::AnyArticulationCore::Entrain(core) =
-                    &mut v.articulation.core
-                else {
-                    unreachable!()
-                };
-                core.energy = 0.8;
-                core.metabolism.action_cost_per_attack = 0.1;
-                core.metabolism.recharge_per_attack = 0.0;
+                v.life.energy = 0.8;
+                let metabolism = v.life.metabolism.as_mut().expect("metabolism");
+                metabolism.action_cost_per_attack = 0.1;
+                metabolism.recharge_per_attack = 0.0;
                 let mut expected = 0.8f32;
                 for frame in 0..100 {
                     emit(&mut v, &tb, &r, frame * 512, &mut out);
                     for _ in &out.onsets {
                         expected -= 0.1;
                     }
-                    let crate::life::articulation_core::AnyArticulationCore::Entrain(core) =
-                        &v.articulation.core
-                    else {
-                        unreachable!()
-                    };
-                    assert_eq!(core.energy.to_bits(), expected.to_bits());
+                    assert_eq!(v.life.energy.to_bits(), expected.to_bits());
                     for tone in &out.tones {
                         assert!(matches!(
                             tone.render_modulator,
-                            RenderModulatorSpec::EntrainPulse {
-                                autonomous_pulse: None,
-                                ..
-                            }
+                            RenderModulatorSpec::DroneSway { .. }
                         ));
                     }
                 }
@@ -963,18 +712,10 @@ mod tests {
             assert_eq!((counts.count, counts.bytes), (0, 0));
         }
     }
-    fn rest_setup(periods: f32) -> (Voice, Timebase, NeuralRhythms, PhonationBatch) {
+    fn rest_setup(periods: f32) -> (Voice, Timebase, MeterState, PhonationBatch) {
         let (mut v, tb, r, out) = setup(false);
-        v.phonation_engine.enable_rest(
-            &DurationConfig::Field {
-                hold_min_theta: 0.2,
-                hold_max_theta: 0.2,
-                curve_k: 2.,
-                curve_x0: 0.5,
-                drop_gain: 0.5,
-            },
-            periods,
-        );
+        v.phonation_engine
+            .enable_rest(&DurationConfig::FixedGate { length_gates: 1 }, periods);
         (v, tb, r, out)
     }
     #[test]
@@ -988,11 +729,11 @@ mod tests {
                 }
                 emit(&mut v, &tb, &r, 0, &mut out);
                 assert_eq!(out.tones.len(), 1);
-                let off = match v.phonation_engine.rest.unwrap().phase {
+                let off = match v.phonation_engine.span.fixed.unwrap().phase {
                     RestPhase::Continue(at) => at,
                     _ => panic!(),
                 };
-                assert_eq!(off, 4800);
+                assert_eq!(off, 24000);
                 let mut off_seen = 0;
                 for at in (512..60000).step_by(512) {
                     emit(&mut v, &tb, &r, at, &mut out);
@@ -1005,8 +746,8 @@ mod tests {
                 }
                 assert_eq!(off_seen, 1);
                 assert!(matches!(
-                    v.phonation_engine.rest.unwrap().phase,
-                    RestPhase::Waiting(4800)
+                    v.phonation_engine.span.fixed.unwrap().phase,
+                    RestPhase::Waiting(24000)
                 ));
                 assert!(!v.phonation_engine.has_active_notes());
                 assert_eq!(
@@ -1015,7 +756,7 @@ mod tests {
                 );
                 v.phonation_engine.rest_tail_finished(61000, tb.fs);
                 assert_eq!(
-                    v.phonation_engine.rest.unwrap().phase,
+                    v.phonation_engine.span.fixed.unwrap().phase,
                     RestPhase::Gap {
                         origin: 61000,
                         until: Some(85000)
@@ -1026,7 +767,10 @@ mod tests {
                     assert!(out.tones.is_empty());
                 }
                 v.phonation_engine.rest_resume(85000);
-                assert_eq!(v.phonation_engine.rest.unwrap().phase, RestPhase::Ready);
+                assert_eq!(
+                    v.phonation_engine.span.fixed.unwrap().phase,
+                    RestPhase::Ready
+                );
                 let mut found = false;
                 for at in (85504..160000).step_by(512) {
                     emit(&mut v, &tb, &r, at, &mut out);
@@ -1063,10 +807,10 @@ mod tests {
         use crate::life::phonation_engine::RestPhase;
         for (periods, until) in [(0., 6000), (0.5, 18000), (2., 54000)] {
             let (mut v, tb, _, _) = rest_setup(periods);
-            v.phonation_engine.rest.as_mut().unwrap().phase = RestPhase::Waiting(4800);
+            v.phonation_engine.span.fixed.as_mut().unwrap().phase = RestPhase::Waiting(4800);
             v.phonation_engine.rest_tail_finished(6000, tb.fs);
             assert_eq!(
-                v.phonation_engine.rest.unwrap().phase,
+                v.phonation_engine.span.fixed.unwrap().phase,
                 RestPhase::Gap {
                     origin: 6000,
                     until: Some(until)
@@ -1074,22 +818,25 @@ mod tests {
             );
             v.phonation_engine.rest_resume(until.saturating_sub(1));
             assert!(matches!(
-                v.phonation_engine.rest.unwrap().phase,
+                v.phonation_engine.span.fixed.unwrap().phase,
                 RestPhase::Gap { .. }
             ));
             v.phonation_engine.rest_resume(until);
-            assert_eq!(v.phonation_engine.rest.unwrap().phase, RestPhase::Ready);
+            assert_eq!(
+                v.phonation_engine.span.fixed.unwrap().phase,
+                RestPhase::Ready
+            );
         }
         let (mut v, tb, _, _) = rest_setup(1.);
-        v.phonation_engine.rest.as_mut().unwrap().phase = RestPhase::Waiting(4800);
+        v.phonation_engine.span.fixed.as_mut().unwrap().phase = RestPhase::Waiting(4800);
         v.phonation_engine.clock = crate::life::phonation_engine::PhonationClock::from_config(
-            &PhonationClockConfig::ThetaGate,
+            &PhonationClockConfig::None,
             21,
         );
         v.phonation_engine.rest_tail_finished(6000, tb.fs);
         v.phonation_engine.rest_resume(Tick::MAX);
         assert_eq!(
-            v.phonation_engine.rest.unwrap().phase,
+            v.phonation_engine.span.fixed.unwrap().phase,
             RestPhase::Gap {
                 origin: 6000,
                 until: None
@@ -1195,13 +942,8 @@ mod tests {
                 0 => v.release.pending = true,
                 1 => v.release.remove_pending = true,
                 _ => {
-                    let crate::life::articulation_core::AnyArticulationCore::Entrain(core) =
-                        &mut v.articulation.core
-                    else {
-                        panic!()
-                    };
-                    core.energy = 0.;
-                    core.state = crate::life::articulation_core::ArticulationState::Idle;
+                    v.life.energy = 0.;
+                    v.release.gain = 0.0;
                 }
             }
             emit(&mut v, &tb, &r, 512, &mut out);
@@ -1214,7 +956,10 @@ mod tests {
                 1
             );
             assert!(v.participation_pitch.pending.is_none());
-            assert_eq!(v.phonation_engine.rest.unwrap().phase, RestPhase::Finished);
+            assert_eq!(
+                v.phonation_engine.span.fixed.unwrap().phase,
+                RestPhase::Finished
+            );
             v.phonation_engine.rest_tail_finished(6000, tb.fs);
             for at in (1024..60000).step_by(512) {
                 emit(&mut v, &tb, &r, at, &mut out);
@@ -1231,14 +976,14 @@ mod tests {
         parent.effective_control.phonation.rest_periods = Some(0.5);
         parent.effective_control.phonation.finite_duration =
             Some(crate::scenario::DurationSpec::Gates(2));
-        parent.phonation_engine.rest.as_mut().unwrap().phase = RestPhase::Gap {
+        parent.phonation_engine.span.fixed.as_mut().unwrap().phase = RestPhase::Gap {
             origin: 6000,
             until: None,
         };
         parent.participation_pitch.pending = Some(660.0f32.log2());
         let child = Voice::spawn_from_control(
             parent.effective_control.clone(),
-            ArticulationCoreConfig::default(),
+            LifecycleConfig::default(),
             3,
             5,
             VoiceMetadata {
@@ -1250,8 +995,11 @@ mod tests {
             None,
             21,
         );
-        assert_eq!(child.phonation_engine.rest.unwrap().periods, 0.5);
-        assert_eq!(child.phonation_engine.rest.unwrap().phase, RestPhase::Ready);
+        assert_eq!(child.phonation_engine.span.fixed.unwrap().periods, 0.5);
+        assert_eq!(
+            child.phonation_engine.span.fixed.unwrap().phase,
+            RestPhase::Ready
+        );
         assert!(child.participation_pitch.pending.is_none());
     }
 
@@ -1263,18 +1011,18 @@ mod tests {
         adoption(&mut v, 576, 440.);
         emit(&mut v, &tb, &r, 512, &mut out);
         assert!(out.cmds.iter().any(|c|matches!(c,ToneCmd::Update { tone_id,at_tick:Some(576),update } if *tone_id==first && update.target_freq_hz.is_some())));
-        for at in (1024..4608).step_by(512) {
+        for at in (1024..23552).step_by(512) {
             emit(&mut v, &tb, &r, at, &mut out);
         }
-        adoption(&mut v, 4864, 550.);
-        emit(&mut v, &tb, &r, 4608, &mut out);
+        adoption(&mut v, 24032, 550.);
+        emit(&mut v, &tb, &r, 23552, &mut out);
         assert!(
             out.cmds
                 .iter()
-                .any(|c| matches!(c,ToneCmd::Off {tone_id,off_tick:4800} if *tone_id==first))
+                .any(|c| matches!(c,ToneCmd::Off {tone_id,off_tick:24000} if *tone_id==first))
         );
         assert!(out.tones.is_empty());
-        assert!(!out.cmds.iter().any(|c|matches!(c,ToneCmd::Update {tone_id,at_tick:Some(at),update} if *tone_id==first && *at>=4800 && update.target_freq_hz.is_some())));
+        assert!(!out.cmds.iter().any(|c|matches!(c,ToneCmd::Update {tone_id,at_tick:Some(at),update} if *tone_id==first && *at>=24000 && update.target_freq_hz.is_some())));
         assert!(v.participation_pitch.rearticulations.is_empty());
     }
     fn bounded_space() -> &'static Log2Space {
@@ -1285,22 +1033,11 @@ mod tests {
     fn bounded_emit(
         v: &mut Voice,
         tb: &Timebase,
-        r: &NeuralRhythms,
+        r: &MeterState,
         at: Tick,
         out: &mut PhonationBatch,
     ) {
-        v.tick_phonation_into_with_arrival(
-            tb,
-            at,
-            r,
-            None,
-            0.,
-            1.,
-            0.8,
-            None,
-            Some(bounded_space()),
-            out,
-        );
+        v.tick_phonation_into_with_arrival(tb, at, r, 0.8, None, Some(bounded_space()), None, out);
     }
     fn bounded_on(id: ToneId, at: Tick) -> ToneOnEvent {
         ToneOnEvent {
@@ -1309,7 +1046,7 @@ mod tests {
             participation_onset: true,
         }
     }
-    fn bounded_fixture(entrain: bool) -> (Voice, Timebase, NeuralRhythms, PhonationBatch) {
+    fn bounded_fixture(entrain: bool) -> (Voice, Timebase, MeterState, PhonationBatch) {
         let (mut v, tb, r, out) = setup(entrain);
         v.apply_patch(&ControlUpdate {
             pitch_apply_mode: Some(PitchApplyMode::Rearticulate),
@@ -1339,7 +1076,7 @@ mod tests {
                     pitch_log2: 550.0f32.log2(),
                 });
             }
-            v.emit_bounded_participation(
+            v.materialize_participation_events(
                 &CoreState {
                     is_alive: true,
                     onset_allowed: true,
@@ -1467,7 +1204,7 @@ mod tests {
         assert!(v.participation_pitch.pending.is_none());
         out.clear();
         v.phonation_scratch.events.push(bounded_on(70, 1536));
-        v.emit_bounded_participation(
+        v.materialize_participation_events(
             &CoreState {
                 is_alive: true,
                 onset_allowed: true,
@@ -1497,7 +1234,7 @@ mod tests {
                 participation_onset: true,
             });
         }
-        v.emit_bounded_participation(
+        v.materialize_participation_events(
             &CoreState {
                 is_alive: true,
                 onset_allowed: true,
@@ -1528,7 +1265,7 @@ mod tests {
             onset_tick: 576,
             participation_onset: true,
         });
-        v.emit_bounded_participation(
+        v.materialize_participation_events(
             &CoreState {
                 is_alive: true,
                 onset_allowed: true,
@@ -1559,7 +1296,7 @@ mod tests {
             fs: tb.fs,
             rhythms: r,
         };
-        v.emit_sustained_participation(
+        v.emit_participation(
             &ctx,
             &CoreState {
                 is_alive: true,
@@ -1569,6 +1306,7 @@ mod tests {
             0.1,
             None,
             Some(bounded_space()),
+            None,
             &mut out,
         );
         assert!(out.onsets.is_empty());
@@ -1588,13 +1326,8 @@ mod tests {
                 0 => v.release.pending = true,
                 1 => v.release.remove_pending = true,
                 _ => {
-                    let crate::life::articulation_core::AnyArticulationCore::Entrain(core) =
-                        &mut v.articulation.core
-                    else {
-                        unreachable!()
-                    };
-                    core.energy = 0.0;
-                    core.state = crate::life::articulation_core::ArticulationState::Idle;
+                    v.life.energy = 0.0;
+                    v.release.gain = 0.0;
                 }
             }
             bounded_emit(&mut v, &tb, &r, 1024, &mut out);
@@ -1802,7 +1535,7 @@ mod tests {
         v.body.set_pitch_log2(reference);
         adoption(&mut v, 576, target.exp2());
         v.participation_pitch.rearticulations[0].pitch_log2 = target;
-        v.emit_bounded_participation(
+        v.materialize_participation_events(
             &CoreState {
                 is_alive: true,
                 onset_allowed: true,
@@ -1822,7 +1555,7 @@ mod tests {
         v.participation_pitch.last_onset_log2 = Some(other.centers_log2[100]);
         adoption(&mut v, 1088, other.centers_log2[105].exp2());
         v.participation_pitch.rearticulations[0].pitch_log2 = other.centers_log2[105];
-        v.emit_bounded_participation(
+        v.materialize_participation_events(
             &CoreState {
                 is_alive: true,
                 onset_allowed: true,
@@ -1857,10 +1590,15 @@ mod tests {
                 adoption(&mut v, 576, 440.);
             }
             bounded_emit(&mut v, &tb, &r, at, &mut out);
-            off_seen |= out
-                .cmds
-                .iter()
-                .any(|c| matches!(c, ToneCmd::Off { off_tick: 4800, .. }));
+            off_seen |= out.cmds.iter().any(|c| {
+                matches!(
+                    c,
+                    ToneCmd::Off {
+                        off_tick: 24000,
+                        ..
+                    }
+                )
+            });
             assert!(out.tones.is_empty());
         }
         assert!(off_seen);
@@ -1904,14 +1642,9 @@ mod tests {
         assert!(found);
     }
 
-    fn articulation_persistence_fixture(
-        p: f32,
-    ) -> (Voice, Timebase, NeuralRhythms, PhonationBatch) {
+    fn articulation_persistence_fixture(p: f32) -> (Voice, Timebase, MeterState, PhonationBatch) {
         let (mut v, tb, r, out) = bounded_fixture(false);
-        let PhonationClock::Participation(clock) = &mut v.phonation_engine.clock else {
-            panic!()
-        };
-        clock.shape = Some(crate::life::shape_policy::ShapePolicy::new(p, 21, tb.fs));
+        v.phonation_engine.shape = Some(crate::life::shape_policy::ShapePolicy::new(p, 21, tb.fs));
         v.configure_control_hop(tb.hop, 64, tb.fs);
         (v, tb, r, out)
     }
@@ -1927,10 +1660,9 @@ mod tests {
             adoption(&mut v, at, 335.0);
             bounded_emit(&mut v, &tb, &r, at, &mut out);
             ons += out.tones.len();
-            let PhonationClock::Participation(c) = &v.phonation_engine.clock else {
-                panic!()
-            };
-            if c.shape.as_ref().unwrap().state == crate::life::shape_policy::Shape::Connect {
+            if v.phonation_engine.shape.as_ref().unwrap().state
+                == crate::life::shape_policy::Shape::Connect
+            {
                 connected += 1;
                 assert!(v.participation_pitch.pending.is_none());
             }
@@ -1950,10 +1682,8 @@ mod tests {
                 if steady {
                     use_steady(&mut v);
                 }
-                let PhonationClock::Participation(c) = &mut v.phonation_engine.clock else {
-                    panic!()
-                };
-                c.shape.as_mut().unwrap().state = crate::life::shape_policy::Shape::Connect;
+                v.phonation_engine.shape.as_mut().unwrap().state =
+                    crate::life::shape_policy::Shape::Connect;
                 adoption(&mut v, 0, 335.0);
                 bounded_emit(&mut v, &tb, &r, 0, &mut out);
                 assert_eq!(out.tones.len(), 1);
@@ -1992,20 +1722,15 @@ mod tests {
     fn articulation_persistence_live_mode_returns_to_base_and_same_mode_preserves_state() {
         let (mut v, tb, r, mut out) = articulation_persistence_fixture(0.75);
         bounded_emit(&mut v, &tb, &r, 0, &mut out);
-        let PhonationClock::Participation(c) = &mut v.phonation_engine.clock else {
-            panic!()
-        };
-        c.shape.as_mut().unwrap().state = crate::life::shape_policy::Shape::Connect;
+        v.phonation_engine.shape.as_mut().unwrap().state =
+            crate::life::shape_policy::Shape::Connect;
         v.apply_patch(&ControlUpdate {
             pitch_apply_mode: Some(PitchApplyMode::Rearticulate),
             ..Default::default()
         })
         .unwrap();
-        let PhonationClock::Participation(c) = &v.phonation_engine.clock else {
-            panic!()
-        };
         assert_eq!(
-            c.shape.as_ref().unwrap().state,
+            v.phonation_engine.shape.as_ref().unwrap().state,
             crate::life::shape_policy::Shape::Connect
         );
         for cents in [100.0, 0.0, 50.0] {
@@ -2014,29 +1739,23 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
-            let PhonationClock::Participation(c) = &v.phonation_engine.clock else {
-                panic!()
-            };
             assert_eq!(
-                c.shape.as_ref().unwrap().state,
+                v.phonation_engine.shape.as_ref().unwrap().state,
                 crate::life::shape_policy::Shape::Connect
             );
             bounded_emit(&mut v, &tb, &r, 512, &mut out);
-            let PhonationClock::Participation(c) = &v.phonation_engine.clock else {
-                panic!()
-            };
-            assert_eq!(c.shape.as_ref().unwrap().enabled, cents > 0.0);
+            assert_eq!(
+                v.phonation_engine.shape.as_ref().unwrap().enabled,
+                cents > 0.0
+            );
         }
         v.apply_patch(&ControlUpdate {
             pitch_apply_mode: Some(PitchApplyMode::Glide),
             ..Default::default()
         })
         .unwrap();
-        let PhonationClock::Participation(c) = &v.phonation_engine.clock else {
-            panic!()
-        };
         assert_eq!(
-            c.shape.as_ref().unwrap().state,
+            v.phonation_engine.shape.as_ref().unwrap().state,
             crate::life::shape_policy::Shape::Base
         );
         bounded_emit(&mut v, &tb, &r, 512, &mut out);
@@ -2047,16 +1766,8 @@ mod tests {
     fn articulation_persistence_finite_off_tail_gap_and_ready_survive_connect() {
         use crate::life::phonation_engine::RestPhase;
         let (mut v, tb, r, mut out) = articulation_persistence_fixture(0.875);
-        v.phonation_engine.enable_rest(
-            &DurationConfig::Field {
-                hold_min_theta: 0.2,
-                hold_max_theta: 0.2,
-                curve_k: 2.0,
-                curve_x0: 0.5,
-                drop_gain: 0.5,
-            },
-            1.0,
-        );
+        v.phonation_engine
+            .enable_rest(&DurationConfig::FixedGate { length_gates: 1 }, 1.0);
         bounded_emit(&mut v, &tb, &r, 0, &mut out);
         assert_eq!(out.tones.len(), 1);
         for at in (512..61440).step_by(512) {
@@ -2065,12 +1776,12 @@ mod tests {
             assert!(out.tones.is_empty());
         }
         assert_eq!(
-            v.phonation_engine.rest.unwrap().phase,
-            RestPhase::Waiting(4800)
+            v.phonation_engine.span.fixed.unwrap().phase,
+            RestPhase::Waiting(24000)
         );
         v.phonation_engine.rest_tail_finished(61440, tb.fs);
         assert!(matches!(
-            v.phonation_engine.rest.unwrap().phase,
+            v.phonation_engine.span.fixed.unwrap().phase,
             RestPhase::Gap {
                 until: Some(85440),
                 ..
@@ -2103,18 +1814,7 @@ mod tests {
         crate::runtime_profile::begin_allocations();
         for at in (warmed..98304).step_by(512) {
             adoption(&mut v, at, if at % 1024 == 0 { 335.0 } else { 440.0 });
-            v.tick_phonation_into_with_arrival(
-                &tb,
-                at,
-                &r,
-                None,
-                0.0,
-                1.0,
-                0.8,
-                None,
-                Some(space),
-                &mut out,
-            );
+            v.tick_phonation_into_with_arrival(&tb, at, &r, 0.8, None, Some(space), None, &mut out);
         }
         let counts = crate::runtime_profile::finish_allocations().expect("profile-alloc");
         assert_eq!((counts.count, counts.bytes), (0, 0));
@@ -2177,12 +1877,10 @@ mod tests {
                 &tb,
                 at,
                 &r,
-                None,
-                0.0,
-                1.0,
                 0.8,
                 None,
                 Some(space),
+                None,
                 &mut a,
             );
         }
@@ -2193,12 +1891,10 @@ mod tests {
                 &tb,
                 at,
                 &r,
-                None,
-                0.0,
-                1.0,
                 0.8,
                 None,
                 Some(space),
+                None,
                 &mut b,
             );
         }

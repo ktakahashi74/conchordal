@@ -1,13 +1,12 @@
 use super::{
-    Arc, Bus, BusSet, Engine, EvalAltResult, FLOAT, FloraHandle, FloraSpec, FloraSpecHandle,
+    Arc, Bus, BusSet, Engine, EvalAltResult, FLOAT, FloraHandle, FloraPitchChange, FloraSpecHandle,
     FloraTone, INT, ModePattern, Mutex, NativeCallContext, Placement, RainHandle, RainSpec,
-    RainSpecHandle, ScriptContext, parse_enum, update_flora_numeric, update_rain_numeric,
+    RainSpecHandle, Ramp, RampResident, ScriptContext, parse_enum, update_flora_numeric,
+    update_rain_numeric,
 };
 
 pub(super) fn register_flora(engine: &mut Engine, ctx: &Arc<Mutex<ScriptContext>>) {
-    engine.register_fn("flora", || FloraSpecHandle {
-        spec: FloraSpec::default(),
-    });
+    engine.register_fn("flora", FloraSpecHandle::default);
     for name in [
         "amp",
         "fade",
@@ -36,6 +35,7 @@ pub(super) fn register_flora(engine: &mut Engine, ctx: &Arc<Mutex<ScriptContext>
             name,
             move |call: NativeCallContext, handle: FloraHandle, value: FLOAT| {
                 let mut ctx = ctx_float.lock().expect("lock script context");
+                ctx.cancel_ramp(RampResident::Flora, handle.id, name);
                 update_flora_numeric(&mut ctx, handle, name, value, call.call_position())
             },
         );
@@ -44,7 +44,18 @@ pub(super) fn register_flora(engine: &mut Engine, ctx: &Arc<Mutex<ScriptContext>
             name,
             move |call: NativeCallContext, handle: FloraHandle, value: INT| {
                 let mut ctx = ctx_int.lock().expect("lock script context");
+                ctx.cancel_ramp(RampResident::Flora, handle.id, name);
                 update_flora_numeric(&mut ctx, handle, name, value as FLOAT, call.call_position())
+            },
+        );
+        let ctx_ramp = ctx.clone();
+        engine.register_fn(
+            name,
+            move |call: NativeCallContext, handle: FloraHandle, ramp: Ramp| {
+                ctx_ramp
+                    .lock()
+                    .expect("lock script context")
+                    .schedule_flora_ramp(handle, name, ramp, call.call_position())
             },
         );
     }
@@ -63,32 +74,46 @@ pub(super) fn register_flora(engine: &mut Engine, ctx: &Arc<Mutex<ScriptContext>
             Ok(spec)
         },
     );
-    let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "pitch_apply_mode",
-        move |call: NativeCallContext, mut spec: FloraSpecHandle, name: &str| {
-            if let Some(mode) =
-                super::spec::flora_pitch_apply_mode(name, call.call_position(), &diagnostics)
-            {
-                spec.spec.pitch_apply_mode = mode;
-            }
-            spec
-        },
-    );
-    let ctx_flora_pitch = ctx.clone();
-    engine.register_fn(
-        "pitch_apply_mode",
-        move |call: NativeCallContext, handle: FloraHandle, name: &str| {
-            super::context::update_flora_pitch_apply_mode(
-                &mut ctx_flora_pitch.lock().expect("lock script context"),
+    for (name, change) in [
+        ("glide", FloraPitchChange::Glide),
+        ("reattack", FloraPitchChange::Reattack),
+    ] {
+        engine.register_fn(
+            name,
+            move |call: NativeCallContext, mut spec: FloraSpecHandle| {
+                if spec.pitch_change.is_some_and(|previous| previous != change) {
+                    return Err(EvalAltResult::ErrorRuntime(
+                        "Flora pitch change conflict: glide() and reattack() cannot be combined"
+                            .into(),
+                        call.call_position(),
+                    )
+                    .into());
+                }
+                spec.pitch_change = Some(change);
+                Ok::<_, Box<EvalAltResult>>(spec)
+            },
+        );
+        let ctx = ctx.clone();
+        engine.register_fn(name, move |call: NativeCallContext, handle: FloraHandle| {
+            super::context::update_flora_pitch(
+                &mut ctx.lock().expect("lock script context"),
                 handle,
                 name,
+                change.into(),
                 call.call_position(),
             )
-        },
-    );
+        });
+    }
+    engine.register_fn("residual", |mut spec: FloraSpecHandle| {
+        spec.spec.residual = true;
+        spec
+    });
     engine.register_fn("residual", |mut spec: FloraSpecHandle, enabled: bool| {
         spec.spec.residual = enabled;
+        spec
+    });
+    engine.register_fn("leave_self_out", |mut spec: FloraSpecHandle| {
+        spec.spec.leave_self_out = true;
         spec
     });
     engine.register_fn(
@@ -170,6 +195,7 @@ pub(super) fn register_rain(engine: &mut Engine, ctx: &Arc<Mutex<ScriptContext>>
             name,
             move |call: NativeCallContext, handle: RainHandle, value: FLOAT| {
                 let mut ctx = ctx_float.lock().expect("lock script context");
+                ctx.cancel_ramp(RampResident::Rain, handle.id, name);
                 update_rain_numeric(&mut ctx, handle, name, value, call.call_position())
             },
         );
@@ -178,7 +204,18 @@ pub(super) fn register_rain(engine: &mut Engine, ctx: &Arc<Mutex<ScriptContext>>
             name,
             move |call: NativeCallContext, handle: RainHandle, value: INT| {
                 let mut ctx = ctx_int.lock().expect("lock script context");
+                ctx.cancel_ramp(RampResident::Rain, handle.id, name);
                 update_rain_numeric(&mut ctx, handle, name, value as FLOAT, call.call_position())
+            },
+        );
+        let ctx_ramp = ctx.clone();
+        engine.register_fn(
+            name,
+            move |call: NativeCallContext, handle: RainHandle, ramp: Ramp| {
+                ctx_ramp
+                    .lock()
+                    .expect("lock script context")
+                    .schedule_rain_ramp(handle, name, ramp, call.call_position())
             },
         );
     }
@@ -217,6 +254,10 @@ pub(super) fn register_rain(engine: &mut Engine, ctx: &Arc<Mutex<ScriptContext>>
         spec.spec.anchored = true;
         spec
     });
+    engine.register_fn("leave_drops_out", |mut spec: RainSpecHandle| {
+        spec.spec.leave_drops_out = true;
+        spec
+    });
     engine.register_fn(
         "leave_drops_out",
         |mut spec: RainSpecHandle, enabled: bool| {
@@ -224,6 +265,10 @@ pub(super) fn register_rain(engine: &mut Engine, ctx: &Arc<Mutex<ScriptContext>>
             spec
         },
     );
+    engine.register_fn("objects_follow_drops", |mut spec: RainSpecHandle| {
+        spec.spec.objects_follow_drops = true;
+        spec
+    });
     engine.register_fn(
         "objects_follow_drops",
         |mut spec: RainSpecHandle, enabled: bool| {

@@ -288,6 +288,13 @@ cargo run --release --bin conchordal-render -- \
 
 The renderer shares the core engine but is not the real-time instrument.
 
+For multi-seed variant trials, blind auditioning, and bit-exact WAV identity checks across revisions, use `conchordal-atelier` (`trial`, `audition`, `reveal`, `diff`, `identity`, `decide`):
+
+```bash
+cargo run --release --bin conchordal-atelier -- \
+    identity --seeds 1,2 before.rhai after.rhai
+```
+
 ## Timeline & Roadmap
 
 - **circa 1994** — Core concept conceived

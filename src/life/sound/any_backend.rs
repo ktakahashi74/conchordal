@@ -62,6 +62,13 @@ impl AnyBackend {
         }
     }
 
+    pub(crate) fn reset_state(&mut self, snapshot: &BodySnapshot) {
+        match self {
+            AnyBackend::Oscillator(backend) => backend.reset_state(snapshot),
+            AnyBackend::Resonator(engine) => engine.reset_state(),
+        }
+    }
+
     pub fn render_block(&mut self, drive: &[f32], ctrl: ToneControlBlock, out: &mut [f32]) {
         match self {
             AnyBackend::Oscillator(backend) => backend.render_block(drive, ctrl, out),

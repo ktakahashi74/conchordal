@@ -1,5 +1,6 @@
 #[cfg(test)]
 use rand::SeedableRng;
+#[cfg(test)]
 use rand::{Rng, RngExt};
 
 #[cfg(all(test, feature = "plotcheck"))]
@@ -32,12 +33,8 @@ pub fn a_weighting_gain_pow(f_hz: f32) -> f32 {
 }
 
 /// Single-sample pink noise (Paul Kellet 3-pole filter).
-pub fn pink_noise_tick<R: Rng + ?Sized>(
-    rng: &mut R,
-    b0: &mut f32,
-    b1: &mut f32,
-    b2: &mut f32,
-) -> f32 {
+#[cfg(test)]
+fn pink_noise_tick<R: Rng + ?Sized>(rng: &mut R, b0: &mut f32, b1: &mut f32, b2: &mut f32) -> f32 {
     let white = rng.random_range(-1.0..1.0);
     *b0 = 0.99765 * *b0 + white * 0.099_046_0;
     *b1 = 0.96300 * *b1 + white * 0.296_516_4;

@@ -23,7 +23,6 @@ OPERATION_WAIT_COUNTS = [
     *zip(FACTORS["pitch_shift"], (2, 4)),
     *zip(FACTORS["flow"], (3, 4, 5)),
     ("    colony.amp(0.034);\n", 2),
-    ('    colony.pitch_apply_mode("glide");\n', 4),
     ("    colony.glide(0.22);\n", 4),
     ("    colony.amp(0.028);\n", 6),
     ("    release(colony);\n", 7),

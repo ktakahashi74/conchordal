@@ -1,8 +1,9 @@
 //! Offline owned-state forecasts and matched action/wait acoustic branches.
 //! Run with a fresh output directory; no instrument audio-export path is added.
+use conchordal::core::MeterAdvance;
 
 use clap::Parser;
-use conchordal::core::modulation::NeuralRhythms;
+use conchordal::core::MeterState;
 use conchordal::core::timebase::Timebase;
 use conchordal::life::phonation_engine::{OnsetKick, ToneCmd, ToneUpdate};
 use conchordal::life::schedule_renderer::ScheduleRenderer;
@@ -56,7 +57,6 @@ fn note(
                 tone_id,
                 at_tick: Some(onset),
                 update: ToneUpdate {
-                    autonomous_pulse: None,
                     target_freq_hz: None,
                     target_amp: None,
                     continuous_drive: Some(if kind == BodyKind::Modal {
@@ -91,7 +91,7 @@ fn note(
                     [1.0, 2.0, 3.02, 4.03]
                 })),
             },
-            render_modulator: RenderModulatorSpec::SeqGate { duration_sec: 0.3 },
+            render_modulator: RenderModulatorSpec::Unmodulated,
             adsr: Some(ToneAdsr {
                 attack_sec: 0.01,
                 decay_sec: 0.12,
@@ -141,9 +141,7 @@ fn main() {
                         let f = 200.0 + (seed % 100) as f32;
                         let mut actor = note(seed, 1, 0, fs, f, kind, habitat, 0.07);
                         actor.tones[0].hold_ticks = Some(issue + hop as u64 / 2);
-                        actor.tones[0].render_modulator = RenderModulatorSpec::SeqGate {
-                            duration_sec: (issue + 15 * hop as u64) as f32 / fs as f32,
-                        };
+                        actor.tones[0].render_modulator = RenderModulatorSpec::Unmodulated;
                         let mut other = note(
                             1_000_000 + seed,
                             1,
@@ -161,7 +159,7 @@ fn main() {
                         let mut known_own = ScheduleRenderer::new(tb);
                         let mut past_mix = Vec::new();
                         let mut past_own = Vec::new();
-                        let mut rhythms = NeuralRhythms::default();
+                        let mut rhythms = MeterState::default();
                         for h in 0..args.warmup_hops {
                             let now = h * hop as u64;
                             let own = if h == 0 {
@@ -174,7 +172,6 @@ fn main() {
                                         tone_id: 1,
                                         at_tick: Some(issue + hop as u64 / 2),
                                         update: ToneUpdate {
-                                            autonomous_pulse: None,
                                             target_freq_hz: Some(f * 1.03),
                                             target_amp: Some(0.065),
                                             continuous_drive: None,

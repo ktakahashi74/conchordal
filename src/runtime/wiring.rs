@@ -656,16 +656,7 @@ pub(super) fn prepare_runtime(
                 ..
             } if spec.control.pitch.follow_tonal_context > 0.
                 || spec.control.pitch.leave_self_out
-                || matches!(
-                    &spec.articulation,
-                    crate::scenario::ArticulationCoreConfig::Entrain {
-                        lifecycle: crate::scenario::lifecycle::LifecycleConfig::Sustain {
-                            selection_environment: true,
-                            ..
-                        },
-                        ..
-                    }
-                ) =>
+                || spec.lifecycle.selection_environment =>
             {
                 Some(*population_id)
             }
@@ -681,18 +672,6 @@ pub(super) fn prepare_runtime(
             loo_populations.push(id);
         }
     }
-    // Accumulate acoustic history from run start, even for a later placement or patch.
-    let habitat_meter = scenario.end == crate::scenario::ScenarioEnd::Open
-        || scenario
-            .events
-            .iter()
-            .flat_map(|event| &event.actions)
-            .any(|action| match action {
-                Action::PlaceFlora { .. } => true,
-                Action::PlaceRain { spec, .. } => spec.follow_meter > 0.0,
-                Action::UpdateRain { patch, .. } => patch.follow_meter.is_some_and(|w| w > 0.0),
-                _ => false,
-            });
     let harmonic_relations = harmonic_relations_enabled.then(|| {
         let sources = scenario.harmonic_relation_sources.unwrap_or_else(|| {
             scenario
@@ -732,7 +711,6 @@ pub(super) fn prepare_runtime(
     let cfg = WorkerConfig {
         felt,
         harmonic_relations,
-        habitat_meter,
         render_prototype: crate::life::sound::render_prototype::RenderPrototype::from_config(
             config,
         ),

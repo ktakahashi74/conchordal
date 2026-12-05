@@ -3,49 +3,46 @@
 [日本語版](/ja/docs/rhai/)
 
 Conchordal is a psychoacoustic instrument for generative composition. Rhai is
-its scenario language: it directs the instrument without reducing it to note
-scheduling. The central idea is shaping a perceptual consonance field, then
-letting populations of voices move, survive, and reorganize inside it.
+its scenario language: it directs the instrument without reducing a piece to a
+fixed note schedule. You shape a perceptual consonance field and a shared
+rhythmic terrain, then let populations of living voices, spectral growth, and
+impact textures move, survive, and reorganize inside them.
 
-A scenario script defines **PopulationSpecs**, places each one into the field
-as a stable **Population**, and shapes the terrain its **Voices** inhabit.
-Together those Populations form the runtime **Community**. Harmony emerges from
-psychoacoustics (roughness and harmonicity); rhythm emerges from coupled
-oscillators on a shared meter the Community itself drives. The script is a
-director, not a sequencer.
+A scenario script builds **PopulationSpecs** (and optional **FloraSpecs** or
+**RainSpecs**), places each one into the field as a stable **Population**, and
+guides the terrain its **Voices** inhabit. Together those inhabitants form the
+runtime **Community**. Harmony emerges from psychoacoustic roughness and
+harmonicity; rhythm emerges from a single shared meter driven solely by the
+sound the Community radiates. The script is a director, not a sequencer.
 
-Conchordal v0.5.0 is an alpha release for researchers and developers who want
-to examine these concepts directly. Features are incomplete and may be
-unstable; composers and creators should wait for the beta release. The model
-is intentionally described in its own terms rather than hidden behind common
-music-production vocabulary.
+Conchordal v0.5.0 is an alpha release for composers, researchers, and
+developers exploring this model directly. The model is described in its own
+terms rather than hidden behind conventional DAW vocabulary.
 
 ## How this book is organized
 
-- **Tutorial** gets a first sound out, wires up your editor, and covers running,
-  recording analysis, and replaying a performance:
+- **Tutorial** gets a first sound out, sets up editor support, and walks through
+  performing, replaying, and inspecting a run:
   [Quick Start](tutorial/quick_start.md),
-  [Editor Setup](tutorial/editor_setup.md), and
+  [Editor Setup (LSP)](tutorial/editor_setup.md), and
   [Performance](tutorial/observing.md).
-- **Concepts** builds the model from a single living voice to the complete
-  ecological and temporal structure:
+- **Concepts** builds the instrument from a single Population to the full
+  ecological and temporal model:
   [Population — A Persistent Unit of Voices](concepts/voice_life.md),
   [Voice and Landscape — Sound–Environment Feedback](concepts/ecological_loop.md),
   [Consonance Field — A Terrain for Evaluating Pitch](concepts/consonance.md),
-  [Rhythm](concepts/rhythm.md), and
-  [Routing and the Listener Twin](concepts/routing.md), followed by
-  [Timeline and Structure](concepts/timeline.md).
+  [Rhythm — Opportunities, Actions, and Rest](concepts/rhythm.md),
+  [Flora and Rain](concepts/flora.md),
+  [Musical Memory and Form](concepts/memory_and_form.md),
+  [Routing and the Listener Twin](concepts/routing.md),
+  [Timeline and Structure](concepts/timeline.md), and
+  [Mechanism Evidence and Choices](concepts/evidence.md).
 - **Reference** contains the generated
-  [API Reference](reference/api.md) and the
-  [Curated Samples](reference/samples.md) listening path. The reference is
-  split into four tiers: the **Core API** (enough for top-level samples together with Experimental),
-  **Experimental** (candidate Core verbs under audition), **Mechanism
-  Tuning**, and **Research Controls**. Start with Core and ignore the rest
-  until a piece demands it. Registered signatures and tier membership are
-  generated and checked against the engine; explanatory prose is maintained
-  in the documentation registry.
+  [API Reference](reference/api.md) and the 18-sample
+  [Curated Samples](reference/samples.md) listening path. The API is organized
+  into four tiers — **Core API**, **Experimental**, **Mechanism Tuning**, and
+  **Research Controls**. Start with Core and Experimental; reach for the lower
+  tiers only when a piece specifically requires them.
 
-Every `rhai` code block in this book is executed against the real script
-engine by the test suite. This checks that the examples compile and run with
-the current engine; it does not by itself prove that every explanation is
-semantically correct.
+Every `rhai` code block in this book is compiled against the real script engine
+by the test suite so the examples stay in sync with the current API.

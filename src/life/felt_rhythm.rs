@@ -1,6 +1,7 @@
 //! Author rule for independent beat confirmation and half-cycle deferral.
 use super::*;
 use crate::core::felt_beat::FeltBeatState;
+use rand::SeedableRng;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FeltRhythmInput {
@@ -90,15 +91,15 @@ impl FeltRhythm {
         self.input = input;
     }
 
-    pub(crate) fn rhythms(&self, mut original: NeuralRhythms, now: Tick, fs: f32) -> NeuralRhythms {
+    pub(crate) fn rhythms(&self, mut original: MeterState, now: Tick, fs: f32) -> MeterState {
         if let Some(i) = self.known() {
-            original.delta.freq_hz = i.snapshot.meter_frequency_hz;
-            original.delta.phase = TAU
+            original.beat.freq_hz = i.snapshot.meter_frequency_hz;
+            original.beat.phase = TAU
                 * (i.snapshot.phase / TAU
                     + now.saturating_sub(i.observed_end) as f32 / fs
                         * i.snapshot.meter_frequency_hz)
                     .rem_euclid(1.0);
-            original.delta.alpha = i.snapshot.p_beat * i.snapshot.r;
+            original.beat.confidence = i.snapshot.p_beat * i.snapshot.r;
         }
         original
     }
@@ -233,7 +234,7 @@ mod tests {
             now_tick: 0,
             frame_end: 512,
             fs: 48000.0,
-            rhythms: NeuralRhythms::default(),
+            rhythms: MeterState::default(),
         }
     }
     fn input(c: f32, m: f32) -> FeltRhythmInput {
@@ -309,17 +310,17 @@ mod tests {
         let mut f = FeltRhythm::new(1.0, 7);
         let mut i = input(0.0, 0.0);
         f.set_input(Some(i));
-        let r = f.rhythms(NeuralRhythms::default(), 0, 48000.0);
-        assert!((r.delta.phase - TAU * 0.25).abs() < 1e-6);
-        assert!((r.delta.alpha - 0.9).abs() < 1e-6);
-        let old = clock.phase;
+        let r = f.rhythms(MeterState::default(), 0, 48000.0);
+        assert!((r.beat.phase - TAU * 0.25).abs() < 1e-6);
+        assert!((r.beat.confidence - 0.9).abs() < 1e-6);
+        let old = clock.beat.phase;
         i.snapshot.phase += TAU * 0.5;
         f.set_input(Some(i));
-        assert_eq!(clock.phase, old);
+        assert_eq!(clock.beat.phase, old);
         let r = f.rhythms(r, 0, 48000.0);
         let mut out = Vec::new();
         clock.gather_rhythm(48000.0, 0, 512, &r, &mut out);
-        assert!(clock.phase > old && clock.phase - old < 0.04);
+        assert!(clock.beat.phase > old && clock.beat.phase - old < 0.04);
     }
     #[cfg(feature = "profile-alloc")]
     #[test]
@@ -335,7 +336,7 @@ mod tests {
             };
             f.decide(&c, OnsetKick { strength: 1.0 }, &ctx());
             std::hint::black_box(f.take_due(&c, true));
-            std::hint::black_box(f.rhythms(NeuralRhythms::default(), c.tick, 48000.0));
+            std::hint::black_box(f.rhythms(MeterState::default(), c.tick, 48000.0));
             f.executed(c.tick, 220.0);
         }
         let count = finish_allocations().unwrap();

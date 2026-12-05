@@ -1,63 +1,41 @@
-# サンプル
+# サンプル集
 
-16本のサンプルを、同じ`samples/`内の二つの群として紹介します。1〜12は、機能を
-一つずつ確かめる小さな実演です。音楽作品ではなく、APIと挙動を示します。
-13〜16は、それらの機能を組み合わせて曲として書いた、やや長い場面です。
-どちらも実行し、scriptを読んで確かめられます。
+`samples/` には 18 本のサンプルが二組に分けて収められている。1〜12 番は楽器の機能を一つずつ示す実演、13〜18 番はそれらを組み合わせた長めの場面である。いずれもリアルタイム楽器でそのまま実行できる。
 
 ```bash
 cargo run --release -- samples/01_a_single_voice.rhai
 ```
 
-## 機能の実演（1〜12）
+## 機能別の実演（1〜12）
 
-1. **A Single Voice** — 一つのVoiceが現れ、息を保ち、去る。
-2. **Constellation** — line、peak、density、strain、gap、chanceという六つの入り方。
-3. **Gravity** — 二つのsunの下の同じroot。peakはchartではなく現在の音を聴く。
-4. **Tension** — Voiceが協和へ落ち着き、不安定になって離れ、再び冷えて落ち着く。
-5. **Settling** — 散らばったVoiceが、Consonance Fieldに支えられる場所へ滑らかに移る。
-6. **Bells** — 打撃されるbody。最後のbellはpartialをFieldに選ばせる。
-7. **Heartbeat** — 拍を打つ専用Voiceを使い、同期を実演する。
-8. **Murmuration** — 指揮者のいない群れ。各Voiceは自分の間合いを保ち、聴こえた再来へ周期を寄せる。共有の拍は狙わない。
-9. **Rain** — beatを持たず、Fieldに沿って落ちる時間。
-10. **Generations** — Voiceが生き、飢え、和声に支えられる場所へ生まれ直す。
-11. **Autumn Cycle** — directionを持つharmony。季節が巡り戻る。
-12. **Emergence and Resolution** — Populationの探索が強まり、再び落ち着く。専用の拍打ちは置かず、Voice自身の発音がリズムの入力を担う。
+1. **A Single Voice**（`01_a_single_voice.rhai`） — 一つの Voice が現れ、音高を保って去る。
+2. **Constellation**（`02_constellation.rhai`） — 線配置、極値、密度分布、不協和、空白域、無作為の六つの配置。
+3. **Gravity**（`03_gravity.rhai`） — 二つの基準音の下で同じ根音から配置すると、山が固定音階ではなく実音へ応答して移る。
+4. **Tension**（`04_tension.rhai`） — 協和へ落ち着いた Voice 群が `temperature()` で揺らぎ、冷却とともに再び収束する。
+5. **Settling**（`05_settling.rhai`） — 無作為に散らばった Voice 群が、場が支える位置へ滑走して落ち着く。
+6. **Bells**（`06_bells.rhai`） — モーダル打撃音。最後の鐘は実行中の地形から自身の部分音比を選ぶ。
+7. **Heartbeat**（`07_heartbeat.rhai`） — 専用の強拍 Voice を用いた明示的な拍同期の実演。
+8. **Murmuration**（`08_murmuration.rhai`） — 指揮者のない群れ。各 Voice が独自の `intrinsic_rate()` を持ち、`entrained()` で聴こえる反復へ寄る。
+9. **Rain**（`09_rain.rhai`） — 拍を持たない `flow()` の不規則な更新が場に沿って降り注ぐ。
+10. **Generations**（`10_generations.rhai`） — Voice が生き、枯渇し、協和の山へ再生成されて世代交代する。
+11. **Autumn Cycle**（`11_autumn_cycle.rhai`） — 方向づけられた和声の弧が移ろい、元の領域へ戻る。
+12. **Emergence and Resolution**（`12_emergence_and_resolution.rhai`） — 専用の拍担い手なしで、Voice 群自身の発音から拍と解決が立ち上がる。
 
-## 機能を組み合わせた曲（13〜16）
+## 複合場面（13〜18）
 
-13. **Three Windows** — 三本の線が音高を採用するたびに発音し、それぞれの扉から去る。
-14. **Stone and Wire** — 拍を刻む二つのVoiceの間を、独立した線が横切る。
-15. **Folded Air** — 相手が休みを置いて戻り、区間ごとに発音の形を変える。
-16. **Open Court** — やや密な群れが、独立した二本の道の周りへ集まる。
+13. **Three Windows**（`13_three_windows.rhai`） — 提案間隔の異なる三つの持続線が、音高採用ごとの再発音（`reattack_above(0)`）で交差する。
+14. **Stone and Wire**（`14_stone_and_wire.rhai`） — 二つの `metric()` な Population が回る中を、独立した持続線が横切る。
+15. **Folded Air**（`15_folded_air.rhai`） — 伴走する Voice が休止と復帰を挟みながら、演奏中に `reattack_above()`・`glide()`・`gate_snap()` を切り替える。
+16. **Open Court**（`16_open_court.rhai`） — 拍に乗る厚みのある層が、二つの独立した持続線の周囲を満たす。
+17. **Flora**（`17_flora.rhai`） — 鳴っている Population が地形を作り、`flora()` が音だけを介して成長と転調追従を行う。
+18. **Rain on Glass**（`18_rain_on_glass.rhai`） — 1/f で揺らぐ `rain()` の打音と共鳴バーが、聴こえない解析バス上の地形を浮かび上がらせる。
 
-## 道筋と実行
+## 聴き進め方
 
-1〜6はConsonance Field上の配置、引力、緊張、移動、音色を紹介します。
-7〜9は三つの時間の取り方を示します。`metric()`は音から確認された共有拍へ寄り、
-`entrained()`は共有拍の位相を狙わず、音を聴いて参加します。`flow()`は拍を作らない、
-かたまりの更新を担います。10は生存と世代交代の循環、11〜12は複数の機構の組み合わせです。
-13–16は、採用ごとに発音する線、拍を刻むVoiceと横切る線、
-休む相手と区間ごとの発音の切り替え、やや密な群れを示します。
-全サンプルはtest suiteでcompile-checkされ、現在のAPIとの
-不一致を検出します。最上位のサンプルは意図的に`seed(...)`を呼ばず、毎runを新しい
-scenario seedで始めます。
-比較を再現可能にする必要があるresearch assayだけが固定seedを使います。
+1〜6 番で Consonance Field の配置・引力・緊張・移動・モーダル音色をたどり、7〜9 番で三つのタイミング語（`metric()`、`entrained()`、`flow()`）を比べ、10〜12 番で生存・再生成と複合動作へ進む。13〜18 番では持続発音、休止、Flora、Rain を組み合わせた構成を確認できる。
 
-音高の基準を作るanchorは、通常はhabitat busだけへ送られ、直接は聞こえません。
-Gravityでは、聞こえる持続音そのものが主題です。Heartbeatは同期を実演するため、拍を打つ
-専用Voiceを置いています。他の公開サンプルには専用の拍打ちVoiceはありません。
+最上位の 18 本は意図的に `seed(...)` を書かず、毎回新しい乱数から演奏が始まる（残したい演奏は `--seed` で再現する）。より長い構成例は `samples/demo/` に、比較検証用のシード固定スクリプトは `samples/research/` にある。
 
-## Research assay
+## オフライン書き出し
 
-`samples/research/`にはheredity/selection ablation、external-scaffold rhythm control、
-mechanism studyなどの比較fixtureがあります。instrumentを演奏するのではなく研究するもので、
-上の道筋には含まれません。
-専用の同期補助は、明示的な同期が実演や実験に不可欠な場合だけ使います。
-habitat busだけへ送って聞こえなくしても、他のサンプルで使える理由にはなりません。
-
-## Offline rendering
-
-`conchordal` instrumentはaudioをdiskへ書きません。演奏は、音が鳴り終わるとinstrument内には
-残らない一過的な出来事（ephemeral）として設計されています。offline WAVには、同じcore engineを
-共有する別binaryの`conchordal-render`を使います。
+リアルタイム楽器 `conchordal` は音声をディスクへ保存しない。WAV 書き出しには同じコアエンジンを共有する別バイナリ `conchordal-render` を使う。

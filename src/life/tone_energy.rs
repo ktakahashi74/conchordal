@@ -112,7 +112,6 @@ mod tests {
                 amplitude_updates: None,
                 sample_dt: 1. / 8000.,
                 starts_at: Some(100),
-                kick_at: None,
                 model: AmplitudeModel::Unmodulated { gain: 1. },
             }),
             scheduled_release: Some(ScheduledRelease {

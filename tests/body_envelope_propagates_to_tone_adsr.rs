@@ -5,7 +5,7 @@ use conchordal::life::community::Community;
 use conchordal::life::generator_model::GeneratorModel;
 use conchordal::life::voice::VoiceMetadata;
 use conchordal::scenario::control::VoiceControl;
-use conchordal::scenario::{ArticulationCoreConfig, EnvelopeConfig, VoiceSpec};
+use conchordal::scenario::{EnvelopeConfig, LifecycleConfig, VoiceSpec};
 
 fn test_timebase() -> Timebase {
     Timebase {
@@ -30,7 +30,7 @@ fn assert_adsr_matches(adsr: conchordal::life::sound::ToneAdsr, expected: &Envel
     assert!((adsr.release_sec - expected.release_sec).abs() < 1e-6);
 }
 
-fn spawn_and_get_adsr(articulation: ArticulationCoreConfig, envelope: EnvelopeConfig) {
+fn spawn_and_get_adsr(lifecycle: LifecycleConfig, envelope: EnvelopeConfig) {
     let tb = test_timebase();
     let space = Log2Space::new(55.0, 8000.0, 96);
     let mut world = GeneratorModel::new(tb, space.clone());
@@ -41,10 +41,7 @@ fn spawn_and_get_adsr(articulation: ArticulationCoreConfig, envelope: EnvelopeCo
     control.body.amp = 0.4;
     control.body.envelope = envelope.clone();
 
-    let cfg = VoiceSpec {
-        control,
-        articulation,
-    };
+    let cfg = VoiceSpec { control, lifecycle };
     let meta = VoiceMetadata {
         population_id: 0,
         member_idx: 0,
@@ -62,21 +59,23 @@ fn spawn_and_get_adsr(articulation: ArticulationCoreConfig, envelope: EnvelopeCo
         .expect("expected at least one tone spec");
     let adsr = tone_spec
         .adsr
-        .expect("voice should carry adsr derived from body.envelope regardless of articulation");
+        .expect("voice should carry adsr derived from body.envelope regardless of lifecycle");
     assert_adsr_matches(adsr, &envelope);
 }
 
 #[test]
-fn entrain_brain_uses_body_envelope_for_tone_adsr() {
-    spawn_and_get_adsr(ArticulationCoreConfig::default(), custom_envelope());
+fn metabolic_voice_uses_body_envelope_for_tone_adsr() {
+    spawn_and_get_adsr(
+        LifecycleConfig {
+            endurance_sec: Some(2.),
+            ..Default::default()
+        },
+        custom_envelope(),
+    );
 }
 
 #[test]
-fn drone_brain_uses_body_envelope_for_tone_adsr() {
-    let articulation = ArticulationCoreConfig::Drone {
-        sway: None,
-        breath_gain_init: None,
-        lifecycle: None,
-    };
-    spawn_and_get_adsr(articulation, custom_envelope());
+fn voice_without_metabolism_uses_body_envelope_for_tone_adsr() {
+    let lifecycle = LifecycleConfig::default();
+    spawn_and_get_adsr(lifecycle, custom_envelope());
 }

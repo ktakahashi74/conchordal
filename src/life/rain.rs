@@ -221,7 +221,7 @@ pub(crate) struct Rain {
     impact_budget: f32,
     /// Impact rate per sample after sway, updated once per rendered block.
     rate_per_sample: f32,
-    sway: super::sway::Sway,
+    sway: super::time::sway::Sway,
     meter: MeterWeight,
     #[cfg(test)]
     impacts_struck: u64,
@@ -380,7 +380,7 @@ impl Rain {
             fs,
             impact_budget: 0.0,
             rate_per_sample: 0.0,
-            sway: super::sway::Sway::new(&mut rng),
+            sway: super::time::sway::Sway::new(&mut rng),
             meter: MeterWeight::default(),
             #[cfg(test)]
             impacts_struck: 0,

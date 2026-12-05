@@ -16,9 +16,7 @@ impl Voice {
                 (f64::from(hold_sec) * f64::from(fs)).round() as Tick
             },
             adsr,
-            modulator: crate::life::onset_footprint::representative_modulator(
-                self.articulation.render_modulator_spec(phonation_mode),
-            ),
+            modulator: self.drone_sway.spec(),
             smoothing_tau_sec: Self::PHONATION_UPDATE_SMOOTH_TAU_SEC,
             fs,
         })

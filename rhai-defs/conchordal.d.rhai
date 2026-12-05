@@ -4,11 +4,11 @@
 /// # Types
 /// - FloraSpec: Reusable spectral-growth definition built by `flora()`; placed as a Flora over a frequency extent.
 ///   Evidence: Not a mechanism (API container): use the labels of the constructor and operations on this type.
-/// - Flora: Placed spectral growth; supports pending amplitude and pace patches and release.
+/// - Flora: Placed spectral growth returned by `place()`; supports live amplitude, pace, and pitch-application updates and release.
 ///   Evidence: Not a mechanism (API container): use the labels of the constructor and operations on this type.
 /// - RainSpec: Reusable impact-texture definition built by `rain()`; placed as a Rain over a frequency extent.
 ///   Evidence: Not a mechanism (API container): use the labels of the constructor and operations on this type.
-/// - Rain: Placed impact texture with its resonant objects; supports live amp, rate, sway, hit, width and ring patches and release.
+/// - Rain: Placed impact texture with its resonant objects; supports live amp, rate, sway, hit, width, ring, and follow_meter updates and release.
 ///   Evidence: Not a mechanism (API container): use the labels of the constructor and operations on this type.
 /// - PopulationSpec: Reusable population definition: founder voice traits plus lifecycle, respawn, and demographic rules.
 ///   Evidence: Not a mechanism (API container): use the labels of the constructor and operations on this type.
@@ -22,6 +22,8 @@
 ///   Evidence: Not a mechanism (API container): use the labels of the constructor and operations on this type.
 /// - BusSet: Combination of buses produced by `bus | bus`, accepted by `send()`.
 ///   Evidence: Not a mechanism (API container): use the labels of the constructor and operations on this type.
+/// - Ramp: Stepped parameter curve built by `ramp(from, to, over)` and passed to live numeric methods on `Population`, `Flora`, or `Rain`.
+///   Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
 module static;
 
 // Built-in buses (registered as module constants).
@@ -32,76 +34,74 @@ const habitat_bus: Bus;
 /// Evidence: Not a mechanism (routing): selects or combines buses; see leave_self_out for the independent self-perception rule.
 const presentation_bus: Bus;
 
-/// [tuning] Duration follows field support.
-/// With rest(), retain this finite duration independently of sustain() and entrained()/steady()/flow(), in any builder order.
-/// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
-fn adaptive_duration(population_spec: PopulationSpec) -> PopulationSpec;
-
 /// ADSR amplitude envelope.
-/// Attack, decay and release are nonnegative seconds; sustain level is in [0,1]. Omission uses the selected body's envelope. An explicit envelope alone does not add a mortality drain.
+/// Attack, decay and release are nonnegative seconds; sustain level is in [0, 1]. Omission uses the body's default envelope.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn adsr(population_spec: PopulationSpec, attack_sec: f64, decay_sec: f64, sustain_level: f64, release_sec: f64) -> PopulationSpec;
 /// ADSR amplitude envelope.
-/// Attack, decay and release are nonnegative seconds; sustain level is in [0,1]. Omission uses the selected body's envelope. An explicit envelope alone does not add a mortality drain.
+/// Attack, decay and release are nonnegative seconds; sustain level is in [0, 1]. Omission uses the body's default envelope.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn adsr(population_spec: PopulationSpec, attack_sec: f64, decay_sec: f64, sustain_level: f64, release_sec: i64) -> PopulationSpec;
 /// ADSR amplitude envelope.
-/// Attack, decay and release are nonnegative seconds; sustain level is in [0,1]. Omission uses the selected body's envelope. An explicit envelope alone does not add a mortality drain.
+/// Attack, decay and release are nonnegative seconds; sustain level is in [0, 1]. Omission uses the body's default envelope.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn adsr(population_spec: PopulationSpec, attack_sec: f64, decay_sec: f64, sustain_level: i64, release_sec: f64) -> PopulationSpec;
 /// ADSR amplitude envelope.
-/// Attack, decay and release are nonnegative seconds; sustain level is in [0,1]. Omission uses the selected body's envelope. An explicit envelope alone does not add a mortality drain.
+/// Attack, decay and release are nonnegative seconds; sustain level is in [0, 1]. Omission uses the body's default envelope.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn adsr(population_spec: PopulationSpec, attack_sec: f64, decay_sec: f64, sustain_level: i64, release_sec: i64) -> PopulationSpec;
 /// ADSR amplitude envelope.
-/// Attack, decay and release are nonnegative seconds; sustain level is in [0,1]. Omission uses the selected body's envelope. An explicit envelope alone does not add a mortality drain.
+/// Attack, decay and release are nonnegative seconds; sustain level is in [0, 1]. Omission uses the body's default envelope.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn adsr(population_spec: PopulationSpec, attack_sec: f64, decay_sec: i64, sustain_level: f64, release_sec: f64) -> PopulationSpec;
 /// ADSR amplitude envelope.
-/// Attack, decay and release are nonnegative seconds; sustain level is in [0,1]. Omission uses the selected body's envelope. An explicit envelope alone does not add a mortality drain.
+/// Attack, decay and release are nonnegative seconds; sustain level is in [0, 1]. Omission uses the body's default envelope.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn adsr(population_spec: PopulationSpec, attack_sec: f64, decay_sec: i64, sustain_level: f64, release_sec: i64) -> PopulationSpec;
 /// ADSR amplitude envelope.
-/// Attack, decay and release are nonnegative seconds; sustain level is in [0,1]. Omission uses the selected body's envelope. An explicit envelope alone does not add a mortality drain.
+/// Attack, decay and release are nonnegative seconds; sustain level is in [0, 1]. Omission uses the body's default envelope.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn adsr(population_spec: PopulationSpec, attack_sec: f64, decay_sec: i64, sustain_level: i64, release_sec: f64) -> PopulationSpec;
 /// ADSR amplitude envelope.
-/// Attack, decay and release are nonnegative seconds; sustain level is in [0,1]. Omission uses the selected body's envelope. An explicit envelope alone does not add a mortality drain.
+/// Attack, decay and release are nonnegative seconds; sustain level is in [0, 1]. Omission uses the body's default envelope.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn adsr(population_spec: PopulationSpec, attack_sec: f64, decay_sec: i64, sustain_level: i64, release_sec: i64) -> PopulationSpec;
 /// ADSR amplitude envelope.
-/// Attack, decay and release are nonnegative seconds; sustain level is in [0,1]. Omission uses the selected body's envelope. An explicit envelope alone does not add a mortality drain.
+/// Attack, decay and release are nonnegative seconds; sustain level is in [0, 1]. Omission uses the body's default envelope.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn adsr(population_spec: PopulationSpec, attack_sec: i64, decay_sec: f64, sustain_level: f64, release_sec: f64) -> PopulationSpec;
 /// ADSR amplitude envelope.
-/// Attack, decay and release are nonnegative seconds; sustain level is in [0,1]. Omission uses the selected body's envelope. An explicit envelope alone does not add a mortality drain.
+/// Attack, decay and release are nonnegative seconds; sustain level is in [0, 1]. Omission uses the body's default envelope.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn adsr(population_spec: PopulationSpec, attack_sec: i64, decay_sec: f64, sustain_level: f64, release_sec: i64) -> PopulationSpec;
 /// ADSR amplitude envelope.
-/// Attack, decay and release are nonnegative seconds; sustain level is in [0,1]. Omission uses the selected body's envelope. An explicit envelope alone does not add a mortality drain.
+/// Attack, decay and release are nonnegative seconds; sustain level is in [0, 1]. Omission uses the body's default envelope.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn adsr(population_spec: PopulationSpec, attack_sec: i64, decay_sec: f64, sustain_level: i64, release_sec: f64) -> PopulationSpec;
 /// ADSR amplitude envelope.
-/// Attack, decay and release are nonnegative seconds; sustain level is in [0,1]. Omission uses the selected body's envelope. An explicit envelope alone does not add a mortality drain.
+/// Attack, decay and release are nonnegative seconds; sustain level is in [0, 1]. Omission uses the body's default envelope.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn adsr(population_spec: PopulationSpec, attack_sec: i64, decay_sec: f64, sustain_level: i64, release_sec: i64) -> PopulationSpec;
 /// ADSR amplitude envelope.
-/// Attack, decay and release are nonnegative seconds; sustain level is in [0,1]. Omission uses the selected body's envelope. An explicit envelope alone does not add a mortality drain.
+/// Attack, decay and release are nonnegative seconds; sustain level is in [0, 1]. Omission uses the body's default envelope.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn adsr(population_spec: PopulationSpec, attack_sec: i64, decay_sec: i64, sustain_level: f64, release_sec: f64) -> PopulationSpec;
 /// ADSR amplitude envelope.
-/// Attack, decay and release are nonnegative seconds; sustain level is in [0,1]. Omission uses the selected body's envelope. An explicit envelope alone does not add a mortality drain.
+/// Attack, decay and release are nonnegative seconds; sustain level is in [0, 1]. Omission uses the body's default envelope.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn adsr(population_spec: PopulationSpec, attack_sec: i64, decay_sec: i64, sustain_level: f64, release_sec: i64) -> PopulationSpec;
 /// ADSR amplitude envelope.
-/// Attack, decay and release are nonnegative seconds; sustain level is in [0,1]. Omission uses the selected body's envelope. An explicit envelope alone does not add a mortality drain.
+/// Attack, decay and release are nonnegative seconds; sustain level is in [0, 1]. Omission uses the body's default envelope.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn adsr(population_spec: PopulationSpec, attack_sec: i64, decay_sec: i64, sustain_level: i64, release_sec: f64) -> PopulationSpec;
 /// ADSR amplitude envelope.
-/// Attack, decay and release are nonnegative seconds; sustain level is in [0,1]. Omission uses the selected body's envelope. An explicit envelope alone does not add a mortality drain.
+/// Attack, decay and release are nonnegative seconds; sustain level is in [0, 1]. Omission uses the body's default envelope.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn adsr(population_spec: PopulationSpec, attack_sec: i64, decay_sec: i64, sustain_level: i64, release_sec: i64) -> PopulationSpec;
 
+/// Amplitude in 0.0-1.0.
+/// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
+fn amp(population: Population, value: Ramp) -> Population;
 /// Amplitude in 0.0-1.0.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn amp(population: Population, value: f64) -> Population;
@@ -115,27 +115,36 @@ fn amp(population_spec: PopulationSpec, value: f64) -> PopulationSpec;
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn amp(population_spec: PopulationSpec, value: i64) -> PopulationSpec;
 
-/// Set Flora's nominal target-amplitude scale in [0, 1], a ceiling rather than a guaranteed level.
-/// Squared lane target amplitudes sum to at most amp squared; this does not bound transients or output power. Numeric arguments must be finite before and after f32 conversion. Invalid values raise script errors. Live patches emit at wait, flush or scope end and glide to the new level over this Flora's fade() seconds (at least 80 ms).
+/// Set Flora's nominal target-amplitude ceiling in [0, 1] (default 0.03).
+/// Squared lane target amplitudes sum to at most `level^2`. Live updates glide over the Flora's `fade()` duration (minimum 80 ms).
+/// Evidence: Not a mechanism (initial body): Flora body, amplitude or fade choices; see flora and pace.
+/// Evidence: Author rule: underlying spectral growth, consumption and retirement ecology; not an auditory cognition model.
+fn amp(flora: Flora, level: Ramp) -> Flora;
+/// Set Flora's nominal target-amplitude ceiling in [0, 1] (default 0.03).
+/// Squared lane target amplitudes sum to at most `level^2`. Live updates glide over the Flora's `fade()` duration (minimum 80 ms).
 /// Evidence: Not a mechanism (initial body): Flora body, amplitude or fade choices; see flora and pace.
 /// Evidence: Author rule: underlying spectral growth, consumption and retirement ecology; not an auditory cognition model.
 fn amp(flora: Flora, level: f64) -> Flora;
-/// Set Flora's nominal target-amplitude scale in [0, 1], a ceiling rather than a guaranteed level.
-/// Squared lane target amplitudes sum to at most amp squared; this does not bound transients or output power. Numeric arguments must be finite before and after f32 conversion. Invalid values raise script errors. Live patches emit at wait, flush or scope end and glide to the new level over this Flora's fade() seconds (at least 80 ms).
+/// Set Flora's nominal target-amplitude ceiling in [0, 1] (default 0.03).
+/// Squared lane target amplitudes sum to at most `level^2`. Live updates glide over the Flora's `fade()` duration (minimum 80 ms).
 /// Evidence: Not a mechanism (initial body): Flora body, amplitude or fade choices; see flora and pace.
 /// Evidence: Author rule: underlying spectral growth, consumption and retirement ecology; not an auditory cognition model.
 fn amp(flora: Flora, level: i64) -> Flora;
-/// Set Flora's nominal target-amplitude scale in [0, 1], a ceiling rather than a guaranteed level.
-/// Squared lane target amplitudes sum to at most amp squared; this does not bound transients or output power. Numeric arguments must be finite before and after f32 conversion. Invalid values raise script errors. Live patches emit at wait, flush or scope end and glide to the new level over this Flora's fade() seconds (at least 80 ms).
+/// Set Flora's nominal target-amplitude ceiling in [0, 1] (default 0.03).
+/// Squared lane target amplitudes sum to at most `level^2`. Live updates glide over the Flora's `fade()` duration (minimum 80 ms).
 /// Evidence: Not a mechanism (initial body): Flora body, amplitude or fade choices; see flora and pace.
 /// Evidence: Author rule: underlying spectral growth, consumption and retirement ecology; not an auditory cognition model.
 fn amp(flora_spec: FloraSpec, level: f64) -> FloraSpec;
-/// Set Flora's nominal target-amplitude scale in [0, 1], a ceiling rather than a guaranteed level.
-/// Squared lane target amplitudes sum to at most amp squared; this does not bound transients or output power. Numeric arguments must be finite before and after f32 conversion. Invalid values raise script errors. Live patches emit at wait, flush or scope end and glide to the new level over this Flora's fade() seconds (at least 80 ms).
+/// Set Flora's nominal target-amplitude ceiling in [0, 1] (default 0.03).
+/// Squared lane target amplitudes sum to at most `level^2`. Live updates glide over the Flora's `fade()` duration (minimum 80 ms).
 /// Evidence: Not a mechanism (initial body): Flora body, amplitude or fade choices; see flora and pace.
 /// Evidence: Author rule: underlying spectral growth, consumption and retirement ecology; not an auditory cognition model.
 fn amp(flora_spec: FloraSpec, level: i64) -> FloraSpec;
 
+/// Set Rain's output scale in [0, 1].
+/// Scales impacts and objects together. Live patches ramp over 80 ms and emit at wait, flush or scope end.
+/// Evidence: Not a mechanism (initial body): Rain amplitude, fade, impact material or object body; see rain.
+fn amp(rain: Rain, level: Ramp) -> Rain;
 /// Set Rain's output scale in [0, 1].
 /// Scales impacts and objects together. Live patches ramp over 80 ms and emit at wait, flush or scope end.
 /// Evidence: Not a mechanism (initial body): Rain amplitude, fade, impact material or object body; see rain.
@@ -165,11 +174,11 @@ fn anchor(population_spec: PopulationSpec) -> PopulationSpec;
 fn anchor(rain_spec: RainSpec) -> RainSpec;
 
 /// Retain a Voice's private articulation policy across pitch adoptions and sustained clock opportunities.
-/// Initial-only policy inertia in [0,1], default 0. Requires free-pitch sustained metric/entrained/steady/flow, rearticulate and a positive boundary. Base follows that boundary; Connect glides adoptions and extends living Tones at sounded opportunities. Small moves and cost skips propose Connect; large moves and selected sounding propose Base. For 0<p<1, opposing proposals retain the policy with probability p. Endpoints use Base. Rest, release and legal initial onsets take priority. Unsupported settings warn and are ignored. This is policy inertia, not a legato proportion.
+/// Initial-only policy inertia in [0,1], default 0. Requires free-pitch sustained metric/entrained/flow, rearticulate and a positive boundary. Base follows that boundary; Connect glides adoptions and extends living Tones at sounded opportunities. Small moves and cost skips propose Connect; large moves and selected sounding propose Base. For 0<p<1, opposing proposals retain the policy with probability p. Endpoints use Base. Rest, release and legal initial onsets take priority. Unsupported settings warn and are ignored. This is policy inertia, not a legato proportion.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn articulation_persistence(population_spec: PopulationSpec, p: f64) -> PopulationSpec;
 /// Retain a Voice's private articulation policy across pitch adoptions and sustained clock opportunities.
-/// Initial-only policy inertia in [0,1], default 0. Requires free-pitch sustained metric/entrained/steady/flow, rearticulate and a positive boundary. Base follows that boundary; Connect glides adoptions and extends living Tones at sounded opportunities. Small moves and cost skips propose Connect; large moves and selected sounding propose Base. For 0<p<1, opposing proposals retain the policy with probability p. Endpoints use Base. Rest, release and legal initial onsets take priority. Unsupported settings warn and are ignored. This is policy inertia, not a legato proportion.
+/// Initial-only policy inertia in [0,1], default 0. Requires free-pitch sustained metric/entrained/flow, rearticulate and a positive boundary. Base follows that boundary; Connect glides adoptions and extends living Tones at sounded opportunities. Small moves and cost skips propose Connect; large moves and selected sounding propose Base. For 0<p<1, opposing proposals retain the policy with probability p. Endpoints use Base. Rest, release and legal initial onsets take priority. Unsupported settings warn and are ignored. This is policy inertia, not a legato proportion.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn articulation_persistence(population_spec: PopulationSpec, p: i64) -> PopulationSpec;
 
@@ -205,6 +214,10 @@ fn attack_recharge_fraction(population_spec: PopulationSpec, value: f64) -> Popu
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn attack_recharge_fraction(population_spec: PopulationSpec, value: i64) -> PopulationSpec;
 
+/// Crowding repulsion from neighboring voices.
+/// With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
+/// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
+fn avoid_neighbors(population: Population, strength: Ramp) -> Population;
 /// Crowding repulsion from neighboring voices.
 /// With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
@@ -254,11 +267,9 @@ fn avoid_neighbors(population_spec: PopulationSpec, strength: i64, sigma_cents: 
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn avoid_neighbors(population_spec: PopulationSpec, strength: i64, sigma_cents: i64) -> PopulationSpec;
 
-/// Articulation life: `"entrain"` (default), `"seq"`, or `"drone"`.
-/// Selects articulation life independently of onset timing. `entrain` responds to consonance and metabolism. `seq` holds for 1 second, ignoring metabolic controls. `drone` lives until release, with a 0.05 Hz sway whose base amplitude multiplier ranges from 0.3 to 1.0 before rhythm relaxation gain. A drone that declares `endurance()` also runs the continuous energy economy (`endurance`, `recovery`, `consonance_viability`) and leaves when its energy is spent; its amplitude does not follow its energy. Other explicit metabolic and articulation-rhythm controls ignored by seq/drone produce warnings.
-/// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
-fn brain(population_spec: PopulationSpec, name: String) -> PopulationSpec;
-
+/// Spectral brightness in 0.0-1.0 (harmonic/modal bodies).
+/// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
+fn brightness(population: Population, value: Ramp) -> Population;
 /// Spectral brightness in 0.0-1.0 (harmonic/modal bodies).
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn brightness(population: Population, value: f64) -> Population;
@@ -344,7 +355,7 @@ fn count(pattern: ModePattern, n: i64) -> ModePattern;
 fn custom_modes(ratios: [?]) -> ModePattern;
 
 /// Duration of n rhythm cycles.
-/// For entrained/steady/flow, duration uses the intrinsic bodily period set by intrinsic_rate(hz), or 2 Hz when omitted, independently of acoustic cadence adaptation. Metric timing uses its effective beat period. Flow retains its threefold hold multiplier. With rest(), this finite duration is retained independently of sustain() and the participation preset, and each sounded note releases at its scheduled end.
+/// For entrained/flow, duration uses the intrinsic bodily period set by intrinsic_rate(hz), or 2 Hz when omitted, independently of acoustic cadence adaptation. Metric timing uses its effective beat period. Flow retains its threefold hold multiplier. With sustain() and timing, each sounded span releases at its scheduled end, then waits for the tail and any rest() before resuming.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn cycles(population_spec: PopulationSpec, n: i64) -> PopulationSpec;
 
@@ -384,15 +395,15 @@ fn dissonance_penalty(population_spec: PopulationSpec, value: f64) -> Population
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn dissonance_penalty(population_spec: PopulationSpec, value: i64) -> PopulationSpec;
 
-/// Slow pitch proposals while the current environment level is high.
-/// Initial-only author rule for free seek_consonance(), default 0. Finite nonnegative f32 weights have no upper clamp; negative, non-finite or unsupported values warn and become 0. Proposal phase advances at max{0,1+w*(1-2L)}; L is the habituated environment level at the current pitch, using pitch self-exclusion when available. For w>1 it stops at L>=(1+1/w)/2; maximum speed is 1+w at L=0. Replacements inherit weight and reset phase. Gap preserves the clock. Adaptation and movement costs retain their time units. Proposals never force onsets or change sound duration. See the Rhythm chapter for interpolation, conversion and why habituation does not guarantee departure.
+/// Slow pitch proposals while the current pitch's habituated field level is high (default 0).
+/// Initial-only finite nonnegative weight for free `seek_consonance()`. Proposal-clock speed scales as max{0, 1 + w*(1 - 2*L)}, where L is the habituated field level at the current pitch (maximum speed 1 + w when L = 0; pauses at L >= (1 + 1/w)/2 for w > 1). Does not force onsets or alter note durations.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Principle: habituation as an input function (§9.3.60).
 /// Evidence: Author rule: current habituation erosion law and engineering time/drive constants (§9.3.60).
 /// Evidence: Author rule: proposal delay driven by the habituated field level; neutral at weight 0 (§9.3.98).
 fn dwell(population_spec: PopulationSpec, w: f64) -> PopulationSpec;
-/// Slow pitch proposals while the current environment level is high.
-/// Initial-only author rule for free seek_consonance(), default 0. Finite nonnegative f32 weights have no upper clamp; negative, non-finite or unsupported values warn and become 0. Proposal phase advances at max{0,1+w*(1-2L)}; L is the habituated environment level at the current pitch, using pitch self-exclusion when available. For w>1 it stops at L>=(1+1/w)/2; maximum speed is 1+w at L=0. Replacements inherit weight and reset phase. Gap preserves the clock. Adaptation and movement costs retain their time units. Proposals never force onsets or change sound duration. See the Rhythm chapter for interpolation, conversion and why habituation does not guarantee departure.
+/// Slow pitch proposals while the current pitch's habituated field level is high (default 0).
+/// Initial-only finite nonnegative weight for free `seek_consonance()`. Proposal-clock speed scales as max{0, 1 + w*(1 - 2*L)}, where L is the habituated field level at the current pitch (maximum speed 1 + w when L = 0; pauses at L >= (1 + 1/w)/2 for w > 1). Does not force onsets or alter note durations.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Principle: habituation as an input function (§9.3.60).
 /// Evidence: Author rule: current habituation erosion law and engineering time/drive constants (§9.3.60).
@@ -439,22 +450,27 @@ fn endurance(population_spec: PopulationSpec, seconds: f64) -> PopulationSpec;
 fn endurance(population_spec: PopulationSpec, seconds: i64) -> PopulationSpec;
 
 /// Adaptive acoustic participation with a lifetime-fixed bodily scale.
-/// Uses the intrinsic body period (default 2 Hz) as a starting scale, then adapts participation to heard recurrence. At each opportunity, acoustic context selects sounding, waiting or skipping. Default entrainment 0.5. `intrinsic_rate()` sets the body scale. Explicit `sustain()` retains a Tone while opportunities continue; without it, notes have finite duration.
+/// Uses the intrinsic body period (default 2 Hz) as a starting scale, then adapts participation to heard recurrence. At each opportunity, acoustic context selects sounding, waiting or skipping. Default entrainment 0.5. `intrinsic_rate()` sets the body scale. Explicit `sustain()` retains a Tone while opportunities continue; without it, notes have finite duration. Choose at most one of metric(), entrained() and flow().
 /// Evidence: Principle: beat perception as input (§9.3.56).
 /// Evidence: Author rule: participation, skip and recurrence policies and coupling values; intrinsic_rate supplies an initial body scale (§9.3.55–57).
 fn entrained(population_spec: PopulationSpec) -> PopulationSpec;
 
 /// Preset-specific acoustic timing influence or beat-rate and phase attraction.
-/// Order-independent with presets: `entrainment(0.8).metric()` and `metric().entrainment(0.8)` are equivalent. Within a selected preset it changes the timing influence, not the preset. For entrained(), it weights acoustic period adaptation and timing costs; for flow(), acoustic timing costs while the renewal scale stays fixed; for steady(), sound-or-skip costs without adapting the period or moving due. For metric(), beat confidence weights its attraction of both effective rate and phase toward the confirmed beat. Omitted values are 0.95 for metric(), 0.5 for entrained()/steady() and 0.05 for flow(). Zero removes these acoustic timing influences; flow still draws irregular renewal intervals. Without an already coupled timing specification, a bare call initializes Coupled timing with its defaults.
+/// Order-independent with presets: `entrainment(0.8).metric()` and `metric().entrainment(0.8)` are equivalent. Within a selected preset it changes the timing influence, not the preset. For entrained(), it weights acoustic period adaptation and timing costs; for flow(), acoustic timing costs while the renewal scale stays fixed. For metric(), beat confidence weights its attraction of both effective rate and phase toward the confirmed beat. Omitted values are 0.95 for metric(), 0.5 for entrained() and 0.05 for flow(). Zero removes these acoustic timing influences; flow still draws irregular renewal intervals. With no timing verb and no sustain(), this initializes synchronized timing with default settings.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn entrainment(population_spec: PopulationSpec, strength: f64) -> PopulationSpec;
 /// Preset-specific acoustic timing influence or beat-rate and phase attraction.
-/// Order-independent with presets: `entrainment(0.8).metric()` and `metric().entrainment(0.8)` are equivalent. Within a selected preset it changes the timing influence, not the preset. For entrained(), it weights acoustic period adaptation and timing costs; for flow(), acoustic timing costs while the renewal scale stays fixed; for steady(), sound-or-skip costs without adapting the period or moving due. For metric(), beat confidence weights its attraction of both effective rate and phase toward the confirmed beat. Omitted values are 0.95 for metric(), 0.5 for entrained()/steady() and 0.05 for flow(). Zero removes these acoustic timing influences; flow still draws irregular renewal intervals. Without an already coupled timing specification, a bare call initializes Coupled timing with its defaults.
+/// Order-independent with presets: `entrainment(0.8).metric()` and `metric().entrainment(0.8)` are equivalent. Within a selected preset it changes the timing influence, not the preset. For entrained(), it weights acoustic period adaptation and timing costs; for flow(), acoustic timing costs while the renewal scale stays fixed. For metric(), beat confidence weights its attraction of both effective rate and phase toward the confirmed beat. Omitted values are 0.95 for metric(), 0.5 for entrained() and 0.05 for flow(). Zero removes these acoustic timing influences; flow still draws irregular renewal intervals. With no timing verb and no sustain(), this initializes synchronized timing with default settings.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn entrainment(population_spec: PopulationSpec, strength: i64) -> PopulationSpec;
 
+/// Select exponential interpolation for a `Ramp`.
+/// Requires positive finite endpoints with a finite ratio (`from * (to / from) ** fraction`).
+/// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
+fn exp(ramp: Ramp) -> Ramp;
+
 /// Give a known final section a loudness arch and a shared slowing clock.
-/// Initial-only finite nonnegative weights, neutral at zero and saturated at one. Same scope and releases as section. Acts on all Voice PCM, including outer populations and tails. Supports immediate Once without free rearticulation and non-sustained synchronized metric voices; Flora, participation, sustained metric and rest are unsupported. Every population must be released by the end. Unsupported scenes warn and ignore the whole effect. Ritard freezes generation phase velocity and renewal while auditory observation continues; gate durations follow the score map, body envelopes and release tails keep physical seconds. Only one nonzero final section; both zero follows the unchanged section path. This is authored form, not perceived closure.
+/// Finite nonnegative weights in [0, 1] (0 is neutral). Scopes and releases populations like `section()`. Applies to sustained non-reattacking voices and finite metric voices; Flora, `entrained()`, `flow()`, sustained metric voices, and `rest()` are not supported. Every population must be released by the end of the section, and at most one nonzero final section may be active.
 /// Evidence: Candidate: Todd (1992) single-layer intensity and Friberg–Sundberg (1999) q=3 timing curve; not a verified brain mechanism.
 /// Evidence: Author rule: known final interval, weight saturation, amplitude floor, frozen generation clock and supported voice restrictions (§9.3.109).
 fn expressive_section(name: String, arch_weight: ?, ritard_weight: ?, callback: Fn);
@@ -478,13 +494,13 @@ fn fade(rain_spec: RainSpec, seconds: f64) -> RainSpec;
 fn fade(rain_spec: RainSpec, seconds: i64) -> RainSpec;
 
 /// [experimental] Build a FloraSpec for spectral growth over a frequency extent.
-/// Defaults: pace 1, amp 0.03, fade 2 s, sine tone, residual disabled, leave_self_out true, both buses. Every Flora uses the shared habitat audio-only meter and a private CouplingClock (0.95). Fresh confirmed beats guide lane opportunities and ecological pace; unknown, stale or unconfirmed evidence restores continuous allocation and temporal_basin center pace (default 2 Hz). At frequency f and pace k, growth is 4kf/s, recovery is 20/(kf) seconds and consumption is 0.6/(kf) seconds. Pending windows reserve current excess once. While fresh confirmed beat observations are available, births occur at sample crossings. Support loss and release retire immediately. Birth ticks mark allocation; amplitude slew delays acoustic onset detection. All retiring lanes use a finite metabolic tail, bounded by macro fade; fade(0) ends immediately.
+/// Defaults: `pace(1)`, `amp(0.03)`, `fade(2)`, `tone("sine")`, `residual(false)`, `leave_self_out(true)`, both buses. Reads the shared habitat meter with a private beat clock (coupling 0.95): confirmed beats pace lane opportunities and ecological speed, falling back to continuous allocation at the `temporal_basin()` center (default 2 Hz) when unconfirmed.
 /// Evidence: Not a mechanism (initial body): Flora body, amplitude or fade choices; see flora and pace.
 /// Evidence: Author rule: underlying spectral growth, consumption and retirement ecology; not an auditory cognition model.
 fn flora() -> FloraSpec;
 
 /// Irregular bodily renewal with acoustic timing choices.
-/// Draws irregular renewal intervals at the intrinsic body scale (default 2 Hz), with acoustic context selecting sounding, waiting or skipping. Default entrainment 0.05. `intrinsic_rate()` sets the body scale. Finite note lengths use three times the body period. Explicit `sustain()` retains a Tone between opportunities.
+/// Draws irregular renewal intervals at the intrinsic body scale (default 2 Hz), with acoustic context selecting sounding, waiting or skipping. Default entrainment 0.05. `intrinsic_rate()` sets the body scale. Finite note lengths use three times the body period. Explicit `sustain()` retains a Tone between opportunities. Choose at most one of metric(), entrained() and flow().
 /// Evidence: Principle: beat perception as input (§9.3.56).
 /// Evidence: Author rule: participation, skip and recurrence policies and coupling values; intrinsic_rate supplies an initial body scale (§9.3.55–57).
 fn flow(population_spec: PopulationSpec) -> PopulationSpec;
@@ -493,71 +509,80 @@ fn flow(population_spec: PopulationSpec) -> PopulationSpec;
 /// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
 fn flush();
 
-/// Signed preference for learned support of continuation or departure.
-/// Author rule cursor event; finite [-1,1], default 0. Adds the bounded, paired continuation consequence to the existing score. Positive can favor holding, waiting at a legal opportunity, retaining a Flora lane or declining spawn when the learned continuation supports it; negative favors departure from that support. It does not create off-grid opportunities. Unsupported evidence is neutral. Both dispositions zero bypass prediction, preview and new random draws. Invalid values warn and are ignored; weight changes retain memory.
+/// Signed preference for learned support of holding versus departing (default 0).
+/// Cursor event; finite weight in [-1, 1]. Positive favors holding a current pitch, waiting at an opportunity, retaining a Flora lane, or deferring a respawn when learned continuation supports it; negative favors departure. Operates only at existing opportunities.
 /// Evidence: Author rule: signed relation and continuation consequences learned during the performance add to existing scores. Support is not a root or chord label; no fixed key profile, progression table or corpus prior is used.
 fn follow_harmonic_continuation(weight: f64);
-/// Signed preference for learned support of continuation or departure.
-/// Author rule cursor event; finite [-1,1], default 0. Adds the bounded, paired continuation consequence to the existing score. Positive can favor holding, waiting at a legal opportunity, retaining a Flora lane or declining spawn when the learned continuation supports it; negative favors departure from that support. It does not create off-grid opportunities. Unsupported evidence is neutral. Both dispositions zero bypass prediction, preview and new random draws. Invalid values warn and are ignored; weight changes retain memory.
+/// Signed preference for learned support of holding versus departing (default 0).
+/// Cursor event; finite weight in [-1, 1]. Positive favors holding a current pitch, waiting at an opportunity, retaining a Flora lane, or deferring a respawn when learned continuation supports it; negative favors departure. Operates only at existing opportunities.
 /// Evidence: Author rule: signed relation and continuation consequences learned during the performance add to existing scores. Support is not a root or chord label; no fixed key profile, progression table or corpus prior is used.
 fn follow_harmonic_continuation(weight: i64);
 
-/// Signed preference for learned relations among changing destinations.
-/// Author rule cursor event; finite [-1,1], default 0. Positive favors support, negative favors departure. Paired consequences relative to the existing winner add to native scores, retaining habituation and bodily costs. With continuation zero this cannot turn movement into hold, wait or no-spawn. Unknown paired columns contribute zero. Both dispositions zero preserve choices and RNG bit-for-bit. Weight changes retain memory; no fixed key profile, chord label, progression table or corpus prior. Existing harmonic_rhythm, TC, PS, SQ, ME, PX and PE meanings remain unchanged.
+/// Signed preference for learned harmonic relations among changing destinations (default 0).
+/// Cursor event; finite weight in [-1, 1]. Positive favors destinations supported by learned multi-source relations; negative favors departure. Acts only among moving candidates without imposing fixed key profiles or chord tables.
 /// Evidence: Author rule: signed relation and continuation consequences learned during the performance add to existing scores. Support is not a root or chord label; no fixed key profile, progression table or corpus prior is used.
 fn follow_harmonic_relations(weight: f64);
-/// Signed preference for learned relations among changing destinations.
-/// Author rule cursor event; finite [-1,1], default 0. Positive favors support, negative favors departure. Paired consequences relative to the existing winner add to native scores, retaining habituation and bodily costs. With continuation zero this cannot turn movement into hold, wait or no-spawn. Unknown paired columns contribute zero. Both dispositions zero preserve choices and RNG bit-for-bit. Weight changes retain memory; no fixed key profile, chord label, progression table or corpus prior. Existing harmonic_rhythm, TC, PS, SQ, ME, PX and PE meanings remain unchanged.
+/// Signed preference for learned harmonic relations among changing destinations (default 0).
+/// Cursor event; finite weight in [-1, 1]. Positive favors destinations supported by learned multi-source relations; negative favors departure. Acts only among moving candidates without imposing fixed key profiles or chord tables.
 /// Evidence: Author rule: signed relation and continuation consequences learned during the performance add to existing scores. Support is not a root or chord label; no fixed key profile, progression table or corpus prior is used.
 fn follow_harmonic_relations(weight: i64);
 
-/// [experimental] Gather impacts where the meter heard in the habitat expects its beat, subdivision and measure; finite and non-negative, default 0.
-/// Each hop the Rain reads the habitat meter that Flora reads. For the beat, and for the subdivision and measure when detected, the confidence c (how closely heard onsets lock to that level) gives the von Mises concentration kappa whose resultant is c; focus multiplies it, up to 512. The impact rate is multiplied by e^(sum kappa (cos phi - 1)), normalised to mean 1 over a measure, so impacts move in time but are not added. Focus 1 reproduces the heard concentration and larger values sharpen it; the meter hears the impacts, so a beat they gather on gains confidence. An unknown or unconfident meter leaves the rate unweighted. Live patches apply from the next hop.
+/// [experimental] Gather impacts where the habitat meter expects its beat, subdivision and measure (default 0).
+/// Finite nonnegative focus. Each hop reads the shared habitat meter and concentrates the impact rate around the beat, subdivision, and measure phases via a mean-1 von Mises weighting, so impacts shift in time without increasing total rate. An unconfident meter leaves the rate unweighted.
+/// Evidence: Principle: beat perception as input (§9.3.56).
+/// Evidence: Candidate (source match pending): the habitat meter's Large neural-resonance oscillator form, as for metric(); source agreement is not established here.
+/// Evidence: Author rule: the impact rate is weighted by e^(w * sum kappa (cos phi - 1)) over beat, subdivision and measure, normalised to mean 1, with kappa the von Mises concentration whose resultant equals each level's confidence; neutral at weight 0.
+fn follow_meter(rain: Rain, focus: Ramp) -> Rain;
+/// [experimental] Gather impacts where the habitat meter expects its beat, subdivision and measure (default 0).
+/// Finite nonnegative focus. Each hop reads the shared habitat meter and concentrates the impact rate around the beat, subdivision, and measure phases via a mean-1 von Mises weighting, so impacts shift in time without increasing total rate. An unconfident meter leaves the rate unweighted.
 /// Evidence: Principle: beat perception as input (§9.3.56).
 /// Evidence: Candidate (source match pending): the habitat meter's Large neural-resonance oscillator form, as for metric(); source agreement is not established here.
 /// Evidence: Author rule: the impact rate is weighted by e^(w * sum kappa (cos phi - 1)) over beat, subdivision and measure, normalised to mean 1, with kappa the von Mises concentration whose resultant equals each level's confidence; neutral at weight 0.
 fn follow_meter(rain: Rain, focus: f64) -> Rain;
-/// [experimental] Gather impacts where the meter heard in the habitat expects its beat, subdivision and measure; finite and non-negative, default 0.
-/// Each hop the Rain reads the habitat meter that Flora reads. For the beat, and for the subdivision and measure when detected, the confidence c (how closely heard onsets lock to that level) gives the von Mises concentration kappa whose resultant is c; focus multiplies it, up to 512. The impact rate is multiplied by e^(sum kappa (cos phi - 1)), normalised to mean 1 over a measure, so impacts move in time but are not added. Focus 1 reproduces the heard concentration and larger values sharpen it; the meter hears the impacts, so a beat they gather on gains confidence. An unknown or unconfident meter leaves the rate unweighted. Live patches apply from the next hop.
+/// [experimental] Gather impacts where the habitat meter expects its beat, subdivision and measure (default 0).
+/// Finite nonnegative focus. Each hop reads the shared habitat meter and concentrates the impact rate around the beat, subdivision, and measure phases via a mean-1 von Mises weighting, so impacts shift in time without increasing total rate. An unconfident meter leaves the rate unweighted.
 /// Evidence: Principle: beat perception as input (§9.3.56).
 /// Evidence: Candidate (source match pending): the habitat meter's Large neural-resonance oscillator form, as for metric(); source agreement is not established here.
 /// Evidence: Author rule: the impact rate is weighted by e^(w * sum kappa (cos phi - 1)) over beat, subdivision and measure, normalised to mean 1, with kappa the von Mises concentration whose resultant equals each level's confidence; neutral at weight 0.
 fn follow_meter(rain: Rain, focus: i64) -> Rain;
-/// [experimental] Gather impacts where the meter heard in the habitat expects its beat, subdivision and measure; finite and non-negative, default 0.
-/// Each hop the Rain reads the habitat meter that Flora reads. For the beat, and for the subdivision and measure when detected, the confidence c (how closely heard onsets lock to that level) gives the von Mises concentration kappa whose resultant is c; focus multiplies it, up to 512. The impact rate is multiplied by e^(sum kappa (cos phi - 1)), normalised to mean 1 over a measure, so impacts move in time but are not added. Focus 1 reproduces the heard concentration and larger values sharpen it; the meter hears the impacts, so a beat they gather on gains confidence. An unknown or unconfident meter leaves the rate unweighted. Live patches apply from the next hop.
+/// [experimental] Gather impacts where the habitat meter expects its beat, subdivision and measure (default 0).
+/// Finite nonnegative focus. Each hop reads the shared habitat meter and concentrates the impact rate around the beat, subdivision, and measure phases via a mean-1 von Mises weighting, so impacts shift in time without increasing total rate. An unconfident meter leaves the rate unweighted.
 /// Evidence: Principle: beat perception as input (§9.3.56).
 /// Evidence: Candidate (source match pending): the habitat meter's Large neural-resonance oscillator form, as for metric(); source agreement is not established here.
 /// Evidence: Author rule: the impact rate is weighted by e^(w * sum kappa (cos phi - 1)) over beat, subdivision and measure, normalised to mean 1, with kappa the von Mises concentration whose resultant equals each level's confidence; neutral at weight 0.
 fn follow_meter(rain_spec: RainSpec, focus: f64) -> RainSpec;
-/// [experimental] Gather impacts where the meter heard in the habitat expects its beat, subdivision and measure; finite and non-negative, default 0.
-/// Each hop the Rain reads the habitat meter that Flora reads. For the beat, and for the subdivision and measure when detected, the confidence c (how closely heard onsets lock to that level) gives the von Mises concentration kappa whose resultant is c; focus multiplies it, up to 512. The impact rate is multiplied by e^(sum kappa (cos phi - 1)), normalised to mean 1 over a measure, so impacts move in time but are not added. Focus 1 reproduces the heard concentration and larger values sharpen it; the meter hears the impacts, so a beat they gather on gains confidence. An unknown or unconfident meter leaves the rate unweighted. Live patches apply from the next hop.
+/// [experimental] Gather impacts where the habitat meter expects its beat, subdivision and measure (default 0).
+/// Finite nonnegative focus. Each hop reads the shared habitat meter and concentrates the impact rate around the beat, subdivision, and measure phases via a mean-1 von Mises weighting, so impacts shift in time without increasing total rate. An unconfident meter leaves the rate unweighted.
 /// Evidence: Principle: beat perception as input (§9.3.56).
 /// Evidence: Candidate (source match pending): the habitat meter's Large neural-resonance oscillator form, as for metric(); source agreement is not established here.
 /// Evidence: Author rule: the impact rate is weighted by e^(w * sum kappa (cos phi - 1)) over beat, subdivision and measure, normalised to mean 1, with kappa the von Mises concentration whose resultant equals each level's confidence; neutral at weight 0.
 fn follow_meter(rain_spec: RainSpec, focus: i64) -> RainSpec;
 
-/// Favor continuations learned from this Voice's executed pitch intervals.
-/// Initial-only finite nonnegative score/bit weight; default 0, example 0.05. Negative or non-finite values warn and become 0. Requires free seek_consonance(), sustained metric/entrained/steady/flow, gate_snap or rearticulate, and rearticulate_above(0). Glide and unsupported final forms warn and disable it. Existing tie behavior remains. Candidate model: PPM-Decay (Harrison, Bianco, Chait, Pearce 2020). Symbol encoding and generation coupling are author rules. Learns rounded intervals from committed self onsets; output stays unquantized. Adds follow after candidate generation. Replacements inherit weight but start empty. No rhythm, harmony or phrase learning. See Rhythm for resource limits and numerical failures.
+/// Favor pitch continuations learned from this Voice's own executed intervals (default 0).
+/// Initial-only finite nonnegative weight (score per bit; e.g. 0.05). Requires free sustained `metric()`, `entrained()`, or `flow()` with `gate_snap()` or `reattack_above(0)`. Trains a per-Voice PPM-Decay model on committed semitone-rounded intervals while keeping output pitch unquantized; respawn replacements start with empty history.
 /// Evidence: Candidate (PPM-Decay, Harrison et al. 2020): fixed published-analysis model; source fixtures cover distributions, information content and learning state, not R API or RNG equivalence (§9.3.105).
 /// Evidence: Author rule: executed-interval encoding, execution adaptation and follow scoring after candidate generation; weight defaults 0. No default listener preset adoption (§9.3.105).
 fn follow_own_sequence(population_spec: PopulationSpec, w: f64) -> PopulationSpec;
-/// Favor continuations learned from this Voice's executed pitch intervals.
-/// Initial-only finite nonnegative score/bit weight; default 0, example 0.05. Negative or non-finite values warn and become 0. Requires free seek_consonance(), sustained metric/entrained/steady/flow, gate_snap or rearticulate, and rearticulate_above(0). Glide and unsupported final forms warn and disable it. Existing tie behavior remains. Candidate model: PPM-Decay (Harrison, Bianco, Chait, Pearce 2020). Symbol encoding and generation coupling are author rules. Learns rounded intervals from committed self onsets; output stays unquantized. Adds follow after candidate generation. Replacements inherit weight but start empty. No rhythm, harmony or phrase learning. See Rhythm for resource limits and numerical failures.
+/// Favor pitch continuations learned from this Voice's own executed intervals (default 0).
+/// Initial-only finite nonnegative weight (score per bit; e.g. 0.05). Requires free sustained `metric()`, `entrained()`, or `flow()` with `gate_snap()` or `reattack_above(0)`. Trains a per-Voice PPM-Decay model on committed semitone-rounded intervals while keeping output pitch unquantized; respawn replacements start with empty history.
 /// Evidence: Candidate (PPM-Decay, Harrison et al. 2020): fixed published-analysis model; source fixtures cover distributions, information content and learning state, not R API or RNG equivalence (§9.3.105).
 /// Evidence: Author rule: executed-interval encoding, execution adaptation and follow scoring after candidate generation; weight defaults 0. No default listener preset adoption (§9.3.105).
 fn follow_own_sequence(population_spec: PopulationSpec, w: i64) -> PopulationSpec;
 
-/// Favor pitches that fit the recently heard harmonic context.
-/// Initial-only finite nonnegative weight, default 0. At 48 kHz, adds w*q after candidate generation and before the current-pitch dwell sigmoid; ownership follows leave_self_out. Requires free, stepwise sustained seek_consonance(), rearticulate_above(0), no glide/persistence; unsupported forms warn and ignore it. Declared approximation range [0.25,1], based on weights 0.25/0.5/1: 4-6/362 argmax changes (1-2%), within 1/10 of TC effects; dwell sign changes zero. 0.125 and 2 failed. Outside this range acceptance is unverified; values remain valid without warnings. When enabled, the shared 9,673-node table costs about 1 GB and 80 seconds, estimates rather than limits. This cost excludes TC from PRE-1. See Rhythm for unknown fallback and scope.
+/// Favor pitches that fit the recently heard tonal context (default 0).
+/// Initial-only finite nonnegative weight. Requires free sustained `seek_consonance()` with `reattack_above(0)` (no glide or `articulation_persistence()`). At 48 kHz, scores candidates by learned tonal-context fit before the stay/move decision; excludes self sound when `leave_self_out(true)` is active. In endless scores, declare `observe_tonal_context()` first.
 /// Evidence: Candidate (source matched): IPEM sensory short-term memory, 40-channel ANI, periodicity pitch and 0.1/1.5-second half-lives. This implements a hypothesis, not an established brain mechanism.
 /// Evidence: Author rule: sine probe, tabulated approximation, raw correlation readout, candidate rescoring and dwell coupling; default weight 0 (§9.3.110).
 fn follow_tonal_context(population_spec: PopulationSpec, w: f64) -> PopulationSpec;
-/// Favor pitches that fit the recently heard harmonic context.
-/// Initial-only finite nonnegative weight, default 0. At 48 kHz, adds w*q after candidate generation and before the current-pitch dwell sigmoid; ownership follows leave_self_out. Requires free, stepwise sustained seek_consonance(), rearticulate_above(0), no glide/persistence; unsupported forms warn and ignore it. Declared approximation range [0.25,1], based on weights 0.25/0.5/1: 4-6/362 argmax changes (1-2%), within 1/10 of TC effects; dwell sign changes zero. 0.125 and 2 failed. Outside this range acceptance is unverified; values remain valid without warnings. When enabled, the shared 9,673-node table costs about 1 GB and 80 seconds, estimates rather than limits. This cost excludes TC from PRE-1. See Rhythm for unknown fallback and scope.
+/// Favor pitches that fit the recently heard tonal context (default 0).
+/// Initial-only finite nonnegative weight. Requires free sustained `seek_consonance()` with `reattack_above(0)` (no glide or `articulation_persistence()`). At 48 kHz, scores candidates by learned tonal-context fit before the stay/move decision; excludes self sound when `leave_self_out(true)` is active. In endless scores, declare `observe_tonal_context()` first.
 /// Evidence: Candidate (source matched): IPEM sensory short-term memory, 40-channel ANI, periodicity pitch and 0.1/1.5-second half-lives. This implements a hypothesis, not an established brain mechanism.
 /// Evidence: Author rule: sine probe, tabulated approximation, raw correlation readout, candidate rescoring and dwell coupling; default weight 0 (§9.3.110).
 fn follow_tonal_context(population_spec: PopulationSpec, w: i64) -> PopulationSpec;
 
+/// Frequency lock in Hz; implies an anchored pitch (see `anchor()`).
+/// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
+fn freq(population: Population, hz: Ramp) -> Population;
 /// Frequency lock in Hz; implies an anchored pitch (see `anchor()`).
 /// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
 fn freq(population: Population, hz: f64) -> Population;
@@ -603,22 +628,48 @@ fn gap(min_hz: i64, max_hz: f64) -> Placement;
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 fn gap(min_hz: i64, max_hz: i64) -> Placement;
 
-/// Pitch glide time constant in seconds.
-/// Glide time constant in seconds, nonnegative. `seek_consonance()` defaults to 0.30 seconds unless explicitly set; otherwise the control default is 0 seconds. Applies in glide mode and to small moves in rearticulate mode.
-/// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
+/// Hold the latest adopted target until a sounded opportunity.
+/// Select GateSnap. On a spec, this conflicts with glide() and reattack_above(). A live switch preserves the sounding Tone and does not itself attack.
+/// Evidence: Author rule: apply the adopted pitch by sliding, snapping at an opportunity, or starting a new attack (§9.3.57).
+fn gate_snap(population: Population) -> Population;
+/// Hold the latest adopted target until a sounded opportunity.
+/// Select GateSnap. On a spec, this conflicts with glide() and reattack_above(). A live switch preserves the sounding Tone and does not itself attack.
+/// Evidence: Author rule: apply the adopted pitch by sliding, snapping at an opportunity, or starting a new attack (§9.3.57).
+fn gate_snap(population_spec: PopulationSpec) -> PopulationSpec;
+
+/// Slide toward adopted pitches. The optional time constant is in seconds.
+/// With no argument, keep the default or current glide time. With a nonnegative time on a spec, supply the time for both continuous glide and moves within a reattack_above() threshold. The zero-argument form conflicts with reattack_above(), and either form conflicts with gate_snap() on a spec. On a live Population, either form selects Glide.
+/// Evidence: Author rule: apply the adopted pitch by sliding, snapping at an opportunity, or starting a new attack (§9.3.57).
+fn glide(population: Population) -> Population;
+/// Slide toward adopted pitches. The optional time constant is in seconds.
+/// With no argument, keep the default or current glide time. With a nonnegative time on a spec, supply the time for both continuous glide and moves within a reattack_above() threshold. The zero-argument form conflicts with reattack_above(), and either form conflicts with gate_snap() on a spec. On a live Population, either form selects Glide.
+/// Evidence: Author rule: apply the adopted pitch by sliding, snapping at an opportunity, or starting a new attack (§9.3.57).
 fn glide(population: Population, tau_sec: f64) -> Population;
-/// Pitch glide time constant in seconds.
-/// Glide time constant in seconds, nonnegative. `seek_consonance()` defaults to 0.30 seconds unless explicitly set; otherwise the control default is 0 seconds. Applies in glide mode and to small moves in rearticulate mode.
-/// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
+/// Slide toward adopted pitches. The optional time constant is in seconds.
+/// With no argument, keep the default or current glide time. With a nonnegative time on a spec, supply the time for both continuous glide and moves within a reattack_above() threshold. The zero-argument form conflicts with reattack_above(), and either form conflicts with gate_snap() on a spec. On a live Population, either form selects Glide.
+/// Evidence: Author rule: apply the adopted pitch by sliding, snapping at an opportunity, or starting a new attack (§9.3.57).
 fn glide(population: Population, tau_sec: i64) -> Population;
-/// Pitch glide time constant in seconds.
-/// Glide time constant in seconds, nonnegative. `seek_consonance()` defaults to 0.30 seconds unless explicitly set; otherwise the control default is 0 seconds. Applies in glide mode and to small moves in rearticulate mode.
-/// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
+/// Slide toward adopted pitches. The optional time constant is in seconds.
+/// With no argument, keep the default or current glide time. With a nonnegative time on a spec, supply the time for both continuous glide and moves within a reattack_above() threshold. The zero-argument form conflicts with reattack_above(), and either form conflicts with gate_snap() on a spec. On a live Population, either form selects Glide.
+/// Evidence: Author rule: apply the adopted pitch by sliding, snapping at an opportunity, or starting a new attack (§9.3.57).
+fn glide(population_spec: PopulationSpec) -> PopulationSpec;
+/// Slide toward adopted pitches. The optional time constant is in seconds.
+/// With no argument, keep the default or current glide time. With a nonnegative time on a spec, supply the time for both continuous glide and moves within a reattack_above() threshold. The zero-argument form conflicts with reattack_above(), and either form conflicts with gate_snap() on a spec. On a live Population, either form selects Glide.
+/// Evidence: Author rule: apply the adopted pitch by sliding, snapping at an opportunity, or starting a new attack (§9.3.57).
 fn glide(population_spec: PopulationSpec, tau_sec: f64) -> PopulationSpec;
-/// Pitch glide time constant in seconds.
-/// Glide time constant in seconds, nonnegative. `seek_consonance()` defaults to 0.30 seconds unless explicitly set; otherwise the control default is 0 seconds. Applies in glide mode and to small moves in rearticulate mode.
-/// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
+/// Slide toward adopted pitches. The optional time constant is in seconds.
+/// With no argument, keep the default or current glide time. With a nonnegative time on a spec, supply the time for both continuous glide and moves within a reattack_above() threshold. The zero-argument form conflicts with reattack_above(), and either form conflicts with gate_snap() on a spec. On a live Population, either form selects Glide.
+/// Evidence: Author rule: apply the adopted pitch by sliding, snapping at an opportunity, or starting a new attack (§9.3.57).
 fn glide(population_spec: PopulationSpec, tau_sec: i64) -> PopulationSpec;
+
+/// Follow moving tonal peaks with sounding lanes (default).
+/// A live switch preserves sounding lanes. On a FloraSpec, glide() and reattack() are exclusive.
+/// Evidence: Author rule: apply the adopted pitch by sliding, snapping at an opportunity, or starting a new attack (§9.3.57).
+fn glide(flora: Flora) -> Flora;
+/// Follow moving tonal peaks with sounding lanes (default).
+/// A live switch preserves sounding lanes. On a FloraSpec, glide() and reattack() are exclusive.
+/// Evidence: Author rule: apply the adopted pitch by sliding, snapping at an opportunity, or starting a new attack (§9.3.57).
+fn glide(flora_spec: FloraSpec) -> FloraSpec;
 
 /// [tuning] Global field peaks as movement candidates, with optional minimum separation.
 /// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
@@ -647,11 +698,15 @@ fn harmonic() -> PopulationSpec;
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn harmonic_modes() -> ModePattern;
 
-/// Allow background changes on shared opportunities every N beats; zero is neutral.
-/// Author rule. Nonnegative integer N is a composer quantity. The last valid declaration is an initial premise for the entire finite scene, even after wait(). Endless scenes require it before time first advances. All Flora and birth-time Once/WhileAlive/Free stepwise Voices with zero rearticulation threshold participate. Respawn replacements enter one per shared opportunity, each after hearing the previous one; departures are not delayed. Pitch choice remains local. Unknown acoustic beats retain the shared prior clock. Release and support loss take priority. Other Voices retain their own timing; this is not perceptual foreground/background classification. No live N setter, chord table, measure alignment or harmonic cue is added.
+/// Pace background pitch and growth changes on shared opportunities every N beats (default 0).
+/// Nonnegative integer N; 0 disables shared pacing. Scene-wide initial setting (declare before `wait()` in endless scores). Applies to all Flora and to sustained free Voices with `reattack_above(0)`. Respawn replacements enter one per shared opportunity; releases and departures are never delayed.
 /// Evidence: Author rule: shared opportunities for background changes. Zero is neutral; N is a composer quantity, not an inferred measure or a perceptual constant.
 fn harmonic_rhythm(N: i64);
 
+/// [experimental] Set the probability in [0, 1] that an impact strikes one of the objects.
+/// A struck object is driven at the impact's own onset, scaled so its onset peak matches the impact's level; the impact and the ring share their start.
+/// Evidence: Author rule: impact texture; impacts drawn one by one from distributions and resonant objects they strike; a composition rule, not an auditory model (docs/design-notes/rain.md).
+fn hit(rain: Rain, probability: Ramp) -> Rain;
 /// [experimental] Set the probability in [0, 1] that an impact strikes one of the objects.
 /// A struck object is driven at the impact's own onset, scaled so its onset peak matches the impact's level; the impact and the ring share their start.
 /// Evidence: Author rule: impact texture; impacts drawn one by one from distributions and resonant objects they strike; a composition rule, not an auditory model (docs/design-notes/rain.md).
@@ -674,12 +729,12 @@ fn hit(rain_spec: RainSpec, probability: i64) -> RainSpec;
 /// Evidence: Not a mechanism (initial body): Rain amplitude, fade, impact material or object body; see rain.
 fn impact_modes(rain_spec: RainSpec, pattern: ModePattern) -> RainSpec;
 
-/// Set the intrinsic bodily rate at creation for entrained()/steady()/flow(), in Hz.
-/// Initial-only body rate for `entrained()`, `steady()` and `flow()`, in Hz. Default 2 Hz; finite range 0.01..=200 Hz protects execution. Either builder order works. It scales `cycles()`, finite durations and `rest()` together; ADSR release stays in seconds. Replacements start from the Population template. Other timing forms warn and ignore it. This sets a body scale, not a required onset rate.
+/// Set the intrinsic bodily rate at creation for entrained()/flow(), in Hz.
+/// Initial-only body rate for `entrained()` and `flow()`, in Hz. Default 2 Hz; finite range 0.01..=200 Hz protects execution. Either builder order works. It scales `cycles()`, finite durations and `rest()` together; ADSR release stays in seconds. Replacements start from the Population template. Other timing forms warn and ignore it. This sets a body scale, not a required onset rate.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn intrinsic_rate(population_spec: PopulationSpec, hz: f64) -> PopulationSpec;
-/// Set the intrinsic bodily rate at creation for entrained()/steady()/flow(), in Hz.
-/// Initial-only body rate for `entrained()`, `steady()` and `flow()`, in Hz. Default 2 Hz; finite range 0.01..=200 Hz protects execution. Either builder order works. It scales `cycles()`, finite durations and `rest()` together; ADSR release stays in seconds. Replacements start from the Population template. Other timing forms warn and ignore it. This sets a body scale, not a required onset rate.
+/// Set the intrinsic bodily rate at creation for entrained()/flow(), in Hz.
+/// Initial-only body rate for `entrained()` and `flow()`, in Hz. Default 2 Hz; finite range 0.01..=200 Hz protects execution. Either builder order works. It scales `cycles()`, finite durations and `rest()` together; ADSR release stays in seconds. Replacements start from the Population template. Other timing forms warn and ignore it. This sets a body scale, not a required onset rate.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn intrinsic_rate(population_spec: PopulationSpec, hz: i64) -> PopulationSpec;
 
@@ -705,24 +760,44 @@ fn landscape_density_modes() -> ModePattern;
 fn landscape_peaks_modes() -> ModePattern;
 
 /// [experimental] Let Rain read a habitat field without its own impacts; its objects stay in that field.
-/// Default false: Rain reads the mixed field, including its impacts. When true, the actual habitat PCM of this Rain's impacts is removed before the auditory front end, and impact positions under consonance, dissonance and edge, object drift and ring read the remaining field with the shared habituation applied. gap still reads mixed occupancy. Before the first render the mixed field is read; a missing observation keeps the previous distribution. Presentation-only Rain warns and has no effect. Set before placement.
+/// Default false: Rain reads the mixed field, including its impacts. `leave_drops_out()` enables it. When true, the actual habitat PCM of this Rain's impacts is removed before the auditory front end, and impact positions under consonance, dissonance and edge, object drift and ring read the remaining field with the shared habituation applied. gap still reads mixed occupancy. Before the first render the mixed field is read; a missing observation keeps the previous distribution. Presentation-only Rain warns and has no effect. Set before placement.
+/// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
+/// Evidence: Author rule: which sound Rain excludes from the field it reads; only its own impacts' actual habitat PCM, while its objects stay in the field.
+fn leave_drops_out(rain_spec: RainSpec) -> RainSpec;
+/// [experimental] Let Rain read a habitat field without its own impacts; its objects stay in that field.
+/// Default false: Rain reads the mixed field, including its impacts. `leave_drops_out()` enables it. When true, the actual habitat PCM of this Rain's impacts is removed before the auditory front end, and impact positions under consonance, dissonance and edge, object drift and ring read the remaining field with the shared habituation applied. gap still reads mixed occupancy. Before the first render the mixed field is read; a missing observation keeps the previous distribution. Presentation-only Rain warns and has no effect. Set before placement.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: which sound Rain excludes from the field it reads; only its own impacts' actual habitat PCM, while its objects stay in the field.
 fn leave_drops_out(rain_spec: RainSpec, enabled: bool) -> RainSpec;
 
-/// Exclude one's actual habitat sound when choosing pitch.
-/// Default false, unlike Flora's true. Actual habitat PCM is removed before the auditory front end. With the default tail_roughness_aversion(0), both H and R exclude all own sound, as before. Positive tail_roughness_aversion optionally blends mixed R into actual Off/On pitch candidates while retaining external H. Environment recovery, shared snapshots and Flora remain unchanged.
+/// Exclude this Voice's own habitat audio when evaluating pitch (default false).
+/// Subtracted from the mixed habitat signal before auditory analysis so both harmonicity and roughness reflect only external sound (`leave_self_out()` enables it). Combine with `tail_roughness_aversion()` to still account for roughness against an outgoing Tone's release tail on reattacks.
+/// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
+/// Evidence: Author rule: self-exclusion. Voice defaults false, Flora true. Voice H/R both exclude self by default; tail_roughness_aversion optionally mixes R for actual Off/On pitch candidates. Environment recovery and Flora retain their contracts (§9.3.95, §9.3.120).
+fn leave_self_out(population: Population) -> Population;
+/// Exclude this Voice's own habitat audio when evaluating pitch (default false).
+/// Subtracted from the mixed habitat signal before auditory analysis so both harmonicity and roughness reflect only external sound (`leave_self_out()` enables it). Combine with `tail_roughness_aversion()` to still account for roughness against an outgoing Tone's release tail on reattacks.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: self-exclusion. Voice defaults false, Flora true. Voice H/R both exclude self by default; tail_roughness_aversion optionally mixes R for actual Off/On pitch candidates. Environment recovery and Flora retain their contracts (§9.3.95, §9.3.120).
 fn leave_self_out(population: Population, enabled: bool) -> Population;
-/// Exclude one's actual habitat sound when choosing pitch.
-/// Default false, unlike Flora's true. Actual habitat PCM is removed before the auditory front end. With the default tail_roughness_aversion(0), both H and R exclude all own sound, as before. Positive tail_roughness_aversion optionally blends mixed R into actual Off/On pitch candidates while retaining external H. Environment recovery, shared snapshots and Flora remain unchanged.
+/// Exclude this Voice's own habitat audio when evaluating pitch (default false).
+/// Subtracted from the mixed habitat signal before auditory analysis so both harmonicity and roughness reflect only external sound (`leave_self_out()` enables it). Combine with `tail_roughness_aversion()` to still account for roughness against an outgoing Tone's release tail on reattacks.
+/// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
+/// Evidence: Author rule: self-exclusion. Voice defaults false, Flora true. Voice H/R both exclude self by default; tail_roughness_aversion optionally mixes R for actual Off/On pitch candidates. Environment recovery and Flora retain their contracts (§9.3.95, §9.3.120).
+fn leave_self_out(population_spec: PopulationSpec) -> PopulationSpec;
+/// Exclude this Voice's own habitat audio when evaluating pitch (default false).
+/// Subtracted from the mixed habitat signal before auditory analysis so both harmonicity and roughness reflect only external sound (`leave_self_out()` enables it). Combine with `tail_roughness_aversion()` to still account for roughness against an outgoing Tone's release tail on reattacks.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: self-exclusion. Voice defaults false, Flora true. Voice H/R both exclude self by default; tail_roughness_aversion optionally mixes R for actual Off/On pitch candidates. Environment recovery and Flora retain their contracts (§9.3.95, §9.3.120).
 fn leave_self_out(population_spec: PopulationSpec, enabled: bool) -> PopulationSpec;
 
 /// Exclude Flora's own habitat PCM from growth consonance and seed harmonicity.
-/// Default true, unlike Voice's false: one Flora has many partials whose own harmonic lattice can sustain its growth and seed positions. Set false before placement to read mixed C/H without an H/R observer. External resource power always excludes own PCM. Presentation-only Flora reads mixed C/H regardless of this setting.
+/// Default true, unlike Voice's false; `leave_self_out()` enables it explicitly: one Flora has many partials whose own harmonic lattice can sustain its growth and seed positions. Set false before placement to read mixed C/H without an H/R observer. External resource power always excludes own PCM. Presentation-only Flora reads mixed C/H regardless of this setting.
+/// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
+/// Evidence: Author rule: self-exclusion. Voice defaults false, Flora true. Voice H/R both exclude self by default; tail_roughness_aversion optionally mixes R for actual Off/On pitch candidates. Environment recovery and Flora retain their contracts (§9.3.95, §9.3.120).
+fn leave_self_out(flora_spec: FloraSpec) -> FloraSpec;
+/// Exclude Flora's own habitat PCM from growth consonance and seed harmonicity.
+/// Default true, unlike Voice's false; `leave_self_out()` enables it explicitly: one Flora has many partials whose own harmonic lattice can sustain its growth and seed positions. Set false before placement to read mixed C/H without an H/R observer. External resource power always excludes own PCM. Presentation-only Flora reads mixed C/H regardless of this setting.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: self-exclusion. Voice defaults false, Flora true. Voice H/R both exclude self by default; tail_roughness_aversion optionally mixes R for actual Off/On pitch candidates. Environment recovery and Flora retain their contracts (§9.3.95, §9.3.120).
 fn leave_self_out(flora_spec: FloraSpec, enabled: bool) -> FloraSpec;
@@ -740,57 +815,62 @@ fn line(start_hz: i64, end_hz: f64) -> Placement;
 /// Evidence: Not a mechanism (placement): initial position, extent or population count (§9.3.56).
 fn line(start_hz: i64, end_hz: i64) -> Placement;
 
-/// Choose the scene's initial listener profile: sensory (default) or tonal.
-/// Call before scene actions/scopes. Sensory preserves the author-rule base. Tonal inherits follow_own_sequence=0.05, melodic_continuity=0.00076066292, phrase_boundary=1, and final-section arch/ritard=1/1. These are audition weights, not author-adopted values; ME matches the displaced terms' mean absolute contribution. Candidate models and author-rule adapters retain their individual evidence labels. TC is excluded: its table costs about 1 GB/80 seconds and approximation acceptance covers [0.25,1] at measured weights 0.25/0.5/1. Explicit Population values, including zero, win. Unsupported final Voices are silently skipped. Expression requires existing whole-scene PE support; absent/unsupported sections are silent. Explicit expressive_section, including zero, wins. Individual axes default to zero; sensory remains the default until separate author adoption.
+/// Select linear interpolation for a `Ramp`.
+/// Linear is the default curve of `ramp(from, to, over)`.
+/// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
+fn linear(ramp: Ramp) -> Ramp;
+
+/// Choose the scene's initial listener profile: `"sensory"` (default) or `"tonal"`.
+/// Call before scene actions or scopes. `"sensory"` keeps all cognitive listener axes at zero. `"tonal"` supplies default weights for `follow_own_sequence(0.05)`, `melodic_continuity(0.00076066292)`, `phrase_boundary(1)`, and a final-section `expressive_section()` arch/ritard of 1/1 where supported. Explicit Population or section weights, including zero, take precedence; unsupported voices or final sections are skipped silently. `follow_tonal_context()` is not included.
 /// Evidence: Not a mechanism (profile selection): see follow_own_sequence, melodic_continuity, phrase_boundary and expressive_section for candidate models and author rules.
 fn listener_profile(name: String);
 
 /// Weak onset emphasis following the emergent measure, amount 0-1 (default 0).
-/// Scales onset strength by 1 + 0.35 * amount * measure confidence * cos(measure phase). Zero phase follows observed accents. With no detected measure, strength stays unchanged. Does not schedule onsets or impose a grouping. Order-independent with metric/entrained/steady/flow presets.
+/// Scales onset strength by 1 + 0.35 * amount * measure confidence * cos(measure phase). Zero phase follows observed accents. With no detected measure, strength stays unchanged. Does not schedule onsets or impose a grouping. Order-independent with metric/entrained/flow presets.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn measure_accent(population_spec: PopulationSpec, amount: f64) -> PopulationSpec;
 /// Weak onset emphasis following the emergent measure, amount 0-1 (default 0).
-/// Scales onset strength by 1 + 0.35 * amount * measure confidence * cos(measure phase). Zero phase follows observed accents. With no detected measure, strength stays unchanged. Does not schedule onsets or impose a grouping. Order-independent with metric/entrained/steady/flow presets.
+/// Scales onset strength by 1 + 0.35 * amount * measure confidence * cos(measure phase). Zero phase follows observed accents. With no detected measure, strength stays unchanged. Does not schedule onsets or impose a grouping. Order-independent with metric/entrained/flow presets.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn measure_accent(population_spec: PopulationSpec, amount: i64) -> PopulationSpec;
 
-/// Favor pitches predicted by the range and mobility of committed self onsets.
-/// Initial-only finite nonnegative score/bit weight; default 0. Requires free seek_consonance(), stepwise sustained participation and rearticulate_above(0), without glide or persistence. Invalid or unsupported final forms warn and disable it. Candidate: von Hippel (2000), text-consistent AR(1) equations. Prefix estimation and generation coupling are author rules. A known snapshot replaces movement cost and fixed-center gravity before candidate extraction; its log-density difference is added after extraction. Unknown statistics restore the current old terms. Four or more onsets and certified positive variance are required. SQ-1 can coexist independently. Replacements inherit only the weight. No rhythm, harmony or phrase learning. See Rhythm for support and resource limits.
+/// Favor pitches predicted by the range and mobility of this Voice's committed onsets (default 0).
+/// Initial-only finite nonnegative weight (score per bit). Requires free sustained `seek_consonance()` with `reattack_above(0)` (no glide or `articulation_persistence()`). Fits a von Hippel AR(1) predictor once four or more committed onsets establish positive variance, replacing movement cost and tessitura gravity with the predictor's log-density difference.
 /// Evidence: Candidate: von Hippel (2000), text-consistent AR(1) mean and variance; not an author-approved erratum.
 /// Evidence: Author rule: finite-prefix Pearson estimation, committed self-onset adapter, continuous log-density scoring and replacement of movement cost and fixed-center gravity (§9.3.108).
 fn melodic_continuity(population_spec: PopulationSpec, w: f64) -> PopulationSpec;
-/// Favor pitches predicted by the range and mobility of committed self onsets.
-/// Initial-only finite nonnegative score/bit weight; default 0. Requires free seek_consonance(), stepwise sustained participation and rearticulate_above(0), without glide or persistence. Invalid or unsupported final forms warn and disable it. Candidate: von Hippel (2000), text-consistent AR(1) equations. Prefix estimation and generation coupling are author rules. A known snapshot replaces movement cost and fixed-center gravity before candidate extraction; its log-density difference is added after extraction. Unknown statistics restore the current old terms. Four or more onsets and certified positive variance are required. SQ-1 can coexist independently. Replacements inherit only the weight. No rhythm, harmony or phrase learning. See Rhythm for support and resource limits.
+/// Favor pitches predicted by the range and mobility of this Voice's committed onsets (default 0).
+/// Initial-only finite nonnegative weight (score per bit). Requires free sustained `seek_consonance()` with `reattack_above(0)` (no glide or `articulation_persistence()`). Fits a von Hippel AR(1) predictor once four or more committed onsets establish positive variance, replacing movement cost and tessitura gravity with the predictor's log-density difference.
 /// Evidence: Candidate: von Hippel (2000), text-consistent AR(1) mean and variance; not an author-approved erratum.
 /// Evidence: Author rule: finite-prefix Pearson estimation, committed self-onset adapter, continuous log-density scoring and replacement of movement cost and fixed-center gravity (§9.3.108).
 fn melodic_continuity(population_spec: PopulationSpec, w: i64) -> PopulationSpec;
 
-/// Attractor depth in 0-1: how readily a pulse forms.
-/// Scene-wide initial condition in [0,1], default 0; the last declaration wins. Shapes how readily a beat forms and the influence of the tempo basin. It does not schedule onsets.
+/// Attractor depth in [0, 1] for how readily a shared beat forms (default 0).
+/// Scene-wide initial setting; the last declaration wins. Controls how strongly the meter holds an emerging pulse and follows `temporal_basin()`. Never schedules onsets directly.
 /// Evidence: Principle: beat perception as input (§9.3.56).
 /// Evidence: Candidate (source match pending): Large neural-resonance oscillator form and Large & Jones (1999) simulation gains; source agreement and candidate acceptance are not established here.
 /// Evidence: Author rule: participation, coupling defaults and priors; metric uses entrainment 0.95, meter_stability defaults 0 and an unspecified basin centers on 2 Hz. These values are not derived principles.
 fn meter_stability(value: f64);
-/// Attractor depth in 0-1: how readily a pulse forms.
-/// Scene-wide initial condition in [0,1], default 0; the last declaration wins. Shapes how readily a beat forms and the influence of the tempo basin. It does not schedule onsets.
+/// Attractor depth in [0, 1] for how readily a shared beat forms (default 0).
+/// Scene-wide initial setting; the last declaration wins. Controls how strongly the meter holds an emerging pulse and follows `temporal_basin()`. Never schedules onsets directly.
 /// Evidence: Principle: beat perception as input (§9.3.56).
 /// Evidence: Candidate (source match pending): Large neural-resonance oscillator form and Large & Jones (1999) simulation gains; source agreement and candidate acceptance are not established here.
 /// Evidence: Author rule: participation, coupling defaults and priors; metric uses entrainment 0.95, meter_stability defaults 0 and an unspecified basin centers on 2 Hz. These values are not derived principles.
 fn meter_stability(value: i64);
 
 /// Confidence-weighted rate and phase attraction to the acoustically confirmed beat.
-/// Attracts rate and phase to the beat confirmed from sound; before confirmation, each Voice free-runs with an independent phase. Default entrainment 0.95. The starting rate is the scene's final tempo-basin center, or 2 Hz without a basin. Every crossing is an opportunity, subject to lifecycle, gates and rests. Explicit `sustain()` retains a Tone between crossings. See `pitch_apply_mode()` and `tie()` for how pitch and attacks meet.
+/// Attracts rate and phase to the beat confirmed from sound; before confirmation, each Voice free-runs with an independent phase. Default entrainment 0.95. The starting rate is the scene's final tempo-basin center, or 2 Hz without a basin. Every crossing is an opportunity, subject to lifecycle, gates and rests. Explicit `sustain()` retains a Tone between crossings. See `gate_snap()`, `reattack_above()` and `tie()` for how pitch and attacks meet. Choose at most one of metric(), entrained() and flow().
 /// Evidence: Principle: beat perception as input (§9.3.56).
 /// Evidence: Candidate (source match pending): Large neural-resonance oscillator form and Large & Jones (1999) simulation gains; source agreement and candidate acceptance are not established here.
 /// Evidence: Author rule: participation, coupling defaults and priors; metric uses entrainment 0.95, meter_stability defaults 0 and an unspecified basin centers on 2 Hz. These values are not derived principles.
 fn metric(population_spec: PopulationSpec) -> PopulationSpec;
 
 /// Signed beat-phase offset for metric timing, in -0.5..0.5.
-/// A value of 0.5 offsets the synchronized target by half a beat. Does not place entrained/steady/flow participants at fixed offsets.
+/// A value of 0.5 offsets the synchronized target by half a beat. Does not place entrained/flow participants at fixed offsets.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn microtiming(population_spec: PopulationSpec, amount: f64) -> PopulationSpec;
 /// Signed beat-phase offset for metric timing, in -0.5..0.5.
-/// A value of 0.5 offsets the synchronized target by half a beat. Does not place entrained/steady/flow participants at fixed offsets.
+/// A value of 0.5 offsets the synchronized target by half a beat. Does not place entrained/flow participants at fixed offsets.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn microtiming(population_spec: PopulationSpec, amount: i64) -> PopulationSpec;
 
@@ -808,6 +888,9 @@ fn modal_table(name: String) -> ModePattern;
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn modes(population_spec: PopulationSpec, pattern: ModePattern) -> PopulationSpec;
 
+/// [tuning] Nonnegative dimensionless movement-cost coefficient, default 0.5.
+/// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
+fn move_cost(population: Population, coeff: Ramp) -> Population;
 /// [tuning] Nonnegative dimensionless movement-cost coefficient, default 0.5.
 /// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
 fn move_cost(population: Population, coeff: f64) -> Population;
@@ -830,7 +913,7 @@ fn move_cost_time_scale(population: Population, name: String) -> Population;
 /// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
 fn move_cost_time_scale(population_spec: PopulationSpec, name: String) -> PopulationSpec;
 
-/// Harmonic-body preset with brightness 1 and motion 1 (mainly vibrato; jitter is not perceptible in the measured configuration).
+/// Harmonic-body preset with brightness 1.0 and maximum partial motion.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn noise() -> PopulationSpec;
 
@@ -855,22 +938,26 @@ fn object_modes(rain_spec: RainSpec, pattern: ModePattern) -> RainSpec;
 fn objects(rain_spec: RainSpec, count: i64) -> RainSpec;
 
 /// [experimental] Let an object hold its pitch only while it rings; once silent, it takes the centre of the next impact that strikes it.
-/// Default false. An object is silent when its longest mode's T60 (object_decay for the default body) has passed since its last strike, or before its first strike. A silent object struck by an impact retunes to that impact's centre, clamped to the extent; if the centre lies within 1 ERB of another object, it keeps its pitch and is struck as usual. A ringing object drifts as before. No random number is added, so impact times, levels and struck objects are unchanged. How long a pitch holds follows rate, hit, objects and object_decay: with long decays or frequent strikes, objects rarely fall silent. anchor() wins and warns. Set before placement.
+/// Default false; `objects_follow_drops()` enables it. An object is silent when its longest mode's T60 (object_decay for the default body) has passed since its last strike, or before its first strike. A silent object struck by an impact retunes to that impact's centre, clamped to the extent; if the centre lies within 1 ERB of another object, it keeps its pitch and is struck as usual. A ringing object drifts as before. No random number is added, so impact times, levels and struck objects are unchanged. How long a pitch holds follows rate, hit, objects and object_decay: with long decays or frequent strikes, objects rarely fall silent. anchor() wins and warns. Set before placement.
+/// Evidence: Author rule: an object holds its pitch only while it rings; once its T60 has passed since its last strike, it takes the centre of the next impact that strikes it, keeping 1 ERB from the other objects.
+fn objects_follow_drops(rain_spec: RainSpec) -> RainSpec;
+/// [experimental] Let an object hold its pitch only while it rings; once silent, it takes the centre of the next impact that strikes it.
+/// Default false; `objects_follow_drops()` enables it. An object is silent when its longest mode's T60 (object_decay for the default body) has passed since its last strike, or before its first strike. A silent object struck by an impact retunes to that impact's centre, clamped to the extent; if the centre lies within 1 ERB of another object, it keeps its pitch and is struck as usual. A ringing object drifts as before. No random number is added, so impact times, levels and struck objects are unchanged. How long a pitch holds follows rate, hit, objects and object_decay: with long decays or frequent strikes, objects rarely fall silent. anchor() wins and warns. Set before placement.
 /// Evidence: Author rule: an object holds its pitch only while it rings; once its T60 has passed since its last strike, it takes the centre of the next impact that strikes it, keeping 1 ERB from the other objects.
 fn objects_follow_drops(rain_spec: RainSpec, enabled: bool) -> RainSpec;
 
-/// [research] Reserve habitat felt-beat observation before time advances in an endless scenario.
-/// Required for positive syncopate in endless scenes. Late declarations and unreserved placements are positioned errors. Finite scenes warn and ignore the declaration; placement pre-scanning reserves observation only when needed. Research only.
+/// [research] Reserve felt-beat observation before time advances in an endless scenario.
+/// Required before using positive `syncopate()` in an endless score. Finite scores reserve observation automatically and ignore the declaration with a warning. Research only.
 /// Evidence: Author rule: reserve felt-beat observation for endless performances. Input: read only onsets with a sustained level rise of at least 1 dB across 60 ms.
 fn observe_felt_beat();
 
-/// Reserve harmonic relation observation before time advances in an endless scenario.
-/// Required for either signed nonzero follow_harmonic_relations or follow_harmonic_continuation weight in endless scenes. max_sources is the declared maximum simultaneous Voice and Flora lane sources, including retiring sources; it is a positive integer bounded by the 38400 structural-record capacity. The background observer starts at sample zero. A late declaration or an unreserved nonzero control is a positioned script error. Finite scenes warn and ignore the declaration and retain event pre-scanning. Vertical support scans run from the start of every endless scene without a declaration.
+/// Reserve harmonic-relation observation before time advances in an endless scenario.
+/// Required before using nonzero `follow_harmonic_relations()` or `follow_harmonic_continuation()` in an endless score. `max_sources` is a positive integer declaring the maximum simultaneous Voice and Flora lane sources (bounded by the 38,400-record capacity). Finite scores reserve this automatically and ignore the declaration with a warning.
 /// Evidence: Author rule: reserve harmonic relation history and source capacity from the start of an endless performance.
 fn observe_harmonic_relations(max_sources: i64);
 
 /// Reserve tonal-context observation before time advances in an endless scenario.
-/// Required before placing a positive follow_tonal_context weight in endless scenarios. A late declaration or an unreserved positive placement is a positioned script error. Finite scenarios warn and ignore this declaration; their placements still determine observation and table construction.
+/// Required before placing a positive `follow_tonal_context()` weight in an endless score. Finite scores reserve observation automatically and ignore the declaration with a warning.
 /// Evidence: Author rule: reserve tonal-context observation from the start of an endless performance.
 fn observe_tonal_context();
 
@@ -878,36 +965,37 @@ fn observe_tonal_context();
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn odd_modes() -> ModePattern;
 
-/// [tuning] Single trigger.
-/// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
-fn once(population_spec: PopulationSpec) -> PopulationSpec;
-
 /// Set scene-wide playback gain in dB (default 0).
-/// The last declaration wins for the whole scene, even after wait(). Added to [audio].output_gain_db; amplitude = 10^((config dB + scene dB)/20), applied immediately before the cpal/WAV output limiter, including limiter none. Analysis, listener, reports and UI bus meters remain unchanged. Accepts integers and floats; values and the combined gain must yield a finite, positive f32 amplitude gain. Invalid values report the declaration position; limits come from f32 representability, not a loudness target.
+/// Scene-wide initial setting: the last declaration applies for the whole piece and adds to `[audio].output_gain_db` immediately before the output limiter. Auditory analysis, the ListenerTwin, reports, and bus meters read pre-gain audio.
 /// Evidence: Not a mechanism (operation): output, reproducibility or research execution settings (§9.3.56).
 fn output_gain(db: f64);
 /// Set scene-wide playback gain in dB (default 0).
-/// The last declaration wins for the whole scene, even after wait(). Added to [audio].output_gain_db; amplitude = 10^((config dB + scene dB)/20), applied immediately before the cpal/WAV output limiter, including limiter none. Analysis, listener, reports and UI bus meters remain unchanged. Accepts integers and floats; values and the combined gain must yield a finite, positive f32 amplitude gain. Invalid values report the declaration position; limits come from f32 representability, not a loudness target.
+/// Scene-wide initial setting: the last declaration applies for the whole piece and adds to `[audio].output_gain_db` immediately before the output limiter. Auditory analysis, the ListenerTwin, reports, and bus meters read pre-gain audio.
 /// Evidence: Not a mechanism (operation): output, reproducibility or research execution settings (§9.3.56).
 fn output_gain(db: i64);
 
-/// Set Flora's ecological speed relative to its private beat clock with a minimum of 1/64 and no cost-based upper bound (default 1).
-/// Ecological speed is (f/2 Hz)*min{k,20*r}: one 10-second renewal per nominal opportunity. Ratio r is 1 for beats/fallback; k>20 enables confirmed subdivisions of 2, 3 or 4. Supported tonal/residual amplitude targets and joint normalization follow biomass each hop through the existing slew; confirmed opportunities gate births and discrete replacements. Fallback retains continuous allocation. Retirement shares saturation; beat phase, birth slew and macro fade keep their clocks. Finite f32 values above the minimum are retained. Subminimum values, NaN and negative infinity warn and use 1/64; positive infinity/overflow warn and use f32::MAX. Live patches emit at wait, flush or scope end. Whole-scene real-time cost remains the composer's responsibility. See the Flora chapter for details.
+/// Set Flora's ecological speed multiplier relative to its beat clock (minimum 1/64, default 1).
+/// Scales ecological growth and turnover against the beat clock, enabling confirmed beat subdivisions (2, 3, or 4) above 20 and capping per-opportunity ecological renewal at 10 seconds. Values below 1/64 warn and clamp to 1/64.
+/// Evidence: Principle: beat perception as input (§9.3.56).
+/// Evidence: Author rule: ecology speed, action opportunities, the default multiplier 1 and the 10-second ecological saturation per opportunity (§9.3.97–99, §9.3.102).
+fn pace(flora: Flora, multiplier: Ramp) -> Flora;
+/// Set Flora's ecological speed multiplier relative to its beat clock (minimum 1/64, default 1).
+/// Scales ecological growth and turnover against the beat clock, enabling confirmed beat subdivisions (2, 3, or 4) above 20 and capping per-opportunity ecological renewal at 10 seconds. Values below 1/64 warn and clamp to 1/64.
 /// Evidence: Principle: beat perception as input (§9.3.56).
 /// Evidence: Author rule: ecology speed, action opportunities, the default multiplier 1 and the 10-second ecological saturation per opportunity (§9.3.97–99, §9.3.102).
 fn pace(flora: Flora, multiplier: f64) -> Flora;
-/// Set Flora's ecological speed relative to its private beat clock with a minimum of 1/64 and no cost-based upper bound (default 1).
-/// Ecological speed is (f/2 Hz)*min{k,20*r}: one 10-second renewal per nominal opportunity. Ratio r is 1 for beats/fallback; k>20 enables confirmed subdivisions of 2, 3 or 4. Supported tonal/residual amplitude targets and joint normalization follow biomass each hop through the existing slew; confirmed opportunities gate births and discrete replacements. Fallback retains continuous allocation. Retirement shares saturation; beat phase, birth slew and macro fade keep their clocks. Finite f32 values above the minimum are retained. Subminimum values, NaN and negative infinity warn and use 1/64; positive infinity/overflow warn and use f32::MAX. Live patches emit at wait, flush or scope end. Whole-scene real-time cost remains the composer's responsibility. See the Flora chapter for details.
+/// Set Flora's ecological speed multiplier relative to its beat clock (minimum 1/64, default 1).
+/// Scales ecological growth and turnover against the beat clock, enabling confirmed beat subdivisions (2, 3, or 4) above 20 and capping per-opportunity ecological renewal at 10 seconds. Values below 1/64 warn and clamp to 1/64.
 /// Evidence: Principle: beat perception as input (§9.3.56).
 /// Evidence: Author rule: ecology speed, action opportunities, the default multiplier 1 and the 10-second ecological saturation per opportunity (§9.3.97–99, §9.3.102).
 fn pace(flora: Flora, multiplier: i64) -> Flora;
-/// Set Flora's ecological speed relative to its private beat clock with a minimum of 1/64 and no cost-based upper bound (default 1).
-/// Ecological speed is (f/2 Hz)*min{k,20*r}: one 10-second renewal per nominal opportunity. Ratio r is 1 for beats/fallback; k>20 enables confirmed subdivisions of 2, 3 or 4. Supported tonal/residual amplitude targets and joint normalization follow biomass each hop through the existing slew; confirmed opportunities gate births and discrete replacements. Fallback retains continuous allocation. Retirement shares saturation; beat phase, birth slew and macro fade keep their clocks. Finite f32 values above the minimum are retained. Subminimum values, NaN and negative infinity warn and use 1/64; positive infinity/overflow warn and use f32::MAX. Live patches emit at wait, flush or scope end. Whole-scene real-time cost remains the composer's responsibility. See the Flora chapter for details.
+/// Set Flora's ecological speed multiplier relative to its beat clock (minimum 1/64, default 1).
+/// Scales ecological growth and turnover against the beat clock, enabling confirmed beat subdivisions (2, 3, or 4) above 20 and capping per-opportunity ecological renewal at 10 seconds. Values below 1/64 warn and clamp to 1/64.
 /// Evidence: Principle: beat perception as input (§9.3.56).
 /// Evidence: Author rule: ecology speed, action opportunities, the default multiplier 1 and the 10-second ecological saturation per opportunity (§9.3.97–99, §9.3.102).
 fn pace(flora_spec: FloraSpec, multiplier: f64) -> FloraSpec;
-/// Set Flora's ecological speed relative to its private beat clock with a minimum of 1/64 and no cost-based upper bound (default 1).
-/// Ecological speed is (f/2 Hz)*min{k,20*r}: one 10-second renewal per nominal opportunity. Ratio r is 1 for beats/fallback; k>20 enables confirmed subdivisions of 2, 3 or 4. Supported tonal/residual amplitude targets and joint normalization follow biomass each hop through the existing slew; confirmed opportunities gate births and discrete replacements. Fallback retains continuous allocation. Retirement shares saturation; beat phase, birth slew and macro fade keep their clocks. Finite f32 values above the minimum are retained. Subminimum values, NaN and negative infinity warn and use 1/64; positive infinity/overflow warn and use f32::MAX. Live patches emit at wait, flush or scope end. Whole-scene real-time cost remains the composer's responsibility. See the Flora chapter for details.
+/// Set Flora's ecological speed multiplier relative to its beat clock (minimum 1/64, default 1).
+/// Scales ecological growth and turnover against the beat clock, enabling confirmed beat subdivisions (2, 3, or 4) above 20 and capping per-opportunity ecological renewal at 10 seconds. Values below 1/64 warn and clamp to 1/64.
 /// Evidence: Principle: beat perception as input (§9.3.56).
 /// Evidence: Author rule: ecology speed, action opportunities, the default multiplier 1 and the 10-second ecological saturation per opportunity (§9.3.97–99, §9.3.102).
 fn pace(flora_spec: FloraSpec, multiplier: i64) -> FloraSpec;
@@ -928,34 +1016,16 @@ fn peak(placement: Placement) -> Placement;
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn phonate_when_viable(population_spec: PopulationSpec) -> PopulationSpec;
 
-/// Soften one new Sine onset after a confirmed local self boundary.
-/// Initial-only finite nonnegative weight, default 0. Requires Sine, sustained metric/entrained/steady/flow and discrete pitch; unsupported final forms warn and disable it. Candidate model: LBDM (Cambouropoulos 2001). Online adaptation and the post-boundary response are author rules. Renderer execution receipts are published after each hop, separately from SQ-1 issuance records. A six-onset window uses pitch/IOI/rest weights .25/.50/.25. Caps are one octave and four initial bodily cycles (an author mapping to a whole note), fixed at birth. The first existing opportunity consumes the response even if vetoed. A legal new Tone receives gain 1/(1+w*B), without changing strength, clocks or release. See Rhythm for support, expiry and evidence limits.
+/// Soften the next Sine onset after a detected local phrase boundary (default 0).
+/// Initial-only finite nonnegative weight. Requires `sine()`, sustained `metric()`, `entrained()`, or `flow()`, and discrete pitch (`gate_snap()` or `reattack_above()`). Evaluates an online LBDM boundary strength B over a six-onset self window (pitch/IOI/rest weights 0.25/0.50/0.25) and scales the next opportunity's Tone gain by 1/(1 + w*B).
 /// Evidence: Candidate (LBDM, Cambouropoulos 2001): local boundary model with pitch/IOI/rest weights .25/.50/.25; implementation checks do not reproduce the original program or corpus results (§9.3.106).
 /// Evidence: Author rule: finite-sequence completion, six-onset online adaptation, birth-fixed caps and post-boundary gain 1/(1+w*B) on one later legal Sine onset. Weight defaults 0; no default listener preset adoption (§9.3.106).
 fn phrase_boundary(population_spec: PopulationSpec, w: f64) -> PopulationSpec;
-/// Soften one new Sine onset after a confirmed local self boundary.
-/// Initial-only finite nonnegative weight, default 0. Requires Sine, sustained metric/entrained/steady/flow and discrete pitch; unsupported final forms warn and disable it. Candidate model: LBDM (Cambouropoulos 2001). Online adaptation and the post-boundary response are author rules. Renderer execution receipts are published after each hop, separately from SQ-1 issuance records. A six-onset window uses pitch/IOI/rest weights .25/.50/.25. Caps are one octave and four initial bodily cycles (an author mapping to a whole note), fixed at birth. The first existing opportunity consumes the response even if vetoed. A legal new Tone receives gain 1/(1+w*B), without changing strength, clocks or release. See Rhythm for support, expiry and evidence limits.
+/// Soften the next Sine onset after a detected local phrase boundary (default 0).
+/// Initial-only finite nonnegative weight. Requires `sine()`, sustained `metric()`, `entrained()`, or `flow()`, and discrete pitch (`gate_snap()` or `reattack_above()`). Evaluates an online LBDM boundary strength B over a six-onset self window (pitch/IOI/rest weights 0.25/0.50/0.25) and scales the next opportunity's Tone gain by 1/(1 + w*B).
 /// Evidence: Candidate (LBDM, Cambouropoulos 2001): local boundary model with pitch/IOI/rest weights .25/.50/.25; implementation checks do not reproduce the original program or corpus results (§9.3.106).
 /// Evidence: Author rule: finite-sequence completion, six-onset online adaptation, birth-fixed caps and post-boundary gain 1/(1+w*B) on one later legal Sine onset. Weight defaults 0; no default listener preset adoption (§9.3.106).
 fn phrase_boundary(population_spec: PopulationSpec, w: i64) -> PopulationSpec;
-
-/// `"gate_snap"`, `"glide"` or `"rearticulate"`: choose how adopted pitch targets are applied.
-/// Choose `gate_snap`, `glide` or `rearticulate`. Moving continuous and explicitly sustained voices default to glide; finite gated voices default to gate_snap. Gate_snap holds the latest adopted target for a sounded opportunity. Glide slides continuously. Rearticulate uses `rearticulate_above()` to glide small moves and defer larger ones; continuous Hold without coupled opportunities attacks at adoption. Free-pitch finite gated rearticulate is an error. Live mode changes keep the sounding Tone, clear pending attacks and emit no attack. Sustained metric uses shared-beat crossings; sustained participation can wait or skip.
-/// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
-fn pitch_apply_mode(population: Population, name: String) -> Population;
-/// `"gate_snap"`, `"glide"` or `"rearticulate"`: choose how adopted pitch targets are applied.
-/// Choose `gate_snap`, `glide` or `rearticulate`. Moving continuous and explicitly sustained voices default to glide; finite gated voices default to gate_snap. Gate_snap holds the latest adopted target for a sounded opportunity. Glide slides continuously. Rearticulate uses `rearticulate_above()` to glide small moves and defer larger ones; continuous Hold without coupled opportunities attacks at adoption. Free-pitch finite gated rearticulate is an error. Live mode changes keep the sounding Tone, clear pending attacks and emit no attack. Sustained metric uses shared-beat crossings; sustained participation can wait or skip.
-/// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
-fn pitch_apply_mode(population_spec: PopulationSpec, name: String) -> PopulationSpec;
-
-/// Choose tonal peak following (glide, default) or fixed-pitch replacement (rearticulate).
-/// Rearticulate holds each tonal lane at birth frequency through its tail, including between beat crossings. Beyond the 50-cent claim radius, lanes retire and replacements follow existing beat, slew and pool rules. Live changes preserve sounding lanes; the next allocation applies the new rule, holding current pitch when switching from glide. Residual noise keeps its centroid motion. Unsupported names, including gate_snap, warn and retain the previous mode. Patches emit at wait, flush or scope end.
-/// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
-fn pitch_apply_mode(flora: Flora, name: String) -> Flora;
-/// Choose tonal peak following (glide, default) or fixed-pitch replacement (rearticulate).
-/// Rearticulate holds each tonal lane at birth frequency through its tail, including between beat crossings. Beyond the 50-cent claim radius, lanes retire and replacements follow existing beat, slew and pool rules. Live changes preserve sounding lanes; the next allocation applies the new rule, holding current pitch when switching from glide. Residual noise keeps its centroid motion. Unsupported names, including gate_snap, warn and retain the previous mode. Patches emit at wait, flush or scope end.
-/// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
-fn pitch_apply_mode(flora_spec: FloraSpec, name: String) -> FloraSpec;
 
 /// [research] `"hill_climb"` or `"peak_sampler"`. Research control.
 /// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
@@ -1007,6 +1077,10 @@ fn power_modes(beta: i64) -> ModePattern;
 /// Proposal generation interval in seconds.
 /// Controls opportunities to propose a pitch target, not the bodily participation rate set by intrinsic_rate(hz). A proposal or adoption is not necessarily a sounded onset.
 /// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
+fn proposal_interval(population: Population, seconds: Ramp) -> Population;
+/// Proposal generation interval in seconds.
+/// Controls opportunities to propose a pitch target, not the bodily participation rate set by intrinsic_rate(hz). A proposal or adoption is not necessarily a sounded onset.
+/// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
 fn proposal_interval(population: Population, seconds: f64) -> Population;
 /// Proposal generation interval in seconds.
 /// Controls opportunities to propose a pitch target, not the bodily participation rate set by intrinsic_rate(hz). A proposal or adoption is not necessarily a sounded onset.
@@ -1021,24 +1095,43 @@ fn proposal_interval(population_spec: PopulationSpec, seconds: f64) -> Populatio
 /// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
 fn proposal_interval(population_spec: PopulationSpec, seconds: i64) -> PopulationSpec;
 
-/// [tuning] Pulse at an explicit rate in Hz.
-/// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
-fn pulse(population_spec: PopulationSpec, rate_hz: f64) -> PopulationSpec;
-/// [tuning] Pulse at an explicit rate in Hz.
-/// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
-fn pulse(population_spec: PopulationSpec, rate_hz: i64) -> PopulationSpec;
-
-/// [tuning] Low-level pulse phase weighting in 0-1.
-/// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
-fn pulse_lock(population_spec: PopulationSpec, depth: f64) -> PopulationSpec;
-/// [tuning] Low-level pulse phase weighting in 0-1.
-/// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
-fn pulse_lock(population_spec: PopulationSpec, depth: i64) -> PopulationSpec;
-
 /// [experimental] Build a RainSpec: impacts drawn one by one over a frequency extent, and resonant objects they strike.
 /// Defaults: amp 0.02, fade 2 s, rate 40 impacts/s, sway 0, hit 0.06, wine_glass impacts with width 0.05 octave, 3 objects with vibraphone_1 modes, object_decay 2 s, both buses. Impacts are Poisson, with no beat. Every impact strikes the same material at a centre drawn from the placement's distribution, with fresh level, decay and mode offsets; it rings for tens of milliseconds at a new centre each time, so the texture has no musical pitch. Objects start on consonance peaks, at least 1 ERB apart, and drift toward higher consonance by at most a semitone each time they are struck, unless anchored. An impact lands on a uniformly chosen object with probability hit and strikes it at the same instant.
 /// Evidence: Author rule: impact texture; impacts drawn one by one from distributions and resonant objects they strike; a composition rule, not an auditory model (docs/design-notes/rain.md).
 fn rain() -> RainSpec;
+
+/// Build a stepped parameter curve from `from` to `to` over `over` seconds.
+/// Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span unless cancelled by a branch.
+/// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
+fn ramp(from: f64, to: f64, over: f64) -> Ramp;
+/// Build a stepped parameter curve from `from` to `to` over `over` seconds.
+/// Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span unless cancelled by a branch.
+/// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
+fn ramp(from: f64, to: f64, over: i64) -> Ramp;
+/// Build a stepped parameter curve from `from` to `to` over `over` seconds.
+/// Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span unless cancelled by a branch.
+/// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
+fn ramp(from: f64, to: i64, over: f64) -> Ramp;
+/// Build a stepped parameter curve from `from` to `to` over `over` seconds.
+/// Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span unless cancelled by a branch.
+/// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
+fn ramp(from: f64, to: i64, over: i64) -> Ramp;
+/// Build a stepped parameter curve from `from` to `to` over `over` seconds.
+/// Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span unless cancelled by a branch.
+/// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
+fn ramp(from: i64, to: f64, over: f64) -> Ramp;
+/// Build a stepped parameter curve from `from` to `to` over `over` seconds.
+/// Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span unless cancelled by a branch.
+/// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
+fn ramp(from: i64, to: f64, over: i64) -> Ramp;
+/// Build a stepped parameter curve from `from` to `to` over `over` seconds.
+/// Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span unless cancelled by a branch.
+/// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
+fn ramp(from: i64, to: i64, over: f64) -> Ramp;
+/// Build a stepped parameter curve from `from` to `to` over `over` seconds.
+/// Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span unless cancelled by a branch.
+/// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
+fn ramp(from: i64, to: i64, over: i64) -> Ramp;
 
 /// Log-uniform random placement inside a frequency range.
 /// Evidence: Not a mechanism (placement): initial position, extent or population count (§9.3.56).
@@ -1082,6 +1175,10 @@ fn range(pattern: ModePattern, min_mul: i64, max_mul: i64) -> ModePattern;
 /// [experimental] Set the mean impact rate in [0, 2000] per second.
 /// Impact times form a Poisson process at this rate, swayed by sway(); 0 stops new impacts. The bound limits per-sample work. Live patches take effect at once.
 /// Evidence: Author rule: impact texture; impacts drawn one by one from distributions and resonant objects they strike; a composition rule, not an auditory model (docs/design-notes/rain.md).
+fn rate(rain: Rain, impacts_per_second: Ramp) -> Rain;
+/// [experimental] Set the mean impact rate in [0, 2000] per second.
+/// Impact times form a Poisson process at this rate, swayed by sway(); 0 stops new impacts. The bound limits per-sample work. Live patches take effect at once.
+/// Evidence: Author rule: impact texture; impacts drawn one by one from distributions and resonant objects they strike; a composition rule, not an auditory model (docs/design-notes/rain.md).
 fn rate(rain: Rain, impacts_per_second: f64) -> Rain;
 /// [experimental] Set the mean impact rate in [0, 2000] per second.
 /// Impact times form a Poisson process at this rate, swayed by sway(); 0 stops new impacts. The bound limits per-sample work. Live patches take effect at once.
@@ -1103,22 +1200,35 @@ fn ratio_candidates(population: Population, count: i64) -> Population;
 /// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
 fn ratio_candidates(population_spec: PopulationSpec, count: i64) -> PopulationSpec;
 
-/// Nonnegative boundary in cents from the last sounded pitch; default 0.
-/// Distance boundary in cents, nonnegative, default 0. Requires rearticulate mode; other modes warn and ignore it. Adopted moves at or below a positive boundary glide; larger ones wait for a sounded opportunity, or attack at adoption in continuous Hold without coupled timing. The reference is the last actual onset pitch. Zero uses gate_snap behavior for sustained coupled timing. A live boundary change applies at the next adoption.
-/// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
-fn rearticulate_above(population: Population, cents: f64) -> Population;
-/// Nonnegative boundary in cents from the last sounded pitch; default 0.
-/// Distance boundary in cents, nonnegative, default 0. Requires rearticulate mode; other modes warn and ignore it. Adopted moves at or below a positive boundary glide; larger ones wait for a sounded opportunity, or attack at adoption in continuous Hold without coupled timing. The reference is the last actual onset pitch. Zero uses gate_snap behavior for sustained coupled timing. A live boundary change applies at the next adoption.
-/// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
-fn rearticulate_above(population: Population, cents: i64) -> Population;
-/// Nonnegative boundary in cents from the last sounded pitch; default 0.
-/// Distance boundary in cents, nonnegative, default 0. Requires rearticulate mode; other modes warn and ignore it. Adopted moves at or below a positive boundary glide; larger ones wait for a sounded opportunity, or attack at adoption in continuous Hold without coupled timing. The reference is the last actual onset pitch. Zero uses gate_snap behavior for sustained coupled timing. A live boundary change applies at the next adoption.
-/// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
-fn rearticulate_above(population_spec: PopulationSpec, cents: f64) -> PopulationSpec;
-/// Nonnegative boundary in cents from the last sounded pitch; default 0.
-/// Distance boundary in cents, nonnegative, default 0. Requires rearticulate mode; other modes warn and ignore it. Adopted moves at or below a positive boundary glide; larger ones wait for a sounded opportunity, or attack at adoption in continuous Hold without coupled timing. The reference is the last actual onset pitch. Zero uses gate_snap behavior for sustained coupled timing. A live boundary change applies at the next adoption.
-/// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
-fn rearticulate_above(population_spec: PopulationSpec, cents: i64) -> PopulationSpec;
+/// Hold each tonal lane at birth pitch and use a replacement for larger moves.
+/// Beyond the 50-cent claim radius, lanes retire and replacements follow the existing beat, slew and pool rules. On a live switch from glide(), sounding lanes hold their current pitch. Residual noise keeps its centroid motion. Patches emit at wait, flush or scope end.
+/// Evidence: Author rule: apply the adopted pitch by sliding, snapping at an opportunity, or starting a new attack (§9.3.57).
+fn reattack(flora: Flora) -> Flora;
+/// Hold each tonal lane at birth pitch and use a replacement for larger moves.
+/// Beyond the 50-cent claim radius, lanes retire and replacements follow the existing beat, slew and pool rules. On a live switch from glide(), sounding lanes hold their current pitch. Residual noise keeps its centroid motion. Patches emit at wait, flush or scope end.
+/// Evidence: Author rule: apply the adopted pitch by sliding, snapping at an opportunity, or starting a new attack (§9.3.57).
+fn reattack(flora_spec: FloraSpec) -> FloraSpec;
+
+/// Attack again when the move from the last sounded pitch exceeds the boundary in cents.
+/// Zero selects a reattack on any pitch change. Moves within a positive threshold glide; larger moves wait for a sounded opportunity, or attack at adoption in a continuous Hold without timing. Free-pitch finite gated phonation rejects this mode. A live call selects Rearticulate and sets the boundary. A live boundary can also follow a ramp.
+/// Evidence: Author rule: apply the adopted pitch by sliding, snapping at an opportunity, or starting a new attack (§9.3.57).
+fn reattack_above(population: Population, cents: Ramp) -> Population;
+/// Attack again when the move from the last sounded pitch exceeds the boundary in cents.
+/// Zero selects a reattack on any pitch change. Moves within a positive threshold glide; larger moves wait for a sounded opportunity, or attack at adoption in a continuous Hold without timing. Free-pitch finite gated phonation rejects this mode. A live call selects Rearticulate and sets the boundary. A live boundary can also follow a ramp.
+/// Evidence: Author rule: apply the adopted pitch by sliding, snapping at an opportunity, or starting a new attack (§9.3.57).
+fn reattack_above(population: Population, cents: f64) -> Population;
+/// Attack again when the move from the last sounded pitch exceeds the boundary in cents.
+/// Zero selects a reattack on any pitch change. Moves within a positive threshold glide; larger moves wait for a sounded opportunity, or attack at adoption in a continuous Hold without timing. Free-pitch finite gated phonation rejects this mode. A live call selects Rearticulate and sets the boundary. A live boundary can also follow a ramp.
+/// Evidence: Author rule: apply the adopted pitch by sliding, snapping at an opportunity, or starting a new attack (§9.3.57).
+fn reattack_above(population: Population, cents: i64) -> Population;
+/// Attack again when the move from the last sounded pitch exceeds the boundary in cents.
+/// Zero selects a reattack on any pitch change. Moves within a positive threshold glide; larger moves wait for a sounded opportunity, or attack at adoption in a continuous Hold without timing. Free-pitch finite gated phonation rejects this mode. A live call selects Rearticulate and sets the boundary. A live boundary can also follow a ramp.
+/// Evidence: Author rule: apply the adopted pitch by sliding, snapping at an opportunity, or starting a new attack (§9.3.57).
+fn reattack_above(population_spec: PopulationSpec, cents: f64) -> PopulationSpec;
+/// Attack again when the move from the last sounded pitch exceeds the boundary in cents.
+/// Zero selects a reattack on any pitch change. Moves within a positive threshold glide; larger moves wait for a sounded opportunity, or attack at adoption in a continuous Hold without timing. Free-pitch finite gated phonation rejects this mode. A live call selects Rearticulate and sets the boundary. A live boundary can also follow a ramp.
+/// Evidence: Author rule: apply the adopted pitch by sliding, snapping at an opportunity, or starting a new attack (§9.3.57).
+fn reattack_above(population_spec: PopulationSpec, cents: i64) -> PopulationSpec;
 
 /// Time to refill normalized energy from empty at full viability.
 /// Optional. If omitted, continuous recovery is disabled. This does not govern the separate per-attack economy.
@@ -1128,6 +1238,11 @@ fn recovery(population_spec: PopulationSpec, seconds: f64) -> PopulationSpec;
 /// Optional. If omitted, continuous recovery is disabled. This does not govern the separate per-attack economy.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn recovery(population_spec: PopulationSpec, seconds: i64) -> PopulationSpec;
+
+/// Close every live Population, Flora, or Rain handle in an array.
+/// Applies the same terminal release semantics as single-handle `release()` in array order.
+/// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
+fn release(handles: [?]);
 
 /// Close a live Population; its voices enter their release phase and fade out.
 /// Release is terminal at the scripting surface: later live patches on the same Population are ignored.
@@ -1143,23 +1258,24 @@ fn release(flora: Flora);
 /// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
 fn release(rain: Rain);
 
-/// [experimental] Reuse peaks of the periodicity distribution heard in habitat; zero is neutral.
-/// Author rule, Experimental. Set a finite nonnegative weight before scene actions or scopes. Default 0. At 48000 Hz, actual mixed habitat PCM, including self, supplies an IPEM periodicity observation (Candidate). Continuous-lag interpolation, normalization, cumulative listening-time averaging, two peak proposals and score addition are author rules. Free HillClimb Voices consume it; Flora does not. No pitch names, fixed scale, octave folding, forgetting control, or listener-profile adoption. Peaks can be subharmonics or shift under averaging; they are not a record of emitted fundamentals. Gaps retain experience and restart only PS observation; TC remains invalid. Long sessions adapt slowly.
+/// [experimental] Reuse peaks of the periodicity distribution heard in the habitat (default 0).
+/// Finite nonnegative weight declared before scene actions or scopes. At 48 kHz, accumulates a heard periodicity distribution from habitat audio and proposes its strongest peaks as extra candidates for free hill-climb Voices (not Flora). No fixed scale or octave folding.
 /// Evidence: Author rule: cumulative periodicity experience, continuous-lag adapter, peak proposals and scoring. Zero is neutral (§9.3.114).
 /// Evidence: Candidate (source): IPEM ANI/periodicity observation. The complete control is not a published learning model or an established brain mechanism.
 fn remember_pitch_set(weight: f64);
-/// [experimental] Reuse peaks of the periodicity distribution heard in habitat; zero is neutral.
-/// Author rule, Experimental. Set a finite nonnegative weight before scene actions or scopes. Default 0. At 48000 Hz, actual mixed habitat PCM, including self, supplies an IPEM periodicity observation (Candidate). Continuous-lag interpolation, normalization, cumulative listening-time averaging, two peak proposals and score addition are author rules. Free HillClimb Voices consume it; Flora does not. No pitch names, fixed scale, octave folding, forgetting control, or listener-profile adoption. Peaks can be subharmonics or shift under averaging; they are not a record of emitted fundamentals. Gaps retain experience and restart only PS observation; TC remains invalid. Long sessions adapt slowly.
+/// [experimental] Reuse peaks of the periodicity distribution heard in the habitat (default 0).
+/// Finite nonnegative weight declared before scene actions or scopes. At 48 kHz, accumulates a heard periodicity distribution from habitat audio and proposes its strongest peaks as extra candidates for free hill-climb Voices (not Flora). No fixed scale or octave folding.
 /// Evidence: Author rule: cumulative periodicity experience, continuous-lag adapter, peak proposals and scoring. Zero is neutral (§9.3.114).
 /// Evidence: Candidate (source): IPEM ANI/periodicity observation. The complete control is not a published learning model or an established brain mechanism.
 fn remember_pitch_set(weight: i64);
 
-/// Repeated/pulsed phonation mode.
-/// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
-fn repeat(population_spec: PopulationSpec) -> PopulationSpec;
-
 /// [experimental] Enable or disable rendering diffuse Flora mass as band noise.
-/// Disabled by default; residual(true) opts in.
+/// Disabled by default; `residual()` or `residual(true)` opts in.
+/// Evidence: Not a mechanism (initial body): Flora body, amplitude or fade choices; see flora and pace.
+/// Evidence: Author rule: underlying spectral growth, consumption and retirement ecology; not an auditory cognition model.
+fn residual(flora_spec: FloraSpec) -> FloraSpec;
+/// [experimental] Enable or disable rendering diffuse Flora mass as band noise.
+/// Disabled by default; `residual()` or `residual(true)` opts in.
 /// Evidence: Not a mechanism (initial body): Flora body, amplitude or fade choices; see flora and pace.
 /// Evidence: Author rule: underlying spectral growth, consumption and retirement ecology; not an auditory cognition model.
 fn residual(flora_spec: FloraSpec, enabled: bool) -> FloraSpec;
@@ -1218,107 +1334,81 @@ fn respawn_spacing(population_spec: PopulationSpec, cents: f64) -> PopulationSpe
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn respawn_spacing(population_spec: PopulationSpec, cents: i64) -> PopulationSpec;
 
-/// [experimental] Bring pitch proposals forward while new onsets are heard outside the Voice's own sound (finite nonnegative weight, default 0).
-/// Zero creates no state and reads nothing. Positive weights seed the Voice's external attack detector from the habitat history at its placement. It excludes the Voice's own PCM. A rise rho inside the pitch range owes w*tau*rho proposal-clock seconds (tau = satiation_sec/ln 10), spent at most w seconds per second; one unhabituated onset lends about 0.45*w seconds with a 2 Hz basin. After each pitch change nothing is lent until one ordinary proposal threshold of real time passes. The field still decides whether and where to move; no onset or random draw is added. Requires free seek_consonance(), sustain(), rearticulate, rearticulate_above(0) and no follow_own_sequence()/melodic_continuity(); otherwise warns to 0. Without leave_self_out(true) it warns and has no effect.
+/// [experimental] Bring pitch proposals forward when new external onsets are heard in the habitat (default 0).
+/// Initial-only finite nonnegative weight. Requires free `seek_consonance()`, `sustain()`, `reattack_above(0)`, `leave_self_out(true)`, and neither `follow_own_sequence()` nor `melodic_continuity()`. Rises in the external attack history advance the proposal clock up to 1 + w times normal speed after one ordinary proposal cycle has elapsed since the previous pitch change.
 /// Evidence: Principle: habituation as an input function (§9.3.60).
 /// Evidence: Author rule: current habituation erosion law and engineering time/drive constants (§9.3.60).
 /// Evidence: Author rule: earlier pitch proposals after rises in the attack history heard without the Voice's own PCM; one ordinary proposal cycle is kept after each pitch change; neutral at weight 0 (§9.3.138).
 fn respond_to_onsets(population_spec: PopulationSpec, w: f64) -> PopulationSpec;
-/// [experimental] Bring pitch proposals forward while new onsets are heard outside the Voice's own sound (finite nonnegative weight, default 0).
-/// Zero creates no state and reads nothing. Positive weights seed the Voice's external attack detector from the habitat history at its placement. It excludes the Voice's own PCM. A rise rho inside the pitch range owes w*tau*rho proposal-clock seconds (tau = satiation_sec/ln 10), spent at most w seconds per second; one unhabituated onset lends about 0.45*w seconds with a 2 Hz basin. After each pitch change nothing is lent until one ordinary proposal threshold of real time passes. The field still decides whether and where to move; no onset or random draw is added. Requires free seek_consonance(), sustain(), rearticulate, rearticulate_above(0) and no follow_own_sequence()/melodic_continuity(); otherwise warns to 0. Without leave_self_out(true) it warns and has no effect.
+/// [experimental] Bring pitch proposals forward when new external onsets are heard in the habitat (default 0).
+/// Initial-only finite nonnegative weight. Requires free `seek_consonance()`, `sustain()`, `reattack_above(0)`, `leave_self_out(true)`, and neither `follow_own_sequence()` nor `melodic_continuity()`. Rises in the external attack history advance the proposal clock up to 1 + w times normal speed after one ordinary proposal cycle has elapsed since the previous pitch change.
 /// Evidence: Principle: habituation as an input function (§9.3.60).
 /// Evidence: Author rule: current habituation erosion law and engineering time/drive constants (§9.3.60).
 /// Evidence: Author rule: earlier pitch proposals after rises in the attack history heard without the Voice's own PCM; one ordinary proposal cycle is kept after each pitch change; neutral at weight 0 (§9.3.138).
 fn respond_to_onsets(population_spec: PopulationSpec, w: i64) -> PopulationSpec;
 
-/// [experimental] Speed the Flora's ecological time while new external onsets are heard inside its extent (finite nonnegative weight, default 0).
-/// Zero creates no state and reads nothing. Reads habitat attacks inside the extent (with sites: local external sound for self-exclusion, otherwise the full local mixture), skipping bins within 1.5 ERB of the Flora's sounding lanes. A rise rho owes w*tau*rho extra ecological seconds (tau = satiation_sec/ln 10), spent at most w seconds per second, so unhabituated external onsets run the clock up to 1+w times faster; pace saturation still applies. Births stay on the Flora's own crossings and the field chooses where; no onset, pitch or random draw is added. Unknown or regridded observations only re-prime. Disabled habituation warns once. Invalid values warn and use zero. Initial-only; the observer starts at scene start, including before later Flora placements.
+/// [experimental] Accelerate Flora's ecological clock when new external onsets are heard inside its extent (default 0).
+/// Initial-only finite nonnegative weight. Reads rises in the habitat attack history inside the extent outside 1.5 ERB of the Flora's own lanes, running ecological time up to 1 + w times faster (subject to pace saturation) while keeping lane births on the Flora's own beat crossings.
 /// Evidence: Principle: habituation as an input function (§9.3.60).
 /// Evidence: Author rule: current habituation erosion law and engineering time/drive constants (§9.3.60).
 /// Evidence: Author rule: faster Flora ecological time after rises in heard attack history outside its own partials; neutral at weight 0 (§9.3.138).
 fn respond_to_onsets(flora_spec: FloraSpec, w: f64) -> FloraSpec;
-/// [experimental] Speed the Flora's ecological time while new external onsets are heard inside its extent (finite nonnegative weight, default 0).
-/// Zero creates no state and reads nothing. Reads habitat attacks inside the extent (with sites: local external sound for self-exclusion, otherwise the full local mixture), skipping bins within 1.5 ERB of the Flora's sounding lanes. A rise rho owes w*tau*rho extra ecological seconds (tau = satiation_sec/ln 10), spent at most w seconds per second, so unhabituated external onsets run the clock up to 1+w times faster; pace saturation still applies. Births stay on the Flora's own crossings and the field chooses where; no onset, pitch or random draw is added. Unknown or regridded observations only re-prime. Disabled habituation warns once. Invalid values warn and use zero. Initial-only; the observer starts at scene start, including before later Flora placements.
+/// [experimental] Accelerate Flora's ecological clock when new external onsets are heard inside its extent (default 0).
+/// Initial-only finite nonnegative weight. Reads rises in the habitat attack history inside the extent outside 1.5 ERB of the Flora's own lanes, running ecological time up to 1 + w times faster (subject to pace saturation) while keeping lane births on the Flora's own beat crossings.
 /// Evidence: Principle: habituation as an input function (§9.3.60).
 /// Evidence: Author rule: current habituation erosion law and engineering time/drive constants (§9.3.60).
 /// Evidence: Author rule: faster Flora ecological time after rises in heard attack history outside its own partials; neutral at weight 0 (§9.3.138).
 fn respond_to_onsets(flora_spec: FloraSpec, w: i64) -> FloraSpec;
 
 /// Release each finite participation note, then leave a rest after all its tails finish.
-/// Requires explicit `sustain()` with metric/entrained/steady/flow and an explicit finite duration (`cycles()` or `adaptive_duration()`), in either builder order. After release, wait until all tails finish, then wait the requested number of intrinsic body periods. Default 1 period; finite nonnegative values have no upper cap, invalid values become zero. Without a known period it keeps waiting. The next legal opportunity may sound; expiry never forces an onset. Released tails keep their pitch.
+/// Requires `sustain()` and `cycles()`, in any builder order. Defaults to `entrained()` if no timing is selected or implied. After release, wait until all tails finish, then wait the requested number of intrinsic body periods. Default 1 period; finite nonnegative values have no upper cap, invalid values become zero. Without a known period it keeps waiting. The next legal opportunity may sound; expiry never forces an onset. Released tails keep their pitch.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn rest(population_spec: PopulationSpec) -> PopulationSpec;
 /// Release each finite participation note, then leave a rest after all its tails finish.
-/// Requires explicit `sustain()` with metric/entrained/steady/flow and an explicit finite duration (`cycles()` or `adaptive_duration()`), in either builder order. After release, wait until all tails finish, then wait the requested number of intrinsic body periods. Default 1 period; finite nonnegative values have no upper cap, invalid values become zero. Without a known period it keeps waiting. The next legal opportunity may sound; expiry never forces an onset. Released tails keep their pitch.
+/// Requires `sustain()` and `cycles()`, in any builder order. Defaults to `entrained()` if no timing is selected or implied. After release, wait until all tails finish, then wait the requested number of intrinsic body periods. Default 1 period; finite nonnegative values have no upper cap, invalid values become zero. Without a known period it keeps waiting. The next legal opportunity may sound; expiry never forces an onset. Released tails keep their pitch.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn rest(population_spec: PopulationSpec, periods: f64) -> PopulationSpec;
 /// Release each finite participation note, then leave a rest after all its tails finish.
-/// Requires explicit `sustain()` with metric/entrained/steady/flow and an explicit finite duration (`cycles()` or `adaptive_duration()`), in either builder order. After release, wait until all tails finish, then wait the requested number of intrinsic body periods. Default 1 period; finite nonnegative values have no upper cap, invalid values become zero. Without a known period it keeps waiting. The next legal opportunity may sound; expiry never forces an onset. Released tails keep their pitch.
+/// Requires `sustain()` and `cycles()`, in any builder order. Defaults to `entrained()` if no timing is selected or implied. After release, wait until all tails finish, then wait the requested number of intrinsic body periods. Default 1 period; finite nonnegative values have no upper cap, invalid values become zero. Without a known period it keeps waiting. The next legal opportunity may sound; expiry never forces an onset. Released tails keep their pitch.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn rest(population_spec: PopulationSpec, periods: i64) -> PopulationSpec;
 
-/// End sustained spans probabilistically as heard attacks become familiar.
-/// Initial-only finite nonnegative f32 weight, default 0. Values above 1 proportionally increase exit rate without changing its law. Requires explicit sustain() with metric(), entrained(), steady() or flow(). Shared habitat attack habituation drives exit; private executed attacks govern return after all tails end. Onsets remain on existing legal opportunities and may be vetoed. rest() adds its fixed tail-following gap before recovery resumes. Uses habituation enabled/satiation_sec/recovery_sec; disabled habituation prevents exits. This is an author rule, not phrase perception. Invalid or unsupported values warn and are ignored. Replacements inherit the weight but reset private state.
+/// End sustained spans probabilistically as heard attacks become habituated (default 0).
+/// Initial-only finite nonnegative weight. Requires `sustain()` combined with `metric()`, `entrained()`, or `flow()`. Shared habitat attack habituation drives span exit, and private recovery governs return after all release tails finish (after any fixed `rest()` gap). Active only when habituation is enabled.
 /// Evidence: Principle: habituation as an input function (§9.3.60).
 /// Evidence: Author rule: current habituation erosion law and engineering time/drive constants (§9.3.60).
 /// Evidence: Author rule: probabilistic span exit and private recovery/return; neutral at weight 0 (§9.3.96, §9.3.101).
 fn rest_on_habituation(population_spec: PopulationSpec, w: f64) -> PopulationSpec;
-/// End sustained spans probabilistically as heard attacks become familiar.
-/// Initial-only finite nonnegative f32 weight, default 0. Values above 1 proportionally increase exit rate without changing its law. Requires explicit sustain() with metric(), entrained(), steady() or flow(). Shared habitat attack habituation drives exit; private executed attacks govern return after all tails end. Onsets remain on existing legal opportunities and may be vetoed. rest() adds its fixed tail-following gap before recovery resumes. Uses habituation enabled/satiation_sec/recovery_sec; disabled habituation prevents exits. This is an author rule, not phrase perception. Invalid or unsupported values warn and are ignored. Replacements inherit the weight but reset private state.
+/// End sustained spans probabilistically as heard attacks become habituated (default 0).
+/// Initial-only finite nonnegative weight. Requires `sustain()` combined with `metric()`, `entrained()`, or `flow()`. Shared habitat attack habituation drives span exit, and private recovery governs return after all release tails finish (after any fixed `rest()` gap). Active only when habituation is enabled.
 /// Evidence: Principle: habituation as an input function (§9.3.60).
 /// Evidence: Author rule: current habituation erosion law and engineering time/drive constants (§9.3.60).
 /// Evidence: Author rule: probabilistic span exit and private recovery/return; neutral at weight 0 (§9.3.96, §9.3.101).
 fn rest_on_habituation(population_spec: PopulationSpec, w: i64) -> PopulationSpec;
 
-/// Alternate Flora spans and gaps using heard attack habituation (finite nonnegative weight, default 0).
-/// Zero creates no private span state. Positive weights use the full habitat attack history (at the placement in a spatial score), averaged over sounding tonal frequencies by target power. Exit requests retire all tonal and residual lanes at a private beat crossing. Ecology continues during gaps; births wait until a return crossing after every tail ends. Actual lane births alone drive private recovery. Release and fade take priority. Invalid values warn and use zero. This is initial-only; the observer starts at scene start, including before later Flora placements.
+/// Alternate Flora spans and gaps according to heard attack habituation (default 0).
+/// Initial-only finite nonnegative weight. Uses habitat attack habituation averaged over sounding tonal lanes to trigger span exits on a beat crossing; ecology continues during the gap and new lanes return on a crossing after all release tails finish and private recovery completes.
 /// Evidence: Principle: habituation as an input function (§9.3.60).
 /// Evidence: Author rule: current habituation erosion law and engineering time/drive constants (§9.3.60).
 /// Evidence: Author rule: probabilistic span exit and private recovery/return; neutral at weight 0 (§9.3.96, §9.3.101).
 fn rest_on_habituation(flora_spec: FloraSpec, weight: f64) -> FloraSpec;
-/// Alternate Flora spans and gaps using heard attack habituation (finite nonnegative weight, default 0).
-/// Zero creates no private span state. Positive weights use the full habitat attack history (at the placement in a spatial score), averaged over sounding tonal frequencies by target power. Exit requests retire all tonal and residual lanes at a private beat crossing. Ecology continues during gaps; births wait until a return crossing after every tail ends. Actual lane births alone drive private recovery. Release and fade take priority. Invalid values warn and use zero. This is initial-only; the observer starts at scene start, including before later Flora placements.
+/// Alternate Flora spans and gaps according to heard attack habituation (default 0).
+/// Initial-only finite nonnegative weight. Uses habitat attack habituation averaged over sounding tonal lanes to trigger span exits on a beat crossing; ecology continues during the gap and new lanes return on a crossing after all release tails finish and private recovery completes.
 /// Evidence: Principle: habituation as an input function (§9.3.60).
 /// Evidence: Author rule: current habituation erosion law and engineering time/drive constants (§9.3.60).
 /// Evidence: Author rule: probabilistic span exit and private recovery/return; neutral at weight 0 (§9.3.96, §9.3.101).
 fn rest_on_habituation(flora_spec: FloraSpec, weight: i64) -> FloraSpec;
-
-/// [tuning] Vitality-modulated rhythm coupling.
-/// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
-fn rhythm_coupling_vitality(population_spec: PopulationSpec, lambda_v: f64, v_floor: f64) -> PopulationSpec;
-/// [tuning] Vitality-modulated rhythm coupling.
-/// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
-fn rhythm_coupling_vitality(population_spec: PopulationSpec, lambda_v: f64, v_floor: i64) -> PopulationSpec;
-/// [tuning] Vitality-modulated rhythm coupling.
-/// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
-fn rhythm_coupling_vitality(population_spec: PopulationSpec, lambda_v: i64, v_floor: f64) -> PopulationSpec;
-/// [tuning] Vitality-modulated rhythm coupling.
-/// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
-fn rhythm_coupling_vitality(population_spec: PopulationSpec, lambda_v: i64, v_floor: i64) -> PopulationSpec;
-
-/// [tuning] Internal theta/rhythm oscillator frequency.
-/// Sets the Entrain articulation core oscillator; it does not set the entrained()/steady()/flow() participation scale. Use intrinsic_rate(hz) for that bodily rate.
-/// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
-fn rhythm_freq(population_spec: PopulationSpec, freq_hz: f64) -> PopulationSpec;
-/// [tuning] Internal theta/rhythm oscillator frequency.
-/// Sets the Entrain articulation core oscillator; it does not set the entrained()/steady()/flow() participation scale. Use intrinsic_rate(hz) for that bodily rate.
-/// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
-fn rhythm_freq(population_spec: PopulationSpec, freq_hz: i64) -> PopulationSpec;
-
-/// [tuning] Energy reward for timing fit; metric is `"attack_phase_match"` or `"none"`.
-/// Gain rho_t and metric `attack_phase_match` or `none` (default). Effective only for brain entrain, continuous Hold phonation and autonomous attacks (glide or gate_snap, without sustained coupled timing). Gated or coupled opportunities use ordinary consonance recharge and ignore this reward, producing a warning when explicitly requested.
-/// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
-fn rhythm_reward(population_spec: PopulationSpec, rho_t: f64, metric: String) -> PopulationSpec;
-/// [tuning] Energy reward for timing fit; metric is `"attack_phase_match"` or `"none"`.
-/// Gain rho_t and metric `attack_phase_match` or `none` (default). Effective only for brain entrain, continuous Hold phonation and autonomous attacks (glide or gate_snap, without sustained coupled timing). Gated or coupled opportunities use ordinary consonance recharge and ignore this reward, producing a warning when explicitly requested.
-/// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
-fn rhythm_reward(population_spec: PopulationSpec, rho_t: i64, metric: String) -> PopulationSpec;
 
 /// Metrical job: `"beat"`, `"subdivision"`, `"accent"`, or `"texture"`.
 /// `accent` emits a stronger onset that drives the shared meter harder, so a recurring downbeat can seed an emergent measure.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn rhythm_role(population_spec: PopulationSpec, name: String) -> PopulationSpec;
 
+/// [experimental] Let impacts that land on more consonant places ring longer; up to 2^octaves at the most consonant place of the extent, in [0, 4], default 0.
+/// Each hop the eroded consonance score inside the extent is normalised to u in [0, 1]; a flat or silent extent gives u = 0. An impact reads u where its first mode sounds and lengthens the decay of all its modes by 2^(octaves * u). Level is unchanged, decays never shorten, and the pitch objective sign does not invert it. At 0 the field is not read. The bound 4 keeps the longest decay near a minute, within f32 precision. Live patches apply from the next hop.
+/// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
+/// Evidence: Author rule: an impact's decay lengthens by 2^(ring * u), where u is the eroded consonance score where its first mode sounds, normalised within the extent; one-sided, level unchanged.
+fn ring(rain: Rain, octaves: Ramp) -> Rain;
 /// [experimental] Let impacts that land on more consonant places ring longer; up to 2^octaves at the most consonant place of the extent, in [0, 4], default 0.
 /// Each hop the eroded consonance score inside the extent is normalised to u in [0, 1]; a flat or silent extent gives u = 0. An impact reads u where its first mode sounds and lengthens the decay of all its modes by 2^(octaves * u). Level is unchanged, decays never shorten, and the pitch objective sign does not invert it. At 0 the field is not read. The bound 4 keeps the longest decay near a minute, within f32 precision. Live patches apply from the next hop.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
@@ -1383,17 +1473,16 @@ fn scaffold_shared(freq_hz: i64);
 fn section(name: String, callback: Fn);
 
 /// Set the random seed for reproducible scenarios.
-/// For a scene, initial RNG seed; a script declaration overrides the CLI seed, and the last declaration wins. For a ModePattern, sets that pattern's private seed. Integer >=0; no fixed seed in top-level composing samples.
+/// Scene-wide integer >= 0; overrides the CLI seed, and the last declaration wins. Omit in top-level composing samples so each performance unfolds freshly.
 /// Evidence: Not a mechanism (operation): output, reproducibility or research execution settings (§9.3.56).
 fn seed(value: i64);
 
-/// Random seed for jittered patterns (>= 0).
-/// For a scene, initial RNG seed; a script declaration overrides the CLI seed, and the last declaration wins. For a ModePattern, sets that pattern's private seed. Integer >=0; no fixed seed in top-level composing samples.
+/// Private random seed (>= 0) for jittered mode patterns.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn seed(pattern: ModePattern, value: i64) -> ModePattern;
 
 /// Free movement toward better field positions; defaults to hill-climb and a 0.30-second glide.
-/// With this explicit intent and a final free pitch mode, `at(hz)` sets only the initial position. A later `freq()` or `anchor()` restores the lock; calling `seek_consonance()` after either restores movement. How pitch decisions land is resolved at placement unless `pitch_apply_mode()` was called: sustained voices glide, re-attacking voices (`pulse()`, `metric()`, `entrained()`, `steady()`, `flow()`) snap at onsets. Explicit `glide()` and `pitch_core()` choices override these defaults in either builder order.
+/// With this explicit intent and a final free pitch mode, `at(hz)` sets only the initial position. A later `freq()` or `anchor()` restores the lock; calling `seek_consonance()` after either restores movement. How pitch decisions land is resolved at placement: sustained voices glide, and finite gated voices snap at onsets. Explicit `glide()`, `gate_snap()`, `reattack_above()` and `pitch_core()` choices override their respective defaults in either builder order.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: consonance valuation and local search, including weights and glide defaults (§9.3.98).
 fn seek_consonance(population_spec: PopulationSpec) -> PopulationSpec;
@@ -1432,13 +1521,13 @@ fn set_global_coupling(value: f64);
 /// Evidence: Author rule: coupling weight; Voice social coupling and listener DCC feedback are distinct paths (§9.3.57).
 fn set_global_coupling(value: i64);
 
-/// How much the modeled listener values harmonic support (default 1.0).
-/// Cursor event: changes harmonicity valuation from this script time onward. Dimensionless, nonnegative; finite weights are clamped to [0,100] and non-finite values are ignored. Zero removes the field's harmonicity term and makes spawn density independent of harmonicity. The interaction term remains controlled by set_roughness_aversion. Does not change harmonicity sensation.
+/// How strongly the modeled listener values harmonic support (default 1.0).
+/// Cursor event taking effect from the current script time. Finite value clamped to [0, 100]; 0 removes the harmonicity term from valuation without altering raw harmonicity sensation.
 /// Evidence: Author rule: multiply the field's a coefficient by the weight and use it as the exponent of density H01. H/R sensation is unchanged (§9.3.56).
 /// Evidence: Principle: Western consonance preference tracks harmonicity and grows with musical experience (McDermott, Lehr & Oxenham 2010); Tsimane listeners show no consonance preference (McDermott et al. 2016). This motivates a layer-3 valuation weight, not its mathematical form.
 fn set_harmonicity_preference(weight: f64);
-/// How much the modeled listener values harmonic support (default 1.0).
-/// Cursor event: changes harmonicity valuation from this script time onward. Dimensionless, nonnegative; finite weights are clamped to [0,100] and non-finite values are ignored. Zero removes the field's harmonicity term and makes spawn density independent of harmonicity. The interaction term remains controlled by set_roughness_aversion. Does not change harmonicity sensation.
+/// How strongly the modeled listener values harmonic support (default 1.0).
+/// Cursor event taking effect from the current script time. Finite value clamped to [0, 100]; 0 removes the harmonicity term from valuation without altering raw harmonicity sensation.
 /// Evidence: Author rule: multiply the field's a coefficient by the weight and use it as the exponent of density H01. H/R sensation is unchanged (§9.3.56).
 /// Evidence: Principle: Western consonance preference tracks harmonicity and grows with musical experience (McDermott, Lehr & Oxenham 2010); Tsimane listeners show no consonance preference (McDermott et al. 2016). This motivates a layer-3 valuation weight, not its mathematical form.
 fn set_harmonicity_preference(weight: i64);
@@ -1448,39 +1537,39 @@ fn set_harmonicity_preference(weight: i64);
 /// Evidence: Author rule: consonance evaluation, sign or roughness preference; does not alter H/R sensation (§9.3.56). Existing valuation defaults remain active.
 fn set_pitch_objective(name: String);
 
-/// Nonnegative preference for related new spectral content.
-/// Cursor event; Author rule, default 0, finite values without an upper clamp. Voice movement requires leave_self_out(true). C/N adds time-averaged action differences to native scores/costs at supported opportunities. Holds use existing clocks; unsupported onset plans/horizons are neutral. Flora requires residual(false), preserves rearticulate pitch, and compares joint lanes/tails over common W; birth subtracts the selected trajectory. Merge densities before N. Static positioning, D, growth and clocks are unchanged. Temporal continuation is optional. Nonzero C/N adds integration and joint-comparison cost, varying with individuals/lanes/candidates, W and refinement; smaller nonzero weights need not cost proportionally less. Composers must check whole-scene real-time cost. See technote: C/N action computation cost.
+/// Nonnegative preference for harmonically related new spectral content (default 0).
+/// Cursor event; finite nonnegative value favoring partials that share harmonic support with heard sound without duplicating already dense frequencies. Applies to Voices with `leave_self_out(true)` and to Flora with `residual(false)`. Adds real-time comparison cost proportional to active sources and candidates.
 /// Evidence: Author rule: support focus, template conflict and related novelty of candidate density addition. No symbolic harmony; movement requires actual PCM self-exclusion.
 fn set_related_novelty_preference(weight: f64);
-/// Nonnegative preference for related new spectral content.
-/// Cursor event; Author rule, default 0, finite values without an upper clamp. Voice movement requires leave_self_out(true). C/N adds time-averaged action differences to native scores/costs at supported opportunities. Holds use existing clocks; unsupported onset plans/horizons are neutral. Flora requires residual(false), preserves rearticulate pitch, and compares joint lanes/tails over common W; birth subtracts the selected trajectory. Merge densities before N. Static positioning, D, growth and clocks are unchanged. Temporal continuation is optional. Nonzero C/N adds integration and joint-comparison cost, varying with individuals/lanes/candidates, W and refinement; smaller nonzero weights need not cost proportionally less. Composers must check whole-scene real-time cost. See technote: C/N action computation cost.
+/// Nonnegative preference for harmonically related new spectral content (default 0).
+/// Cursor event; finite nonnegative value favoring partials that share harmonic support with heard sound without duplicating already dense frequencies. Applies to Voices with `leave_self_out(true)` and to Flora with `residual(false)`. Adds real-time comparison cost proportional to active sources and candidates.
 /// Evidence: Author rule: support focus, template conflict and related novelty of candidate density addition. No symbolic harmony; movement requires actual PCM self-exclusion.
 fn set_related_novelty_preference(weight: i64);
 
-/// How much the modeled listener minds roughness (default 1.0).
-/// Cursor event: changes roughness valuation from this script time onward. Dimensionless, nonnegative; zero removes aversion. Does not change raw roughness sensation.
+/// How strongly the modeled listener penalizes roughness (default 1.0).
+/// Cursor event taking effect from the current script time. Finite nonnegative value in [0, 100]; 0 removes roughness aversion from valuation without altering raw roughness sensation.
 /// Evidence: Author rule: consonance evaluation, sign or roughness preference; does not alter H/R sensation (§9.3.56). Existing valuation defaults remain active.
 fn set_roughness_aversion(weight: f64);
-/// How much the modeled listener minds roughness (default 1.0).
-/// Cursor event: changes roughness valuation from this script time onward. Dimensionless, nonnegative; zero removes aversion. Does not change raw roughness sensation.
+/// How strongly the modeled listener penalizes roughness (default 1.0).
+/// Cursor event taking effect from the current script time. Finite nonnegative value in [0, 100]; 0 removes roughness aversion from valuation without altering raw roughness sensation.
 /// Evidence: Author rule: consonance evaluation, sign or roughness preference; does not alter H/R sensation (§9.3.56). Existing valuation defaults remain active.
 fn set_roughness_aversion(weight: i64);
 
-/// Signed preference for conflicting template support.
-/// Cursor event; default zero, finite values only, no upper clamp. Author rule integrating heard first-order support fields over body partials. Voice movement requires leave_self_out(true); spawn and Flora lane placement also consume the preference. Habituation and Flora growth keep their existing inputs. Partial densities are cached from the body spectral self-report at birth or reconfiguration. A body without a self-report uses a labeled single partial at its fundamental.
+/// Signed preference for conflicting harmonic template support (default 0).
+/// Cursor event; finite value, positive favors competing harmonic templates, negative favors single-template agreement. Applies to Voices with `leave_self_out(true)`, respawn placement, and Flora lane selection.
 /// Evidence: Author rule: support focus, template conflict and related novelty of candidate density addition. No symbolic harmony; movement requires actual PCM self-exclusion.
 fn set_support_conflict_preference(weight: f64);
-/// Signed preference for conflicting template support.
-/// Cursor event; default zero, finite values only, no upper clamp. Author rule integrating heard first-order support fields over body partials. Voice movement requires leave_self_out(true); spawn and Flora lane placement also consume the preference. Habituation and Flora growth keep their existing inputs. Partial densities are cached from the body spectral self-report at birth or reconfiguration. A body without a self-report uses a labeled single partial at its fundamental.
+/// Signed preference for conflicting harmonic template support (default 0).
+/// Cursor event; finite value, positive favors competing harmonic templates, negative favors single-template agreement. Applies to Voices with `leave_self_out(true)`, respawn placement, and Flora lane selection.
 /// Evidence: Author rule: support focus, template conflict and related novelty of candidate density addition. No symbolic harmony; movement requires actual PCM self-exclusion.
 fn set_support_conflict_preference(weight: i64);
 
-/// Signed preference for support focus.
-/// Cursor event; Author rule, default 0, finite values without an upper clamp. Voice movement requires leave_self_out(true). C/N adds time-averaged action differences to native scores/costs at supported opportunities. Holds use existing clocks; unsupported onset plans/horizons are neutral. Flora requires residual(false), preserves rearticulate pitch, and compares joint lanes/tails over common W; birth subtracts the selected trajectory. Merge densities before N. Static positioning, D, growth and clocks are unchanged. Temporal continuation is optional. Nonzero C/N adds integration and joint-comparison cost, varying with individuals/lanes/candidates, W and refinement; smaller nonzero weights need not cost proportionally less. Composers must check whole-scene real-time cost. See technote: C/N action computation cost.
+/// Signed preference for concentrated harmonic support across partials (default 0).
+/// Cursor event; finite value, positive favors focus, negative favors diffusion. Applies to Voices with `leave_self_out(true)` and to Flora with `residual(false)`, scoring candidate actions by time-averaged partial support over the next decision window. Adds real-time comparison cost proportional to active sources and candidates.
 /// Evidence: Author rule: support focus, template conflict and related novelty of candidate density addition. No symbolic harmony; movement requires actual PCM self-exclusion.
 fn set_support_focus_preference(weight: f64);
-/// Signed preference for support focus.
-/// Cursor event; Author rule, default 0, finite values without an upper clamp. Voice movement requires leave_self_out(true). C/N adds time-averaged action differences to native scores/costs at supported opportunities. Holds use existing clocks; unsupported onset plans/horizons are neutral. Flora requires residual(false), preserves rearticulate pitch, and compares joint lanes/tails over common W; birth subtracts the selected trajectory. Merge densities before N. Static positioning, D, growth and clocks are unchanged. Temporal continuation is optional. Nonzero C/N adds integration and joint-comparison cost, varying with individuals/lanes/candidates, W and refinement; smaller nonzero weights need not cost proportionally less. Composers must check whole-scene real-time cost. See technote: C/N action computation cost.
+/// Signed preference for concentrated harmonic support across partials (default 0).
+/// Cursor event; finite value, positive favors focus, negative favors diffusion. Applies to Voices with `leave_self_out(true)` and to Flora with `residual(false)`, scoring candidate actions by time-averaged partial support over the next decision window. Adds real-time comparison cost proportional to active sources and candidates.
 /// Evidence: Author rule: support focus, template conflict and related novelty of candidate density addition. No symbolic harmony; movement requires actual PCM self-exclusion.
 fn set_support_focus_preference(weight: i64);
 
@@ -1509,13 +1598,6 @@ fn site(placement: Placement, x: i64, y: f64) -> Placement;
 /// Evidence: Author rule: the one-metre minimum, uniform diffuse send, shared sensitivity and fixed positions are compositional choices.
 fn site(placement: Placement, x: i64, y: i64) -> Placement;
 
-/// [tuning] Social coupling for participation or `pulse()`, in 0-1.
-/// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
-fn social(population_spec: PopulationSpec, coupling: f64) -> PopulationSpec;
-/// [tuning] Social coupling for participation or `pulse()`, in 0-1.
-/// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
-fn social(population_spec: PopulationSpec, coupling: i64) -> PopulationSpec;
-
 /// Minimum ERB distance between placed voices; valid on field placements.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
@@ -1537,6 +1619,10 @@ fn spacing(pattern: ModePattern, min_erb: i64) -> ModePattern;
 /// Amount of unison layering in [0,1], default 0: width and depth together.
 /// With `unison(n)` above one, the copies spread up to ±24·value cents around the centre, and a copy at relative offset u (−1 to 1) has relative amplitude value^|u|. With an odd count a small value gives narrow, shallow layering around the centre copy; an even count has no centre copy, so its central pair keeps equal weight and beats at full depth. 1 gives equal copies. The copies' powers sum to the uncopied power, so the mean level stays the same. Zero leaves a single copy.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
+fn spread(population: Population, value: Ramp) -> Population;
+/// Amount of unison layering in [0,1], default 0: width and depth together.
+/// With `unison(n)` above one, the copies spread up to ±24·value cents around the centre, and a copy at relative offset u (−1 to 1) has relative amplitude value^|u|. With an odd count a small value gives narrow, shallow layering around the centre copy; an even count has no centre copy, so its central pair keeps equal weight and beats at full depth. 1 gives equal copies. The copies' powers sum to the uncopied power, so the mean level stays the same. Zero leaves a single copy.
+/// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn spread(population: Population, value: f64) -> Population;
 /// Amount of unison layering in [0,1], default 0: width and depth together.
 /// With `unison(n)` above one, the copies spread up to ±24·value cents around the centre, and a copy at relative offset u (−1 to 1) has relative amplitude value^|u|. With an odd count a small value gives narrow, shallow layering around the centre copy; an even count has no centre copy, so its central pair keeps equal weight and beats at full depth. 1 gives equal copies. The copies' powers sum to the uncopied power, so the mean level stays the same. Zero leaves a single copy.
@@ -1555,11 +1641,14 @@ fn spread(population_spec: PopulationSpec, value: i64) -> PopulationSpec;
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn square() -> PopulationSpec;
 
-/// Fixed private due times; acoustic context selects sound or skip.
-/// Keeps a private due-time grid at the intrinsic body period (default 2 Hz). Acoustic context selects sounding or skipping at due time; it does not shift the grid. Default entrainment 0.5. `intrinsic_rate()` sets the body scale. Explicit `sustain()` retains a Tone between opportunities.
-/// Evidence: Principle: beat perception as input (§9.3.56).
-/// Evidence: Author rule: participation, skip and recurrence policies and coupling values; intrinsic_rate supplies an initial body scale (§9.3.55–57).
-fn steady(population_spec: PopulationSpec) -> PopulationSpec;
+/// Set the step interval in seconds for a `Ramp`.
+/// Defaults to 1.0 second; must be finite and greater than zero.
+/// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
+fn step(ramp: Ramp, seconds: f64) -> Ramp;
+/// Set the step interval in seconds for a `Ramp`.
+/// Defaults to 1.0 second; must be finite and greater than zero.
+/// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
+fn step(ramp: Ramp, seconds: i64) -> Ramp;
 
 /// Stiffness-adjusted harmonics.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
@@ -1568,11 +1657,14 @@ fn stiff_string_modes(stiffness: f64) -> ModePattern;
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn stiff_string_modes(stiffness: i64) -> ModePattern;
 
-/// Sustain phonation mode (default).
-/// The default is a continuous note until release. Explicit `sustain()` combined with `metric()`, `entrained()`, `steady()` or `flow()`, in either order, retains the sounding Tone between opportunities. A selected attack replaces it; waiting or skipping retains it. Add `cycles()` or `adaptive_duration()` with `rest()` for finite notes separated by pauses. See the Rhythm chapter for pitch application, tie and persistence.
+/// Hold a sounding Tone continuously until release or a replacing attack (default).
+/// Alone, holds one continuous note until release. Combined with `metric()`, `entrained()`, or `flow()` in any builder order, keeps the sounding Tone alive across opportunities until a chosen attack replaces it. Add `cycles()` and `rest()` for finite spans separated by pauses.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn sustain(population_spec: PopulationSpec) -> PopulationSpec;
 
+/// Nonnegative dimensionless continuous drive for sustained voices, default 0.
+/// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
+fn sustain_drive(population: Population, value: Ramp) -> Population;
 /// Nonnegative dimensionless continuous drive for sustained voices, default 0.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn sustain_drive(population: Population, value: f64) -> Population;
@@ -1598,6 +1690,10 @@ fn sway(population_spec: PopulationSpec, octaves: i64) -> PopulationSpec;
 /// [experimental] Let the impact rate fluctuate with a 1/f spectrum; depth in [0, 4] octaves, default 0.
 /// The rate becomes rate * 2^(depth * g), where g has unit variance and a 1/f spectrum from about 100 s down to 2.5 s periods; faster than that would read as a pulse. Depth is one standard deviation in octaves: 1 doubles or halves the rate at one deviation. The swayed rate is capped at 2000 per second. Struck objects follow the swayed rate.
 /// Evidence: Author rule: 1/f fluctuation of activity from nine AR(1) processes between 0.4 and 102 s; motivated by auditory-cortex tuning to 1/f dynamics (Garcia-Lazaro et al. 2006), not a model of it.
+fn sway(rain: Rain, octaves: Ramp) -> Rain;
+/// [experimental] Let the impact rate fluctuate with a 1/f spectrum; depth in [0, 4] octaves, default 0.
+/// The rate becomes rate * 2^(depth * g), where g has unit variance and a 1/f spectrum from about 100 s down to 2.5 s periods; faster than that would read as a pulse. Depth is one standard deviation in octaves: 1 doubles or halves the rate at one deviation. The swayed rate is capped at 2000 per second. Struck objects follow the swayed rate.
+/// Evidence: Author rule: 1/f fluctuation of activity from nine AR(1) processes between 0.4 and 102 s; motivated by auditory-cortex tuning to 1/f dynamics (Garcia-Lazaro et al. 2006), not a model of it.
 fn sway(rain: Rain, octaves: f64) -> Rain;
 /// [experimental] Let the impact rate fluctuate with a 1/f spectrum; depth in [0, 4] octaves, default 0.
 /// The rate becomes rate * 2^(depth * g), where g has unit variance and a 1/f spectrum from about 100 s down to 2.5 s periods; faster than that would read as a pulse. Depth is one standard deviation in octaves: 1 doubles or halves the rate at one deviation. The swayed rate is capped at 2000 per second. Struck objects follow the swayed rate.
@@ -1613,31 +1709,39 @@ fn sway(rain_spec: RainSpec, octaves: f64) -> RainSpec;
 fn sway(rain_spec: RainSpec, octaves: i64) -> RainSpec;
 
 /// [research] Confirm an uncertain felt beat, defer to a half beat, or omit an opportunity (default 0).
-/// Finite nonnegative weight, without an upper bound. Requires metric() and microtiming(0); otherwise warns and uses zero. After existing vetoes, draws with a private Voice RNG: beat probability (1-c)^w, otherwise half-beat probability m_plus, otherwise omission. Unknown observation bypasses without drawing. Positive consumers read habitat frequency, felt phase and beat probability times R for coupling; the oscillator phase stays continuous. Half-beat targets expire after that cycle and do not change microtiming. Template values inherit; respawn resets private state. Zero owns no state/RNG and requests no observation. Initial-only; research only.
+/// Finite nonnegative weight. Requires `metric()` and `microtiming(0)`; unsupported specs warn and use zero. Draws with a private Voice RNG among sounding on the beat, shifting to a half beat, or omitting the opportunity according to felt-beat confidence. Initial-only; research only.
 /// Evidence: Author rule: independent beat confirmation and hypothetical half-onset support. Observation: Candidate (Cannon 2021 figure parameters); grid inference and half-cycle template placement: Author rules. Input: Author rule; read only onsets with a sustained level rise of at least 1 dB across 60 ms.
 fn syncopate(population_spec: PopulationSpec, w: f64) -> PopulationSpec;
 /// [research] Confirm an uncertain felt beat, defer to a half beat, or omit an opportunity (default 0).
-/// Finite nonnegative weight, without an upper bound. Requires metric() and microtiming(0); otherwise warns and uses zero. After existing vetoes, draws with a private Voice RNG: beat probability (1-c)^w, otherwise half-beat probability m_plus, otherwise omission. Unknown observation bypasses without drawing. Positive consumers read habitat frequency, felt phase and beat probability times R for coupling; the oscillator phase stays continuous. Half-beat targets expire after that cycle and do not change microtiming. Template values inherit; respawn resets private state. Zero owns no state/RNG and requests no observation. Initial-only; research only.
+/// Finite nonnegative weight. Requires `metric()` and `microtiming(0)`; unsupported specs warn and use zero. Draws with a private Voice RNG among sounding on the beat, shifting to a half beat, or omitting the opportunity according to felt-beat confidence. Initial-only; research only.
 /// Evidence: Author rule: independent beat confirmation and hypothetical half-onset support. Observation: Candidate (Cannon 2021 figure parameters); grid inference and half-cycle template placement: Author rules. Input: Author rule; read only onsets with a sustained level rise of at least 1 dB across 60 ms.
 fn syncopate(population_spec: PopulationSpec, w: i64) -> PopulationSpec;
 
-/// Choose how strongly pitch avoids roughness with one's outgoing sound.
-/// Author rule, default 0, initial and live. Finite [0,1]; invalid values warn and clamp with the existing unit-interval rule: positive infinity becomes 1, negative infinity and NaN become 0. Only leave_self_out(true) candidates that actually replace a held Tone with Off/On blend external R and mixed R with weights 1-w and w; H stays self-excluded, with the existing field coefficients and sigmoid. Zero preserves the original default path; one uses the accepted VR-1 view. Lock, holds, Glide, GateSnap and deferred candidates without proposal-triggered On are unaffected. Positive weight with leave_self_out(false) has no effect and warns once per Population. Shared harmonic opportunities use the same eligibility. No future release or candidate-body prediction; environment, Flora, routing and release remain unchanged.
+/// Weight in [0, 1] for avoiding roughness against one's own outgoing release tail (default 0).
+/// Initial and live; requires `leave_self_out(true)`. On reattacks that replace a held Tone, blends self-excluded roughness and mixed roughness by (1 - w) and w while keeping harmonicity self-excluded. Has no effect on glides, gate snaps, or anchored voices.
+/// Evidence: Author rule: composer-selected aversion to roughness with one's outgoing sound, default 0; sensation is unchanged (DCC §5, §9.3.120).
+fn tail_roughness_aversion(population: Population, w: Ramp) -> Population;
+/// Weight in [0, 1] for avoiding roughness against one's own outgoing release tail (default 0).
+/// Initial and live; requires `leave_self_out(true)`. On reattacks that replace a held Tone, blends self-excluded roughness and mixed roughness by (1 - w) and w while keeping harmonicity self-excluded. Has no effect on glides, gate snaps, or anchored voices.
 /// Evidence: Author rule: composer-selected aversion to roughness with one's outgoing sound, default 0; sensation is unchanged (DCC §5, §9.3.120).
 fn tail_roughness_aversion(population: Population, w: f64) -> Population;
-/// Choose how strongly pitch avoids roughness with one's outgoing sound.
-/// Author rule, default 0, initial and live. Finite [0,1]; invalid values warn and clamp with the existing unit-interval rule: positive infinity becomes 1, negative infinity and NaN become 0. Only leave_self_out(true) candidates that actually replace a held Tone with Off/On blend external R and mixed R with weights 1-w and w; H stays self-excluded, with the existing field coefficients and sigmoid. Zero preserves the original default path; one uses the accepted VR-1 view. Lock, holds, Glide, GateSnap and deferred candidates without proposal-triggered On are unaffected. Positive weight with leave_self_out(false) has no effect and warns once per Population. Shared harmonic opportunities use the same eligibility. No future release or candidate-body prediction; environment, Flora, routing and release remain unchanged.
+/// Weight in [0, 1] for avoiding roughness against one's own outgoing release tail (default 0).
+/// Initial and live; requires `leave_self_out(true)`. On reattacks that replace a held Tone, blends self-excluded roughness and mixed roughness by (1 - w) and w while keeping harmonicity self-excluded. Has no effect on glides, gate snaps, or anchored voices.
 /// Evidence: Author rule: composer-selected aversion to roughness with one's outgoing sound, default 0; sensation is unchanged (DCC §5, §9.3.120).
 fn tail_roughness_aversion(population: Population, w: i64) -> Population;
-/// Choose how strongly pitch avoids roughness with one's outgoing sound.
-/// Author rule, default 0, initial and live. Finite [0,1]; invalid values warn and clamp with the existing unit-interval rule: positive infinity becomes 1, negative infinity and NaN become 0. Only leave_self_out(true) candidates that actually replace a held Tone with Off/On blend external R and mixed R with weights 1-w and w; H stays self-excluded, with the existing field coefficients and sigmoid. Zero preserves the original default path; one uses the accepted VR-1 view. Lock, holds, Glide, GateSnap and deferred candidates without proposal-triggered On are unaffected. Positive weight with leave_self_out(false) has no effect and warns once per Population. Shared harmonic opportunities use the same eligibility. No future release or candidate-body prediction; environment, Flora, routing and release remain unchanged.
+/// Weight in [0, 1] for avoiding roughness against one's own outgoing release tail (default 0).
+/// Initial and live; requires `leave_self_out(true)`. On reattacks that replace a held Tone, blends self-excluded roughness and mixed roughness by (1 - w) and w while keeping harmonicity self-excluded. Has no effect on glides, gate snaps, or anchored voices.
 /// Evidence: Author rule: composer-selected aversion to roughness with one's outgoing sound, default 0; sensation is unchanged (DCC §5, §9.3.120).
 fn tail_roughness_aversion(population_spec: PopulationSpec, w: f64) -> PopulationSpec;
-/// Choose how strongly pitch avoids roughness with one's outgoing sound.
-/// Author rule, default 0, initial and live. Finite [0,1]; invalid values warn and clamp with the existing unit-interval rule: positive infinity becomes 1, negative infinity and NaN become 0. Only leave_self_out(true) candidates that actually replace a held Tone with Off/On blend external R and mixed R with weights 1-w and w; H stays self-excluded, with the existing field coefficients and sigmoid. Zero preserves the original default path; one uses the accepted VR-1 view. Lock, holds, Glide, GateSnap and deferred candidates without proposal-triggered On are unaffected. Positive weight with leave_self_out(false) has no effect and warns once per Population. Shared harmonic opportunities use the same eligibility. No future release or candidate-body prediction; environment, Flora, routing and release remain unchanged.
+/// Weight in [0, 1] for avoiding roughness against one's own outgoing release tail (default 0).
+/// Initial and live; requires `leave_self_out(true)`. On reattacks that replace a held Tone, blends self-excluded roughness and mixed roughness by (1 - w) and w while keeping harmonicity self-excluded. Has no effect on glides, gate snaps, or anchored voices.
 /// Evidence: Author rule: composer-selected aversion to roughness with one's outgoing sound, default 0; sensation is unchanged (DCC §5, §9.3.120).
 fn tail_roughness_aversion(population_spec: PopulationSpec, w: i64) -> PopulationSpec;
 
+/// Search temperature shared by both pitch cores: 0 settles greedily, higher is more exploratory.
+/// The single stochastic-search knob. At 0 the hill-climb is greedy (move only on a clear improvement, otherwise stay) and the peak sampler takes the argmax candidate. Higher values let the hill-climb accept downhill moves (Metropolis) and soften the peak sampler's candidate choice. Musically the movement-tension dial; its placement twin is `tension()`.
+/// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
+fn temperature(population: Population, value: Ramp) -> Population;
 /// Search temperature shared by both pitch cores: 0 settles greedily, higher is more exploratory.
 /// The single stochastic-search knob. At 0 the hill-climb is greedy (move only on a clear improvement, otherwise stay) and the peak sampler takes the argmax candidate. Higher values let the hill-climb accept downhill moves (Metropolis) and soften the peak sampler's candidate choice. Musically the movement-tension dial; its placement twin is `tension()`.
 /// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
@@ -1655,33 +1759,33 @@ fn temperature(population_spec: PopulationSpec, value: f64) -> PopulationSpec;
 /// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
 fn temperature(population_spec: PopulationSpec, value: i64) -> PopulationSpec;
 
-/// Set the beat's tempo band and metric Voice/Flora pace prior.
-/// Scene-wide initial condition: the last declaration applies to every metric Population and every Flora, regardless of cursor position. Bounds are Hz, sanitized to the supported tempo band; their center initializes metric Voices and attracts the inferred beat according to meter stability. Every Flora follows confirmed acoustic beats and otherwise returns to the center. Without a basin the center is 2 Hz. Participating presets use their own intrinsic rate. This does not schedule a beat.
+/// Set the meter's preferred tempo band and the initial pace for metric Voices and Flora.
+/// Scene-wide initial setting in Hz; the last declaration applies to every `metric()` Population and every Flora. Its center (default 2 Hz) sets the initial metric pace and attracts the inferred beat according to `meter_stability()`. Participating presets (`entrained()`, `flow()`) keep their own `intrinsic_rate()`.
 /// Evidence: Principle: beat perception as input (§9.3.56).
 /// Evidence: Candidate (source match pending): Large neural-resonance oscillator form and Large & Jones (1999) simulation gains; source agreement and candidate acceptance are not established here.
 /// Evidence: Author rule: participation, coupling defaults and priors; metric uses entrainment 0.95, meter_stability defaults 0 and an unspecified basin centers on 2 Hz. These values are not derived principles.
 fn temporal_basin(min_hz: f64, max_hz: f64);
-/// Set the beat's tempo band and metric Voice/Flora pace prior.
-/// Scene-wide initial condition: the last declaration applies to every metric Population and every Flora, regardless of cursor position. Bounds are Hz, sanitized to the supported tempo band; their center initializes metric Voices and attracts the inferred beat according to meter stability. Every Flora follows confirmed acoustic beats and otherwise returns to the center. Without a basin the center is 2 Hz. Participating presets use their own intrinsic rate. This does not schedule a beat.
+/// Set the meter's preferred tempo band and the initial pace for metric Voices and Flora.
+/// Scene-wide initial setting in Hz; the last declaration applies to every `metric()` Population and every Flora. Its center (default 2 Hz) sets the initial metric pace and attracts the inferred beat according to `meter_stability()`. Participating presets (`entrained()`, `flow()`) keep their own `intrinsic_rate()`.
 /// Evidence: Principle: beat perception as input (§9.3.56).
 /// Evidence: Candidate (source match pending): Large neural-resonance oscillator form and Large & Jones (1999) simulation gains; source agreement and candidate acceptance are not established here.
 /// Evidence: Author rule: participation, coupling defaults and priors; metric uses entrainment 0.95, meter_stability defaults 0 and an unspecified basin centers on 2 Hz. These values are not derived principles.
 fn temporal_basin(min_hz: f64, max_hz: i64);
-/// Set the beat's tempo band and metric Voice/Flora pace prior.
-/// Scene-wide initial condition: the last declaration applies to every metric Population and every Flora, regardless of cursor position. Bounds are Hz, sanitized to the supported tempo band; their center initializes metric Voices and attracts the inferred beat according to meter stability. Every Flora follows confirmed acoustic beats and otherwise returns to the center. Without a basin the center is 2 Hz. Participating presets use their own intrinsic rate. This does not schedule a beat.
+/// Set the meter's preferred tempo band and the initial pace for metric Voices and Flora.
+/// Scene-wide initial setting in Hz; the last declaration applies to every `metric()` Population and every Flora. Its center (default 2 Hz) sets the initial metric pace and attracts the inferred beat according to `meter_stability()`. Participating presets (`entrained()`, `flow()`) keep their own `intrinsic_rate()`.
 /// Evidence: Principle: beat perception as input (§9.3.56).
 /// Evidence: Candidate (source match pending): Large neural-resonance oscillator form and Large & Jones (1999) simulation gains; source agreement and candidate acceptance are not established here.
 /// Evidence: Author rule: participation, coupling defaults and priors; metric uses entrainment 0.95, meter_stability defaults 0 and an unspecified basin centers on 2 Hz. These values are not derived principles.
 fn temporal_basin(min_hz: i64, max_hz: f64);
-/// Set the beat's tempo band and metric Voice/Flora pace prior.
-/// Scene-wide initial condition: the last declaration applies to every metric Population and every Flora, regardless of cursor position. Bounds are Hz, sanitized to the supported tempo band; their center initializes metric Voices and attracts the inferred beat according to meter stability. Every Flora follows confirmed acoustic beats and otherwise returns to the center. Without a basin the center is 2 Hz. Participating presets use their own intrinsic rate. This does not schedule a beat.
+/// Set the meter's preferred tempo band and the initial pace for metric Voices and Flora.
+/// Scene-wide initial setting in Hz; the last declaration applies to every `metric()` Population and every Flora. Its center (default 2 Hz) sets the initial metric pace and attracts the inferred beat according to `meter_stability()`. Participating presets (`entrained()`, `flow()`) keep their own `intrinsic_rate()`.
 /// Evidence: Principle: beat perception as input (§9.3.56).
 /// Evidence: Candidate (source match pending): Large neural-resonance oscillator form and Large & Jones (1999) simulation gains; source agreement and candidate acceptance are not established here.
 /// Evidence: Author rule: participation, coupling defaults and priors; metric uses entrainment 0.95, meter_stability defaults 0 and an unspecified basin centers on 2 Hz. These values are not derived principles.
 fn temporal_basin(min_hz: i64, max_hz: i64);
 
-/// [research] Select off or observe for new temporal cognition before playback.
-/// Declare once at top level before events or time advance. Default off keeps behavior. Observe currently tracks ordered NSGT evidence on both buses; relation inference remains unknown and no new action pressure is applied. Participate is rejected until implemented and calibrated. Run a new scenario to change mode.
+/// [research] Select `"off"` (default) or `"observe"` for temporal-cognition telemetry.
+/// Declare once at top level before events or time advances. `"observe"` records ordered filterbank evidence on both buses without affecting generation. Research only.
 /// Evidence: Not a mechanism (operation): output, reproducibility or research execution settings (§9.3.56).
 fn temporal_mode(name: String);
 
@@ -1699,11 +1803,11 @@ fn tension(placement: Placement, degree: f64) -> Placement;
 fn tension(placement: Placement, degree: i64) -> Placement;
 
 /// Extend a living Tone with probability p at an opportunity without pending pitch.
-/// Initial-only probability in [0,1] for free-pitch explicit sustained metric/entrained/steady/flow with gate_snap or rearticulate. At a selected opportunity without pending pitch, extend the living Tone with probability p; otherwise attack. Pending targets and initial/post-rest onsets still attack. Default 1 for sustained metric, 0 for sustained participation. Finite Off, tails, rest and release take priority. Unsupported explicit settings warn and are ignored. This thins opportunities; it does not select phrases or move their timing.
+/// Initial-only probability in [0,1] for free-pitch explicit sustained metric/entrained/flow with gate_snap or rearticulate. At a selected opportunity without pending pitch, extend the living Tone with probability p; otherwise attack. Pending targets and initial/post-rest onsets still attack. Default 1 for sustained metric, 0 for sustained participation. Finite Off, tails, rest and release take priority. Unsupported explicit settings warn and are ignored. This thins opportunities; it does not select phrases or move their timing.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn tie(population_spec: PopulationSpec, p: f64) -> PopulationSpec;
 /// Extend a living Tone with probability p at an opportunity without pending pitch.
-/// Initial-only probability in [0,1] for free-pitch explicit sustained metric/entrained/steady/flow with gate_snap or rearticulate. At a selected opportunity without pending pitch, extend the living Tone with probability p; otherwise attack. Pending targets and initial/post-rest onsets still attack. Default 1 for sustained metric, 0 for sustained participation. Finite Off, tails, rest and release take priority. Unsupported explicit settings warn and are ignored. This thins opportunities; it does not select phrases or move their timing.
+/// Initial-only probability in [0,1] for free-pitch explicit sustained metric/entrained/flow with gate_snap or rearticulate. At a selected opportunity without pending pitch, extend the living Tone with probability p; otherwise attack. Pending targets and initial/post-rest onsets still attack. Default 1 for sustained metric, 0 for sustained participation. Finite Off, tails, rest and release take priority. Unsupported explicit settings warn and are ignored. This thins opportunities; it does not select phrases or move their timing.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn tie(population_spec: PopulationSpec, p: i64) -> PopulationSpec;
 
@@ -1732,6 +1836,10 @@ fn wait(seconds: f64);
 /// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
 fn wait(seconds: i64);
 
+/// [experimental] Set the half range in [0, 5] octaves by which each impact mode strays from impact_modes.
+/// Each impact draws a fresh offset for every mode. At the default 0.05 (60 cents) every impact is recognisably the same material. Wider ranges scatter the modes until impacts lose their material and become crackles; 0 repeats the pattern exactly. Live patches apply to the next impacts.
+/// Evidence: Not a mechanism (initial body): Rain amplitude, fade, impact material or object body; see rain.
+fn width(rain: Rain, octaves: Ramp) -> Rain;
 /// [experimental] Set the half range in [0, 5] octaves by which each impact mode strays from impact_modes.
 /// Each impact draws a fresh offset for every mode. At the default 0.05 (60 cents) every impact is recognisably the same material. Wider ranges scatter the modes until impacts lose their material and become crackles; 0 repeats the pattern exactly. Live patches apply to the next impacts.
 /// Evidence: Not a mechanism (initial body): Rain amplitude, fade, impact material or object body; see rain.

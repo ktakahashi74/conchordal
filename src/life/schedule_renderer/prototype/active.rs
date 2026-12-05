@@ -25,83 +25,59 @@ impl ScheduleRenderer {
             self.retire_closed_sources_oracle(now);
             return;
         }
-        use std::ops::Bound::{Excluded, Unbounded};
-        let mut after = None;
-        while let Some((key, generation)) = self
-            .tones
-            .range((after.map_or(Unbounded, Excluded), Unbounded))
-            .next()
-            .map(|(k, _)| (*k, k.generation))
-        {
-            after = Some(key);
-            let from = ToneKey {
-                source_id: key.source_id,
-                tone_id: 0,
-                generation: 0,
+        let mut idx = 0;
+        while idx < self.tones.active.len() {
+            let (key, generation) = {
+                let k = self.tones.active[idx].0;
+                (k, k.generation)
             };
-            let through = ToneKey {
-                source_id: key.source_id,
-                tone_id: u64::MAX,
-                generation: u32::MAX,
-            };
+            let range = self.tones.source_range(key.source_id);
             // Generations may interleave in ToneKey order; evaluate each group once.
-            if self
-                .tones
-                .range(from..key)
+            if self.tones.active[range.start..idx]
+                .iter()
                 .any(|(k, _)| k.generation == generation)
             {
+                idx += 1;
                 continue;
             }
-            let residual = self
-                .tones
-                .range(from..=through)
+            let residual = self.tones.active[range.clone()]
+                .iter()
                 .filter(|(k, _)| k.generation == generation)
                 .filter_map(|(_, rt)| rt.tone.residual_bound(now))
                 .sum::<f64>();
             if residual <= f64::from(crate::life::voice::Voice::AMP_EPS) {
-                for (k, rt) in self.tones.range_mut(from..=through) {
+                for (k, rt) in &mut self.tones.active[range] {
                     if k.generation == generation && rt.tone.residual_bound(now).is_some() {
                         rt.tone.retire_phase3();
                     }
                 }
             }
+            idx += 1;
         }
     }
 
     #[cfg(test)]
     fn retire_closed_sources_oracle(&mut self, now: Tick) {
-        use std::ops::Bound::{Excluded, Unbounded};
-        let mut after = None;
-        while let Some((key, generation)) = self
-            .tones
-            .range((after.map_or(Unbounded, Excluded), Unbounded))
-            .next()
-            .map(|(k, _)| (*k, k.generation))
-        {
-            after = Some(key);
-            let from = ToneKey {
-                source_id: key.source_id,
-                tone_id: 0,
-                generation: 0,
+        let mut idx = 0;
+        while idx < self.tones.active.len() {
+            let (key, generation) = {
+                let k = self.tones.active[idx].0;
+                (k, k.generation)
             };
-            let through = ToneKey {
-                source_id: key.source_id,
-                tone_id: u64::MAX,
-                generation: u32::MAX,
-            };
-            let residual = self
-                .tones
-                .range(from..=through)
+            let range = self.tones.source_range(key.source_id);
+            let residual = self.tones.active[range.clone()]
+                .iter()
                 .filter(|(k, _)| k.generation == generation)
                 .filter_map(|(_, rt)| rt.tone.residual_bound(now))
                 .sum::<f64>();
             if residual <= f64::from(crate::life::voice::Voice::AMP_EPS) {
-                for (k, rt) in self.tones.range_mut(from..=through) {
+                for (k, rt) in &mut self.tones.active[range] {
                     if k.generation == generation && rt.tone.residual_bound(now).is_some() {
                         rt.tone.retire_phase3();
                     }
                 }
             }
+            idx += 1;
         }
     }
 }

@@ -5,7 +5,6 @@
 let root_hz = 196.0;
 
 let field_anchor = harmonic()
-    .brain("drone")
     .send(habitat_bus)
     .amp(0.060)
     .sustain()

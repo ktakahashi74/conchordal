@@ -180,7 +180,6 @@ impl Context {
         if let Some(control) = &mut onset.control {
             control.issued_at = at;
             control.starts_at = Some(at);
-            control.kick_at = Some(at);
         }
         let release = (action == Action::Release || (action == Action::Onset && self.replace))
             .then_some(ScheduledRelease {
@@ -285,7 +284,6 @@ pub(crate) mod tests {
                 amplitude_updates: None,
                 sample_dt: 1. / 48000.,
                 starts_at: Some(512),
-                kick_at: None,
                 model: AmplitudeModel::Unmodulated { gain: 1. },
             }),
             scheduled_release: None,

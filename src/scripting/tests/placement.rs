@@ -186,30 +186,24 @@ fn at_placement_respects_final_pitch_intent() {
 
 #[test]
 fn rearticulate_final_placement_validates_both_builder_orders() {
-    for timing in [
-        "repeat().pulse(2.0)",
-        "metric()",
-        "entrained()",
-        "cycles(1)",
-    ] {
+    for timing in ["metric()", "entrained()", "cycles(1)"] {
         for chain in [
-            format!("sine().seek_consonance().pitch_apply_mode(\"rearticulate\").{timing}"),
-            format!("sine().{timing}.seek_consonance().pitch_apply_mode(\"rearticulate\")"),
+            format!("sine().seek_consonance().reattack_above(0).{timing}"),
+            format!("sine().{timing}.seek_consonance().reattack_above(0)"),
         ] {
             let err = run_script_err(&format!("place({chain}, line(330.0, 330.0).count(1));"));
             let message = err.to_string();
             assert!(message.contains("Gated"), "{message}");
-            assert!(message.contains("rearticulate"));
+            assert!(message.contains("reattack_above"));
             assert!(message.contains("sustain()"));
             assert!(message.contains("gate_snap"));
             assert!(message.contains("glide"));
         }
     }
     for script in [
-        "place(sine().seek_consonance().pitch_apply_mode(\"rearticulate\").pulse(2.0).sustain(), line(330.0, 330.0));",
-        "place(sine().sustain().pitch_apply_mode(\"rearticulate\").seek_consonance(), line(330.0, 330.0));",
-        "place(sine().anchor().pulse(2.0).pitch_apply_mode(\"rearticulate\"), at(330.0));",
-        "let p = place(sine().sustain().seek_consonance(), line(330.0, 330.0)); p.pitch_apply_mode(\"rearticulate\"); wait(1.0); p.pitch_apply_mode(\"glide\"); wait(1.0);",
+        "place(sine().sustain().reattack_above(0).seek_consonance(), line(330.0, 330.0));",
+        "place(sine().anchor().metric().reattack_above(0), at(330.0));",
+        "let p = place(sine().sustain().seek_consonance(), line(330.0, 330.0)); p.reattack_above(0); wait(1.0); p.glide(); wait(1.0);",
     ] {
         run_script(script);
     }
@@ -219,7 +213,7 @@ fn rearticulate_final_placement_validates_both_builder_orders() {
 fn rest_invalid_placement_and_live_writes_are_transactional() {
     for chain in [
         "sustain().entrained().rest()",
-        "adaptive_duration().sustain().rest()",
+        "cycles(2).entrained().rest()",
     ] {
         let ctx = Arc::new(Mutex::new(ScriptContext::with_seed(21)));
         let engine = ScriptHost::create_engine(ctx.clone());
@@ -234,12 +228,14 @@ fn rest_invalid_placement_and_live_writes_are_transactional() {
     let ctx = Arc::new(Mutex::new(ScriptContext::with_seed(21)));
     let engine = ScriptHost::create_engine(ctx.clone());
     let mut scope = rhai::Scope::new();
-    let _ = engine.eval_with_scope::<Dynamic>(&mut scope,"let p=create(sine().sustain().entrained().cycles(1).rest().pitch_apply_mode(\"gate_snap\"),1);").unwrap();
     let _ = engine
         .eval_with_scope::<Dynamic>(
             &mut scope,
-            "p.pitch_apply_mode(\"rearticulate\"); p.rearticulate_above(50);",
+            "let p=create(sine().sustain().entrained().cycles(1).rest().gate_snap(),1);",
         )
+        .unwrap();
+    let _ = engine
+        .eval_with_scope::<Dynamic>(&mut scope, "p.reattack_above(50);")
         .unwrap();
     let before = format!("{:?}", ctx.lock().unwrap().populations);
     for call in ["p.rest();", "p.cycles(2);"] {
@@ -250,9 +246,9 @@ fn rest_invalid_placement_and_live_writes_are_transactional() {
 
 #[test]
 fn internal_sites_follow_placement_counts_and_both_phonation_paths() {
-    use crate::core::{log2space::Log2Space, modulation::NeuralRhythms};
+    use crate::core::{log2space::Log2Space, meter::MeterState};
     use crate::life::voice::{PhonationBatch, Voice, VoiceMetadata};
-    use crate::scenario::{FloraSpec, RainSpec, Site};
+    use crate::scenario::{RainSpec, Site};
     let mut ctx = ScriptContext::with_seed(21);
     let pos = Position::new(3, 4);
     let mut field = Placement::random(200., 800.);
@@ -270,14 +266,8 @@ fn internal_sites_follow_placement_counts_and_both_phonation_paths() {
         .unwrap();
     ctx.place_population_spec(spec, Placement::at(300.), pos)
         .unwrap();
-    ctx.place_flora(
-        FloraSpecHandle {
-            spec: FloraSpec::default(),
-        },
-        field.clone(),
-        pos,
-    )
-    .unwrap();
+    ctx.place_flora(FloraSpecHandle::default(), field.clone(), pos)
+        .unwrap();
     ctx.place_rain(
         RainSpecHandle {
             spec: RainSpec::default(),
@@ -302,7 +292,7 @@ fn internal_sites_follow_placement_counts_and_both_phonation_paths() {
                 for harmonic in [false, true] {
                     let mut v = Voice::spawn_from_control(
                         spec.control.clone(),
-                        spec.articulation.clone(),
+                        spec.lifecycle.clone(),
                         11,
                         0,
                         VoiceMetadata::default(),
@@ -313,16 +303,7 @@ fn internal_sites_follow_placement_counts_and_both_phonation_paths() {
                     if harmonic {
                         v.tick_harmonic(&time, 0, &land, &[], &mut batch);
                     } else {
-                        v.tick_phonation_into(
-                            &time,
-                            0,
-                            &NeuralRhythms::default(),
-                            None,
-                            0.,
-                            1.,
-                            1.,
-                            &mut batch,
-                        );
+                        v.tick_phonation_into(&time, 0, &MeterState::default(), 0., &mut batch);
                     }
                     assert_eq!(
                         batch.body_policy.unwrap().site_id,

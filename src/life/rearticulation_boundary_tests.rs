@@ -1,7 +1,7 @@
 use super::*;
 use crate::scenario::control::ControlUpdate;
 
-fn fixture() -> (Voice, Landscape, Timebase, NeuralRhythms, PhonationBatch) {
+fn fixture() -> (Voice, Landscape, Timebase, MeterState, PhonationBatch) {
     let space = Log2Space::new(55.0, 8000.0, 96);
     let mut control = VoiceControl::default();
     control.pitch.mode = PitchMode::Free;
@@ -10,11 +10,7 @@ fn fixture() -> (Voice, Landscape, Timebase, NeuralRhythms, PhonationBatch) {
     control.pitch.pitch_glide_tau_sec = 0.03;
     let mut v = Voice::spawn_from_control(
         control,
-        ArticulationCoreConfig::Drone {
-            sway: None,
-            breath_gain_init: None,
-            lifecycle: None,
-        },
+        LifecycleConfig::default(),
         2,
         0,
         VoiceMetadata::default(),
@@ -33,16 +29,16 @@ fn fixture() -> (Voice, Landscape, Timebase, NeuralRhythms, PhonationBatch) {
             fs: 48000.0,
             hop: 512,
         },
-        NeuralRhythms::default(),
+        MeterState::default(),
         out,
     )
 }
 
-fn emit(v: &mut Voice, tb: &Timebase, r: &NeuralRhythms, at: Tick, out: &mut PhonationBatch) {
-    v.tick_phonation_into(tb, at, r, None, 0.0, 1.0, 0.8, out);
+fn emit(v: &mut Voice, tb: &Timebase, r: &MeterState, at: Tick, out: &mut PhonationBatch) {
+    v.tick_phonation_into(tb, at, r, 0.8, out);
 }
 
-fn adopt(v: &mut Voice, land: &Landscape, r: &NeuralRhythms, index: usize, at: Tick) {
+fn adopt(v: &mut Voice, land: &Landscape, r: &MeterState, index: usize, at: Tick) {
     v.effective_control.pitch.freq = land.acoustic.space.centers_log2[index].exp2();
     v.effective_control.pitch.range_oct = 0.0;
     v.effective_control.pitch.proposal_interval_sec = Some(0.5);

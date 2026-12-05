@@ -1,19 +1,15 @@
 use super::*;
 use crate::scenario::control::ControlUpdate;
 
-fn setup(hop: usize, entrain: bool) -> (Voice, Timebase, NeuralRhythms, PhonationBatch) {
+fn setup(hop: usize, entrain: bool) -> (Voice, Timebase, MeterState, PhonationBatch) {
     let mut control = VoiceControl::default();
     control.pitch.mode = PitchMode::Free;
     control.pitch.freq = 330.0;
     control.pitch.pitch_apply_mode = PitchApplyMode::Rearticulate;
-    let core = if entrain {
-        ArticulationCoreConfig::default()
-    } else {
-        ArticulationCoreConfig::Drone {
-            sway: None,
-            breath_gain_init: None,
-            lifecycle: None,
-        }
+    let core = LifecycleConfig {
+        attack_cost_fraction: entrain.then_some(0.02),
+        attack_recharge_fraction: entrain.then_some(0.0),
+        ..Default::default()
     };
     let mut voice = Voice::spawn_from_control(
         control,
@@ -31,13 +27,13 @@ fn setup(hop: usize, entrain: bool) -> (Voice, Timebase, NeuralRhythms, Phonatio
     (
         voice,
         Timebase { fs: 48_000.0, hop },
-        NeuralRhythms::default(),
+        MeterState::default(),
         batch,
     )
 }
 
-fn emit(v: &mut Voice, tb: &Timebase, rhythms: &NeuralRhythms, at: Tick, out: &mut PhonationBatch) {
-    v.tick_phonation_into(tb, at, rhythms, None, 0.0, 1.0, 0.8, out);
+fn emit(v: &mut Voice, tb: &Timebase, rhythms: &MeterState, at: Tick, out: &mut PhonationBatch) {
+    v.tick_phonation_into(tb, at, rhythms, 0.8, out);
 }
 
 #[test]
@@ -163,11 +159,8 @@ fn rearticulate_release_remove_and_death_cancel_requests() {
             0 => v.release.pending = true,
             1 => v.release.remove_pending = true,
             _ => {
-                let AnyArticulationCore::Entrain(core) = &mut v.articulation.core else {
-                    unreachable!()
-                };
-                core.energy = 0.0;
-                core.state = ArticulationState::Idle;
+                v.life.energy = 0.0;
+                v.release.gain = 0.0;
             }
         }
         emit(&mut v, &tb, &rhythms, 512, &mut batch);
@@ -179,36 +172,24 @@ fn rearticulate_release_remove_and_death_cancel_requests() {
 }
 
 #[test]
-fn rearticulate_entrain_cost_once_per_on_and_no_autonomous_pulse() {
+fn rearticulation_charges_once_per_onset() {
     let (mut v, tb, rhythms, mut batch) = setup(512, true);
-    let AnyArticulationCore::Entrain(core) = &mut v.articulation.core else {
-        unreachable!()
-    };
-    core.energy = 0.8;
-    core.metabolism.action_cost_per_attack = 0.1;
-    core.metabolism.recharge_per_attack = 0.0;
+    v.life.energy = 0.8;
+    let metabolism = v.life.metabolism.as_mut().expect("metabolism");
+    metabolism.action_cost_per_attack = 0.1;
+    metabolism.recharge_per_attack = 0.0;
     emit(&mut v, &tb, &rhythms, 0, &mut batch);
-    let AnyArticulationCore::Entrain(core) = &v.articulation.core else {
-        unreachable!()
-    };
-    assert!((core.energy - 0.7).abs() < 1e-6);
-    assert!(!core.autonomous_attack);
+    assert!((v.life.energy - 0.7).abs() < 1e-6);
     assert!(matches!(
         batch.tones[0].render_modulator,
-        RenderModulatorSpec::EntrainPulse {
-            autonomous_pulse: None,
-            ..
-        }
+        RenderModulatorSpec::DroneSway { .. }
     ));
     v.participation_pitch.rearticulations.push(Rearticulation {
         at: 576,
         pitch_log2: 440.0_f32.log2(),
     });
     emit(&mut v, &tb, &rhythms, 512, &mut batch);
-    let AnyArticulationCore::Entrain(core) = &v.articulation.core else {
-        unreachable!()
-    };
-    assert!((core.energy - 0.6).abs() < 1e-6);
+    assert!((v.life.energy - 0.6).abs() < 1e-6);
 }
 
 #[test]
@@ -216,11 +197,12 @@ fn rearticulate_delayed_viable_initial_on_uses_latest_pitch_once() {
     let (mut v, tb, rhythms, mut batch) = setup(512, true);
     v.phonation_gate_open = false;
     v.effective_control.phonation.gate = PhonationGate::WhenViable;
-    let AnyArticulationCore::Entrain(core) = &mut v.articulation.core else {
-        unreachable!()
-    };
-    core.metabolism.continuous_recharge_score_low = Some(0.6);
-    v.tick_phonation_into(&tb, 0, &rhythms, None, 0.0, 1.0, 0.1, &mut batch);
+    v.life
+        .metabolism
+        .as_mut()
+        .expect("metabolism")
+        .continuous_recharge_score_low = Some(0.6);
+    v.tick_phonation_into(&tb, 0, &rhythms, 0.1, &mut batch);
     assert!(batch.onsets.is_empty());
     assert!(!v.phonation_engine.has_active_notes());
     v.body.set_pitch_log2(440.0_f32.log2());
@@ -241,7 +223,6 @@ fn rearticulate_live_round_trip_preserves_tone_and_cancels_unemitted_requests() 
     })
     .unwrap();
     emit(&mut v, &tb, &rhythms, 0, &mut batch);
-    let tone_id = batch.tones[0].tone_id;
     let freq_bits = v.body.base_freq_hz().to_bits();
     for (i, mode) in [
         PitchApplyMode::Rearticulate,
@@ -270,9 +251,6 @@ fn rearticulate_live_round_trip_preserves_tone_and_cancels_unemitted_requests() 
                 .iter()
                 .any(|c| matches!(c, ToneCmd::On { .. } | ToneCmd::Off { .. }))
         );
-        let expected_on = mode == PitchApplyMode::Glide;
-        assert!(batch.cmds.iter().any(|c| matches!(c, ToneCmd::Update { tone_id: id, update, .. }
-            if *id == tone_id && update.autonomous_pulse.is_some_and(|p| p.is_some() == expected_on))));
         assert_eq!(v.active_render_notes.len(), 1);
     }
 }

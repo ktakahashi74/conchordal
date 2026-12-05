@@ -4,7 +4,6 @@
 output_gain(3.0);
 
 let ground = harmonic()
-    .brain("drone")
     .send(habitat_bus)
     .amp(0.05)
     .sustain()

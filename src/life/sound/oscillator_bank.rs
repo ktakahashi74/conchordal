@@ -217,6 +217,42 @@ impl OscillatorBank {
         matches!(self.profile, OscillatorProfile::Sine)
     }
 
+    pub(crate) fn reset_state(&mut self, snapshot: &BodySnapshot) {
+        #[cfg(test)]
+        {
+            self.render_cost_oracle = false;
+            self.rebuild_count = 0;
+            self.motion_refresh_count = 0;
+        }
+        if let OscillatorProfile::Harmonic { genotype } = &mut self.profile {
+            let motion = snapshot.motion.clamp(0.0, 1.0);
+            genotype.vibrato_depth = motion * 0.02;
+            genotype.jitter = motion;
+        }
+        if let Some(attack) = self.attack.as_mut() {
+            attack.amount = snapshot.attack_noise;
+            attack.noise = Default::default();
+            attack.seed = 0;
+        }
+        self.x.fill(1.0);
+        self.y.fill(0.0);
+        self.rot_c.fill(1.0);
+        self.rot_s.fill(0.0);
+        self.gain_mask.fill(0.0);
+        self.active_lane_len = 0;
+        self.last_modes_len = 0;
+        self.last_built_pitch_hz = 0.0;
+        self.pending_phase_seed = None;
+        self.clock = MotionClock::default();
+        self.motion_tick = 0;
+        self.motion_block = None;
+        self.moving = snapshot.kind == BodyKind::Harmonic && snapshot.motion > 0.0;
+        self.drive_env = 0.0;
+        self.spectral_env = 0.0;
+        self.pitch_counter = 0;
+        self.norm_counter = 0;
+    }
+
     pub(crate) fn sine_state(&self, pitch_hz: f32) -> Option<([f32; 2], [f32; 2])> {
         if !self.is_sine() || !pitch_hz.is_finite() || pitch_hz <= 0. {
             return None;

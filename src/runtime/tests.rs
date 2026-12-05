@@ -201,7 +201,7 @@ fn instrument_ring_wiring_retains_tails_and_gui_waits_after_finish() {
             ] {
                 let script = dir.join(format!("scenario-{prototype}.rhai"));
                 std::fs::write(&script, format!(
-                    "let a = place({body}().brain(\"drone\").sustain().anchor().amp(0.05).adsr(0.01, 0.0, 1.0, 0.01), at(220.0));\nwait(0.1);\nrelease(a);\nwait(0.03);\n"
+                    "let a = place({body}().sustain().anchor().amp(0.05).adsr(0.01, 0.0, 1.0, 0.01), at(220.0));\nwait(0.1);\nrelease(a);\nwait(0.03);\n"
                 )).unwrap();
                 let mut config = AppConfig {
                     #[cfg(feature = "research")]
@@ -370,7 +370,6 @@ fn scenario_dispatch_after_ten_minutes_uses_audio_frame_time() {
         end_request: Arc::new(AtomicBool::new(false)),
         duration_tick: None,
         harmonic_relations: None,
-        habitat_meter: false,
         render_prototype: Default::default(),
         temporal_config: Default::default(),
         onset: Default::default(),
@@ -857,9 +856,9 @@ fn pcm_loo_late_scenario_patch_keeps_history_from_birth() {
     std::fs::write(
         &script,
         r#"
-let own = place(sine().brain("drone").sustain().anchor().amp(0.1)
+let own = place(sine().sustain().anchor().amp(0.1)
     .adsr(0.001, 0.0, 1.0, 0.01).leave_self_out(false), at(440.0));
-let other = place(sine().brain("drone").sustain().anchor().amp(0.06)
+let other = place(sine().sustain().anchor().amp(0.06)
     .adsr(0.001, 0.0, 1.0, 0.01), at(660.0));
 wait(0.08);
 own.leave_self_out(true);
@@ -985,7 +984,7 @@ wait(0.03);
 }
 
 #[test]
-fn flora_acoustic_meter_ignores_internal_commands_for_identical_pcm() {
+fn unified_habitat_meter_publishes_the_same_beat_to_voice_and_flora() {
     #[cfg(feature = "research")]
     let modes = [false, true];
     #[cfg(not(feature = "research"))]
@@ -999,7 +998,6 @@ fn flora_acoustic_meter_ignores_internal_commands_for_identical_pcm() {
             end_request: Arc::new(AtomicBool::new(false)),
             duration_tick: None,
             harmonic_relations: None,
-            habitat_meter: true,
             render_prototype: Default::default(),
             temporal_config: super::temporal_ports::TemporalConfig::from_enabled(_continuous),
             onset: Default::default(),
@@ -1067,74 +1065,21 @@ fn flora_acoustic_meter_ignores_internal_commands_for_identical_pcm() {
             t2_inbox: inbox,
             temporal_snapshots: [None, None],
         };
-        let scenario = crate::scenario::Scenario {
-            observe_tonal_context: false,
-            #[cfg(feature = "research")]
-            observe_felt_beat: false,
-            harmonic_relation_sources: None,
-            expression: None,
-            expression_cursor: None,
-            temporal_mode: crate::scenario::TemporalMode::Off,
-            seed: 1,
-            output_gain_db: 0.0,
-            room: None,
-            room_kind: None,
-            sites: Vec::new(),
-            output_gain_position: None,
-            control_update_mode: Default::default(),
-            scaffold: Default::default(),
-            harmonic_rhythm: 0,
-            remember_pitch_set: 0.,
-            pitch_set_position: None,
-            meter_shaping: Default::default(),
-            scene_markers: Vec::new(),
-            events: vec![crate::scenario::TimedEvent {
-                time: 605.0,
-                order: 0,
-                actions: vec![Action::Finish],
-            }],
-            end: crate::scenario::ScenarioEnd::Finite {
-                duration_sec: 605.0,
-            },
-        };
-        let mut control = WorkerState::new(
-            Community::new(timebase),
-            Conductor::from_scenario(scenario, timebase),
-            Landscape::new(space.clone()),
-            build_test_params(&space),
-            DorsalStream::new(fs),
-            None,
-            &cfg,
-        );
-        let mut changed = state;
+        let mut state = state;
         #[cfg(feature = "research")]
-        let (output_a, inbox_a) = crate::temporal_cognition::t2::runtime_input::channel(48000, 512);
+        let (output, inbox) = crate::temporal_cognition::t2::runtime_input::channel(48000, 512);
         #[cfg(feature = "research")]
-        let (output_b, inbox_b) = crate::temporal_cognition::t2::runtime_input::channel(48000, 512);
-        #[cfg(feature = "research")]
-        let mut input_a = crate::temporal_cognition::t2::runtime_input::Input::new(
+        let mut input = crate::temporal_cognition::t2::runtime_input::Input::new(
             48000,
             512,
-            _continuous.then_some(output_a),
+            _continuous.then_some(output),
         )
         .unwrap();
         #[cfg(feature = "research")]
-        let mut input_b = crate::temporal_cognition::t2::runtime_input::Input::new(
-            48000,
-            512,
-            _continuous.then_some(output_b),
-        )
-        .unwrap();
-        #[cfg(feature = "research")]
-        let mut a = make_channels(_continuous.then_some(inbox_a));
+        let mut channels = make_channels(_continuous.then_some(inbox));
         #[cfg(not(feature = "research"))]
-        let mut a = Default::default();
-        #[cfg(feature = "research")]
-        let mut b = make_channels(_continuous.then_some(inbox_b));
-        #[cfg(not(feature = "research"))]
-        let mut b = Default::default();
+        let mut channels = Default::default();
         let mut pcm = [0.; 512];
-        let mut production_differs = false;
         let mut confirmed = false;
         for frame in 0..1000 {
             for (i, x) in pcm.iter_mut().enumerate() {
@@ -1149,33 +1094,20 @@ fn flora_acoustic_meter_ignores_internal_commands_for_identical_pcm() {
             }
             #[cfg(feature = "research")]
             if _continuous {
-                input_a.observe(frame, &pcm);
-                input_b.observe(frame, &pcm);
+                input.observe(frame, &pcm);
             }
-            control.frame_idx = frame;
-            changed.frame_idx = frame;
-            control.pop.set_test_habitat_onset_strength(0.);
-            changed
-                .pop
-                .set_test_habitat_onset_strength(if frame % 17 == 0 { 4. } else { 0. });
-            drive_production_meter(&mut control, &cfg, &mut a, &pcm);
-            drive_production_meter(&mut changed, &cfg, &mut b, &pcm);
+            state.frame_idx = frame;
+            drive_habitat_meter(&mut state, &cfg, &mut channels, &pcm);
+            let acoustic = state.temporal.habitat_rhythm;
+            let voice = state.current_landscape.rhythm;
             assert_eq!(
-                serde_json::to_value(control.temporal.flora_rhythm).unwrap(),
-                serde_json::to_value(changed.temporal.flora_rhythm).unwrap()
+                serde_json::to_value(acoustic.state.beat).unwrap(),
+                serde_json::to_value(voice.beat).unwrap()
             );
-            assert_eq!(
-                control.temporal.flora_rhythm.observed_end,
-                Some((frame + 1) * 512)
-            );
-            production_differs |= control.current_landscape.rhythm.delta.alpha.to_bits()
-                != changed.current_landscape.rhythm.delta.alpha.to_bits();
-            confirmed |= control.temporal.flora_rhythm.state.beat.confidence > 0.;
+            assert_eq!(voice.subdivision.confidence, acoustic.state.beat.confidence);
+            assert_eq!(acoustic.observed_end, Some((frame + 1) * 512));
+            confirmed |= acoustic.state.beat.confidence > 0.;
         }
-        assert!(
-            production_differs,
-            "the command intervention must affect its real consumer"
-        );
         assert!(
             confirmed,
             "the acoustic input must produce supported opportunities"
@@ -1196,7 +1128,6 @@ fn realtime_listener_update_does_not_block_on_a_full_queue() {
             end_request: Arc::new(AtomicBool::new(false)),
             duration_tick: None,
             harmonic_relations: None,
-            habitat_meter: false,
             render_prototype: Default::default(),
             temporal_config: Default::default(),
             onset: Default::default(),

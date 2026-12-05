@@ -2,17 +2,15 @@
 use super::*;
 use crate::life::own_sequence::{ExecutionKind, ExecutionRecord};
 use crate::scenario::control::PitchControl;
-use std::sync::Arc;
 
 #[derive(Debug, Default)]
 pub(crate) struct DeferredPitch {
-    pub(crate) field: Option<Arc<Landscape>>,
-    steps: Vec<PitchStep>,
-    used: usize,
-    events: Vec<ExecutionRecord>,
+    pub(super) steps: Vec<PitchStep>,
+    pub(super) used: usize,
+    pub(super) events: Vec<ExecutionRecord>,
     next_execution: u64,
-    missing: bool,
-    recorded_end: Option<Tick>,
+    pub(super) missing: bool,
+    pub(super) recorded_end: Option<Tick>,
 }
 
 #[cfg(test)]
@@ -27,11 +25,7 @@ mod tests {
         control.pitch.pitch_apply_mode = PitchApplyMode::Rearticulate;
         let mut voice = Voice::spawn_from_control(
             control,
-            ArticulationCoreConfig::Drone {
-                sway: None,
-                breath_gain_init: None,
-                lifecycle: None,
-            },
+            LifecycleConfig::default(),
             2,
             0,
             VoiceMetadata::default(),
@@ -68,16 +62,7 @@ mod tests {
                         pitch_log2: hz.log2(),
                     });
             }
-            voice.tick_phonation_into(
-                &tb,
-                at,
-                &NeuralRhythms::default(),
-                None,
-                0.0,
-                1.0,
-                0.8,
-                &mut batch,
-            );
+            voice.tick_phonation_into(&tb, at, &MeterState::default(), 0.8, &mut batch);
             assert_eq!(batch.tones.len(), 1, "producer onset {i}");
             voice.pitch_ctl.melodic = Some(observer);
             voice.consume_sequence_execution(&mut deferred, &batch, &mut 0, &mut 0, at + 512);
@@ -110,11 +95,7 @@ mod tests {
             let make = |control| {
                 Voice::spawn_from_control(
                     control,
-                    ArticulationCoreConfig::Drone {
-                        sway: None,
-                        breath_gain_init: None,
-                        lifecycle: None,
-                    },
+                    LifecycleConfig::default(),
                     2,
                     0,
                     VoiceMetadata::default(),
@@ -134,6 +115,7 @@ mod tests {
                 hop: 512,
             };
             let mut field = Landscape::new(Log2Space::new(55.0, 8000.0, 96));
+            let mut retained = Landscape::new(field.acoustic.space.clone());
             for v in [&mut old, &mut causal, &mut learned] {
                 v.configure_control_hop(512, 64, tb.fs);
             }
@@ -145,6 +127,7 @@ mod tests {
             causal.prepare_phonation_batch(&mut b);
             for hop in 0..512 {
                 let at = hop * 512;
+                retained.copy_sequence_pitch_inputs(&field);
                 // Supply varying external input; private self exposure no longer moves the Voice.
                 for (i, &pitch) in field.acoustic.space.centers_log2.iter().enumerate() {
                     field.acoustic.consonance_field_score_eff[i] =
@@ -159,12 +142,10 @@ mod tests {
                         &tb,
                         at,
                         &field.rhythm,
-                        None,
-                        0.0,
-                        1.0,
                         0.8,
                         None,
                         Some(&field.acoustic.space),
+                        Some(&retained),
                         batch,
                     );
                 }
@@ -176,7 +157,7 @@ mod tests {
                 for step in 0..8 {
                     for v in [&mut old, &mut causal, &mut learned] {
                         v.set_control_tick(at + 512 + step * 64);
-                        v.tick_control(64.0 / tb.fs, &field.rhythm, &field, &[], &[], 0.0);
+                        v.tick_control(64.0 / tb.fs, &field.rhythm, &field, &[], &[]);
                     }
                 }
             }
@@ -255,11 +236,7 @@ mod tests {
             assert!(control.supports_own_sequence());
             let mut voice = Voice::spawn_from_control(
                 control.clone(),
-                ArticulationCoreConfig::Drone {
-                    sway: None,
-                    breath_gain_init: None,
-                    lifecycle: None,
-                },
+                LifecycleConfig::default(),
                 2,
                 0,
                 VoiceMetadata::default(),
@@ -284,7 +261,7 @@ mod tests {
             me.trace_enabled = true;
             let field = Landscape::default();
             voice.set_control_tick(64);
-            voice.tick_control(0.1, &field.rhythm, &field, &[], &[], 0.);
+            voice.tick_control(0.1, &field.rhythm, &field, &[], &[]);
             assert!(voice.sequence_control.as_ref().unwrap().used > 0);
             control.pitch.range_oct = 1.;
             voice.apply_effective_control(
@@ -293,6 +270,7 @@ mod tests {
                     body: false,
                     pitch: true,
                 },
+                Some(&field),
             );
             assert_eq!(voice.sequence_control.as_ref().unwrap().used, 0);
             let me = voice.pitch_ctl.melodic.as_ref().unwrap();
@@ -306,6 +284,7 @@ mod tests {
                     body: false,
                     pitch: true,
                 },
+                Some(&field),
             );
             assert_eq!(voice.pitch_ctl.melodic.as_ref().unwrap().epoch, 1);
             control.pitch.pitch_apply_mode = PitchApplyMode::Glide;
@@ -315,6 +294,7 @@ mod tests {
                     body: false,
                     pitch: true,
                 },
+                Some(&field),
             );
             assert!(!voice.pitch_ctl.melodic.as_ref().unwrap().supported);
             control.pitch.pitch_apply_mode = PitchApplyMode::Rearticulate;
@@ -324,6 +304,7 @@ mod tests {
                     body: false,
                     pitch: true,
                 },
+                Some(&field),
             );
             let me = voice.pitch_ctl.melodic.as_mut().unwrap();
             assert!(me.supported);
@@ -351,11 +332,7 @@ mod tests {
         control.pitch.pitch_apply_mode = PitchApplyMode::Rearticulate;
         let mut voice = Voice::spawn_from_control(
             control,
-            ArticulationCoreConfig::Drone {
-                sway: None,
-                breath_gain_init: None,
-                lifecycle: None,
-            },
+            LifecycleConfig::default(),
             2,
             0,
             VoiceMetadata::default(),
@@ -395,16 +372,7 @@ mod tests {
                         pitch_log2: hz.log2(),
                     });
             }
-            voice.tick_phonation_into(
-                &tb,
-                at,
-                &NeuralRhythms::default(),
-                None,
-                0.0,
-                1.0,
-                0.8,
-                &mut batch,
-            );
+            voice.tick_phonation_into(&tb, at, &MeterState::default(), 0.8, &mut batch);
             assert_eq!(batch.tones.len(), 1, "producer onset {i}");
             voice.pitch_ctl.own_sequence = Some(observer);
             voice.consume_sequence_execution(&mut deferred, &batch, &mut 0, &mut 0, at + 512);
@@ -457,11 +425,7 @@ mod tests {
             control.pitch.freq = pitch.exp2();
             let mut voice = Voice::spawn_from_control(
                 control,
-                ArticulationCoreConfig::Drone {
-                    sway: None,
-                    breath_gain_init: None,
-                    lifecycle: None,
-                },
+                LifecycleConfig::default(),
                 2,
                 294000,
                 VoiceMetadata::default(),
@@ -477,10 +441,7 @@ mod tests {
                     hop: 512,
                 },
                 294000,
-                &NeuralRhythms::default(),
-                None,
-                0.0,
-                1.0,
+                &MeterState::default(),
                 0.8,
                 &mut batch,
             );
@@ -592,11 +553,7 @@ mod tests {
             let make = |control| {
                 Voice::spawn_from_control(
                     control,
-                    ArticulationCoreConfig::Drone {
-                        sway: None,
-                        breath_gain_init: None,
-                        lifecycle: None,
-                    },
+                    LifecycleConfig::default(),
                     2,
                     0,
                     VoiceMetadata::default(),
@@ -644,12 +601,10 @@ mod tests {
                         &tb,
                         at,
                         &field.rhythm,
-                        None,
-                        0.0,
-                        1.0,
                         0.8,
                         None,
                         Some(&field.acoustic.space),
+                        Some(&field),
                         batch,
                     );
                 }
@@ -661,7 +616,7 @@ mod tests {
                 for step in 0..8 {
                     for v in [&mut old, &mut causal, &mut learned] {
                         v.set_control_tick(at + 512 + step * 64);
-                        v.tick_control(64.0 / tb.fs, &field.rhythm, &field, &[], &[], 0.0);
+                        v.tick_control(64.0 / tb.fs, &field.rhythm, &field, &[], &[]);
                     }
                 }
             }
@@ -689,15 +644,15 @@ mod tests {
 }
 
 #[derive(Debug)]
-struct PitchStep {
-    at: Tick,
-    current_freq: f32,
-    rhythms: NeuralRhythms,
-    dt: f32,
-    pitch: PitchControl,
-    neighbors: Vec<f32>,
-    salience: Vec<f32>,
-    pressure: ListenerPressure,
+pub(super) struct PitchStep {
+    pub(super) at: Tick,
+    pub(super) current_freq: f32,
+    pub(super) rhythms: MeterState,
+    pub(super) dt: f32,
+    pub(super) pitch: PitchControl,
+    pub(super) neighbors: Vec<f32>,
+    pub(super) salience: Vec<f32>,
+    pub(super) pressure: ListenerPressure,
 }
 
 impl DeferredPitch {
@@ -705,7 +660,7 @@ impl DeferredPitch {
         self.steps.resize_with(capacity, || PitchStep {
             at: 0,
             current_freq: 440.0,
-            rhythms: NeuralRhythms::default(),
+            rhythms: MeterState::default(),
             dt: 0.0,
             pitch: PitchControl::default(),
             neighbors: Vec::with_capacity(16),
@@ -719,9 +674,8 @@ impl DeferredPitch {
         &mut self,
         at: Option<Tick>,
         current_freq: f32,
-        rhythms: &NeuralRhythms,
+        rhythms: &MeterState,
         dt: f32,
-        landscape: &Landscape,
         pitch: &PitchControl,
         neighbors: &[f32],
         salience: &[f32],
@@ -731,9 +685,6 @@ impl DeferredPitch {
             self.missing = true;
             return;
         };
-        if self.field.is_none() {
-            self.field = Some(Arc::new(landscape.clone()));
-        }
         if self.used == self.steps.len() {
             self.steps.push(PitchStep {
                 at,
@@ -762,12 +713,12 @@ impl DeferredPitch {
 }
 
 impl Voice {
-    pub(super) fn flush_sequence_controls(&mut self) {
+    pub(super) fn flush_sequence_controls(&mut self, field: Option<&Landscape>) {
         let Some(mut deferred) = self.sequence_control.take() else {
             return;
         };
         for step in &deferred.steps[..deferred.used] {
-            if let Some(field) = &deferred.field {
+            if let Some(field) = field {
                 self.control_tick = Some(step.at);
                 self.pitch_ctl.apply_control(&step.pitch);
                 self.decide_pitch_from_frequency(
@@ -782,7 +733,6 @@ impl Voice {
             }
         }
         deferred.used = 0;
-        deferred.field = None;
         self.sequence_control = Some(deferred);
     }
 
@@ -797,7 +747,7 @@ impl Voice {
         self.sequence_control = Some(deferred);
     }
 
-    fn consume_sequence_execution(
+    pub(super) fn consume_sequence_execution(
         &mut self,
         deferred: &mut DeferredPitch,
         out: &PhonationBatch,
@@ -880,159 +830,5 @@ impl Voice {
                 sequence.observe(record);
             }
         }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn emit_sequence_participation(
-        &mut self,
-        ctx: &CoreTickCtx,
-        state: &CoreState,
-        consonance: f32,
-        target_amp: f32,
-        arrival: Option<&crate::life::arrival_cost::ArrivalContext<'_>>,
-        space: Option<&Log2Space>,
-        out: &mut PhonationBatch,
-    ) {
-        let mut deferred = self.sequence_control.take().expect("sequence control");
-        if deferred.missing {
-            deferred.events.push(ExecutionRecord {
-                voice_id: self.id,
-                generation: self.metadata.generation,
-                tone_id: 0,
-                kind: ExecutionKind::Missing,
-                sample: ctx.now_tick,
-                available_at: ctx.now_tick,
-                execution_sequence: 0,
-                frequency_hz: None,
-                strength: None,
-            });
-            deferred.missing = false;
-        }
-        if let Some(shape) = self.phonation_engine.clock.shape_mut() {
-            shape.enabled = false;
-            if let Some(tie) = shape.tie.as_mut() {
-                tie.enabled = true;
-            }
-        }
-        self.prepare_participation_hop(ctx, state, out);
-        let mut emitted = 0;
-        let mut command_cursor = 0;
-        let mut tone_cursor = 0;
-        let mut cursor = ctx.now_tick;
-        for index in 0..deferred.used {
-            let at = deferred.steps[index].at;
-            if at < ctx.now_tick || at >= ctx.frame_end {
-                continue;
-            }
-            if cursor < at {
-                let segment = self.phonation_segment(ctx, cursor, at);
-                self.prepare_sequence_segment(&segment, space);
-                self.tick_participation_segment(&segment, state, arrival, out);
-                self.materialize_sequence_events(&mut emitted, target_amp, out);
-                self.consume_sequence_execution(
-                    &mut deferred,
-                    out,
-                    &mut command_cursor,
-                    &mut tone_cursor,
-                    at,
-                );
-            }
-            let step = &deferred.steps[index];
-            // The preceding segment has committed every onset strictly before this decision.
-            if let Some(field) = &deferred.field {
-                self.control_tick = Some(step.at);
-                let live_pitch =
-                    std::mem::replace(&mut self.effective_control.pitch, step.pitch.clone());
-                self.pitch_ctl.apply_control(&step.pitch);
-                self.decide_pitch_from_frequency(
-                    step.current_freq,
-                    &step.rhythms,
-                    step.dt,
-                    field,
-                    &step.neighbors,
-                    &step.salience,
-                    step.pressure,
-                );
-                self.effective_control.pitch = live_pitch;
-                if let Some(adoption) = self.participation_pitch.rearticulations.last()
-                    && adoption.at == step.at
-                {
-                    self.participation_pitch.pending = Some(adoption.pitch_log2);
-                }
-            }
-            let segment = self.phonation_segment(ctx, step.at, step.at.saturating_add(1));
-            self.prepare_sequence_segment(&segment, space);
-            self.tick_participation_segment(&segment, state, arrival, out);
-            self.materialize_sequence_events(&mut emitted, target_amp, out);
-            cursor = step.at.saturating_add(1);
-            self.consume_sequence_execution(
-                &mut deferred,
-                out,
-                &mut command_cursor,
-                &mut tone_cursor,
-                cursor,
-            );
-        }
-        if cursor < ctx.frame_end {
-            let segment = self.phonation_segment(ctx, cursor, ctx.frame_end);
-            self.prepare_sequence_segment(&segment, space);
-            self.tick_participation_segment(&segment, state, arrival, out);
-            self.materialize_sequence_events(&mut emitted, target_amp, out);
-        }
-        self.consume_sequence_execution(
-            &mut deferred,
-            out,
-            &mut command_cursor,
-            &mut tone_cursor,
-            ctx.frame_end,
-        );
-        self.pitch_ctl.apply_control(&self.effective_control.pitch);
-        self.apply_phonation_onsets(consonance, out);
-        self.update_surviving_render_notes(ctx.now_tick, target_amp, out);
-        self.consume_sequence_execution(
-            &mut deferred,
-            out,
-            &mut command_cursor,
-            &mut tone_cursor,
-            ctx.frame_end,
-        );
-        self.finish_participation_batch(out);
-        deferred.used = 0;
-        deferred.field = None;
-        deferred.recorded_end = Some(ctx.frame_end);
-        self.sequence_control = Some(deferred);
-    }
-
-    fn prepare_sequence_segment(&mut self, ctx: &CoreTickCtx, space: Option<&Log2Space>) {
-        if let Some(tie) = self
-            .phonation_engine
-            .clock
-            .shape_mut()
-            .and_then(|s| s.tie.as_mut())
-        {
-            tie.pending_pitch = self.participation_pitch.pending.is_some();
-            let pitch = self.body.base_freq_hz();
-            self.phonation_engine.set_span_pitch(
-                ctx.now_tick,
-                pitch,
-                self.participation_pitch.pending.map_or(pitch, f32::exp2),
-            );
-        } else {
-            self.prepare_span_segment(ctx, space);
-        }
-    }
-
-    fn materialize_sequence_events(
-        &mut self,
-        emitted: &mut usize,
-        target_amp: f32,
-        out: &mut PhonationBatch,
-    ) {
-        let mut pitch = self.body.base_freq_hz().log2();
-        while *emitted < self.phonation_scratch.events.len() {
-            self.emit_bounded_on(*emitted, &mut pitch, target_amp, out);
-            *emitted += 1;
-        }
-        self.body.set_pitch_log2(pitch);
     }
 }

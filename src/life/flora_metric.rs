@@ -1,8 +1,7 @@
 //! Audio-only timing observations and bounded per-Flora lane opportunities.
 use super::*;
-use crate::core::meter::{MeterShaping, MeterState, sane_basin};
-use crate::core::modulation::NeuralRhythms;
-use crate::life::phonation_engine::{CandidatePoint, CouplingClock, MAX_ONSET_RATE_HZ};
+use crate::core::meter::{MeterBand, MeterShaping, MeterState, sane_basin};
+use crate::life::time::beat_clock::{BeatClock, CandidatePoint, MAX_ONSET_RATE_HZ};
 
 #[derive(Clone, Copy, Debug, Default, Serialize)]
 pub(crate) struct TemporalObservation {
@@ -43,7 +42,7 @@ pub(super) struct MetricState {
     pub(super) drops: u64,
     local_phase_cycles: f64,
     #[serde(skip)]
-    clock: CouplingClock,
+    clock: BeatClock,
     #[serde(skip)]
     initialized: bool,
     #[serde(skip)]
@@ -73,7 +72,7 @@ impl MetricState {
             events: Vec::new(),
             drops: 0,
             local_phase_cycles: 0.0,
-            clock: CouplingClock::new(0.95, 2.0, 0.0, 0.0, seed),
+            clock: BeatClock::new(0.95, 2.0, 0.0, 0.0, seed),
             initialized: false,
             seed,
             crossings: Vec::with_capacity(capacity),
@@ -107,7 +106,7 @@ impl Flora {
         });
         let m = self.temporal.as_mut().unwrap();
         if !m.initialized {
-            m.clock = CouplingClock::new(0.95, base, 0.0, 0.0, m.seed);
+            m.clock = BeatClock::new(0.95, base, 0.0, 0.0, m.seed);
             m.initialized = true;
         }
         m.now = now;
@@ -121,10 +120,14 @@ impl Flora {
             && observation.state.beat.confidence > 0.0
             && observation.state.beat.freq_hz.is_finite()
             && observation.state.beat.freq_hz > 0.0;
-        let mut rhythms = NeuralRhythms::from_meter_state(&observation.state);
-        if !m.active {
-            rhythms.delta.alpha = 0.0;
-        }
+        let beat = if m.active {
+            observation.state.beat
+        } else {
+            MeterBand {
+                confidence: 0.0,
+                ..observation.state.beat
+            }
+        };
         // T_eco < T_beat reduces to k > 2 * RENEWAL_SEC because p = f / 2 Hz.
         m.opportunity_ratio = if m.active
             && self.spec.pace > 2.0 * RENEWAL_SEC
@@ -136,18 +139,13 @@ impl Flora {
             1
         };
         if m.opportunity_ratio == 1 {
-            m.clock.gather_rhythm(
-                self.fs,
-                now,
-                now + self.hop as u64,
-                &rhythms,
-                &mut m.crossings,
-            );
+            m.clock
+                .gather(self.fs, now..now + self.hop as u64, beat, &mut m.crossings);
         } else {
-            m.clock.gather_rhythm_subdivided(
+            m.clock.gather_subdivided(
                 self.fs,
                 now..now + self.hop as u64,
-                &rhythms,
+                beat,
                 &mut m.beat_crossings,
                 Some((m.opportunity_ratio, &mut m.crossings)),
             );
@@ -1219,9 +1217,11 @@ mod tests {
                 _ => obs.state.beat.confidence = 0.0,
             }
             // Keep the hill and acoustic support; only observation availability changes.
-            let mut rhythms = NeuralRhythms::from_meter_state(&obs.state);
-            rhythms.delta.alpha = 0.0;
-            expected_clock.gather_rhythm(f.fs, 512, 1024, &rhythms, &mut expected_crossings);
+            let inactive_beat = MeterBand {
+                confidence: 0.0,
+                ..obs.state.beat
+            };
+            expected_clock.gather(f.fs, 512..1024, inactive_beat, &mut expected_crossings);
             hill(&mut f, bin, 0.04);
             f.observe_rhythm(obs, 512, Default::default());
             let m = f.temporal.as_ref().unwrap();
@@ -1250,13 +1250,7 @@ mod tests {
                 .sum();
             assert!((f.lanes[slot].target.powi(2) - mass).abs() < 1e-6);
             let obs = observation(1024, true);
-            expected_clock.gather_rhythm(
-                f.fs,
-                1024,
-                1536,
-                &NeuralRhythms::from_meter_state(&obs.state),
-                &mut expected_crossings,
-            );
+            expected_clock.gather(f.fs, 1024..1536, obs.state.beat, &mut expected_crossings);
             f.observe_rhythm(obs, 1024, Default::default());
             let m = f.temporal.as_ref().unwrap();
             assert!(m.active);

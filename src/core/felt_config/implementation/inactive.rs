@@ -14,11 +14,6 @@ impl FeltConfig {
     }
 
     #[inline(always)]
-    pub(crate) fn requested(&self) -> bool {
-        false
-    }
-
-    #[inline(always)]
     pub(crate) fn weight(_: &PhonationControl) -> f32 {
         0.0
     }
@@ -28,5 +23,5 @@ impl FeltConfig {
 
     #[cfg(feature = "native")]
     #[inline(always)]
-    pub(crate) fn before_action(_: &Action, _: Option<&mut MeterNetwork>) {}
+    pub(crate) fn before_action(_: &Action, _: &mut MeterNetwork) {}
 }

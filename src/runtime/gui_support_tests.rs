@@ -73,7 +73,7 @@ wait(0.5);
                 .map(|voice| {
                     use crate::life::phonation_engine::PhonationClock;
                     let clock = match &voice.phonation_engine.clock {
-                        PhonationClock::ThetaGate(c) => format!("{c:?}"),
+                        PhonationClock::None => "none".to_owned(),
                         PhonationClock::Coupling(c) => format!("{c:?}"),
                         PhonationClock::Participation(c) => format!(
                             "{:?}",
@@ -87,7 +87,7 @@ wait(0.5);
                     serde_json::json!({
                         "id":voice.id(), "pitch_rng":voice.pitch_ctl.rng_state_for_test(),
                         "sway_rng":format!("{:?}", voice.phonation_engine.sway_rng),
-                        "articulation":format!("{:?}", voice.articulation), "clock":clock,
+                        "clock":clock,
                     })
                 })
                 .collect();

@@ -1,6 +1,7 @@
 use crate::core::landscape::Landscape;
 use crate::core::log2space::Log2Space;
-use crate::core::modulation::NeuralRhythms;
+use crate::core::meter::MeterAdvance;
+use crate::core::meter::MeterState;
 use crate::core::timebase::{Tick, Timebase};
 use crate::life::community::Community;
 use crate::life::conductor::Conductor;
@@ -8,17 +9,12 @@ use crate::life::phonation_engine::{
     CandidatePoint, OnsetKick, OnsetRule, PhonationClock, ToneCmd,
 };
 use crate::life::sound::RenderModulator;
-use crate::life::voice::{
-    AnyArticulationCore, ArticulationCore, ArticulationWrapper, PhonationBatch, SoundBody, Voice,
-    VoiceMetadata,
-};
+use crate::life::voice::{PhonationBatch, SoundBody, Voice, VoiceMetadata};
 use crate::scenario::control::{ControlUpdate, PitchApplyMode, PitchMode, VoiceControl};
-use crate::scenario::lifecycle::LifecycleConfig;
 use crate::scenario::{
-    Action, ArticulationCoreConfig, DurationSpec, EnvelopeConfig, PhonationSpec, PhonationTiming,
-    Scenario, TimedEvent, VoiceSpec,
+    Action, DurationSpec, LifecycleConfig, PhonationSpec, PhonationTiming, Scenario, TimedEvent,
+    VoiceSpec,
 };
-use rand::SeedableRng;
 
 fn test_timebase() -> Timebase {
     Timebase {
@@ -35,7 +31,7 @@ fn make_landscape() -> Landscape {
 fn spawn_spec_with_control(control: VoiceControl) -> VoiceSpec {
     VoiceSpec {
         control,
-        articulation: ArticulationCoreConfig::default(),
+        lifecycle: LifecycleConfig::default(),
     }
 }
 
@@ -48,7 +44,7 @@ fn control_with_pitch(freq: f32) -> VoiceControl {
 fn spawn_voice(freq: f32, assigned_id: u64) -> Voice {
     let cfg = VoiceSpec {
         control: control_with_pitch(freq),
-        articulation: ArticulationCoreConfig::default(),
+        lifecycle: LifecycleConfig::default(),
     };
     let meta = VoiceMetadata {
         population_id: 0,
@@ -57,31 +53,6 @@ fn spawn_voice(freq: f32, assigned_id: u64) -> Voice {
         parent_id: None,
     };
     cfg.spawn(assigned_id, 0, meta, 48_000.0, 0)
-}
-
-fn sustain_entrain_articulation() -> ArticulationCoreConfig {
-    ArticulationCoreConfig::Entrain {
-        lifecycle: LifecycleConfig::Sustain {
-            endurance_sec: None,
-            recovery_sec: None,
-            attack_cost_fraction: Some(0.1),
-            attack_recharge_fraction: Some(0.5),
-            continuous_recharge_score_low: None,
-            continuous_recharge_score_high: None,
-            selection_environment: false,
-            dissonance_penalty: 0.0,
-            envelope: EnvelopeConfig {
-                attack_sec: 0.01,
-                decay_sec: 0.05,
-                sustain_level: 0.0,
-                release_sec: 0.03,
-            },
-        },
-        rhythm_freq: Some(4.0),
-        rhythm_coupling: crate::scenario::RhythmCouplingMode::TemporalOnly,
-        rhythm_reward: None,
-        breath_gain_init: None,
-    }
 }
 
 // ──── Community / Conductor ────
@@ -226,7 +197,7 @@ fn conductor_keeps_future_events_queued_in_order() {
 }
 
 #[test]
-fn voice_lifecycle_decay_death() {
+fn voice_lifecycle_depletion_releases_and_removes() {
     let mut pop = Community::new(test_timebase());
     let landscape = Landscape::default();
     let mut control = VoiceControl::default();
@@ -235,30 +206,19 @@ fn voice_lifecycle_decay_death() {
         Action::Spawn {
             population_id: 9,
             ids: vec![9].into(),
-            spec: spawn_spec_with_control(control),
+            spec: VoiceSpec {
+                control,
+                lifecycle: LifecycleConfig {
+                    endurance_sec: Some(0.05),
+                    ..Default::default()
+                },
+            },
             strategy: None,
         },
         &landscape,
     );
 
     let fs = 48_000.0;
-    {
-        let voice = pop.voices.first_mut().expect("agent exists");
-        let core_cfg = ArticulationCoreConfig::Entrain {
-            lifecycle: LifecycleConfig::Decay {
-                half_life_sec: 0.05,
-                attack_sec: 0.001,
-            },
-            rhythm_freq: None,
-            rhythm_coupling: crate::scenario::RhythmCouplingMode::TemporalOnly,
-            rhythm_reward: None,
-            breath_gain_init: None,
-        };
-        let mut rng = rand::rngs::StdRng::seed_from_u64(7);
-        let core = AnyArticulationCore::from_config(&core_cfg, fs, 1, &mut rng);
-        voice.articulation = ArticulationWrapper::new(core, 1.0, false);
-    }
-
     let dt = 0.01;
     let samples_per_hop = (fs * dt) as usize;
     let landscape_rt = make_landscape();
@@ -420,9 +380,9 @@ fn lock_mode_prevents_snapback() {
         &Landscape::default(),
     );
 
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.theta.mag = 0.0;
-    rhythms.theta.phase = 0.0;
+    let mut rhythms = MeterState::default();
+    rhythms.subdivision.confidence = 0.0;
+    rhythms.subdivision.phase = 0.0;
     let dt_sec = 0.02;
     let steps = 50;
     let voice = pop.voices.first_mut().expect("agent exists");
@@ -447,9 +407,9 @@ fn free_mode_uses_freq_center_when_range_zero() {
     control.pitch.range_oct = 0.0;
     let mut voice = spawn_voice(220.0, 4);
     voice.effective_control = control;
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.theta.phase = 0.1;
-    rhythms.theta.mag = 1.0;
+    let mut rhythms = MeterState::default();
+    rhythms.subdivision.phase = 0.1;
+    rhythms.subdivision.confidence = 1.0;
     let integration_window = voice.integration_window();
     voice.set_theta_phase_state_for_test(0.9, true);
     voice.set_accumulated_time_for_test(integration_window);
@@ -462,7 +422,7 @@ fn free_mode_uses_freq_center_when_range_zero() {
 #[test]
 fn glide_mode_applies_pitch_without_gate_fade_delay() {
     let mut voice = spawn_voice(220.0, 62);
-    let rhythms = NeuralRhythms::default();
+    let rhythms = MeterState::default();
 
     let current_log2 = voice.body.base_freq_hz().log2();
     let target_log2 = current_log2 + 1.0;
@@ -471,7 +431,7 @@ fn glide_mode_applies_pitch_without_gate_fade_delay() {
     voice.effective_control.pitch.pitch_apply_mode = PitchApplyMode::GateSnap;
     let before_freq = voice.body.base_freq_hz();
     voice.update_articulation_autonomous(0.1, &rhythms);
-    let snap_gate = voice.articulation.gate();
+    let snap_gate = voice.planned_gate;
     let after_snap_freq = voice.body.base_freq_hz();
     assert!(
         snap_gate < 1.0,
@@ -482,7 +442,7 @@ fn glide_mode_applies_pitch_without_gate_fade_delay() {
     voice.effective_control.pitch.pitch_apply_mode = PitchApplyMode::Glide;
     voice.effective_control.pitch.pitch_glide_tau_sec = 0.05;
     voice.update_articulation_autonomous(0.1, &rhythms);
-    let glide_gate = voice.articulation.gate();
+    let glide_gate = voice.planned_gate;
     let after_glide_freq = voice.body.base_freq_hz();
     assert!(glide_gate >= 0.99, "glide mode should avoid gate fade-down");
     assert!(
@@ -500,7 +460,7 @@ fn adaptation_disabled_still_runs_pitch_proposal() {
     control.adaptation.enabled = false;
     let cfg = VoiceSpec {
         control,
-        articulation: ArticulationCoreConfig::default(),
+        lifecycle: LifecycleConfig::default(),
     };
     let meta = VoiceMetadata {
         population_id: 0,
@@ -512,14 +472,14 @@ fn adaptation_disabled_still_runs_pitch_proposal() {
 
     let integration_window = voice.integration_window();
     voice.set_accumulated_time_for_test(0.0);
-    let mut rhythms = NeuralRhythms::default();
+    let mut rhythms = MeterState::default();
     let landscape = make_landscape();
     let mut proposal_path_ran = false;
     let dt = integration_window.max(0.05);
     for _ in 0..8 {
         voice.set_theta_phase_state_for_test(0.9, true);
-        rhythms.theta.phase = 0.1;
-        rhythms.theta.mag = 1.0;
+        rhythms.subdivision.phase = 0.1;
+        rhythms.subdivision.confidence = 1.0;
         let before_accum = voice.accumulated_time_for_test();
         voice.update_pitch_target(&rhythms, dt, &landscape, &[], &[]);
         if before_accum + dt >= integration_window && voice.accumulated_time_for_test() <= 1e-6 {
@@ -541,7 +501,7 @@ fn proposal_interval_decouples_from_integration_window() {
     control.pitch.proposal_interval_sec = Some(0.2);
     let cfg = VoiceSpec {
         control,
-        articulation: ArticulationCoreConfig::default(),
+        lifecycle: LifecycleConfig::default(),
     };
     let meta = VoiceMetadata {
         population_id: 0,
@@ -550,8 +510,8 @@ fn proposal_interval_decouples_from_integration_window() {
         parent_id: None,
     };
     let mut voice = cfg.spawn(61, 0, meta, 48_000.0, 0);
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.theta.mag = 0.0;
+    let mut rhythms = MeterState::default();
+    rhythms.subdivision.confidence = 0.0;
     let landscape = make_landscape();
     voice.set_accumulated_time_for_test(0.0);
     for _ in 0..6 {
@@ -568,7 +528,7 @@ fn inertia_depends_on_frequency() {
     let landscape = make_landscape();
     let mut low = spawn_voice(60.0, 1);
     let mut high = spawn_voice(1000.0, 2);
-    let rhythms = NeuralRhythms::default();
+    let rhythms = MeterState::default();
 
     low.update_pitch_target(&rhythms, 0.01, &landscape, &[], &[]);
     high.update_pitch_target(&rhythms, 0.01, &landscape, &[], &[]);
@@ -618,9 +578,9 @@ fn scan_moves_toward_higher_scoring_neighbor() {
 
     voice.set_accumulated_time_for_test(5.0);
     voice.set_theta_phase_state_for_test(6.0, true);
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.theta.mag = 1.0;
-    rhythms.theta.phase = 0.25;
+    let mut rhythms = MeterState::default();
+    rhythms.subdivision.confidence = 1.0;
+    rhythms.subdivision.phase = 0.25;
 
     let before = voice.target_pitch_log2();
     voice.update_pitch_target(&rhythms, 0.01, &landscape, &[], &[]);
@@ -656,7 +616,7 @@ fn intrinsic_rate_remove_pending_still_drains_existing_note_offs() {
             };
             let cfg = VoiceSpec {
                 control,
-                articulation: ArticulationCoreConfig::default(),
+                lifecycle: LifecycleConfig::default(),
             };
             let meta = VoiceMetadata {
                 population_id: 0,
@@ -669,12 +629,12 @@ fn intrinsic_rate_remove_pending_still_drains_existing_note_offs() {
                 fs: 48000.,
                 hop: 12001,
             };
-            let rhythms = NeuralRhythms::default();
+            let rhythms = MeterState::default();
             let mut batch = PhonationBatch::default();
             let mut now = 0;
             let mut ids = Vec::new();
             for _ in 0..20 {
-                voice.tick_phonation_into(&tb, now, &rhythms, None, 0., 1., 1., &mut batch);
+                voice.tick_phonation_into(&tb, now, &rhythms, 1., &mut batch);
                 ids.extend(batch.cmds.iter().filter_map(|cmd| {
                     if let ToneCmd::On { tone_id, .. } = cmd {
                         Some(*tone_id)
@@ -691,7 +651,7 @@ fn intrinsic_rate_remove_pending_still_drains_existing_note_offs() {
             voice.start_remove_fade(0.05);
             let mut ended = Vec::new();
             for _ in 0..40 {
-                voice.tick_phonation_into(&tb, now, &rhythms, None, 0., 1., 1., &mut batch);
+                voice.tick_phonation_into(&tb, now, &rhythms, 1., &mut batch);
                 assert!(
                     !batch
                         .cmds
@@ -721,16 +681,16 @@ fn remove_pending_still_emits_note_offs() {
     control.pitch.freq = 220.0;
     control.phonation.spec = PhonationSpec {
         sustain_participation: false,
-        timing: PhonationTiming::Pulse {
-            rate_hz: 4.0,
-            sync: 0.0,
-            social: 0.0,
-        },
+        timing: PhonationTiming::Coupled(crate::scenario::CoupledTimingSpec {
+            coupling: 0.0,
+            base_rate_hz: 4.0,
+            ..Default::default()
+        }),
         duration: DurationSpec::Gates(1),
     };
     let cfg = VoiceSpec {
         control,
-        articulation: ArticulationCoreConfig::default(),
+        lifecycle: LifecycleConfig::default(),
     };
     let meta = VoiceMetadata {
         population_id: 0,
@@ -743,16 +703,14 @@ fn remove_pending_still_emits_note_offs() {
         fs: 48_000.0,
         hop: 12_001,
     };
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.theta.freq_hz = 4.0;
-    rhythms.theta.phase = 0.0;
-    rhythms.env_open = 1.0;
-    rhythms.env_level = 1.0;
+    let mut rhythms = MeterState::default();
+    rhythms.subdivision.freq_hz = 4.0;
+    rhythms.subdivision.phase = 0.0;
     let mut batch = PhonationBatch::default();
     let mut now: Tick = 0;
     let mut saw_note_on = false;
     for _ in 0..20 {
-        voice.tick_phonation_into(&tb, now, &rhythms, None, 0.0, 1.0, 1.0, &mut batch);
+        voice.tick_phonation_into(&tb, now, &rhythms, 1.0, &mut batch);
         if batch
             .cmds
             .iter()
@@ -766,10 +724,12 @@ fn remove_pending_still_emits_note_offs() {
     }
     assert!(saw_note_on, "expected at least one note-on before remove");
 
+    now += tb.hop as Tick;
+    rhythms.advance_in_place(tb.hop as f32 / tb.fs);
     voice.start_remove_fade(0.05);
     let mut saw_note_off = false;
     for _ in 0..40 {
-        voice.tick_phonation_into(&tb, now, &rhythms, None, 0.0, 1.0, 1.0, &mut batch);
+        voice.tick_phonation_into(&tb, now, &rhythms, 1.0, &mut batch);
         if batch
             .cmds
             .iter()
@@ -785,17 +745,21 @@ fn remove_pending_still_emits_note_offs() {
 }
 
 #[test]
-fn tick_phonation_into_gated_bridges_each_onset_to_body_articulation() {
+fn gated_voice_charges_metabolism_for_each_issued_onset() {
     let mut control = VoiceControl::default();
     control.pitch.freq = 220.0;
     control.phonation.spec = PhonationSpec {
         sustain_participation: false,
-        timing: PhonationTiming::Once,
+        timing: PhonationTiming::Coupled(crate::scenario::CoupledTimingSpec::default()),
         duration: DurationSpec::Gates(1),
     };
     let cfg = VoiceSpec {
         control,
-        articulation: sustain_entrain_articulation(),
+        lifecycle: LifecycleConfig {
+            attack_cost_fraction: Some(0.1),
+            attack_recharge_fraction: Some(0.5),
+            ..Default::default()
+        },
     };
     let meta = VoiceMetadata {
         population_id: 0,
@@ -807,8 +771,14 @@ fn tick_phonation_into_gated_bridges_each_onset_to_body_articulation() {
     voice.phonation_engine.clock = PhonationClock::Custom(Box::new(|_, out| {
         out.extend([
             CandidatePoint { tick: 0, gate: 0 },
-            CandidatePoint { tick: 10, gate: 1 },
-            CandidatePoint { tick: 20, gate: 2 },
+            CandidatePoint {
+                tick: 12_000,
+                gate: 1,
+            },
+            CandidatePoint {
+                tick: 24_000,
+                gate: 2,
+            },
         ]);
     }));
     voice.phonation_engine.onset_rule =
@@ -817,35 +787,19 @@ fn tick_phonation_into_gated_bridges_each_onset_to_body_articulation() {
         fs: 48_000.0,
         hop: 48_001,
     };
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.theta.freq_hz = 4.0;
-    rhythms.theta.phase = 0.0;
-    rhythms.theta.mag = 1.0;
-    rhythms.theta.alpha = 1.0;
-    rhythms.theta.beta = 0.2;
-    rhythms.env_open = 1.0;
-    rhythms.env_level = 1.0;
+    let mut rhythms = MeterState::default();
+    rhythms.subdivision.freq_hz = 4.0;
+    rhythms.subdivision.phase = 0.0;
+    rhythms.subdivision.confidence = 1.0;
 
-    if let AnyArticulationCore::Entrain(core) = &mut voice.articulation.core {
-        core.energy = 0.2;
-    }
-
-    let energy_before = match &voice.articulation.core {
-        AnyArticulationCore::Entrain(core) => core.energy,
-        _ => panic!("expected entrain articulation"),
-    };
+    voice.life.energy = 0.2;
+    let energy_before = voice.life.energy;
 
     let mut batch = PhonationBatch::default();
-    voice.tick_phonation_into(&tb, 0, &rhythms, None, 0.0, 1.0, 1.0, &mut batch);
+    voice.tick_phonation_into(&tb, 0, &rhythms, 1.0, &mut batch);
 
     assert_eq!(batch.onsets.len(), 3);
-    let energy_after = match &voice.articulation.core {
-        AnyArticulationCore::Entrain(core) => {
-            assert_eq!(core.state, crate::life::voice::ArticulationState::Attack);
-            core.energy
-        }
-        _ => panic!("expected entrain articulation"),
-    };
+    let energy_after = voice.life.energy;
     let expected = (energy_before + batch.onsets.len() as f32 * 0.4).min(1.0);
     assert!(
         (energy_after - expected).abs() < 1e-4,
@@ -854,71 +808,21 @@ fn tick_phonation_into_gated_bridges_each_onset_to_body_articulation() {
 }
 
 #[test]
-fn hold_mode_renderer_still_pulses_after_render_clone_removal() {
-    let mut control = VoiceControl::default();
-    control.pitch.freq = 220.0;
-    control.phonation.spec = PhonationSpec {
-        sustain_participation: false,
-        timing: PhonationTiming::Once,
-        duration: DurationSpec::WhileAlive,
-    };
-    let cfg = VoiceSpec {
-        control,
-        articulation: sustain_entrain_articulation(),
-    };
-    let meta = VoiceMetadata {
-        population_id: 0,
-        member_idx: 0,
-        generation: 0,
-        parent_id: None,
-    };
-    let mut voice = cfg.spawn(78, 0, meta, 48_000.0, 0);
-    let tb = Timebase {
-        fs: 48_000.0,
-        hop: 64,
-    };
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.theta.freq_hz = 4.0;
-    rhythms.theta.phase = 0.0;
-    rhythms.theta.mag = 1.0;
-    rhythms.theta.alpha = 1.0;
-    rhythms.theta.beta = 0.2;
-    rhythms.env_open = 1.0;
-    rhythms.env_level = 1.0;
-
-    let mut batch = PhonationBatch::default();
-    voice.tick_phonation_into(&tb, 0, &rhythms, None, 0.0, 1.0, 1.0, &mut batch);
-    let tone = batch.tones.first().cloned().expect("expected hold note");
-    let mut render_modulator = RenderModulator::from_spec(tone.render_modulator);
-
-    let dt = 0.001;
-    let mut render_rhythms = rhythms;
-    let mut rises = 0u32;
-    let mut prev_active = false;
-    for _ in 0..2_000 {
-        let signal = render_modulator.process(&render_rhythms, dt);
-        if signal.is_active && !prev_active {
-            rises += 1;
-        }
-        prev_active = signal.is_active;
-        render_rhythms.advance_in_place(dt);
-    }
-
-    assert!(rises >= 2, "expected repeated hold pulses, got {rises}");
-}
-
-#[test]
 fn hold_note_emits_target_amp_update_when_authority_amp_changes() {
     let mut control = VoiceControl::default();
     control.pitch.freq = 220.0;
     control.phonation.spec = PhonationSpec {
         sustain_participation: false,
-        timing: PhonationTiming::Once,
+        timing: PhonationTiming::None,
         duration: DurationSpec::WhileAlive,
     };
     let cfg = VoiceSpec {
         control,
-        articulation: sustain_entrain_articulation(),
+        lifecycle: LifecycleConfig {
+            attack_cost_fraction: Some(0.1),
+            attack_recharge_fraction: Some(0.5),
+            ..Default::default()
+        },
     };
     let meta = VoiceMetadata {
         population_id: 0,
@@ -931,35 +835,19 @@ fn hold_note_emits_target_amp_update_when_authority_amp_changes() {
         fs: 48_000.0,
         hop: 64,
     };
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.theta.freq_hz = 4.0;
-    rhythms.theta.phase = 0.0;
-    rhythms.theta.mag = 1.0;
-    rhythms.theta.alpha = 1.0;
-    rhythms.theta.beta = 0.2;
-    rhythms.env_open = 1.0;
-    rhythms.env_level = 1.0;
+    let mut rhythms = MeterState::default();
+    rhythms.subdivision.freq_hz = 4.0;
+    rhythms.subdivision.phase = 0.0;
+    rhythms.subdivision.confidence = 1.0;
 
     let mut batch = PhonationBatch::default();
-    voice.tick_phonation_into(&tb, 0, &rhythms, None, 0.0, 1.0, 1.0, &mut batch);
+    voice.tick_phonation_into(&tb, 0, &rhythms, 1.0, &mut batch);
     let tone_id = batch.tones.first().expect("expected hold note").tone_id;
 
-    match &mut voice.articulation.core {
-        AnyArticulationCore::Entrain(core) => core.vitality_level = 0.25,
-        _ => panic!("expected entrain articulation"),
-    }
+    voice.life.vitality_level = 0.25;
     let expected_amp = voice.compute_target_amp();
     let mut update_batch = PhonationBatch::default();
-    voice.tick_phonation_into(
-        &tb,
-        tb.hop as Tick,
-        &rhythms,
-        None,
-        0.0,
-        1.0,
-        1.0,
-        &mut update_batch,
-    );
+    voice.tick_phonation_into(&tb, tb.hop as Tick, &rhythms, 1.0, &mut update_batch);
 
     assert!(update_batch.tones.is_empty());
     let update = update_batch
@@ -983,12 +871,16 @@ fn hold_note_does_not_emit_update_below_amp_threshold() {
     control.pitch.freq = 220.0;
     control.phonation.spec = PhonationSpec {
         sustain_participation: false,
-        timing: PhonationTiming::Once,
+        timing: PhonationTiming::None,
         duration: DurationSpec::WhileAlive,
     };
     let cfg = VoiceSpec {
         control,
-        articulation: sustain_entrain_articulation(),
+        lifecycle: LifecycleConfig {
+            attack_cost_fraction: Some(0.1),
+            attack_recharge_fraction: Some(0.5),
+            ..Default::default()
+        },
     };
     let meta = VoiceMetadata {
         population_id: 0,
@@ -1001,36 +893,18 @@ fn hold_note_does_not_emit_update_below_amp_threshold() {
         fs: 48_000.0,
         hop: 64,
     };
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.theta.freq_hz = 4.0;
-    rhythms.theta.phase = 0.0;
-    rhythms.theta.mag = 1.0;
-    rhythms.theta.alpha = 1.0;
-    rhythms.theta.beta = 0.2;
-    rhythms.env_open = 1.0;
-    rhythms.env_level = 1.0;
+    let mut rhythms = MeterState::default();
+    rhythms.subdivision.freq_hz = 4.0;
+    rhythms.subdivision.phase = 0.0;
+    rhythms.subdivision.confidence = 1.0;
 
     let mut batch = PhonationBatch::default();
-    voice.tick_phonation_into(&tb, 0, &rhythms, None, 0.0, 1.0, 1.0, &mut batch);
+    voice.tick_phonation_into(&tb, 0, &rhythms, 1.0, &mut batch);
     let current_amp = voice.compute_target_amp();
-    match &mut voice.articulation.core {
-        AnyArticulationCore::Entrain(core) => {
-            let base_amp = current_amp / core.vitality_level.max(1e-6);
-            core.vitality_level = ((current_amp - 0.005) / base_amp).clamp(0.0, 1.0);
-        }
-        _ => panic!("expected entrain articulation"),
-    }
+    let base_amp = current_amp / voice.life.vitality_level.max(1e-6);
+    voice.life.vitality_level = ((current_amp - 0.005) / base_amp).clamp(0.0, 1.0);
     let mut update_batch = PhonationBatch::default();
-    voice.tick_phonation_into(
-        &tb,
-        tb.hop as Tick,
-        &rhythms,
-        None,
-        0.0,
-        1.0,
-        1.0,
-        &mut update_batch,
-    );
+    voice.tick_phonation_into(&tb, tb.hop as Tick, &rhythms, 1.0, &mut update_batch);
 
     assert!(
         !update_batch
@@ -1047,12 +921,16 @@ fn tracked_note_is_removed_after_note_off_for_future_hops() {
     control.pitch.freq = 220.0;
     control.phonation.spec = PhonationSpec {
         sustain_participation: false,
-        timing: PhonationTiming::Once,
+        timing: PhonationTiming::None,
         duration: DurationSpec::WhileAlive,
     };
     let cfg = VoiceSpec {
         control,
-        articulation: sustain_entrain_articulation(),
+        lifecycle: LifecycleConfig {
+            attack_cost_fraction: Some(0.1),
+            attack_recharge_fraction: Some(0.5),
+            ..Default::default()
+        },
     };
     let meta = VoiceMetadata {
         population_id: 0,
@@ -1065,29 +943,16 @@ fn tracked_note_is_removed_after_note_off_for_future_hops() {
         fs: 48_000.0,
         hop: 64,
     };
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.theta.freq_hz = 4.0;
-    rhythms.theta.phase = 0.0;
-    rhythms.theta.mag = 1.0;
-    rhythms.theta.alpha = 1.0;
-    rhythms.theta.beta = 0.2;
-    rhythms.env_open = 1.0;
-    rhythms.env_level = 1.0;
+    let mut rhythms = MeterState::default();
+    rhythms.subdivision.freq_hz = 4.0;
+    rhythms.subdivision.phase = 0.0;
+    rhythms.subdivision.confidence = 1.0;
 
     let mut batch = PhonationBatch::default();
-    voice.tick_phonation_into(&tb, 0, &rhythms, None, 0.0, 1.0, 1.0, &mut batch);
+    voice.tick_phonation_into(&tb, 0, &rhythms, 1.0, &mut batch);
     voice.release.remove_pending = true;
     let mut off_batch = PhonationBatch::default();
-    voice.tick_phonation_into(
-        &tb,
-        tb.hop as Tick,
-        &rhythms,
-        None,
-        0.0,
-        1.0,
-        1.0,
-        &mut off_batch,
-    );
+    voice.tick_phonation_into(&tb, tb.hop as Tick, &rhythms, 1.0, &mut off_batch);
     assert!(
         off_batch
             .cmds
@@ -1096,21 +961,9 @@ fn tracked_note_is_removed_after_note_off_for_future_hops() {
         "expected note-off when hold note is removed"
     );
 
-    match &mut voice.articulation.core {
-        AnyArticulationCore::Entrain(core) => core.vitality_level = 0.25,
-        _ => panic!("expected entrain articulation"),
-    }
+    voice.life.vitality_level = 0.25;
     let mut later_batch = PhonationBatch::default();
-    voice.tick_phonation_into(
-        &tb,
-        (tb.hop as Tick) * 2,
-        &rhythms,
-        None,
-        0.0,
-        1.0,
-        1.0,
-        &mut later_batch,
-    );
+    voice.tick_phonation_into(&tb, (tb.hop as Tick) * 2, &rhythms, 1.0, &mut later_batch);
     assert!(
         !later_batch
             .cmds
@@ -1126,16 +979,16 @@ fn render_modulator_snapshot_is_finite() {
     control.pitch.freq = 220.0;
     control.phonation.spec = PhonationSpec {
         sustain_participation: false,
-        timing: PhonationTiming::Pulse {
-            rate_hz: 4.0,
-            sync: 0.0,
-            social: 0.0,
-        },
+        timing: PhonationTiming::Coupled(crate::scenario::CoupledTimingSpec {
+            coupling: 0.0,
+            base_rate_hz: 4.0,
+            ..Default::default()
+        }),
         duration: DurationSpec::Gates(1),
     };
     let cfg = VoiceSpec {
         control,
-        articulation: ArticulationCoreConfig::default(),
+        lifecycle: LifecycleConfig::default(),
     };
     let meta = VoiceMetadata {
         population_id: 0,
@@ -1148,17 +1001,15 @@ fn render_modulator_snapshot_is_finite() {
         fs: 48_000.0,
         hop: 12_001,
     };
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.theta.freq_hz = 4.0;
-    rhythms.theta.phase = 0.0;
-    rhythms.env_open = 1.0;
-    rhythms.env_level = 1.0;
+    let mut rhythms = MeterState::default();
+    rhythms.subdivision.freq_hz = 4.0;
+    rhythms.subdivision.phase = 0.0;
 
     let mut batch = PhonationBatch::default();
     let mut now: Tick = 0;
     let mut tone = None;
     for _ in 0..20 {
-        voice.tick_phonation_into(&tb, now, &rhythms, None, 0.0, 1.0, 1.0, &mut batch);
+        voice.tick_phonation_into(&tb, now, &rhythms, 1.0, &mut batch);
         if let Some(first) = batch.tones.first() {
             tone = Some(first.clone());
             break;
@@ -1169,82 +1020,15 @@ fn render_modulator_snapshot_is_finite() {
     let tone = tone.expect("expected at least one rendered tone spec");
     let mut render_modulator = RenderModulator::from_spec(tone.render_modulator.clone());
 
-    let mut render_rhythms = NeuralRhythms::default();
-    render_rhythms.theta.freq_hz = 4.0;
-    render_rhythms.theta.phase = 0.0;
-    render_rhythms.env_open = 1.0;
-    render_rhythms.env_level = 1.0;
+    let mut render_rhythms = MeterState::default();
+    render_rhythms.subdivision.freq_hz = 4.0;
+    render_rhythms.subdivision.phase = 0.0;
     for _ in 0..64 {
         let signal = render_modulator.process(&render_rhythms, 1.0 / tb.fs);
         let sample = signal.amplitude * tone.amp;
         assert!(sample.is_finite());
         render_rhythms.advance_in_place(1.0 / tb.fs);
     }
-}
-
-// ──── Articulation ────
-
-fn mix_signature(mut acc: u64, value: u32) -> u64 {
-    acc ^= value as u64;
-    acc = acc.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    acc
-}
-
-#[test]
-fn articulation_snapshot_kuramoto_decay_signature() {
-    let fs = 48_000.0;
-    let mut rng = rand::rngs::StdRng::seed_from_u64(11);
-    let core = ArticulationCoreConfig::Entrain {
-        lifecycle: LifecycleConfig::Decay {
-            half_life_sec: 0.2,
-            attack_sec: 0.1,
-        },
-        rhythm_freq: Some(6.0),
-        rhythm_coupling: crate::scenario::RhythmCouplingMode::TemporalOnly,
-        rhythm_reward: None,
-        breath_gain_init: None,
-    };
-    let mut articulation = AnyArticulationCore::from_config(&core, fs, 7, &mut rng);
-    let mut rhythms = NeuralRhythms {
-        theta: crate::core::modulation::RhythmBand {
-            phase: 0.0,
-            freq_hz: 6.0,
-            mag: 1.0,
-            alpha: 1.0,
-            beta: 0.2,
-        },
-        delta: crate::core::modulation::RhythmBand {
-            phase: 0.0,
-            freq_hz: 0.5,
-            mag: 1.0,
-            alpha: 1.0,
-            beta: 0.0,
-        },
-        env_level: 1.0,
-        env_open: 1.0,
-        ..NeuralRhythms::default()
-    };
-    let dt = 1.0 / fs;
-    let consonance = 0.7;
-    let steps = 48_000;
-    let mut signature = 0u64;
-    let mut early_active = false;
-
-    for i in 0..steps {
-        let signal = articulation.process(consonance, 0.0, &rhythms, dt, 1.0);
-        if i < 10 && (signal.is_active || signal.amplitude > 0.0) {
-            early_active = true;
-        }
-        signature = mix_signature(signature, signal.is_active as u32);
-        signature = mix_signature(signature, signal.amplitude.to_bits());
-        signature = mix_signature(signature, signal.relaxation.to_bits());
-        signature = mix_signature(signature, signal.tension.to_bits());
-        rhythms.advance_in_place(dt);
-    }
-
-    assert!(early_active, "expected early attack during decay lifecycle");
-    println!("articulation decay signature: {signature:016x}");
-    assert_eq!(signature, 0xc1e9_43c6_d8f8_6b6d);
 }
 
 #[test]

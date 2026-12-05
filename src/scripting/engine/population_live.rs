@@ -2,7 +2,7 @@ use super::population::PopulationSpecNumericSetter;
 use super::{
     Arc, ControlUpdate, Engine, EvalAltResult, FLOAT, INT, Mutex, NativeCallContext,
     PitchApplyMode, PopulationHandle, PopulationSpec, PopulationSpecHandle, PopulationStatus,
-    Position, ScenarioEnd, ScriptContext, ScriptWarning,
+    Position, Ramp, RampPatch, RampResident, ScenarioEnd, ScriptContext, ScriptWarning,
 };
 
 pub(super) fn register_live_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptContext>>) {
@@ -21,52 +21,36 @@ pub(super) fn register_live_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
     );
     register_population_crowding_overloads(engine, ctx.clone(), "avoid_neighbors");
     let ctx_for_population_leave_self_out = ctx.clone();
-    let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
     engine.register_fn(
         "leave_self_out",
         move |call_ctx: NativeCallContext,
               handle: PopulationHandle,
               enabled: bool|
               -> Result<PopulationHandle, Box<EvalAltResult>> {
-            let mut ctx = ctx_for_population_leave_self_out
-                .lock()
-                .expect("lock script context");
-            let endless = ctx.scenario.end == ScenarioEnd::Open;
-            let Some(population) = ctx.populations.get_mut(&handle.id) else {
-                diagnostics
+            apply_population_leave_self_out(
+                &mut ctx_for_population_leave_self_out
                     .lock()
-                    .expect("lock script warnings")
-                    .push(ScriptWarning {
-                        kind: "leave_self_out_absent",
-                        count: 1,
-                        message: format!(
-                            "leave_self_out ignored for {} population {}",
-                            ctx.population_absence(handle.id),
-                            handle.id
-                        ),
-                        position: call_ctx.call_position(),
-                    });
-                return Ok(handle);
-            };
-            match population.status {
-                PopulationStatus::Live => {
-                    if endless && enabled && !population.loo_at_placement {
-                        return Err(EvalAltResult::ErrorRuntime(
-                            "enable leave_self_out at placement in an endless scenario".into(),
-                            call_ctx.call_position(),
-                        )
-                        .into());
-                    }
-                    population.spec.set_leave_self_out(enabled);
-                    population.pending_patch.leave_self_out = Some(enabled);
-                }
-                _ => ctx.warn_population_inactive(
-                    handle.id,
-                    "leave_self_out",
-                    call_ctx.call_position(),
-                ),
-            }
-            Ok(handle)
+                    .expect("lock script context"),
+                handle,
+                enabled,
+                call_ctx.call_position(),
+            )
+        },
+    );
+    let ctx_for_population_leave_self_out_default = ctx.clone();
+    engine.register_fn(
+        "leave_self_out",
+        move |call_ctx: NativeCallContext,
+              handle: PopulationHandle|
+              -> Result<PopulationHandle, Box<EvalAltResult>> {
+            apply_population_leave_self_out(
+                &mut ctx_for_population_leave_self_out_default
+                    .lock()
+                    .expect("lock script context"),
+                handle,
+                true,
+                call_ctx.call_position(),
+            )
         },
     );
     register_population_numeric_methods(
@@ -315,68 +299,28 @@ pub(super) fn register_live_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
             Ok(handle)
         },
     );
-    let ctx_for_population_pitch_apply_mode = ctx.clone();
-    let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "pitch_apply_mode",
-        move |call: NativeCallContext,
-              handle: PopulationHandle,
-              name: &str|
-              -> Result<PopulationHandle, Box<EvalAltResult>> {
-            let mut ctx = ctx_for_population_pitch_apply_mode
-                .lock()
-                .expect("lock script context");
-            ctx.record_harmonic_site(handle.id, "pitch_apply_mode", call.call_position());
-            let Some(population) = ctx.populations.get_mut(&handle.id) else {
-                diagnostics
-                    .lock()
-                    .expect("lock script warnings")
-                    .push(ScriptWarning {
-                        kind: "pitch_apply_mode_absent",
-                        count: 1,
-                        message: format!(
-                            "pitch_apply_mode ignored for {} population {}",
-                            ctx.population_absence(handle.id),
-                            handle.id
-                        ),
-                        position: call.call_position(),
-                    });
-                return Ok(handle);
-            };
-            let mut next_spec = population.spec.clone();
-            next_spec.set_pitch_apply_mode(name, call.call_position())?;
-            let mode = next_spec.control.pitch.pitch_apply_mode;
-            match population.status {
-                PopulationStatus::Live => {
-                    let mut proposed = population.spec.spawn_spec().control;
-                    proposed.pitch.pitch_apply_mode = mode;
-                    proposed.validate_pitch_application().map_err(|message| {
-                        Box::new(EvalAltResult::ErrorRuntime(
-                            message.into(),
-                            call.call_position(),
-                        ))
-                    })?;
-                    population.spec = next_spec;
-                    population.pending_patch.pitch_apply_mode = Some(mode);
-                }
-                _ => ctx.warn_population_inactive(
-                    handle.id,
-                    "pitch_apply_mode",
-                    call.call_position(),
-                ),
-            }
-            Ok(handle)
-        },
-    );
-    register_population_numeric_methods(
-        engine,
-        ctx.clone(),
-        &[(
-            "glide",
-            PopulationSpec::set_pitch_glide_tau_sec,
-            patch_pitch_glide_tau,
-        )],
-    );
+    for (name, mode) in [
+        ("glide", PitchApplyMode::Glide),
+        ("gate_snap", PitchApplyMode::GateSnap),
+    ] {
+        let ctx = ctx.clone();
+        engine.register_fn(
+            name,
+            move |call: NativeCallContext, handle: PopulationHandle| {
+                let mut ctx = ctx.lock().expect("lock script context");
+                update_population_pitch(&mut ctx, &handle, name, mode, None, call.call_position())?;
+                ctx.cancel_ramp(RampResident::Population, handle.id, "reattack_above");
+                Ok::<_, Box<EvalAltResult>>(handle)
+            },
+        );
+    }
+    let ctx_for_glide = ctx.clone();
+    numeric_overloads!(engine, "glide", |call, handle: PopulationHandle; value| {
+        let mut ctx = ctx_for_glide.lock().expect("lock script context");
+        update_population_pitch(&mut ctx, &handle, "glide", PitchApplyMode::Glide, Some(value), call.call_position())?;
+        ctx.cancel_ramp(RampResident::Population, handle.id, "reattack_above");
+        Ok::<_, Box<EvalAltResult>>(handle)
+    });
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
     engine.register_fn(
         "unison",
@@ -418,24 +362,28 @@ pub(super) fn register_live_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
     );
 
     let ctx_for_boundary = ctx.clone();
-    numeric_overloads!(engine, "rearticulate_above", |call, handle: PopulationHandle; value| {
+    numeric_overloads!(engine, "reattack_above", |call, handle: PopulationHandle; value| {
         let mut ctx = ctx_for_boundary.lock().expect("lock script context");
-        let position = call.call_position();
-        ctx.record_harmonic_site(handle.id, "rearticulate_above", position);
-        if let Some(population) = ctx.populations.get_mut(&handle.id) {
-            if population.status != PopulationStatus::Live {
-                ctx.warn_population_inactive(handle.id, "rearticulate_above", position);
-            } else if population.spec.spawn_spec().control.pitch.pitch_apply_mode != PitchApplyMode::Rearticulate {
-                ctx.warn("population_patch", "rearticulate_above() ignored outside pitch_apply_mode(\"rearticulate\")".into(), position);
-            } else {
-                population.spec.set_rearticulate_above(value);
-                patch_rearticulate_above(&mut population.pending_patch, value);
-            }
-        } else {
-            ctx.warn("population_patch", format!("rearticulate_above ignored for {} population {}", ctx.population_absence(handle.id), handle.id), position);
-        }
+        let handle = apply_population_reattack_above(&mut ctx, handle, value, call.call_position())?;
+        ctx.cancel_ramp(RampResident::Population, handle.id, "reattack_above");
         Ok::<_, Box<EvalAltResult>>(handle)
     });
+    let ctx_for_boundary_ramp = ctx.clone();
+    engine.register_fn(
+        "reattack_above",
+        move |call: NativeCallContext, handle: PopulationHandle, ramp: Ramp| {
+            ctx_for_boundary_ramp
+                .lock()
+                .expect("lock script context")
+                .schedule_population_ramp_patch(
+                    handle,
+                    "reattack_above",
+                    ramp,
+                    RampPatch::PopulationReattackAbove,
+                    call.call_position(),
+                )
+        },
+    );
 
     // Initial-only configuration is deliberately registered only on
     // PopulationSpec. A placed Population exposes live patches and release.
@@ -466,8 +414,8 @@ type PopulationNumericMethod = (
     PopulationPatchNumericSetter,
 );
 
-fn apply_population_numeric_patch(
-    ctx_arc: &Arc<Mutex<ScriptContext>>,
+pub(in crate::scripting) fn apply_population_numeric_patch(
+    ctx: &mut ScriptContext,
     handle: PopulationHandle,
     label: &'static str,
     value: f32,
@@ -475,7 +423,6 @@ fn apply_population_numeric_patch(
     patch_setter: PopulationPatchNumericSetter,
     position: Position,
 ) -> Result<PopulationHandle, Box<EvalAltResult>> {
-    let mut ctx = ctx_arc.lock().expect("lock script context");
     let diagnostics = ctx.warnings.clone();
     ctx.record_harmonic_site(handle.id, label, position);
     let Some(population) = ctx.populations.get_mut(&handle.id) else {
@@ -514,9 +461,29 @@ fn register_population_numeric_overloads(
     spec_setter: PopulationSpecNumericSetter,
     patch_setter: PopulationPatchNumericSetter,
 ) {
+    let ctx_num = ctx.clone();
     numeric_overloads!(engine, name, |call, handle: PopulationHandle; value| {
-        apply_population_numeric_patch(&ctx, handle, name, value, spec_setter, patch_setter, call.call_position())
+        let mut ctx = ctx_num.lock().expect("lock script context");
+        ctx.cancel_ramp(RampResident::Population, handle.id, name);
+        apply_population_numeric_patch(&mut ctx, handle, name, value, spec_setter, patch_setter, call.call_position())
     });
+    engine.register_fn(
+        name,
+        move |call: NativeCallContext, handle: PopulationHandle, ramp: Ramp| {
+            ctx.lock()
+                .expect("lock script context")
+                .schedule_population_ramp_patch(
+                    handle,
+                    name,
+                    ramp,
+                    RampPatch::Population {
+                        spec_setter,
+                        patch_setter,
+                    },
+                    call.call_position(),
+                )
+        },
+    );
 }
 
 fn register_population_numeric_methods(
@@ -529,15 +496,123 @@ fn register_population_numeric_methods(
     }
 }
 
-fn apply_population_crowding(
-    ctx_arc: &Arc<Mutex<ScriptContext>>,
+fn apply_population_leave_self_out(
+    ctx: &mut ScriptContext,
+    handle: PopulationHandle,
+    enabled: bool,
+    position: Position,
+) -> Result<PopulationHandle, Box<EvalAltResult>> {
+    let endless = ctx.scenario.end == ScenarioEnd::Open;
+    let Some(population) = ctx.populations.get_mut(&handle.id) else {
+        ctx.warn(
+            "leave_self_out_absent",
+            format!(
+                "leave_self_out ignored for {} population {}",
+                ctx.population_absence(handle.id),
+                handle.id
+            ),
+            position,
+        );
+        return Ok(handle);
+    };
+    match population.status {
+        PopulationStatus::Live => {
+            if endless && enabled && !population.loo_at_placement {
+                return Err(EvalAltResult::ErrorRuntime(
+                    "enable leave_self_out at placement in an endless scenario".into(),
+                    position,
+                )
+                .into());
+            }
+            population.spec.set_leave_self_out(enabled);
+            population.pending_patch.leave_self_out = Some(enabled);
+        }
+        _ => ctx.warn_population_inactive(handle.id, "leave_self_out", position),
+    }
+    Ok(handle)
+}
+
+pub(in crate::scripting) fn apply_population_reattack_above(
+    ctx: &mut ScriptContext,
+    handle: PopulationHandle,
+    value: f32,
+    position: Position,
+) -> Result<PopulationHandle, Box<EvalAltResult>> {
+    update_population_pitch(
+        ctx,
+        &handle,
+        "reattack_above",
+        PitchApplyMode::Rearticulate,
+        Some(value),
+        position,
+    )?;
+    Ok(handle)
+}
+
+fn update_population_pitch(
+    ctx: &mut ScriptContext,
+    handle: &PopulationHandle,
+    name: &'static str,
+    mode: PitchApplyMode,
+    value: Option<f32>,
+    position: Position,
+) -> Result<(), Box<EvalAltResult>> {
+    let Some(population) = ctx.populations.get_mut(&handle.id) else {
+        ctx.warn(
+            "population_patch",
+            format!(
+                "{name} ignored for {} population {}",
+                ctx.population_absence(handle.id),
+                handle.id
+            ),
+            position,
+        );
+        return Ok(());
+    };
+    if population.status != PopulationStatus::Live {
+        ctx.warn_population_inactive(handle.id, name, position);
+        return Ok(());
+    }
+
+    population
+        .spec
+        .control
+        .validate_pitch_mode(mode)
+        .map_err(|message| Box::new(EvalAltResult::ErrorRuntime(message.into(), position)))?;
+    population.spec.control.pitch.set_pitch_apply_mode(mode);
+    population.pending_patch.pitch_apply_mode = Some(mode);
+    match (mode, value) {
+        (PitchApplyMode::Glide, Some(tau)) => {
+            population
+                .spec
+                .control
+                .pitch
+                .set_pitch_glide_tau_sec_clamped(tau);
+            population.pending_patch.pitch_glide_tau_sec = Some(tau);
+        }
+        (PitchApplyMode::Rearticulate, Some(cents)) => {
+            population
+                .spec
+                .control
+                .pitch
+                .set_rearticulate_above_cents_clamped(cents);
+            population.pending_patch.rearticulate_above_cents =
+                Some(population.spec.control.pitch.rearticulate_above_cents);
+        }
+        _ => {}
+    }
+    ctx.record_harmonic_site(handle.id, name, position);
+    Ok(())
+}
+
+pub(in crate::scripting) fn apply_population_crowding(
+    ctx: &mut ScriptContext,
     handle: PopulationHandle,
     label: &'static str,
     strength: f32,
     sigma_cents: Option<f32>,
     position: Position,
 ) -> Result<PopulationHandle, Box<EvalAltResult>> {
-    let mut ctx = ctx_arc.lock().expect("lock script context");
     let Some(population) = ctx.populations.get_mut(&handle.id) else {
         ctx.warn(
             "population_patch",
@@ -574,11 +649,30 @@ fn register_population_crowding_overloads(
 ) {
     let ctx_pair = ctx.clone();
     numeric_overloads!(engine, name, |call, handle: PopulationHandle; strength, sigma_cents| {
-        apply_population_crowding(&ctx_pair, handle, name, strength, Some(sigma_cents), call.call_position())
+        let mut ctx = ctx_pair.lock().expect("lock script context");
+        ctx.cancel_ramp(RampResident::Population, handle.id, name);
+        apply_population_crowding(&mut ctx, handle, name, strength, Some(sigma_cents), call.call_position())
     });
+    let ctx_single = ctx.clone();
     numeric_overloads!(engine, name, |call, handle: PopulationHandle; strength| {
-        apply_population_crowding(&ctx, handle, name, strength, None, call.call_position())
+        let mut ctx = ctx_single.lock().expect("lock script context");
+        ctx.cancel_ramp(RampResident::Population, handle.id, name);
+        apply_population_crowding(&mut ctx, handle, name, strength, None, call.call_position())
     });
+    engine.register_fn(
+        name,
+        move |call: NativeCallContext, handle: PopulationHandle, ramp: Ramp| {
+            ctx.lock()
+                .expect("lock script context")
+                .schedule_population_ramp_patch(
+                    handle,
+                    name,
+                    ramp,
+                    RampPatch::PopulationCrowding,
+                    call.call_position(),
+                )
+        },
+    );
 }
 
 fn patch_amp(update: &mut ControlUpdate, value: f32) {
@@ -607,14 +701,6 @@ fn patch_temperature(update: &mut ControlUpdate, value: f32) {
 
 fn patch_tail_roughness_aversion(update: &mut ControlUpdate, value: f32) {
     update.tail_roughness_aversion = Some(crate::core::float::sanitize01(value));
-}
-
-fn patch_rearticulate_above(update: &mut ControlUpdate, value: f32) {
-    update.rearticulate_above_cents = Some(value);
-}
-
-fn patch_pitch_glide_tau(update: &mut ControlUpdate, value: f32) {
-    update.pitch_glide_tau_sec = Some(value);
 }
 
 fn patch_timbre_brightness(update: &mut ControlUpdate, value: f32) {

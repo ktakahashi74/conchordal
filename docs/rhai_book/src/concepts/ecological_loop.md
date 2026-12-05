@@ -1,61 +1,58 @@
 # Voice and Landscape — Sound–Environment Feedback
 
-A Voice routed to the habitat bus changes the Landscape. The changed
-Landscape then affects placement, movement, and viability. This chapter traces
-that runtime feedback path and the energy, death, and respawn processes it
-supports.
+A Voice routed to the habitat bus reshapes the Landscape. The reshaped
+Landscape then alters placement, pitch movement, and survival for every
+inhabitant listening to it. This chapter traces that feedback loop and the
+energy, death, and respawn dynamics it drives.
 
 ```text
-Voice bodies
-    |-- presentation bus --> listener / Listener Twin
+Voice / Flora / Rain
+    |-- presentation bus --> audience / ListenerTwin
     |
-    `-- habitat bus --> Landscape --> placement, movement, viability
+    `-- habitat bus --> Landscape --> placement, movement, viability, meter
                               ^                         |
                               `------ new sound <------'
 ```
 
-By default every voice feeds both buses, so the audience and the ecology share
-the same physical event. Routing can split them deliberately; see
-[Routing and the Listener Twin](routing.md).
+By default every inhabitant feeds both buses, so the audience and the ecology
+share the same physical sound. Splitting the two buses is an intentional
+compositional choice; see [Routing and the Listener Twin](routing.md).
 
 ## From sound to terrain
 
-The Landscape analyzes the habitat bus in log-frequency space and computes:
+The Landscape analyzes the habitat bus in log-frequency space and derives:
 
-- **roughness potential**: interference and beating within critical bands;
-- **harmonicity potential**: periodicity and support for virtual roots;
-- **Consonance Field**: the combined terrain used to evaluate candidate
-  frequencies.
+- **roughness potential**: beating and interference within critical bands;
+- **harmonicity potential**: periodicity and virtual-root support across
+  harmonics;
+- **Consonance Field**: the combined pitch-evaluation terrain read by
+  placement, movement, and viability.
 
-A voice changes the spectrum on the habitat bus, which changes these scans.
-That is why `consonance(...).peak()` does not return a fixed scale degree: its
-answer depends on what is sounding now.
+Because these scans come from live audio rather than symbolic note lists,
+`consonance(...).peak()` has no fixed scale — its peaks move whenever the
+sounding scene changes.
 
 ## Score, level, mass, and density
 
-Several representations are derived from the same terrain. They are related,
-but they are not interchangeable.
+Several quantities derive from the same terrain and serve different roles:
 
 | Representation | Range | Used for |
 |---|---:|---|
 | potential | kernel-dependent | Raw roughness and harmonicity output. |
-| field score | unbounded real value | Comparing positions, hill-climb, and placement tension. |
-| field level | `0..1` | Bounded behavior and viability signals. |
-| density mass | non-negative | Weight before normalization for stochastic placement. |
-| density / PMF | sums to 1 in the selected range | Sampling a density cloud. |
+| field score | unbounded real value | Ranking positions, hill-climb, and placement `tension()`. |
+| field level | `0..1` | Bounded sigmoid fit for viability and threshold checks. |
+| density mass | non-negative | Unnormalized placement weight before sampling. |
+| density / PMF | sums to 1 over the range | Stochastic cloud placement. |
 
-`.peak()` selects an extremum. The default density placement samples a PMF, so
-several voices can form a cloud around supported regions instead of collapsing
-onto one bin. `tension(degree)` targets a field-score step below the strongest
-peak. A viability window reads a bounded or environment-relative fit signal.
-
-The suffixes in reports preserve the same distinction: for example,
-`mean_c_field_score` and `mean_c_field_level` are different quantities.
+`.peak()` chooses a deterministic extremum, whereas the default cloud placement
+samples the normalized density so multiple Voices spread across supported
+regions instead of collapsing onto a single bin. Report fields keep the same
+naming distinction (for example `mean_c_field_score` vs `mean_c_field_level`).
 
 ## Placement is not movement
 
-Placement answers where a voice enters. Pitch behavior answers what happens
-after entry.
+Placement decides *where* founder Voices enter; pitch policy decides *what they
+do afterward*.
 
 ```rhai
 let fixed_strain = harmonic()
@@ -76,80 +73,52 @@ section("two responses to dissonance", || {
 });
 ```
 
-Both Populations enter a dissonant region. One holds it; the other treats it as a
-starting point for resolution.
+Both Populations enter a dissonant region. One holds that tension; the other
+treats it as a departure point toward consonance.
 
 ## Evaluate the environment, not the self
 
-A voice contributes energy to the field it later evaluates. Without care, a
-strong voice could appear viable merely because it hears its own footprint.
-`consonance_viability()` therefore enables environment-relative evaluation by
-default: the system removes the Voice's actual habitat PCM before
-analysing the remaining sound and judging its fit.
+Because a Voice feeds the habitat bus, a loud Voice could look consonant merely
+by hearing its own harmonics. Conchordal therefore separates **environment
+evaluation** from **total-field evaluation** by subtracting each Voice's actual
+radiated habitat PCM before running the auditory front end on the remainder:
 
-This is a survival rule, not a routing rule. The voice may still feed the
-habitat bus and reshape the terrain for every other voice. Use
-`viability_scope("total")` only when the intended question is explicitly
-whether the voice fits the total field including itself.
-
-Pitch movement has its own switch, `leave_self_out(true)`. Voice defaults to
-`false`, while Flora defaults to `true` because one Flora has many partials
-whose own harmonic lattice can sustain its growth and seed positions. Both consumers read
-one synchronized observation of the mixed habitat PCM minus that Voice's actual
-habitat PCM. The remainder passes through the same causal auditory filterbank, hop statistics, frequency reassignment,
-critical-band compression, density smoothing and H/R/C pipeline as
-the mixed field. Habitat-routed Flora, including residual sound, stays in the
-remainder. All bodies use this method; there is no mode selector.
-
-The default `tail_roughness_aversion(0)` keeps both H and R self-excluded.
-You can choose `.tail_roughness_aversion(w)` on a Population, initially or live,
-to avoid roughness with its outgoing sound. This is an **Author rule**, a
-composer disposition (DCC §5), not a change to sensation. A fast passage may
-ignore the overlap; a slow drone may avoid it; pedal-like overlap may be intended.
-Only actual held-Tone Off/On candidates with `leave_self_out(true)` blend external
-R and mixed R in proportions 1-w and w, retaining external H and the existing
-field coefficients and sigmoid. Zero preserves the original default, one the
-accepted VR-1 view. The author heard Undergrowth B as clearer, with less muddiness.
-
-Use a finite weight in [0,1]. Invalid values warn and clamp: +infinity becomes 1,
--infinity and NaN become 0. Positive weight with `leave_self_out(false)` has no
-effect and warns once per Population. Lock, `rearticulate_above`, final pitch
-bounds and onset eligibility decide the action; holds, Glide, GateSnap and
-proposals waiting for independent participation retain their previous views.
-Shared harmonic opportunities use the same rule. Environment recovery still
-excludes both H and R; shared observations, Flora and release are unchanged.
-This uses sound just before On, not a prediction of the future release or body.
-
-Observers are reserved from birth for populations that use either consumer,
-including a later `leave_self_out(true)` patch. Before birth their state is the
-mixed stream's state. Voice identity and generation bind the observation to its
-consumer. At the analysis-worker boundary, gaps reset the mixed and per-Voice
-histories; valid observations resume after the common analysis window fills if
-further PCM arrives. The field runtime currently ends the run when disconnected
-or invalidated observations leave no usable frame within its fixed one-hop lag
-limit. It does not keep generating warmup hops for automatic recovery.
-
-Environment viability reads the current pitch even without pitch movement. The
-ordinary mixed-field level used for basal drain and telemetry is unchanged.
+- **Viability (`consonance_viability()`)** uses environment-relative evaluation
+  by default so a Voice must fit the *rest* of the scene to survive. Pass
+  `viability_scope("total")` only when self-support is explicitly intended.
+- **Pitch movement (`leave_self_out()`)** defaults to `false` for Voices and
+  `true` for Flora (whose many partials easily build a self-sustaining harmonic
+  lattice). Enable `.leave_self_out()` on a moving Voice so it chooses pitch
+  purely against external sound.
+- **Outgoing release tails (`tail_roughness_aversion(w)`)**: when
+  `leave_self_out(true)` is active on a re-attacking Voice, `w` in `[0, 1]`
+  (default `0`) blends roughness against the Voice's own outgoing release tail
+  back into candidate scoring while keeping harmonicity self-excluded. Use `0`
+  to ignore self-overlap (useful for fast or pedal-like passages) and larger
+  values up to `1` to steer fresh attacks clear of clashing with their own
+  decaying tail.
 
 ## Energy, death, and replacement
 
-The ecological lifecycle belongs to `brain("entrain")`. Its energy is
-normalized to `0..1`:
+Each Voice carries normalized energy in `[0, 1]`. Mortality becomes active
+whenever you configure lifecycle parameters on a `PopulationSpec`:
 
-1. `endurance(seconds)` establishes the nominal zero-fit lifetime.
-2. Each attack spends `attack_cost_fraction`.
-3. A consonant attack can restore up to `attack_recharge_fraction`.
-4. `recovery(seconds)` enables continuous recovery; the viability window
-   determines how much of that recovery is available at the current pitch.
-5. At zero energy the voice dies and enters its release tail.
-6. If a respawn policy exists, the Population may create a replacement.
+1. `endurance(seconds)` sets the nominal lifetime at zero field fit (excluding
+   the release tail).
+2. `recovery(seconds)` enables continuous recharge scaled by
+   `consonance_viability(low, high)` (written in unbounded field scores).
+3. `attack_cost_fraction()` and `attack_recharge_fraction()` add a per-onset
+   energy economy where consonant attacks replenish energy and dissonant
+   attacks drain it.
+4. `dissonance_penalty()` controls how strongly good fit extends life beyond
+   zero-fit endurance.
+5. When energy reaches zero, the Voice enters its release fade and dies.
+6. If a respawn policy is configured, the Population creates a replacement.
 
 ```rhai
 let settlement = consonance(70.0, 1100.0).spacing(0.8);
 
 let ecology = harmonic()
-    .brain("entrain")
     .entrained()
     .cycles(2)
     .seek_consonance()
@@ -166,36 +135,30 @@ place(ecology, consonance(70.0, 1100.0).count(8));
 wait(20.0);
 ```
 
-Respawn policies answer different compositional questions:
+Choose the respawn policy that matches the musical lineage you want:
 
-- `respawn_random()` creates no parent lineage. Candidates come from the
-  Population's original Placement and are weighted by the current scene score;
-  it is not uniform random placement.
-- `respawn_hereditary(sigma_oct)` selects a living parent by energy, proposes
-  offspring near it, and keeps the candidate with the best current Field level.
-- `respawn_consonance()` selects an energy-weighted living parent and chooses
-  among high field-score peaks with a bias around that parent.
-- `respawn_capacity(n)` bounds how many living members the Population maintains;
-  without it, the founder count is the capacity, and an explicit value cannot
-  be lower than that founder count.
-- `respawn_settle(placement)` names where replacements are drawn. Under
-  `respawn_random()` and `respawn_hereditary()` it adds candidates from that
-  Placement while the policy's own baseline still contributes one; under
-  `respawn_consonance()` the peaks are taken within its range instead of the
-  founders' range.
+- `respawn_random()` — draws candidates from the Population's placement without
+  parent lineage, weighted by the live scene score (not uniform random).
+- `respawn_hereditary(sigma_oct)` — picks an energy-weighted living parent,
+  proposes nearby offspring (Gaussian width in octaves), and keeps the best
+  Consonance Field level.
+- `respawn_consonance()` — chooses among high field-score peaks biased around
+  an energy-weighted living parent. Combine with `respawn_spacing(cents)` to
+  keep replacements from landing directly on top of a living pitch.
+- `respawn_capacity(n)` sets the maximum living membership (at least the
+  founder count); `respawn_settle(placement)` overrides the region from which
+  replacements are drawn; `respawn_min_consonance(level)` sets a minimum
+  acceptance level; `respawn_background_death_rate(rate)` adds steady turnover.
 
 Respawn preserves the `Population` and its `population_id` while individual
-`voice_id` and `generation` values change. The report stream makes that
-turnover observable.
+`voice_id` and `generation` values advance.
 
 ## Runtime feedback and human revision
 
-Two different processes are involved:
+Two distinct loops shape a piece:
 
-- **Runtime feedback** is automatic: sound reshapes the terrain, which changes
-  voice behavior and survival.
-- **Human revision** happens between runs: run, listen, inspect a report,
-  revise the scenario, and run again.
-
-The practical run-and-revise procedure is described in
-[Performance](../tutorial/observing.md).
+- **Runtime feedback** is automatic: radiated sound reshapes the Landscape,
+  which redirects movement, timing, and survival.
+- **Human revision** happens between runs: listen, inspect a JSONL report if
+  needed, adjust the scenario, and perform again (see
+  [Performance](../tutorial/observing.md)).

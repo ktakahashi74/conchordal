@@ -1,20 +1,18 @@
 pub(crate) const MAX_EXTRA_GATES: u64 = 4096;
 
 use crate::life::arrival_cost::ArrivalContext;
-use rand::{RngExt, SeedableRng, rngs::SmallRng};
+use rand::{RngExt, rngs::SmallRng};
 use std::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
 use std::f32::consts::TAU;
 use std::fmt;
 
-use crate::core::consonance_kernel::sigmoid01_stable;
 use crate::core::float::sanitize01;
-use crate::core::modulation::NeuralRhythms;
+use crate::core::meter::MeterState;
 use crate::core::temporal_expectation::TemporalForecast;
 use crate::core::timebase::Tick;
 use crate::life::control_adapters::phonation_config_from_spec;
 use crate::life::gate_clock::next_gate_tick;
-use crate::life::social_density::SocialDensityTrace;
 use crate::life::temporal_participation::TemporalParticipation;
 use crate::scenario::{
     DurationConfig, OnsetConfig, PhonationClockConfig, PhonationConfig, PhonationMode,
@@ -44,11 +42,13 @@ mod clock_onset;
 #[path = "phonation_engine/clock_onset/inactive.rs"]
 mod clock_onset;
 
+pub use crate::life::time::beat_clock::CandidatePoint;
+pub(crate) use crate::life::time::span::{ParticipationSpan, RestPhase, RestState};
 use clock::COUPLING_PULL_K;
-pub use clock::{CouplingClock, ParticipationClock, PhonationClock, ThetaGateClock};
+pub use clock::{CouplingClock, ParticipationClock, PhonationClock};
 pub(crate) use clock::{MAX_ONSET_RATE_HZ, ParticipationPrediction};
 pub use rules::{DurationPlan, DurationRule, OnsetContext, OnsetRule};
-pub use timing::{GateBoundary, ThetaGrid, TimingField};
+pub use timing::{GateBoundary, ThetaGrid};
 
 pub type ToneId = u64;
 
@@ -65,9 +65,6 @@ pub struct ToneUpdate {
     /// Final output target amp (linear).
     pub target_amp: Option<f32>,
     pub continuous_drive: Option<f32>,
-    /// None preserves the current pulse; Some(None) disables it without an onset.
-    #[cfg_attr(test, serde(default, skip_serializing_if = "Option::is_none"))]
-    pub autonomous_pulse: Option<Option<crate::life::sound::AutonomousPulseSpec>>,
 }
 
 impl ToneUpdate {
@@ -75,7 +72,6 @@ impl ToneUpdate {
         self.target_freq_hz.is_none()
             && self.target_amp.is_none()
             && self.continuous_drive.is_none()
-            && self.autonomous_pulse.is_none()
     }
 }
 
@@ -98,12 +94,6 @@ pub enum ToneCmd {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct CandidatePoint {
-    pub tick: Tick,
-    pub gate: u64,
-}
-
-#[derive(Debug, Clone, Copy)]
 pub struct IntervalInput {
     pub gate: u64,
     pub tick: Tick,
@@ -116,7 +106,7 @@ pub struct CoreTickCtx {
     pub now_tick: Tick,
     pub frame_end: Tick,
     pub fs: f32,
-    pub rhythms: NeuralRhythms,
+    pub rhythms: MeterState,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -145,13 +135,6 @@ pub struct OnsetEvent {
     pub strength: f32,
 }
 
-struct CandidateStep {
-    dt_sec: f32,
-    exc_gate: f32,
-    exc_slope: f32,
-    weight: f32,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct PendingOff {
     off_tick: Tick,
@@ -178,26 +161,12 @@ struct HoldCore {
     tone_id: Option<ToneId>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum RestPhase {
-    Ready,
-    Continue(Tick),
-    Waiting(Tick),
-    Gap { origin: Tick, until: Option<Tick> },
-    Finished,
-}
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct RestState {
-    pub periods: f32,
-    pub phase: RestPhase,
-}
-
 pub struct PhonationEngine {
     pub(crate) felt: FeltVoice,
     pub(crate) phrase_boundary: Option<crate::life::phrase_boundary::PhraseBoundary>,
     pub(crate) expression_active: bool,
-    pub(crate) rest: Option<RestState>,
-    pub(crate) span_gap: Option<crate::life::span_gap::SpanGap>,
+    pub(crate) span: ParticipationSpan,
+    pub(crate) shape: Option<crate::life::shape_policy::ShapePolicy>,
     /// Probability that a participation opportunity is taken, from the Population's
     /// shared sway; below 1 an opportunity is skipped on a private draw.
     pub(crate) participation_activity: f32,
@@ -227,7 +196,6 @@ pub struct PhonationEngine {
     scratch_candidates: Vec<CandidatePoint>,
     scratch_merged: Vec<CandidatePoint>,
     scratch_grid: ThetaGrid,
-    scratch_field: TimingField,
 }
 
 impl fmt::Debug for PhonationEngine {
@@ -242,74 +210,50 @@ impl fmt::Debug for PhonationEngine {
 
 impl PhonationEngine {
     pub(crate) fn tracks_tails(&self) -> bool {
-        self.rest.is_some() || self.span_gap.is_some()
+        self.span.tracks_tails()
     }
 
     pub(crate) fn advance_span(&mut self, at: Tick) {
-        if let Some(gap) = &mut self.span_gap {
-            if let Some(RestState {
-                phase: RestPhase::Gap {
-                    until: Some(until), ..
-                },
-                ..
-            }) = self.rest
-                && at >= until
-            {
-                gap.advance(until.max(gap.last_tick.unwrap_or(until)), true);
-                if let Some(rest) = &mut self.rest {
-                    rest.phase = RestPhase::Ready;
-                }
-            }
-            let frozen = self.rest.is_some_and(|rest| {
-                matches!(
-                    rest.phase,
-                    RestPhase::Waiting(_) | RestPhase::Gap { .. } | RestPhase::Finished
-                )
-            });
-            gap.advance(at, frozen);
-        }
+        self.span.advance(at);
     }
 
     pub(crate) fn set_span_pitch(&mut self, at: Tick, current: f32, next: f32) {
         self.advance_span(at);
-        if let Some(gap) = &mut self.span_gap {
-            gap.pitch = current;
-            gap.next_pitch = next;
+        if let Some(gap) = &mut self.span.habituation {
+            gap.set_pitch_readout(current, next);
         }
     }
 
     fn span_opportunity(&mut self, at: Tick, fs: f32, out: &mut Vec<ToneCmd>) {
-        let frozen = self.rest.is_some_and(|rest| {
-            matches!(
-                rest.phase,
-                RestPhase::Waiting(_) | RestPhase::Gap { .. } | RestPhase::Finished
-            )
-        });
-        let Some(gap) = &mut self.span_gap else {
+        if !self.span.on_opportunity(at) {
             return;
-        };
-        gap.opportunity(at, frozen);
-        if gap.phase == crate::life::span_gap::Phase::GapRequested && !frozen {
-            if let Some(tone_id) = self.hold.tone_id.take() {
-                self.pending_off.retain(|off| off.0.tone_id != tone_id);
-                if !gap.acoustic_quiet {
-                    out.push(ToneCmd::Off {
-                        tone_id,
-                        off_tick: at,
-                    });
-                }
-                self.active_notes = self.active_notes.saturating_sub(1);
-                if let Some(rest) = &mut self.rest {
-                    rest.phase = RestPhase::Waiting(at);
-                }
-                gap.off(at);
-                if gap.acoustic_quiet {
-                    self.rest_tail_finished(at, fs);
-                }
-            } else {
-                gap.off(at);
-                gap.quiet(at, Some(at));
+        }
+        if let Some(tone_id) = self.hold.tone_id.take() {
+            self.pending_off.retain(|off| off.0.tone_id != tone_id);
+            let already_quiet = self
+                .span
+                .habituation
+                .as_ref()
+                .is_some_and(|gap| gap.acoustic_quiet);
+            if !already_quiet {
+                out.push(ToneCmd::Off {
+                    tone_id,
+                    off_tick: at,
+                });
             }
+            self.active_notes = self.active_notes.saturating_sub(1);
+            if let Some(rest) = &mut self.span.fixed {
+                rest.phase = RestPhase::Waiting(at);
+            }
+            if let Some(gap) = &mut self.span.habituation {
+                gap.off(at);
+            }
+            if already_quiet {
+                self.rest_tail_finished(at, fs);
+            }
+        } else if let Some(gap) = &mut self.span.habituation {
+            gap.off(at);
+            gap.quiet(at, Some(at));
         }
     }
 
@@ -322,9 +266,9 @@ impl PhonationEngine {
             + 1;
         self.scratch_candidates.reserve(count);
         self.scratch_merged.reserve(count);
-        let hold = if self.rest.is_some() {
+        let hold = if self.span.fixed.is_some() {
             self.duration_rule
-                .estimate_hold(1.0, 0.0)
+                .estimate_hold()
                 .unwrap_or(0.0)
                 .ceil()
                 .min(MAX_EXTRA_GATES as f32) as usize
@@ -332,7 +276,6 @@ impl PhonationEngine {
             0
         };
         self.scratch_grid.boundaries.reserve(count + hold + 2);
-        self.scratch_field.e_gate.reserve(count);
         count
     }
 
@@ -360,7 +303,7 @@ impl PhonationEngine {
     pub(crate) fn enable_rest(&mut self, duration: &DurationConfig, periods: f32) {
         assert!(self.sustain_participation);
         self.duration_rule = DurationRule::from_config(duration);
-        self.rest = Some(RestState {
+        self.span.fixed = Some(RestState {
             periods,
             phase: RestPhase::Ready,
         });
@@ -369,35 +312,11 @@ impl PhonationEngine {
 
     pub(crate) fn rest_tail_finished(&mut self, at: Tick, fs: f32) {
         let period = self.clock.intrinsic_period_sec();
-        if let Some(rest) = self.rest.as_mut()
-            && let RestPhase::Waiting(released) = rest.phase
-            && at >= released
-        {
-            let until = period.map(|p| {
-                let ticks = (p * f64::from(fs) * f64::from(rest.periods)).round() as Tick;
-                at.saturating_add(ticks)
-            });
-            rest.phase = RestPhase::Gap { origin: at, until };
-        }
-        if let Some(gap) = &mut self.span_gap {
-            let resume = match self.rest.map(|rest| rest.phase) {
-                Some(RestPhase::Gap { until, .. }) => until.map(|until| until.max(at)),
-                Some(RestPhase::Waiting(_) | RestPhase::Finished) => None,
-                _ => Some(at),
-            };
-            gap.quiet(at, resume);
-        }
+        self.span.on_tail_quiet(at, fs, period);
     }
 
     pub(crate) fn rest_resume(&mut self, at: Tick) {
-        if let Some(rest) = self.rest.as_mut()
-            && let RestPhase::Gap {
-                until: Some(until), ..
-            } = rest.phase
-            && at >= until
-        {
-            rest.phase = RestPhase::Ready;
-        }
+        self.span.resume_fixed(at);
     }
 
     pub(crate) fn observe_participation_context(
@@ -461,13 +380,13 @@ impl PhonationEngine {
     }
 
     pub(crate) fn from_config(config: &PhonationConfig, seed: u64) -> Self {
-        let onset_rule = OnsetRule::from_config(&config.onset, seed);
+        let onset_rule = OnsetRule::from_config(&config.onset);
         let duration_rule = DurationRule::from_config(&config.duration);
         Self {
             phrase_boundary: None,
             expression_active: false,
-            rest: None,
-            span_gap: None,
+            span: ParticipationSpan::default(),
+            shape: None,
             participation_activity: 1.0,
             sway_rng: None,
             #[cfg(test)]
@@ -501,7 +420,6 @@ impl PhonationEngine {
             scratch_candidates: Vec::new(),
             scratch_merged: Vec::new(),
             scratch_grid: ThetaGrid::default(),
-            scratch_field: TimingField::default(),
         }
     }
 
@@ -550,8 +468,7 @@ impl PhonationEngine {
         out_onsets: &mut Vec<OnsetEvent>,
     ) {
         self.advance_span(ctx.now_tick);
-        let allow_onset = self.rest.is_none_or(|rest| rest.phase == RestPhase::Ready)
-            && self.span_gap.as_ref().is_none_or(|gap| gap.allows_on())
+        let allow_onset = self.span.allows_on()
             && min_allowed_onset_tick
                 .map(|min_tick| ctx.now_tick >= min_tick)
                 .unwrap_or(true);
@@ -589,7 +506,7 @@ impl PhonationEngine {
             self.next_tone_id = self.next_tone_id.wrapping_add(1);
             self.hold.note_on_sent = true;
             self.hold.tone_id = Some(tone_id);
-            if let Some(gap) = &mut self.span_gap {
+            if let Some(gap) = &mut self.span.habituation {
                 gap.on(ctx.now_tick, false);
             }
             out_cmds.push(ToneCmd::On {
@@ -612,7 +529,7 @@ impl PhonationEngine {
             });
         }
         if !state.is_alive
-            && let Some(gap) = &mut self.span_gap
+            && let Some(gap) = &mut self.span.habituation
         {
             gap.finish(ctx.now_tick);
         }
@@ -695,7 +612,7 @@ impl PhonationEngine {
     ) {
         let before = onsets.len();
         if !state.is_alive
-            && let Some(rest) = self.rest.as_mut()
+            && let Some(rest) = self.span.fixed.as_mut()
         {
             self.pending_off.clear();
             rest.phase = RestPhase::Finished;
@@ -706,7 +623,7 @@ impl PhonationEngine {
         {
             c.initial_hold_on = Some(ctx.now_tick);
         }
-        if onsets.len() > before && self.rest.is_some() {
+        if onsets.len() > before && self.span.fixed.is_some() {
             debug_assert!(self.hold.tone_id.is_some());
             // Release skips duration scheduling when no held tone can receive its Off.
             let Some(tone_id) = self.hold.tone_id else {
@@ -716,8 +633,6 @@ impl PhonationEngine {
                 tone_id,
                 tick: ctx.now_tick,
                 gate: 0,
-                exc_gate: 1.0,
-                exc_slope: 0.0,
             };
             let mut grid = std::mem::take(&mut self.scratch_grid);
             grid.rebuild_from_candidates(&[CandidatePoint {
@@ -748,10 +663,10 @@ impl PhonationEngine {
             }
             self.advance_span(next.off_tick);
             self.pending_off.pop();
-            if let Some(gap) = &mut self.span_gap {
+            if let Some(gap) = &mut self.span.habituation {
                 gap.off(next.off_tick);
             }
-            if let Some(rest) = self.rest.as_mut()
+            if let Some(rest) = self.span.fixed.as_mut()
                 && self.hold.tone_id == Some(next.tone_id)
             {
                 self.hold.tone_id = None;
@@ -830,9 +745,6 @@ impl PhonationEngine {
         &mut self,
         ctx: &CoreTickCtx,
         state: &CoreState,
-        social: Option<&SocialDensityTrace>,
-        social_coupling: f32,
-        extra_gate_gain: f32,
         min_allowed_onset_tick: Option<Tick>,
         out_cmds: &mut Vec<ToneCmd>,
         out_events: &mut Vec<ToneOnEvent>,
@@ -844,9 +756,6 @@ impl PhonationEngine {
         self.tick_with_arrival(
             ctx,
             state,
-            social,
-            social_coupling,
-            extra_gate_gain,
             min_allowed_onset_tick,
             None,
             out_cmds,
@@ -860,9 +769,6 @@ impl PhonationEngine {
         &mut self,
         ctx: &CoreTickCtx,
         state: &CoreState,
-        social: Option<&SocialDensityTrace>,
-        social_coupling: f32,
-        extra_gate_gain: f32,
         min_allowed_onset_tick: Option<Tick>,
         arrival: Option<&ArrivalContext<'_>>,
         out_cmds: &mut Vec<ToneCmd>,
@@ -886,14 +792,11 @@ impl PhonationEngine {
             let end = merged.partition_point(|c| c.tick < ctx.frame_end);
             let candidates = &merged[start..end];
             let mut grid = std::mem::take(&mut self.scratch_grid);
-            let mut field = std::mem::take(&mut self.scratch_field);
             grid.rebuild_from_candidates(candidates);
-            field.rebuild_flat(&grid);
             self.process_candidates(
                 ctx,
                 candidates,
                 &mut grid,
-                &field,
                 state,
                 min_allowed_onset_tick,
                 out_cmds,
@@ -902,34 +805,26 @@ impl PhonationEngine {
             );
             self.scratch_merged = merged;
             self.scratch_grid = grid;
-            self.scratch_field = field;
             return;
         }
         if self.uses_participation() {
             if let PhonationClock::Participation(clock) = &mut self.clock {
-                clock.hold_theta = self.duration_rule.estimate_hold(1.0, 0.0).unwrap_or(0.0);
+                clock.hold_theta = self.duration_rule.estimate_hold().unwrap_or(0.0);
             }
             let mut timing_grid = std::mem::take(&mut self.scratch_grid);
-            let mut timing_field = std::mem::take(&mut self.scratch_field);
             let mut cursor = ctx.now_tick;
             while cursor < ctx.frame_end {
-                let (boundary, segment_ctx, effective_state) = if self.rest.is_some() {
+                let (boundary, segment_ctx, effective_state) = if self.span.fixed.is_some() {
                     self.drain_note_offs(cursor, out_cmds);
                     self.advance_span(cursor);
                     self.rest_resume(cursor);
                     let boundary = self
-                        .rest
-                        .and_then(|rest| match rest.phase {
-                            RestPhase::Continue(off) => Some(off),
-                            RestPhase::Gap { until, .. } => until,
-                            _ => None,
-                        })
-                        .filter(|b| *b > cursor)
+                        .span
+                        .next_fixed_boundary(cursor)
                         .unwrap_or(ctx.frame_end)
                         .min(ctx.frame_end);
                     let mut state = *state;
-                    state.onset_allowed &=
-                        self.rest.is_some_and(|rest| rest.phase == RestPhase::Ready);
+                    state.onset_allowed &= self.span.fixed_allows_on();
                     (
                         boundary,
                         CoreTickCtx {
@@ -941,17 +836,18 @@ impl PhonationEngine {
                 } else {
                     (ctx.frame_end, *ctx, *state)
                 };
+                if let Some(shape) = self.shape.as_mut() {
+                    shape.has_tone = self.hold.tone_id.is_some();
+                }
                 let PhonationClock::Participation(clock) = &mut self.clock else {
                     unreachable!()
                 };
-                if let Some(shape) = clock.shape.as_mut() {
-                    shape.has_tone = self.hold.tone_id.is_some();
-                }
                 let Some(candidate) = clock.candidate(
                     &segment_ctx,
                     cursor,
                     effective_state.is_alive && effective_state.onset_allowed,
                     arrival,
+                    self.shape.as_mut(),
                 ) else {
                     if boundary == ctx.frame_end {
                         break;
@@ -961,7 +857,6 @@ impl PhonationEngine {
                     continue;
                 };
                 timing_grid.rebuild_from_candidates(&[candidate]);
-                timing_field.rebuild_flat(&timing_grid);
                 let before = out_onsets.len();
                 // Process in timestamp order so earlier outcomes inform later candidates.
                 let segment = CoreTickCtx {
@@ -972,7 +867,6 @@ impl PhonationEngine {
                     &segment,
                     &[candidate],
                     &mut timing_grid,
-                    &timing_field,
                     &effective_state,
                     min_allowed_onset_tick,
                     out_cmds,
@@ -983,16 +877,18 @@ impl PhonationEngine {
                     unreachable!()
                 };
                 clock.resolve(candidate.tick, out_onsets.len() > before);
-                if out_onsets.len() > before
-                    && let Some(tie) = clock.shape.as_mut().and_then(|s| s.tie.as_mut())
-                {
-                    tie.pending_pitch = false;
+                if let Some(shape) = self.shape.as_mut() {
+                    shape.veto_plan = false;
+                    if out_onsets.len() > before
+                        && let Some(tie) = shape.tie.as_mut()
+                    {
+                        tie.pending_pitch = false;
+                    }
                 }
                 cursor = candidate.tick.saturating_add(1);
             }
             self.drain_note_offs(ctx.frame_end.saturating_sub(1), out_cmds);
             self.scratch_grid = timing_grid;
-            self.scratch_field = timing_field;
             return;
         }
         self.scratch_candidates.clear();
@@ -1004,27 +900,10 @@ impl PhonationEngine {
         let merged = std::mem::take(&mut self.scratch_merged);
         let mut timing_grid = std::mem::take(&mut self.scratch_grid);
         timing_grid.rebuild_from_candidates(&merged);
-        // Fixed-rate and coupling clocks own their own timing (an external grid
-        // or an internal entrained oscillator): their onsets must not be gated by
-        // the adaptive `env_open`, or they would re-couple to theta (metric loses
-        // its steady pulse; flow droplets lock to one period; the coupling clock's
-        // entrainment is double-counted). Use a flat field.
-        let mut timing_field = std::mem::take(&mut self.scratch_field);
-        if self.clock.uses_flat_field() {
-            timing_field.rebuild_flat(&timing_grid);
-        } else {
-            timing_field.rebuild_from(
-                ctx,
-                &timing_grid,
-                social.map(|trace| (trace, social_coupling)),
-                extra_gate_gain,
-            );
-        }
         self.process_candidates(
             ctx,
             &merged,
             &mut timing_grid,
-            &timing_field,
             state,
             min_allowed_onset_tick,
             out_cmds,
@@ -1033,17 +912,10 @@ impl PhonationEngine {
         );
         self.scratch_merged = merged;
         self.scratch_grid = timing_grid;
-        self.scratch_field = timing_field;
     }
 
-    fn step_for_candidate(
-        &self,
-        c: &CandidatePoint,
-        timing_field: &TimingField,
-        prev_gate_exc: Option<f32>,
-        fs: f32,
-    ) -> CandidateStep {
-        let dt_sec = if self.last_tick == Some(c.tick) {
+    fn dt_for_candidate(&self, c: &CandidatePoint, fs: f32) -> f32 {
+        if self.last_tick == Some(c.tick) {
             0.0
         } else {
             match self.last_tick {
@@ -1059,17 +931,6 @@ impl PhonationEngine {
                 }
                 None => 0.0,
             }
-        };
-        let exc_gate = timing_field.e(c.gate);
-        let exc_slope = match prev_gate_exc {
-            Some(prev_exc) => (exc_gate - prev_exc).clamp(-1.0, 1.0),
-            None => 0.0,
-        };
-        CandidateStep {
-            dt_sec,
-            exc_gate,
-            exc_slope,
-            weight: exc_gate,
         }
     }
 
@@ -1085,7 +946,7 @@ impl PhonationEngine {
             DurationPlan::HoldTheta(hold_theta) => {
                 let off =
                     self.schedule_hold_theta(onset, hold_theta, ctx, timing_grid, fixed_period);
-                if let Some(a) = self.rest.as_mut() {
+                if let Some(a) = self.span.fixed.as_mut() {
                     a.phase = RestPhase::Continue(off);
                 }
                 Some(off)
@@ -1107,7 +968,6 @@ impl PhonationEngine {
         &self,
         ctx: &CoreTickCtx,
         c: &CandidatePoint,
-        step: &CandidateStep,
         timing_grid: &mut ThetaGrid,
         fixed_period: Option<f64>,
     ) -> bool {
@@ -1121,10 +981,7 @@ impl PhonationEngine {
         };
         // Finite tones use the duration rule and the same gate map as materialization.
         if !self.sustain_participation {
-            let Some(hold) = self
-                .duration_rule
-                .estimate_hold(step.exc_gate, step.exc_slope)
-            else {
+            let Some(hold) = self.duration_rule.estimate_hold() else {
                 return true;
             };
             let pos = c.gate as f64 + f64::from(hold);
@@ -1161,7 +1018,6 @@ impl PhonationEngine {
         ctx: &CoreTickCtx,
         c: &CandidatePoint,
         mut kick: OnsetKick,
-        step: &CandidateStep,
         phrase: Option<crate::life::phrase_boundary::Reservation>,
         timing_grid: &mut ThetaGrid,
         fixed_period: Option<f64>,
@@ -1180,7 +1036,7 @@ impl PhonationEngine {
             let phase = measure.phase + TAU * measure.freq_hz * dt;
             // Weak, symmetric emphasis; no onset is scheduled by the measure.
             kick.strength *=
-                1.0 + 0.35 * self.measure_accent * sanitize01(measure.alpha) * phase.cos();
+                1.0 + 0.35 * self.measure_accent * sanitize01(measure.confidence) * phase.cos();
         }
         if self.sustain_participation {
             if out_events.iter().any(|e| e.onset_tick == c.tick) {
@@ -1204,7 +1060,7 @@ impl PhonationEngine {
             self.hold.tone_id = Some(tone_id);
             self.hold.note_on_sent = true;
         }
-        if let Some(gap) = &mut self.span_gap {
+        if let Some(gap) = &mut self.span.habituation {
             gap.on(c.tick, true);
         }
         out_cmds.push(ToneCmd::On { tone_id, kick });
@@ -1226,10 +1082,8 @@ impl PhonationEngine {
             tone_id,
             tick: c.tick,
             gate: c.gate,
-            exc_gate: step.exc_gate,
-            exc_slope: step.exc_slope,
         };
-        if !self.sustain_participation || self.rest.is_some() {
+        if !self.sustain_participation || self.span.fixed.is_some() {
             self.schedule_duration(onset, ctx, timing_grid, fixed_period);
         }
     }
@@ -1240,14 +1094,12 @@ impl PhonationEngine {
         ctx: &CoreTickCtx,
         candidates: &[CandidatePoint],
         timing_grid: &mut ThetaGrid,
-        timing_field: &TimingField,
         state: &CoreState,
         min_allowed_onset_tick: Option<Tick>,
         out_cmds: &mut Vec<ToneCmd>,
         out_events: &mut Vec<ToneOnEvent>,
         out_onsets: &mut Vec<OnsetEvent>,
     ) {
-        let mut prev_gate_exc: Option<f32> = None;
         let fixed_period = self.clock.fixed_period_ticks(ctx.fs);
         self.drain_note_offs(ctx.now_tick, out_cmds);
         let points = self.felt.take_points();
@@ -1260,8 +1112,6 @@ impl PhonationEngine {
                 ctx,
                 candidates,
                 c,
-                timing_field,
-                prev_gate_exc,
                 state,
                 fixed_period,
                 out_cmds,
@@ -1279,16 +1129,15 @@ impl PhonationEngine {
             if state.is_alive {
                 self.span_opportunity(c.tick, ctx.fs, out_cmds);
             }
-            let span_allowed = self.span_gap.as_ref().is_none_or(|gap| gap.allows_on());
+            let span_allowed = self.span.habituation_allows_on();
             let synchronized =
                 self.sustain_participation && matches!(self.clock, PhonationClock::Coupling(_));
             if synchronized {
                 self.rest_resume(c.tick);
             }
-            let rest_allowed = span_allowed
-                && (!synchronized || self.rest.is_none_or(|r| r.phase == RestPhase::Ready));
+            let rest_allowed = span_allowed && (!synchronized || self.span.fixed_allows_on());
             let live_tone = self.hold.tone_id.is_some();
-            if synchronized && let Some(shape) = self.clock.shape_mut() {
+            if synchronized && let Some(shape) = self.shape.as_mut() {
                 shape.has_tone = live_tone;
                 if shape.enabled {
                     shape.propose(
@@ -1305,30 +1154,23 @@ impl PhonationEngine {
             if synchronized {
                 self.synchronized_counts[0] += 1;
             }
-            let step = self.step_for_candidate(c, timing_field, prev_gate_exc, ctx.fs);
+            let dt_sec = self.dt_for_candidate(c, ctx.fs);
             let allow_onset = min_allowed_onset_tick
                 .map(|min_tick| c.tick >= min_tick)
                 .unwrap_or(true);
             let input = IntervalInput {
                 gate: c.gate,
                 tick: c.tick,
-                dt_sec: step.dt_sec,
-                weight: step.weight,
+                dt_sec,
+                weight: 1.0,
             };
             let intentional = allow_onset
                 && rest_allowed
                 && state.is_alive
                 && state.onset_allowed
                 && self.hold.tone_id.is_some()
-                && match &mut self.clock {
-                    PhonationClock::Participation(clock) => {
-                        clock.shape.as_mut().is_some_and(|s| s.veto_onset(c.tick))
-                    }
-                    PhonationClock::Coupling(clock) if synchronized => {
-                        clock.shape.as_mut().is_some_and(|s| s.veto_onset(c.tick))
-                    }
-                    _ => false,
-                };
+                && (self.uses_participation() || synchronized)
+                && self.shape.as_mut().is_some_and(|s| s.veto_onset(c.tick));
             let trace_before = self.felt.trace_len();
             if allow_onset
                 && rest_allowed
@@ -1336,14 +1178,13 @@ impl PhonationEngine {
                 && state.onset_allowed
                 && !self.sway_skips()
                 && let Some(kick) = self.onset_rule.on_candidate(&input, state)
-                && self.support_allows_candidate(ctx, c, &step, timing_grid, fixed_period)
+                && self.support_allows_candidate(ctx, c, timing_grid, fixed_period)
                 && self.felt.allow_candidate(c, kick, ctx)
             {
                 self.emit_candidate(
                     ctx,
                     c,
                     kick,
-                    &step,
                     phrase,
                     timing_grid,
                     fixed_period,
@@ -1365,12 +1206,11 @@ impl PhonationEngine {
                         3
                     }] += 1;
                 }
-                if sounded && let Some(tie) = self.clock.shape_mut().and_then(|s| s.tie.as_mut()) {
+                if sounded && let Some(tie) = self.shape.as_mut().and_then(|s| s.tie.as_mut()) {
                     tie.pending_pitch = false;
                 }
             }
             self.last_tick = Some(c.tick);
-            prev_gate_exc = Some(step.exc_gate);
         }
         self.felt.restore_points(points);
         self.drain_note_offs(ctx.frame_end.saturating_sub(1), out_cmds);

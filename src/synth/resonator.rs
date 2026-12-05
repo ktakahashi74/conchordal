@@ -100,6 +100,17 @@ impl ResonatorBank {
         self.y.fill(0.0);
     }
 
+    pub(crate) fn reset(&mut self) {
+        self.active_len = 0;
+        self.x.fill(0.0);
+        self.y.fill(0.0);
+        self.e.fill(0.0);
+        self.r.fill(0.0);
+        self.b1.fill(0.0);
+        self.b2.fill(0.0);
+        self.gain.fill(0.0);
+    }
+
     #[inline]
     fn compile_mode_coefficients(&mut self, modes: &[ModeParams]) {
         for (i, params) in modes.iter().enumerate() {

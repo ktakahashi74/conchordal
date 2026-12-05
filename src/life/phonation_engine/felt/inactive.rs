@@ -18,7 +18,7 @@ impl FeltVoice {
     #[inline(always)]
     pub(crate) fn set_hop_input(
         _: &mut [Voice],
-        _: Option<&MeterNetwork>,
+        _: &MeterNetwork,
         _: &TemporalObservation,
         _: Tick,
         _: bool,
@@ -26,7 +26,7 @@ impl FeltVoice {
     }
 
     #[inline(always)]
-    pub(crate) fn rhythms(&self, original: NeuralRhythms, _: Tick, _: f32) -> NeuralRhythms {
+    pub(crate) fn rhythms(&self, original: MeterState, _: Tick, _: f32) -> MeterState {
         original
     }
 
@@ -81,8 +81,6 @@ impl PhonationEngine {
         _: &CoreTickCtx,
         _: &[CandidatePoint],
         _: &CandidatePoint,
-        _: &TimingField,
-        _: Option<f32>,
         _: &CoreState,
         _: Option<f64>,
         _: &mut Vec<ToneCmd>,

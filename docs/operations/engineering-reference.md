@@ -40,14 +40,14 @@ corresponding subsystem.
     - `flora.rs`: spectral biomass dynamics, ERB cells, lanes, and sound atoms.
     - `community.rs` holds the hop-path core; the `community/` submodules split out
       action dispatch (`actions.rs`), spawn-frequency choice (`frequency.rs`),
-      respawn/inheritance (`respawn.rs`), and the Kuramoto/social paths (`social.rs`).
-    - `voice.rs` owns the `#[path]` submodules `articulation_core.rs`,
+      respawn/inheritance (`respawn.rs`), and metric-phase reporting (`social.rs`).
+    - `voice.rs` owns the `#[path]` submodules `voice_life.rs`,
       `pitch_controller.rs`, `pitch_core.rs`, `sound_body.rs` (files stay flat
       under `src/life/`).
     - `phonation_engine.rs` owns the flat `#[path]` modules `phonation_clock.rs`,
-      `phonation_rules.rs`, and `phonation_timing.rs`; `temporal_participation.rs`,
-      `sustained_participation.rs`, and `shape_participation.rs` implement participation
-      decisions and their Voice-side application.
+      `phonation_rules.rs`, and `phonation_timing.rs`. `temporal_participation.rs`
+      selects acoustic opportunities and `voice_actuator.rs` applies them.
+      `voice_life.rs` owns metabolism, and `DroneSway` is a render Author rule.
   - `scripting/` (Rhai engine, API registration, generated docs):
     - `spec.rs`: PopulationSpec builders and resolution.
     - `placement.rs`: Placement builders and routing values.
@@ -87,7 +87,7 @@ corresponding subsystem.
   - `config.rs` / `dcc_coupler.rs`: TOML config, DCC coupling.
   - `cli.rs`: Instrument CLI arguments.
   - `runtime_profile.rs`: Hop timing, run profiles, and `profile-alloc` instrumentation.
-  - `bin/`: `render.rs` (conchordal-render) and `gen_rhai_defs.rs`.
+  - `bin/`: `render.rs` (`conchordal-render`), `atelier.rs` + `atelier/` (`conchordal-atelier`), and `gen_rhai_defs.rs`.
 - Entrypoints: `src/main.rs` (instrument) and `src/app.rs` (GUI and shutdown
   ownership); engine/thread wiring lives in `wire_runtime` (`src/runtime/wiring.rs`).
 - Features: `native` (default) brings the GUI, cpal, CLI and WAV writer. The browser
@@ -193,8 +193,8 @@ Vec/BTreeMap construction if no new death exists. `dying_ids` in
 `Community::apply_background_turnover` allocates only when a death is selected.
 Preserve reused `Community` buffers (`advance_scratch`, `gate_open_scratch`,
 `dead_id_scratch`), pitch proposal scratch (`src/life/pitch_core.rs`), and
-`PhonationEngine` buffers (`scratch_candidates`, `scratch_merged`, `scratch_grid`,
-`scratch_field`, `src/life/phonation_engine.rs`). Clear and refill them.
+`PhonationEngine` buffers (`scratch_candidates`, `scratch_merged`, `scratch_grid`
+in `src/life/phonation_engine.rs`). Clear and refill them.
 
 Flora's own advance/render/capture has zero steady-state allocations, including lane births and retirements; placement, reconfiguration, and reporting may allocate.
 Flora capture allocates one hop buffer at placement and one recycled packet entry
@@ -495,11 +495,11 @@ Potential/representation is orthogonal to pred/perc. Real examples from the tree
   Whole-scene real-time cost remains the composer's responsibility.
   NaN, negative infinity and subminimum pace warn and use the minimum; positive
   infinity and positive f32 overflow warn and use f32::MAX (internal saturation).
-  Flora initial/live `pitch_apply_mode("glide")` preserves peak tracking by default.
-  `"rearticulate"` fixes tonal lane frequency at birth through retirement, including
+  Flora initial/live `glide()` preserves peak tracking by default.
+  `reattack()` fixes tonal lane frequency at birth through retirement, including
   between crossings; loss of the 50-cent claim permits replacement under existing
   beat/slew/tail rules. Live changes preserve lanes and take effect at the next
-  allocation. Invalid names, including `"gate_snap"`, warn and leave the mode unchanged.
+  allocation. On a `FloraSpec`, combining `glide()` and `reattack()` is rejected.
   Residual noise retains its centroid motion.
   Flora initial-only `rest_on_habituation(w)` defaults to 0 (no private state/RNG).
   Positive finite weights enable the existing shared onset-habituation observer
@@ -865,7 +865,7 @@ Scenarios should be approachable for newcomers while remaining expressive for ad
 - Voice `respond_to_onsets(w)` (Author rule, Experimental, ledger §9.3.138) is
   initial-only, default 0: no state, no detector copy, unchanged proposal clock and
   RNG. It requires free `seek_consonance()`, `sustain()`, rearticulate with
-  `rearticulate_above(0)` and no SQ-1/ME; other forms warn to 0, and missing
+  `reattack_above(0)` and no SQ-1/ME; other forms warn to 0, and missing
   `leave_self_out(true)` warns once with no effect. A positive weight reserves the
   mixed attack detector from run start (later placements included) and clones it,
   with its pre-birth state, into that Voice's LOO observer, which then hears the

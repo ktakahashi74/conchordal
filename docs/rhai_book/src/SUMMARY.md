@@ -10,14 +10,15 @@
 
 # Concepts
 
-- [Mechanism Evidence and Choices](concepts/evidence.md)
 - [Population — A Persistent Unit of Voices](concepts/voice_life.md)
-- [Flora](concepts/flora.md)
 - [Voice and Landscape — Sound–Environment Feedback](concepts/ecological_loop.md)
 - [Consonance Field — A Terrain for Evaluating Pitch](concepts/consonance.md)
-- [Rhythm: Evidence and Participation](concepts/rhythm.md)
+- [Rhythm — Opportunities, Actions, and Rest](concepts/rhythm.md)
+- [Flora and Rain](concepts/flora.md)
+- [Musical Memory and Form](concepts/memory_and_form.md)
 - [Routing and the Listener Twin](concepts/routing.md)
 - [Timeline and Structure](concepts/timeline.md)
+- [Mechanism Evidence and Choices](concepts/evidence.md)
 
 # Reference
 

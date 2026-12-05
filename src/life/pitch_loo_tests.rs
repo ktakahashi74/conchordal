@@ -391,10 +391,10 @@ fn rearticulation_view_reuses_proposal_storage() {
 
 #[test]
 fn harmonic_opportunity_uses_the_same_separate_pitch_view() {
-    use crate::core::{modulation::NeuralRhythms, timebase::Timebase};
+    use crate::core::{meter::MeterState, timebase::Timebase};
     use crate::life::voice::{PhonationBatch, Voice, VoiceMetadata};
     use crate::scenario::{
-        ArticulationCoreConfig,
+        LifecycleConfig,
         control::{PitchApplyMode, PitchMode, VoiceControl},
     };
     for opportunity in [false, true] {
@@ -425,11 +425,7 @@ fn harmonic_opportunity_uses_the_same_separate_pitch_view() {
         c.pitch.tail_roughness_aversion = 1.0;
         let mut voice = Voice::spawn_from_control(
             c,
-            ArticulationCoreConfig::Drone {
-                sway: None,
-                breath_gain_init: None,
-                lifecycle: None,
-            },
+            LifecycleConfig::default(),
             1,
             0,
             VoiceMetadata::default(),
@@ -471,7 +467,7 @@ fn harmonic_opportunity_uses_the_same_separate_pitch_view() {
         assert!(batch.tones.is_empty());
         assert!(voice.pitch_ctl.loo_input_mut().rearticulation.is_none());
         // Ordinary updates do not run a second proposal for this member.
-        voice.update_pitch_target(&NeuralRhythms::default(), 1., &land, &[], &[]);
+        voice.update_pitch_target(&MeterState::default(), 1., &land, &[], &[]);
     }
 }
 

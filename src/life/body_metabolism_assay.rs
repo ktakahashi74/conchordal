@@ -1,10 +1,10 @@
 //! Explicit PCM diagnostics; ordinary tests exercise history and cache contracts.
 use super::*;
-use crate::life::phonation_engine::ToneCmd;
+use crate::life::phonation_engine::{OnsetKick, ToneCmd};
 use crate::life::sound::{BodySnapshot, RenderModulatorSpec, ToneAdsr};
 use crate::life::voice::{PhonationBatch, ToneSpec, VoiceMetadata};
 use crate::scenario::control::{BodyMethod, VoiceControl};
-use crate::scenario::{ArticulationCoreConfig, VoiceSpec};
+use crate::scenario::{LifecycleConfig, VoiceSpec};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 
@@ -95,7 +95,7 @@ fn voice(id: u64, generation: u32, method: BodyMethod) -> Voice {
     control.pitch.freq = 440.;
     VoiceSpec {
         control,
-        articulation: ArticulationCoreConfig::default(),
+        lifecycle: LifecycleConfig::default(),
     }
     .spawn(
         id,
@@ -161,7 +161,7 @@ fn recipe(row: &Value, fs: f32) -> Recipe {
                 sway_rate: 0.8,
             }
         } else {
-            RenderModulatorSpec::SeqGate { duration_sec: 1. }
+            RenderModulatorSpec::Unmodulated
         };
     }
     recipe
@@ -227,7 +227,7 @@ fn b7_static_current_scores() {
                 .render_with_source_pcm(
                     if frame == 0 { &batches } else { &[] },
                     now,
-                    &NeuralRhythms::default(),
+                    &MeterState::default(),
                     &mut runtime.pcm,
                     &mut [],
                     &mut [],
@@ -635,7 +635,7 @@ fn prepared_body_slots_capture_skip_and_density_rebuild_without_allocating() {
             .render_with_source_pcm(
                 &batches,
                 0,
-                &NeuralRhythms::default(),
+                &MeterState::default(),
                 &mut runtime.pcm,
                 &mut [],
                 &mut [],
@@ -668,7 +668,7 @@ fn prepared_body_slots_capture_skip_and_density_rebuild_without_allocating() {
                 .render_with_source_pcm(
                     &[],
                     now,
-                    &NeuralRhythms::default(),
+                    &MeterState::default(),
                     &mut runtime.pcm,
                     &mut [],
                     &mut [],
@@ -735,7 +735,7 @@ fn strict_room_advances_own_sound_between_selected_metabolism_hops() {
     )
     .unwrap();
     let note = batch(1, &voices[0].representative_body_recipe(params.fs, 3000));
-    let rhythms = crate::core::modulation::NeuralRhythms::default();
+    let rhythms = crate::core::meter::MeterState::default();
     let mut visits = [0; 2];
     let mut heard_external = false;
     for hop in 0..60 {

@@ -1,6 +1,7 @@
 use super::{
     Arc, Bus, BusSet, Engine, EvalAltResult, FLOAT, INT, ModePattern, Mutex, NativeCallContext,
-    PhonationKind, Placement, PopulationSpec, PopulationSpecHandle, ScriptContext, ScriptWarning,
+    PitchChange, Placement, PopulationSpec, PopulationSpecHandle, ScriptContext, ScriptWarning,
+    TimingAxis,
 };
 
 pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptContext>>) {
@@ -89,6 +90,19 @@ pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
                 &diagnostics,
             );
             population_spec.spec.set_leave_self_out(enabled);
+            population_spec
+        },
+    );
+    let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
+    engine.register_fn(
+        "leave_self_out",
+        move |call_ctx: NativeCallContext, mut population_spec: PopulationSpecHandle| {
+            population_spec.spec.record_call(
+                "leave_self_out",
+                call_ctx.call_position(),
+                &diagnostics,
+            );
+            population_spec.spec.set_leave_self_out(true);
             population_spec
         },
     );
@@ -192,24 +206,38 @@ pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
             Ok(population_spec)
         },
     );
-    let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "pitch_apply_mode",
-        move |call_ctx: NativeCallContext,
-              mut population_spec: PopulationSpecHandle,
-              name: &str|
-              -> Result<PopulationSpecHandle, Box<EvalAltResult>> {
-            population_spec.spec.record_call(
-                "pitch_apply_mode",
-                call_ctx.call_position(),
-                &diagnostics,
-            );
-            population_spec
-                .spec
-                .set_pitch_apply_mode(name, call_ctx.call_position())?;
-            Ok(population_spec)
-        },
-    );
+    for (name, change) in [
+        ("glide", PitchChange::Glide),
+        ("gate_snap", PitchChange::GateSnap),
+    ] {
+        engine.register_fn(
+            name,
+            move |call: NativeCallContext, mut handle: PopulationSpecHandle| {
+                handle.spec = handle
+                    .spec
+                    .with_pitch_change(change, call.call_position())?;
+                Ok::<_, Box<EvalAltResult>>(handle)
+            },
+        );
+    }
+    numeric_overloads!(engine, "reattack_above", |call, handle: PopulationSpecHandle; value| {
+        let mut handle = handle;
+        handle.spec = handle.spec.with_pitch_change(
+            PitchChange::ReattackAbove(value), call.call_position()
+        )?;
+        Ok::<_, Box<EvalAltResult>>(handle)
+    });
+    numeric_overloads!(engine, "glide", |call, handle: PopulationSpecHandle; value| {
+        let mut handle = handle;
+        if matches!(handle.spec.pitch_change, Some(PitchChange::GateSnap)) {
+            return Err(EvalAltResult::ErrorRuntime(
+                "pitch change conflict: gate_snap() and glide(tau) cannot be combined".into(),
+                call.call_position(),
+            ).into());
+        }
+        handle.spec.glide_tau = Some(value);
+        Ok::<_, Box<EvalAltResult>>(handle)
+    });
     register_population_spec_numeric_methods(
         engine,
         ctx.clone(),
@@ -219,8 +247,6 @@ pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
                 PopulationSpec::set_tail_roughness_aversion,
             ),
             ("tie", PopulationSpec::set_tie),
-            ("glide", PopulationSpec::set_pitch_glide_tau_sec),
-            ("rearticulate_above", PopulationSpec::set_rearticulate_above),
             (
                 "articulation_persistence",
                 PopulationSpec::set_articulation_persistence,
@@ -269,87 +295,38 @@ pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
     );
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
     engine.register_fn(
-        "brain",
-        move |call_ctx: NativeCallContext,
-              mut population_spec: PopulationSpecHandle,
-              name: &str|
-              -> Result<PopulationSpecHandle, Box<EvalAltResult>> {
-            population_spec
-                .spec
-                .record_call("brain", call_ctx.call_position(), &diagnostics);
-            population_spec
-                .spec
-                .set_brain(name, call_ctx.call_position())?;
-            Ok(population_spec)
-        },
-    );
-    let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
         "sustain",
         move |call_ctx: NativeCallContext, mut population_spec: PopulationSpecHandle| {
             population_spec
                 .spec
                 .record_call("sustain", call_ctx.call_position(), &diagnostics);
-            population_spec.spec.set_phonation(PhonationKind::Sustain);
+            population_spec.spec.sustain = true;
             population_spec
         },
     );
-    let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "repeat",
-        move |call_ctx: NativeCallContext, mut population_spec: PopulationSpecHandle| {
-            population_spec
-                .spec
-                .record_call("repeat", call_ctx.call_position(), &diagnostics);
-            population_spec.spec.set_phonation(PhonationKind::Repeat);
-            population_spec
-        },
-    );
-    // Timing presets separate shared-beat synchronization from private participation.
-    let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "metric",
-        move |call_ctx: NativeCallContext, mut population_spec: PopulationSpecHandle| {
-            population_spec
-                .spec
-                .record_call("metric", call_ctx.call_position(), &diagnostics);
-            population_spec.spec.set_metric();
-            population_spec
-        },
-    );
-    let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "entrained",
-        move |call_ctx: NativeCallContext, mut population_spec: PopulationSpecHandle| {
-            population_spec
-                .spec
-                .record_call("entrained", call_ctx.call_position(), &diagnostics);
-            population_spec.spec.set_entrained();
-            population_spec
-        },
-    );
-    let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "steady",
-        move |call_ctx: NativeCallContext, mut population_spec: PopulationSpecHandle| {
-            population_spec
-                .spec
-                .record_call("steady", call_ctx.call_position(), &diagnostics);
-            population_spec.spec.set_steady();
-            population_spec
-        },
-    );
-    let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "flow",
-        move |call_ctx: NativeCallContext, mut population_spec: PopulationSpecHandle| {
-            population_spec
-                .spec
-                .record_call("flow", call_ctx.call_position(), &diagnostics);
-            population_spec.spec.set_flow();
-            population_spec
-        },
-    );
+    for axis in [TimingAxis::Metric, TimingAxis::Entrained, TimingAxis::Flow] {
+        let name = axis.verb();
+        engine.register_fn(
+            name,
+            move |call: NativeCallContext, mut handle: PopulationSpecHandle| {
+                if let Some(previous) = handle.spec.timing
+                    && previous != axis
+                {
+                    return Err(EvalAltResult::ErrorRuntime(
+                        format!(
+                            "timing conflict: {}() and {name}() cannot be combined",
+                            previous.verb()
+                        )
+                        .into(),
+                        call.call_position(),
+                    )
+                    .into());
+                }
+                handle.spec.timing = Some(axis);
+                Ok::<_, Box<EvalAltResult>>(handle)
+            },
+        );
+    }
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
     engine.register_fn(
         "intrinsic_rate",
@@ -432,23 +409,6 @@ pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
             },
         );
     }
-    // Tier 2: explicit when/duration
-    let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "once",
-        move |call_ctx: NativeCallContext, mut population_spec: PopulationSpecHandle| {
-            population_spec
-                .spec
-                .record_call("once", call_ctx.call_position(), &diagnostics);
-            population_spec.spec.set_when_once();
-            population_spec
-        },
-    );
-    register_population_spec_numeric_methods(
-        engine,
-        ctx.clone(),
-        &[("pulse", PopulationSpec::set_when_pulse)],
-    );
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
     engine.register_fn(
         "phonate_when_viable",
@@ -469,20 +429,7 @@ pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
             population_spec
                 .spec
                 .record_call("cycles", call_ctx.call_position(), &diagnostics);
-            population_spec.spec.set_duration_cycles(n.max(1) as u32);
-            population_spec
-        },
-    );
-    let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "adaptive_duration",
-        move |call_ctx: NativeCallContext, mut population_spec: PopulationSpecHandle| {
-            population_spec.spec.record_call(
-                "adaptive_duration",
-                call_ctx.call_position(),
-                &diagnostics,
-            );
-            population_spec.spec.set_adaptive_duration();
+            population_spec.spec.cycles = Some(n.clamp(1, i64::from(u32::MAX)) as u32);
             population_spec
         },
     );
@@ -636,14 +583,6 @@ pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
         engine,
         ctx.clone(),
         &[
-            ("pulse_lock", PopulationSpec::set_pulse_lock),
-            ("social", PopulationSpec::set_social),
-        ],
-    );
-    register_population_spec_numeric_methods(
-        engine,
-        ctx.clone(),
-        &[
             ("brightness", PopulationSpec::set_brightness),
             ("attack_noise", PopulationSpec::set_attack_noise),
             ("spread", PopulationSpec::set_spread),
@@ -716,45 +655,6 @@ pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
         population_spec.spec.set_adsr(a, d, level, r);
         population_spec
     });
-    let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    numeric_overloads!(engine, "rhythm_coupling_vitality", |call_ctx, population_spec: PopulationSpecHandle; lambda_v, v_floor| {
-        let mut population_spec = population_spec;
-        population_spec.spec.record_call("rhythm_coupling_vitality", call_ctx.call_position(), &diagnostics);
-        population_spec.spec.set_rhythm_coupling_vitality(lambda_v, v_floor);
-        population_spec
-    });
-    macro_rules! reward_overload {
-        ($ty:ty) => {
-            let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-            engine.register_fn(
-                "rhythm_reward",
-                move |call_ctx: NativeCallContext,
-                      mut population_spec: PopulationSpecHandle,
-                      rho_t: $ty,
-                      metric: &str|
-                      -> Result<PopulationSpecHandle, Box<EvalAltResult>> {
-                    population_spec.spec.record_call(
-                        "rhythm_reward",
-                        call_ctx.call_position(),
-                        &diagnostics,
-                    );
-                    population_spec.spec.set_rhythm_reward(
-                        rho_t as f32,
-                        metric,
-                        call_ctx.call_position(),
-                    )?;
-                    Ok(population_spec)
-                },
-            );
-        };
-    }
-    reward_overload!(FLOAT);
-    reward_overload!(INT);
-    register_population_spec_numeric_methods(
-        engine,
-        ctx.clone(),
-        &[("rhythm_freq", PopulationSpec::set_rhythm_freq)],
-    );
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
     engine.register_fn(
         "respawn_random",

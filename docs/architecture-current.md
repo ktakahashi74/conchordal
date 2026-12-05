@@ -1,6 +1,6 @@
 # Conchordal 現行アーキテクチャ正本
 
-基準 revision は `b73cb46e`（2026-11-27、指示書 S2-c・S3-a の残りの整理の時点）。`src/` は計 182,636 行 / 378 `.rs` ファイル。
+基準 revision は `work/py-dsl-20261202`（2026-12-05、リズム・発音・拍・Rhai IR 再設計 S1〜S7 反映時点）。`src/` は計 180,268 行 / 381 `.rs` ファイル。
 
 本書は「いま動いている楽器」の構造を示す。設計経緯・陰性結果・詳細検証の記録は歴史アーカイブ（`docs/design-notes/technote-ledger.ja.md`、`docs/design-notes/dcc-neurocognitive-hierarchy.md`）に収録する。
 
@@ -52,9 +52,9 @@ Rhai 台本 (finite: 一括評価 / endless: 逐次スレッド)
 
 | 住人 | 主モジュール | 役割 | 音の作り方 |
 |---|---|---|---|
-| **Population / Voice** | `src/life/voice.rs`, `pitch_core.rs`, `phonation_engine.rs`, `sound/` | 輪郭を持つ離散個体。協和地形を探索し、エネルギー代謝・寿命・再出生を行う | `Sine` / `Harmonic` / `Modal`（`ScheduleRenderer` 経由） |
-| **Flora** | `src/life/flora.rs`, `flora_metric.rs`, `flora_respond.rs` | 地形上で育ち、資源を消費し枯れるスペクトル植生（和声の面・床） | トーンレーン＋残差帯域を直接合成 |
-| **Rain** | `src/life/rain.rs`, `sway.rs` | 1/f 揺らぎを持つポアソン衝撃列と、打撃で鳴る共鳴物体 | 衝撃スロット（64）＋モーダル物体（最大16） |
+| **Population / Voice** | `src/life/voice.rs`, `voice_life.rs`, `voice_actuator.rs`, `pitch_core.rs`, `phonation_engine.rs`, `time/`, `sound/` | 輪郭を持つ離散個体。協和地形を探索し、エネルギー代謝・寿命・再出生を行う | `Sine` / `Harmonic` / `Modal`（`ScheduleRenderer` の再利用 `TonePool` と `ExecutionLog` 経由） |
+| **Flora** | `src/life/flora.rs`, `flora_metric.rs`, `flora_respond.rs`, `time/` | 地形上で育ち、資源を消費し枯れるスペクトル植生（和声の面・床） | トーンレーン＋残差帯域を直接合成 |
+| **Rain** | `src/life/rain.rs`, `time/sway.rs` | 1/f 揺らぎを持つポアソン衝撃列と、打撃で鳴る共鳴物体 | 衝撃スロット（64）＋モーダル物体（最大16） |
 
 Voice の身体は `SoundBodyFactory` が構築し、`SoundBody` が自己モデルを提供する。PCM 合成は `sound/` のバックエンドが担う。`BodySnapshot` は代表オンセットのハッシュに身体情報を書き込み、自己モデルの適合判定と身体構造の比較を担う。
 
@@ -68,17 +68,17 @@ Voice の身体は `SoundBodyFactory` が構築し、`SoundBody` が自己モデ
 
 | モジュール | 総行数 | 責務 | 現在の主な課題 |
 |---|---:|---|---|
-| `src/life/` | 76,030 | Voice・Flora・Rain・Community・発音・レンダラ | 群管理の `community.rs`（2,253 行）と、ルーティング・捕捉の `schedule_renderer.rs`（3,664 行）の規模。テストが途中の値を読むためのフィールドとカウンタが本番の構造体に残る |
-| `src/core/` | 35,368 | 聴覚前段・R/H/C・NSGT・慣れ・拍・LOO・部屋 | `Landscape` は音響場（`AcousticField`）・観測（`EcologyViews`）・和声拡張（`HarmonicExtensions`）の3つの束を持つ。`landscape.rs` と `temporal_cognition::harmonic_relations` が互いに依存する（分類 D-2 の隔離で外す予定） |
-| `src/temporal_cognition/` | 23,490 | 筋・群・身体観測・到着・和声時間関係・opt-in T2 | 研究専用16サブモジュール（43ファイル）を `research` feature へ隔離済み（既定は `harmonic_relations` のみ） |
-| `src/scripting/` | 19,374 | Rhai エンジン・172 文書エントリ・型定義/ドキュメント自動生成 | 関数の登録は持ち主ごとに分割済み（`scripting/engine/`）。既定 0 の候補層（分類 D）は 12/25 改訂後に再判定 |
-| `src/runtime/` | 14,638 | スレッド配線・worker loop・`StepEngine`・予約・監視 | `WorkerState` はサブ構造体に集約済み。段の関数と research の port は、いまも `WorkerState` の全体を受け取る |
-| `src/ui/` | 2,752 | egui 描画・UI モデル | — |
+| `src/life/` | 71,938 | Voice・Flora・Rain・Community・発音・共有時間プリミティブ（`time/`）・レンダラ | `community.rs` と `schedule_renderer.rs` の規模。`TonePool`・`VoiceActuator`・`VoiceLife`・`ExecutionLog` へ整理済み |
+| `src/core/` | 35,605 | 聴覚前段・R/H/C・NSGT・慣れ・単一音響フラックス拍（`MeterNetwork`/`MeterState`）・LOO・部屋 | `NeuralRhythms` は廃止済み。`Landscape` は音響場・観測・和声拡張の3束を持つ |
+| `src/temporal_cognition/` | 23,543 | 筋・群・身体観測・到着・和声時間関係・opt-in T2 | 研究専用16サブモジュール（43ファイル）を `research` feature へ隔離済み（既定は `harmonic_relations` のみ） |
+| `src/scripting/` | 19,316 | Rhai エンジン・軸別型付き IR・文書登録表・型定義/API 自動生成 | `PopulationSpec` を軸別型付き IR へ整理済み（`glide`/`reattack_above`/`gate_snap`、Flora `glide`/`reattack`） |
+| `src/runtime/` | 14,524 | スレッド配線・worker loop・`StepEngine`・単一拍観測・予約・監視 | Voice・Flora・Rain・felt・T2 が単一の音響フラックス `MeterNetwork` を共有 |
+| `src/ui/` | 2,754 | egui 描画・UI モデル | — |
 | `src/listener_twin/` | 2,328 | 提示専用聴き手モデル・E0 予測 | — |
-| `src/audio/` | 1,636 | cpal 出力・Limiter・WAV ライタ・復旧 | — |
-| `src/scenario/` + `src/scenario.rs` | 2,324 | シナリオ IR・制御設定・ライフサイクル設定 | — |
-| `src/synth/` | 948 | モーダル共振器バンク・モード表 | — |
-| `src/bin/` | 130 | オフライン WAV レンダラ・Rhai 定義生成の入口 | — |
+| `src/audio/` | 1,645 | cpal 出力・Limiter・WAV ライタ・復旧 | — |
+| `src/scenario/` + `src/scenario.rs` | 2,034 | シナリオ IR・制御設定・ライフサイクル設定 | — |
+| `src/synth/` | 959 | モーダル共振器バンク・モード表 | — |
+| `src/bin/` | 2,115 | オフライン WAV レンダラ（`conchordal-render`）・比較試聴 CLI（`conchordal-atelier`）・Rhai 定義生成（`gen_rhai_defs`）の入口 | — |
 | `src/` 直下の残り | 3,618 | 楽器の入口・UI 契約・TOML 設定・クロック・handoff | `config.rs` の研究 opt-in 11項目は `research` feature へ隔離済み |
 
 ---
@@ -89,7 +89,7 @@ Voice の身体は `SoundBodyFactory` が構築し、`SoundBody` が自己モデ
   - 聴覚前段（因果複素FB + S6）→ R / H / C → 共有 `HabituationField`（`channel_p`）
   - Population（Voice の移動・発音・代謝・再出生）・Flora・Rain
   - 提示専用 `ListenerTwin`（GUI 時 E0 予測表示、生成へは戻さない）
-  - 部屋 `off`（デモ・明示指定時は `presentation` ステレオ）
+  - 部屋（48 kHz 既定は `presentation` / `york_minster` ステレオ、他レートは直接音）
 - **既定 0（通常ビルドに含むが明示指定時のみ有効）**：
   - `[dcc].coupling_strength`、`[room] mode = "both"`
   - 候補層（TC・PS-1・SQ・ME・PX・PE・`listener_profile("tonal")`）

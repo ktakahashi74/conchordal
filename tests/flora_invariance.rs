@@ -78,7 +78,7 @@ wait(0.5);
         BASE_CONFIG,
         r#"
 seed(12);
-let sun = place(harmonic().brain("drone").amp(0.05).sustain().anchor(), at(110.0));
+let sun = place(harmonic().amp(0.05).sustain().anchor(), at(110.0));
 wait(0.5);
 let body = place(
     harmonic().amp(0.03).sustain(),

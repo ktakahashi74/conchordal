@@ -23,8 +23,9 @@ impl BodyCapture {
     }
 
     #[inline(always)]
-    pub(crate) fn record_block(&mut self, _: &BodyCaptureSlot, _: &[f32], _: Routing) {}
+    pub(crate) fn record_block(&mut self, _: &BodyCaptureSlot, _: usize, _: &[f32], _: Routing) {}
 
+    #[cfg(test)]
     #[inline(always)]
     pub(crate) fn record_sample(&mut self, _: &BodyCaptureSlot, _: usize, _: f32, _: Routing) {}
 

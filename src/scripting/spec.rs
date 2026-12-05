@@ -1,16 +1,27 @@
 use super::*;
 
-#[derive(Clone, Copy, Debug)]
-pub(super) enum BrainKind {
-    Entrain,
-    Seq,
-    Drone,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TimingAxis {
+    Metric,
+    Entrained,
+    Flow,
+}
+
+impl TimingAxis {
+    pub(super) fn verb(self) -> &'static str {
+        match self {
+            Self::Metric => "metric",
+            Self::Entrained => "entrained",
+            Self::Flow => "flow",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) enum PhonationKind {
-    Sustain,
-    Repeat,
+pub(super) enum PitchChange {
+    GateSnap,
+    Glide,
+    ReattackAbove(f32),
 }
 
 #[derive(Clone, Debug)]
@@ -22,19 +33,16 @@ pub(super) struct PopulationSpec {
     pub(super) respawn_min_c_level: Option<f32>,
     pub(super) respawn_spacing_cents: f32,
     pub(super) respawn_background_death_rate_per_sec: f32,
-    pub(super) brain: BrainKind,
-    pub(super) phonation_spec: PhonationSpec,
+    pub(super) timing: Option<TimingAxis>,
+    pub(super) sustain: bool,
+    pub(super) cycles: Option<u32>,
+    pub(super) rest: Option<f32>,
     pub(super) phonation_gate: PhonationGate,
-    pub(super) finite_duration: Option<DurationSpec>,
-    pub(super) rest_periods: Option<f32>,
-    pub(super) rest_sustain: bool,
-    pub(super) pulse_sync: Option<f32>,
-    pub(super) social_coupling: Option<f32>,
     pub(super) entrainment: Option<f32>,
     pub(super) intrinsic_rate: Option<FLOAT>,
     pub(super) rhythm_role: Option<RhythmRole>,
     pub(super) microtiming: Option<f32>,
-    pub(super) measure_accent: f32,
+    pub(super) measure_accent: Option<f32>,
     pub(super) endurance_sec: Option<f32>,
     pub(super) recovery_sec: Option<f32>,
     pub(super) attack_cost_fraction: Option<f32>,
@@ -43,22 +51,14 @@ pub(super) struct PopulationSpec {
     pub(super) continuous_recharge_score_high: Option<f32>,
     pub(super) selection_environment: bool,
     pub(super) dissonance_penalty: Option<f32>,
-    pub(super) adsr_user_set: bool,
-    pub(super) rhythm_coupling: RhythmCouplingMode,
-    pub(super) rhythm_reward: Option<MetabolismRhythmReward>,
-    pub(super) rhythm_reward_user_enabled: bool,
-    pub(super) rhythm_freq: Option<f32>,
     pub(super) consonance_movement: bool,
-    pub(super) pitch_apply_mode_user_set: bool,
+    pub(super) pitch_change: Option<PitchChange>,
     pub(super) pitch_core_user_set: bool,
-    pub(super) glide_user_set: bool,
+    pub(super) glide_tau: Option<f32>,
     pub(super) viability_scope_user_set: bool,
     pub(super) specified: BTreeMap<&'static str, Position>,
     pub(super) diagnostics: ScriptWarnings,
     pub(super) position: Position,
-    pub(super) tie_user_set: bool,
-    pub(super) explicit_sustain: bool,
-    pub(super) explicit_metric: bool,
 }
 
 impl PopulationSpec {
@@ -97,19 +97,16 @@ impl PopulationSpec {
             respawn_min_c_level: None,
             respawn_spacing_cents: 0.0,
             respawn_background_death_rate_per_sec: 0.0,
-            brain: BrainKind::Entrain,
-            phonation_spec: PhonationSpec::default(),
+            timing: None,
+            sustain: false,
+            cycles: None,
+            rest: None,
             phonation_gate: PhonationGate::default(),
-            finite_duration: None,
-            rest_periods: None,
-            rest_sustain: false,
-            pulse_sync: None,
-            social_coupling: None,
             entrainment: None,
             intrinsic_rate: None,
             rhythm_role: None,
             microtiming: None,
-            measure_accent: 0.0,
+            measure_accent: None,
             endurance_sec: None,
             recovery_sec: None,
             attack_cost_fraction: None,
@@ -118,80 +115,19 @@ impl PopulationSpec {
             continuous_recharge_score_high: None,
             selection_environment: false,
             dissonance_penalty: None,
-            adsr_user_set: false,
-            rhythm_coupling: RhythmCouplingMode::TemporalOnly,
-            rhythm_reward: None,
-            rhythm_reward_user_enabled: false,
-            rhythm_freq: None,
             consonance_movement: false,
-            pitch_apply_mode_user_set: false,
+            pitch_change: None,
             pitch_core_user_set: false,
-            glide_user_set: false,
+            glide_tau: None,
             viability_scope_user_set: false,
             specified: BTreeMap::new(),
             diagnostics: Arc::default(),
             position: Position::NONE,
-            tie_user_set: false,
-            explicit_sustain: false,
-            explicit_metric: false,
         }
     }
 
     pub(super) fn release_sec(&self) -> f32 {
         self.control.body.envelope.release_sec.max(0.0)
-    }
-
-    pub(super) fn pulse_sync_or(&self, default: f32) -> f32 {
-        sanitize01(self.pulse_sync.unwrap_or(default))
-    }
-
-    pub(super) fn social_coupling_or(&self, default: f32) -> f32 {
-        sanitize01(self.social_coupling.unwrap_or(default))
-    }
-
-    pub(super) fn entrainment_or(&self, default: f32) -> f32 {
-        sanitize01(self.entrainment.unwrap_or(default))
-    }
-
-    pub(super) fn rhythm_role_or(&self, default: RhythmRole) -> RhythmRole {
-        self.rhythm_role.unwrap_or(default)
-    }
-
-    pub(super) fn microtiming_or(&self, default: f32) -> f32 {
-        // set_microtiming already clamps the stored value and the built spec is
-        // sanitized before use, so no clamp is needed here.
-        self.microtiming.unwrap_or(default)
-    }
-
-    /// Get the current coupled-timing spec, creating a default one (medium
-    /// coupling, plain beat) if the voice is not already on the continuum. Lets
-    /// a bare `entrainment(..)` / `rhythm_role(..)` / `microtiming(..)` work
-    /// without first naming a preset.
-    pub(super) fn coupled_spec_mut(&mut self) -> &mut CoupledTimingSpec {
-        if !matches!(self.phonation_spec.timing, PhonationTiming::Coupled(_)) {
-            self.phonation_spec.timing = PhonationTiming::Coupled(CoupledTimingSpec::default());
-            self.ensure_gated_duration(DEFAULT_GATE_COUNT);
-        }
-        match &mut self.phonation_spec.timing {
-            PhonationTiming::Coupled(spec) => spec,
-            _ => unreachable!("just ensured Coupled"),
-        }
-    }
-
-    pub(super) fn clear_rhythm_preset_controls(&mut self) {
-        self.rhythm_freq = None;
-        self.rhythm_coupling = RhythmCouplingMode::TemporalOnly;
-        self.rhythm_reward = None;
-    }
-
-    pub(super) fn lifecycle_envelope(&self) -> EnvelopeConfig {
-        let env = &self.control.body.envelope;
-        EnvelopeConfig {
-            attack_sec: env.attack_sec.max(0.0),
-            decay_sec: env.decay_sec.max(0.0),
-            sustain_level: sanitize01(env.sustain_level),
-            release_sec: env.release_sec.max(0.0),
-        }
     }
 
     pub(super) fn lifecycle_config(&self) -> LifecycleConfig {
@@ -200,117 +136,153 @@ impl PopulationSpec {
         } else {
             self.continuous_recharge_score_low.is_some()
         };
-        let energy_knobs = self.endurance_sec.is_some()
-            || self.recovery_sec.is_some()
-            || self.attack_cost_fraction.is_some()
-            || self.attack_recharge_fraction.is_some()
-            || self.continuous_recharge_score_low.is_some()
-            || self.continuous_recharge_score_high.is_some()
-            || selection_environment
-            || self.dissonance_penalty.is_some();
-        if energy_knobs || self.adsr_user_set {
-            // An explicit ADSR is a timbral statement, not a mortality
-            // statement: without endurance the voice has no basal drain and
-            // sings until released.
-            LifecycleConfig::Sustain {
-                endurance_sec: self.endurance_sec,
-                recovery_sec: self.recovery_sec,
-                attack_cost_fraction: self.attack_cost_fraction,
-                attack_recharge_fraction: self.attack_recharge_fraction,
-                continuous_recharge_score_low: self.continuous_recharge_score_low,
-                continuous_recharge_score_high: self.continuous_recharge_score_high,
-                selection_environment,
-                dissonance_penalty: self.dissonance_penalty.unwrap_or(0.0),
-                envelope: self.lifecycle_envelope(),
-            }
-        } else {
-            LifecycleConfig::default()
+        LifecycleConfig {
+            endurance_sec: self.endurance_sec,
+            recovery_sec: self.recovery_sec,
+            attack_cost_fraction: self.attack_cost_fraction,
+            attack_recharge_fraction: self.attack_recharge_fraction,
+            continuous_recharge_score_low: self.continuous_recharge_score_low,
+            continuous_recharge_score_high: self.continuous_recharge_score_high,
+            selection_environment,
+            dissonance_penalty: self.dissonance_penalty.unwrap_or(0.0),
         }
     }
 
-    pub(super) fn articulation_config(&self) -> ArticulationCoreConfig {
-        match self.brain {
-            BrainKind::Entrain => ArticulationCoreConfig::Entrain {
-                lifecycle: self.lifecycle_config(),
-                rhythm_freq: self.rhythm_freq,
-                rhythm_coupling: self.rhythm_coupling,
-                rhythm_reward: self.rhythm_reward,
-                breath_gain_init: None,
-            },
-            BrainKind::Seq => ArticulationCoreConfig::Seq {
-                duration: DEFAULT_SEQ_DURATION_SEC,
-                breath_gain_init: None,
-            },
-            BrainKind::Drone => ArticulationCoreConfig::Drone {
-                sway: None,
-                breath_gain_init: None,
-                lifecycle: self
-                    .endurance_sec
-                    .is_some()
-                    .then(|| self.lifecycle_config()),
-            },
+    fn resolve_phonation(&self, control: &mut VoiceControl) -> Result<(), String> {
+        if self.rest.is_some() && !(self.sustain && self.cycles.is_some()) {
+            return Err(
+                "rest() requires sustain() and an explicit finite duration with cycles()".into(),
+            );
         }
-    }
 
-    pub(super) fn spawn_spec(&self) -> VoiceSpec {
-        let mut control = self.control.clone();
-        if self.consonance_movement {
-            if !self.pitch_core_user_set {
-                control.pitch.core_kind = PitchCoreKind::HillClimb;
-            }
-            if !self.glide_user_set {
-                control
-                    .pitch
-                    .set_pitch_glide_tau_sec_clamped(DEFAULT_CONSONANCE_MOVEMENT_GLIDE_TAU_SEC);
-            }
-        }
-        control.phonation.spec = self.phonation_spec.clone();
-        control.phonation.gate = self.phonation_gate;
-        if self.rest_periods.is_some() {
-            control.phonation.finite_duration = self.finite_duration.clone();
-            control.phonation.rest_periods = self.rest_periods;
-            if self.rest_sustain {
-                control.phonation.spec.duration = DurationSpec::WhileAlive;
-                control.phonation.spec.sustain_participation = true;
-            }
-        }
-        // Resolve how seek_consonance() pitch decisions land, unless the script
-        // chose explicitly: re-attacking voices snap at onsets, sustained voices
-        // glide. Order-independent (resolved at placement, not at call time).
-        if !self.pitch_apply_mode_user_set
-            && (self.consonance_movement || control.phonation.spec.is_sustained_participation())
-        {
-            let apply = if control.phonation.spec.is_sustained_participation() {
-                PitchApplyMode::Glide
+        let implicit_timing = self.entrainment.is_some()
+            || self.rhythm_role.is_some()
+            || self.microtiming.is_some()
+            || self.measure_accent.is_some();
+        let axis = self.timing.or_else(|| {
+            if implicit_timing && (!self.sustain || self.rest.is_some()) {
+                Some(TimingAxis::Metric)
+            } else if self.rest.is_some() {
+                Some(TimingAxis::Entrained)
             } else {
-                match self.phonation_spec.timing {
-                    PhonationTiming::Once => PitchApplyMode::Glide,
-                    PhonationTiming::Pulse { .. } | PhonationTiming::Coupled(_) => {
-                        PitchApplyMode::GateSnap
-                    }
-                }
-            };
-            control.pitch.set_pitch_apply_mode(apply);
+                None
+            }
+        });
+        let phonation = &mut control.phonation;
+        phonation.gate = self.phonation_gate;
+        let Some(axis) = axis else {
+            if self.sustain && self.cycles.is_some() {
+                return Err(
+                    "sustain() with cycles() requires rest() or participation timing".into(),
+                );
+            }
+            if let Some(cycles) = self.cycles {
+                phonation.spec.duration = DurationSpec::Gates(cycles);
+            }
+            return Ok(());
+        };
+
+        let (relation, coupling, role, flow_depth, gates) = match axis {
+            TimingAxis::Metric => (
+                RhythmRelation::Synchronized,
+                if self.timing.is_some() { 0.95 } else { 0.5 },
+                RhythmRole::Beat,
+                0.0,
+                DEFAULT_GATE_COUNT,
+            ),
+            TimingAxis::Entrained => (
+                RhythmRelation::Participating,
+                0.5,
+                RhythmRole::Beat,
+                0.0,
+                DEFAULT_GATE_COUNT,
+            ),
+            TimingAxis::Flow => (
+                RhythmRelation::Participating,
+                0.05,
+                RhythmRole::Texture,
+                0.65,
+                1,
+            ),
+        };
+        let mut timing = CoupledTimingSpec {
+            relation,
+            coupling: self.entrainment.unwrap_or(coupling),
+            role: self.rhythm_role.unwrap_or(role),
+            microtiming: self.microtiming.unwrap_or(0.0),
+            measure_accent: self.measure_accent.unwrap_or(0.0),
+            flow_depth,
+            ..CoupledTimingSpec::default()
+        };
+        if let Some(rate) = self.intrinsic_rate
+            && relation == RhythmRelation::Participating
+        {
+            let max = crate::life::phonation_engine::MAX_ONSET_RATE_HZ as FLOAT;
+            if !rate.is_finite() || !(0.01..=max).contains(&rate) {
+                return Err(format!(
+                    "intrinsic_rate(hz) requires a finite value within 0.01..={max} Hz; these are execution protection limits, not a musically recommended range"
+                ));
+            }
+            timing.base_rate_hz = rate as f32;
         }
-        if !self.tie_user_set
-            && self.explicit_metric
+
+        phonation.spec = PhonationSpec {
+            timing: PhonationTiming::Coupled(timing.sanitized()),
+            duration: if self.sustain {
+                DurationSpec::WhileAlive
+            } else {
+                DurationSpec::Gates(self.cycles.unwrap_or(gates))
+            },
+            sustain_participation: self.sustain,
+        };
+        if self.sustain
+            && let Some(cycles) = self.cycles
+        {
+            phonation.finite_duration = Some(DurationSpec::Gates(cycles));
+            phonation.rest_periods = Some(self.rest.unwrap_or(0.0));
+        }
+        if !self.specified.contains_key("tie")
+            && self.timing == Some(TimingAxis::Metric)
+            && self.sustain
             && control.pitch.mode == PitchMode::Free
-            && control.phonation.spec.is_sustained_participation()
-            && matches!(
-                control.phonation.spec.timing,
-                PhonationTiming::Coupled(CoupledTimingSpec {
-                    relation: RhythmRelation::Synchronized,
-                    ..
-                })
-            )
         {
             // Keep the existing policy dormant in Glide for a later mode switch.
-            control.phonation.tie = 1.0;
+            phonation.tie = 1.0;
         }
-        VoiceSpec {
-            control,
-            articulation: self.articulation_config(),
+        Ok(())
+    }
+
+    pub(super) fn resolve_control(&self) -> Result<VoiceControl, String> {
+        let mut control = self.control.clone();
+        self.resolve_phonation(&mut control)?;
+        if self.consonance_movement && !self.pitch_core_user_set {
+            control.pitch.core_kind = PitchCoreKind::HillClimb;
         }
+        if let Some(tau) = self.glide_tau.or_else(|| {
+            self.consonance_movement
+                .then_some(DEFAULT_CONSONANCE_MOVEMENT_GLIDE_TAU_SEC)
+        }) {
+            control.pitch.set_pitch_glide_tau_sec_clamped(tau);
+        }
+        let phonation = &control.phonation.spec;
+        let mode = match self.pitch_change {
+            Some(PitchChange::ReattackAbove(cents)) => {
+                control.pitch.set_rearticulate_above_cents_clamped(cents);
+                PitchApplyMode::Rearticulate
+            }
+            Some(PitchChange::GateSnap) => PitchApplyMode::GateSnap,
+            Some(PitchChange::Glide) => PitchApplyMode::Glide,
+            None if self.glide_tau.is_some()
+                || phonation.is_sustained_participation()
+                || (self.consonance_movement && phonation.timing == PhonationTiming::None) =>
+            {
+                PitchApplyMode::Glide
+            }
+            None => PitchApplyMode::GateSnap,
+        };
+        control.validate_pitch_mode(mode)?;
+        control.pitch.set_pitch_apply_mode(mode);
+        Ok(control)
     }
 
     pub(super) fn set_amp(&mut self, amp: f32) {
@@ -447,32 +419,39 @@ impl PopulationSpec {
         Ok(())
     }
 
-    pub(super) fn set_pitch_apply_mode(
-        &mut self,
-        name: &str,
+    pub(super) fn with_pitch_change(
+        mut self,
+        change: PitchChange,
         position: Position,
-    ) -> Result<(), Box<EvalAltResult>> {
-        let value = parse_enum(
-            "pitch_apply_mode",
-            name,
-            position,
-            &[
-                ("gate_snap", PitchApplyMode::GateSnap),
-                ("glide", PitchApplyMode::Glide),
-                ("rearticulate", PitchApplyMode::Rearticulate),
-            ],
-        )?;
-        self.set_pitch_apply_mode_resolved(value);
-        Ok(())
-    }
-
-    pub(super) fn set_pitch_apply_mode_resolved(&mut self, mode: PitchApplyMode) {
-        self.pitch_apply_mode_user_set = true;
-        self.control.pitch.set_pitch_apply_mode(mode);
+    ) -> Result<Self, Box<EvalAltResult>> {
+        let conflict = match (self.pitch_change, change) {
+            (Some(PitchChange::GateSnap), PitchChange::Glide)
+            | (Some(PitchChange::Glide), PitchChange::GateSnap) => Some("gate_snap() and glide()"),
+            (Some(PitchChange::GateSnap), PitchChange::ReattackAbove(_))
+            | (Some(PitchChange::ReattackAbove(_)), PitchChange::GateSnap) => {
+                Some("gate_snap() and reattack_above()")
+            }
+            (Some(PitchChange::Glide), PitchChange::ReattackAbove(_))
+            | (Some(PitchChange::ReattackAbove(_)), PitchChange::Glide) => {
+                Some("zero-argument glide() and reattack_above()")
+            }
+            _ if matches!(change, PitchChange::GateSnap) && self.glide_tau.is_some() => {
+                Some("gate_snap() and glide(tau)")
+            }
+            _ => None,
+        };
+        if let Some(conflict) = conflict {
+            return Err(EvalAltResult::ErrorRuntime(
+                format!("pitch change conflict: {conflict} cannot be combined").into(),
+                position,
+            )
+            .into());
+        }
+        self.pitch_change = Some(change);
+        Ok(self)
     }
 
     pub(super) fn set_tie(&mut self, value: f32) {
-        self.tie_user_set = true;
         self.control.phonation.tie = crate::core::float::sanitize01(value);
     }
 
@@ -485,17 +464,6 @@ impl PopulationSpec {
             self.warn("tail_roughness_aversion() expects a finite weight in [0, 1]; clamped (infinities saturate, NaN becomes 0)".into());
         }
         self.control.pitch.tail_roughness_aversion = crate::core::float::sanitize01(value);
-    }
-
-    pub(super) fn set_rearticulate_above(&mut self, value: f32) {
-        self.control
-            .pitch
-            .set_rearticulate_above_cents_clamped(value);
-    }
-
-    pub(super) fn set_pitch_glide_tau_sec(&mut self, value: f32) {
-        self.glide_user_set = true;
-        self.control.pitch.set_pitch_glide_tau_sec_clamped(value);
     }
 
     pub(super) fn set_consonance_movement(&mut self) {
@@ -568,165 +536,8 @@ impl PopulationSpec {
         self.control.body.modes = Some(pattern);
     }
 
-    pub(super) fn set_brain(
-        &mut self,
-        name: &str,
-        position: Position,
-    ) -> Result<(), Box<EvalAltResult>> {
-        let value = parse_enum(
-            "brain",
-            name,
-            position,
-            &[
-                ("entrain", BrainKind::Entrain),
-                ("seq", BrainKind::Seq),
-                ("drone", BrainKind::Drone),
-            ],
-        )?;
-        self.brain = value;
-        Ok(())
-    }
-
-    pub(super) fn set_phonation(&mut self, kind: PhonationKind) {
-        match kind {
-            PhonationKind::Sustain => {
-                self.rest_sustain = true;
-                self.explicit_sustain = true;
-                if matches!(
-                    self.phonation_spec.timing,
-                    PhonationTiming::Coupled(CoupledTimingSpec {
-                        relation: crate::scenario::RhythmRelation::Participating,
-                        ..
-                    })
-                ) || (self.explicit_metric
-                    && matches!(self.phonation_spec.timing, PhonationTiming::Coupled(_)))
-                {
-                    self.phonation_spec.duration = DurationSpec::WhileAlive;
-                    self.phonation_spec.sustain_participation = true;
-                } else {
-                    self.clear_rhythm_preset_controls();
-                    self.phonation_spec = PhonationSpec::default();
-                }
-            }
-            PhonationKind::Repeat => {
-                self.explicit_metric = false;
-                self.rest_sustain = false;
-                self.explicit_sustain = false;
-                self.clear_rhythm_preset_controls();
-                self.phonation_spec = PhonationSpec {
-                    sustain_participation: false,
-                    timing: PhonationTiming::Pulse {
-                        rate_hz: DEFAULT_PULSE_RATE,
-                        sync: self.pulse_sync_or(DEFAULT_PULSE_SYNC),
-                        social: self.social_coupling_or(0.0),
-                    },
-                    duration: DurationSpec::Gates(DEFAULT_GATE_COUNT),
-                };
-            }
-        }
-    }
-
-    pub(super) fn ensure_gated_duration(&mut self, default_gates: u32) {
-        if matches!(self.phonation_spec.duration, DurationSpec::WhileAlive) {
-            self.phonation_spec.duration = DurationSpec::Gates(default_gates.max(1));
-        }
-    }
-
-    /// Metric preset: a deep attractor on the shared beat. Locks tightly and
-    /// reads as a stable pulse. No Hz argument -- the tempo region is the
-    /// director's `temporal_basin`; this only sets how hard the voice locks.
-    pub(super) fn set_metric(&mut self) {
-        self.explicit_metric = true;
-        self.phonation_spec.sustain_participation = self.explicit_sustain;
-        self.clear_rhythm_preset_controls();
-        self.phonation_spec.timing = PhonationTiming::Coupled(
-            CoupledTimingSpec {
-                coupling: self.entrainment_or(0.95),
-                role: self.rhythm_role_or(RhythmRole::Beat),
-                microtiming: self.microtiming_or(0.0),
-                measure_accent: self.measure_accent,
-                ..CoupledTimingSpec::default()
-            }
-            .sanitized(),
-        );
-        if self.explicit_sustain {
-            self.phonation_spec.duration = DurationSpec::WhileAlive;
-        } else {
-            self.ensure_gated_duration(DEFAULT_GATE_COUNT);
-        }
-    }
-
-    /// Acoustic participation; legacy vitality and attack reward remain for comparison.
-    pub(super) fn set_entrained(&mut self) {
-        self.explicit_metric = false;
-        self.clear_rhythm_preset_controls();
-        let spec = CoupledTimingSpec {
-            relation: crate::scenario::RhythmRelation::Participating,
-            coupling: self.entrainment_or(0.5),
-            role: self.rhythm_role_or(RhythmRole::Beat),
-            microtiming: self.microtiming_or(0.0),
-            measure_accent: self.measure_accent,
-            social: self.social_coupling_or(0.6),
-            vitality_lambda: 0.8,
-            vitality_floor: 0.35,
-            reward: 0.6,
-            ..CoupledTimingSpec::default()
-        }
-        .sanitized();
-        self.phonation_spec.timing = PhonationTiming::Coupled(spec);
-        if self.explicit_sustain {
-            self.phonation_spec.duration = DurationSpec::WhileAlive;
-            self.phonation_spec.sustain_participation = true;
-        } else {
-            self.ensure_gated_duration(DEFAULT_GATE_COUNT);
-        }
-        self.rhythm_coupling = RhythmCouplingMode::TemporalTimesVitality {
-            lambda_v: spec.vitality_lambda,
-            v_floor: spec.vitality_floor,
-        };
-        self.rhythm_reward = Some(MetabolismRhythmReward {
-            rho_t: spec.reward,
-            metric: RhythmRewardMetric::AttackPhaseMatch,
-        });
-    }
-
-    /// Preserve private opportunities while using acoustic context for sound or skip.
-    pub(super) fn set_steady(&mut self) {
-        self.set_entrained();
-        if let PhonationTiming::Coupled(timing) = &mut self.phonation_spec.timing {
-            timing.steady = true;
-        }
-    }
-
-    /// Flow preset: near-zero coupling, a free renewal process that ignores the
-    /// beat and fires at clustered, non-metric IOIs.
-    pub(super) fn set_flow(&mut self) {
-        self.explicit_metric = false;
-        self.clear_rhythm_preset_controls();
-        self.phonation_spec.timing = PhonationTiming::Coupled(
-            CoupledTimingSpec {
-                relation: crate::scenario::RhythmRelation::Participating,
-                coupling: self.entrainment_or(0.05),
-                flow_depth: 0.65,
-                role: self.rhythm_role_or(RhythmRole::Texture),
-                microtiming: self.microtiming_or(0.0),
-                measure_accent: self.measure_accent,
-                ..CoupledTimingSpec::default()
-            }
-            .sanitized(),
-        );
-        if self.explicit_sustain {
-            self.phonation_spec.duration = DurationSpec::WhileAlive;
-            self.phonation_spec.sustain_participation = true;
-        } else {
-            self.ensure_gated_duration(1);
-        }
-    }
-
     pub(super) fn set_entrainment(&mut self, strength: f32) {
-        let strength = sanitize01(strength);
-        self.entrainment = Some(strength);
-        self.coupled_spec_mut().coupling = strength;
+        self.entrainment = Some(sanitize01(strength));
     }
 
     pub(super) fn set_rhythm_role(
@@ -746,7 +557,6 @@ impl PopulationSpec {
             ],
         )?;
         self.rhythm_role = Some(value);
-        self.coupled_spec_mut().role = value;
         Ok(())
     }
 
@@ -767,50 +577,10 @@ impl PopulationSpec {
             0.0
         };
         self.microtiming = Some(amount);
-        self.coupled_spec_mut().microtiming = amount;
     }
 
     pub(super) fn set_measure_accent(&mut self, amount: f32) {
-        let amount = sanitize01(amount);
-        self.measure_accent = amount;
-        self.coupled_spec_mut().measure_accent = amount;
-    }
-
-    pub(super) fn set_when_once(&mut self) {
-        self.explicit_metric = false;
-        self.rest_sustain = false;
-        self.explicit_sustain = false;
-        self.phonation_spec.sustain_participation = false;
-        self.clear_rhythm_preset_controls();
-        self.phonation_spec.timing = PhonationTiming::Once;
-    }
-
-    pub(super) fn set_when_pulse(&mut self, rate: f32) {
-        self.explicit_metric = false;
-        self.rest_sustain = false;
-        self.explicit_sustain = false;
-        self.phonation_spec.sustain_participation = false;
-        let rate = rate.max(0.01);
-        self.clear_rhythm_preset_controls();
-        match &mut self.phonation_spec.timing {
-            PhonationTiming::Pulse { rate_hz, .. } => *rate_hz = rate,
-            _ => {
-                self.phonation_spec.timing = PhonationTiming::Pulse {
-                    rate_hz: rate,
-                    sync: self.pulse_sync_or(DEFAULT_PULSE_SYNC),
-                    social: self.social_coupling_or(0.0),
-                };
-            }
-        }
-        if let PhonationTiming::Pulse { sync, social, .. } = &mut self.phonation_spec.timing {
-            if let Some(value) = self.pulse_sync {
-                *sync = sanitize01(value);
-            }
-            if let Some(value) = self.social_coupling {
-                *social = sanitize01(value);
-            }
-        }
-        self.ensure_gated_duration(1);
+        self.measure_accent = Some(sanitize01(amount));
     }
 
     /// Withhold the voice's first onset until perceived consonance reaches the
@@ -819,21 +589,6 @@ impl PopulationSpec {
     /// open for good.
     pub(super) fn set_phonate_when_viable(&mut self) {
         self.phonation_gate = PhonationGate::WhenViable;
-    }
-
-    pub(super) fn set_duration_cycles(&mut self, n: u32) {
-        self.finite_duration = Some(DurationSpec::Gates(n.max(1)));
-        self.explicit_sustain = false;
-        self.phonation_spec.sustain_participation = false;
-        self.phonation_spec.duration = DurationSpec::Gates(n.max(1));
-    }
-
-    pub(super) fn set_adaptive_duration(&mut self) {
-        let duration = DurationSpec::Field(FieldDurationSpec::default());
-        self.finite_duration = Some(duration.clone());
-        self.explicit_sustain = false;
-        self.phonation_spec.sustain_participation = false;
-        self.phonation_spec.duration = duration;
     }
 
     pub(super) fn set_rest_on_habituation(&mut self, value: f32) {
@@ -853,25 +608,7 @@ impl PopulationSpec {
     }
 
     pub(super) fn set_rest(&mut self, periods: f32) {
-        self.rest_periods = Some(crate::core::float::sanitize_nonnegative_finite(periods));
-    }
-
-    pub(super) fn set_pulse_lock(&mut self, depth: f32) {
-        let depth = sanitize01(depth);
-        self.pulse_sync = Some(depth);
-        if let PhonationTiming::Pulse { sync, .. } = &mut self.phonation_spec.timing {
-            *sync = depth;
-        }
-    }
-
-    pub(super) fn set_social(&mut self, coupling: f32) {
-        let coupling = sanitize01(coupling);
-        self.social_coupling = Some(coupling);
-        match &mut self.phonation_spec.timing {
-            PhonationTiming::Coupled(spec) => spec.social = coupling,
-            PhonationTiming::Pulse { social, .. } => *social = coupling,
-            PhonationTiming::Once => {}
-        }
+        self.rest = Some(crate::core::float::sanitize_nonnegative_finite(periods));
     }
 
     pub(super) fn set_endurance(&mut self, sec: f32) {
@@ -946,7 +683,6 @@ impl PopulationSpec {
             sustain_level: sanitize01(s),
             release_sec: r.max(0.0),
         };
-        self.adsr_user_set = true;
     }
 
     pub(super) fn set_respawn_random(&mut self) {
@@ -997,34 +733,6 @@ impl PopulationSpec {
     pub(super) fn set_respawn_background_death_rate(&mut self, value: f32) {
         self.respawn_background_death_rate_per_sec = value.max(0.0);
     }
-
-    pub(super) fn set_rhythm_coupling_vitality(&mut self, lambda_v: f32, v_floor: f32) {
-        self.rhythm_coupling = RhythmCouplingMode::TemporalTimesVitality { lambda_v, v_floor };
-    }
-
-    pub(super) fn set_rhythm_freq(&mut self, value: f32) {
-        self.rhythm_freq = Some(value.max(0.0));
-    }
-
-    pub(super) fn set_rhythm_reward(
-        &mut self,
-        rho_t: f32,
-        metric: &str,
-        position: Position,
-    ) -> Result<(), Box<EvalAltResult>> {
-        let enabled = parse_enum(
-            "rhythm_reward",
-            metric,
-            position,
-            &[("attack_phase_match", true), ("none", false)],
-        )?;
-        self.rhythm_reward_user_enabled = enabled;
-        self.rhythm_reward = enabled.then_some(MetabolismRhythmReward {
-            rho_t,
-            metric: RhythmRewardMetric::AttackPhaseMatch,
-        });
-        Ok(())
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -1037,9 +745,25 @@ pub struct PopulationHandle {
     pub(super) id: u64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct FloraSpecHandle {
     pub(super) spec: FloraSpec,
+    pub(super) pitch_change: Option<FloraPitchChange>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FloraPitchChange {
+    Glide,
+    Reattack,
+}
+
+impl From<FloraPitchChange> for PitchApplyMode {
+    fn from(change: FloraPitchChange) -> Self {
+        match change {
+            FloraPitchChange::Glide => Self::Glide,
+            FloraPitchChange::Reattack => Self::Rearticulate,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1213,27 +937,74 @@ impl FloraSpecHandle {
     }
 }
 
-pub(super) fn flora_pitch_apply_mode(
-    name: &str,
-    position: Position,
-    diagnostics: &ScriptWarnings,
-) -> Option<PitchApplyMode> {
-    match name {
-        "glide" => Some(PitchApplyMode::Glide),
-        "rearticulate" => Some(PitchApplyMode::Rearticulate),
-        _ => {
-            diagnostics
-                .lock()
-                .expect("lock script warnings")
-                .push(ScriptWarning {
-                    kind: "flora_parameter",
-                    count: 1,
-                    message: format!(
-                        "Flora pitch_apply_mode expects glide or rearticulate; '{name}' ignored"
-                    ),
-                    position,
-                });
-            None
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RampCurve {
+    Linear,
+    Exp,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ramp {
+    pub(super) from: f64,
+    pub(super) to: f64,
+    pub(super) over_sec: f64,
+    pub(super) curve: RampCurve,
+    pub(super) step_sec: f64,
+}
+
+impl Ramp {
+    pub(super) fn new(
+        from: f64,
+        to: f64,
+        over_sec: f64,
+        position: Position,
+    ) -> Result<Self, Box<EvalAltResult>> {
+        if ![from, to, over_sec].into_iter().all(f64::is_finite)
+            || over_sec <= 0.0
+            || !(to - from).is_finite()
+        {
+            return Err(Box::new(EvalAltResult::ErrorRuntime(
+                "ramp(from, to, over) requires finite endpoints and over > 0".into(),
+                position,
+            )));
         }
+        Ok(Self {
+            from,
+            to,
+            over_sec,
+            curve: RampCurve::Linear,
+            step_sec: 1.0,
+        })
+    }
+
+    pub(super) fn linear(mut self) -> Self {
+        self.curve = RampCurve::Linear;
+        self
+    }
+
+    pub(super) fn exp(mut self, position: Position) -> Result<Self, Box<EvalAltResult>> {
+        if self.from <= 0.0 || self.to <= 0.0 || !(self.to / self.from).is_finite() {
+            return Err(Box::new(EvalAltResult::ErrorRuntime(
+                "ramp().exp() requires positive finite endpoints with a finite ratio".into(),
+                position,
+            )));
+        }
+        self.curve = RampCurve::Exp;
+        Ok(self)
+    }
+
+    pub(super) fn step(
+        mut self,
+        step_sec: f64,
+        position: Position,
+    ) -> Result<Self, Box<EvalAltResult>> {
+        if !step_sec.is_finite() || step_sec <= 0.0 {
+            return Err(Box::new(EvalAltResult::ErrorRuntime(
+                "ramp().step(seconds) requires a finite value > 0".into(),
+                position,
+            )));
+        }
+        self.step_sec = step_sec;
+        Ok(self)
     }
 }

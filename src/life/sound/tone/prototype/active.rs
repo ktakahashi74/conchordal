@@ -47,7 +47,7 @@ impl Tone {
         &mut self,
         tick: Tick,
         dt: f32,
-        rhythms: &NeuralRhythms,
+        rhythms: &MeterState,
     ) -> Option<f32> {
         self.prototype
             .enabled()
@@ -84,7 +84,7 @@ impl Tone {
         }
     }
 
-    fn render_excited_tick(&mut self, tick: Tick, dt: f32, rhythms: &NeuralRhythms) -> f32 {
+    fn render_excited_tick(&mut self, tick: Tick, dt: f32, rhythms: &MeterState) -> f32 {
         if tick < self.envelope.onset || self.prototype.0.as_ref().unwrap().retired {
             return 0.0;
         }
@@ -94,7 +94,6 @@ impl Tone {
             state.closed = true;
             self.pending_updates.clear();
             self.pending_trigger = None;
-            self.planned_kick_pending = None;
             self.pending_impulse_energy = 0.0;
             if let AnyBackend::Oscillator(bank) = &mut self.backend {
                 return bank.attack_sample(self.current_pitch_hz, tick, 0., 0.);

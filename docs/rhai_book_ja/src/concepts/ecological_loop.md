@@ -1,54 +1,45 @@
 # VoiceとLandscape — 音と環境のフィードバック
 
-habitat busへ送られたVoiceはLandscapeを変え、変化したLandscapeはplacement、movement、
-viabilityへ影響します。この章では、その実行時feedbackと、そこから生じるenergy、death、
-respawnの過程を追います。
+解析バスへ音を送る Voice は Landscape を変形させる。変形した Landscape は、それを聴いているすべての構成員の配置・音高移動・生存可能性を変化させる。本章ではこの循環と、そこから駆動されるエネルギー・死亡・再生成の流れを追う。
 
 ```text
-Voice bodies
-    |-- presentation bus --> listener / ListenerTwin
+Voice / Flora / Rain
+    |-- 提示バス --> 聴き手 / ListenerTwin
     |
-    `-- habitat bus --> Landscape --> placement, movement, viability
+    `-- 解析バス --> Landscape --> 配置・移動・生存可能性・拍節推定器
                               ^                         |
-                              `------ new sound <------'
+                              `------- 新しい音 <-------'
 ```
 
-初期状態ではすべてのVoiceが両方のバスへ送られ、聴衆と生態系は同じ物理的な出来事を共有します。
-意図的に分離する方法は[ルーティングとListenerTwin](routing.md)を参照してください。
+既定ではすべての構成員が両方のバスへ音を送るため、聴き手が耳にする音と生態系が知覚する音は同一の物理現象になる。二つのバスを切り分ける設計については [出力経路とListenerTwin](routing.md) を参照。
 
-## 音からLandscapeへ
+## 音から地形へ
 
-Landscapeはhabitat busをlog-frequency spaceで解析し、次を計算します。
+Landscape は解析バスの音声を対数周波数空間で解析し、次を算出する。
 
-- **roughness potential** — critical band内の干渉とbeating。
-- **harmonicity potential** — periodicityとvirtual rootへのsupport。
-- **Consonance Field** — candidate frequencyの評価に使う合成地形。
+- **粗さポテンシャル** — 臨界帯域内の振幅変調・うなりから生じる感覚的不協和。
+- **調和性ポテンシャル** — 周期性と倍音列による仮想基音の支持。
+- **Consonance Field** — 両者を統合した音高評価の場。配置・移動・生存可能性のすべてがここから読み取る。
 
-Voiceがhabitat bus上の周波数成分を変えると、これらの走査結果も変わります。そのため
-`consonance(...).peak()`は固定scale degreeを返しません。現在鳴っているものによって
-答えが変わります。
+これらの走査は記号的な和音表ではなく鳴っている実際の音から計算されるため、`consonance(...).peak()` に固定の音階はない。鳴っている音が変われば山の位置も動く。
 
-## Score、level、mass、density
+## 評価値・水準・重み・密度の違い
 
-同じLandscapeから複数の表現が導かれます。関連はありますが交換可能ではありません。
+同じ地形から用途に応じて数種類の量が導出される。これらは密接に関係するが、互換ではない。
 
-| 表現 | 範囲 | 用途 |
+| 表現 | 範囲 | 主な用途 |
 |---|---:|---|
-| potential | kernel依存 | raw roughness/harmonicity output。 |
-| field score | 非有界の実数 | 位置比較、hill-climb、placement tension。 |
-| field level | `0..1` | 振る舞いと生存可能性に使う有界な信号。 |
-| density mass | 非負 | stochastic placementの正規化前weight。 |
-| density / PMF | 選択範囲内で総和1 | 密度分布からの標本抽出。 |
+| ポテンシャル | カーネル依存 | 粗さ・調和性の生出力。 |
+| 場の評価値 | 無界の実数 | 候補位置の比較、山登り探索、配置の `tension()`。 |
+| 場の水準 | `0..1` | 生存可能性や受入閾値に使う有界シグモイド値。 |
+| 正規化前の重み | 非負 | 確率的配置で正規化する前の重み。 |
+| 密度（確率分布） | 範囲内の総和が 1 | 分布から分散配置を引くサンプリング。 |
 
-`.peak()`は極値を選びます。既定の密度配置はPMFから標本を取るため、複数のVoiceは
-一つの周波数区間へ重ならず、支えられた領域の周囲に分布します。
-`tension(degree)`は最大peakより一定のfield-score stepだけ下を狙います。
-生存可能性の範囲は、有界または環境相対の適合度を読みます。レポートの接尾辞も同じ区別を
-保ち、`mean_c_field_score`と`mean_c_field_level`は別の量です。
+`.peak()` は確定的な極値を選ぶのに対し、既定の分散配置は正規化済みの密度から引くため、複数の Voice が一点へ潰れずに支持領域へ広がる。レポートの項目名でも評価値（`mean_c_field_score`）と水準（`mean_c_field_level`）は区別される。
 
-## 配置と移動は別の判断
+## 配置と移動は別である
 
-配置はVoiceがどこへ入るか、音高の振る舞いは入った後に何が起きるかに答えます。
+Placement は初代 Voice が**どこへ入るか**を決め、音高方策は入ったあとに**どう振る舞うか**を決める。
 
 ```rhai
 let fixed_strain = harmonic()
@@ -69,69 +60,31 @@ section("two responses to dissonance", || {
 });
 ```
 
-両方のPopulationが不協和な領域へ入ります。一方はその状態を保ち、もう一方は解決へ向かう
-出発点として扱います。
+二つの Population はどちらも不協和領域へ入るが、一方はその緊張を保ち、もう一方は協和へ向けて解決を始める起点として使う。
 
 ## 自分ではなく環境を評価する
 
-Voiceは、後で自ら評価するConsonance Fieldへ自身のエネルギーも加えます。そのままでは、強いVoiceは自分の
-footprintを聴くことでviableに見えるかもしれません。そこで`consonance_viability()`は
-既定で環境相対評価を有効にし、Voiceが実際にhabitatへ出したPCMを除き、残った音を解析して適合度を判断します。
+解析バスへ音を送る Voice は、自分が放射した音によって地形自身を押し上げる。対策なしでは、強い Voice ほど自分の倍音を聴いて「協和している」と誤認しかねない。そこで Conchordal は、各 Voice が解析バスへ実際に放射した PCM を差し引いた残りの音を聴覚解析へ通すことで、**環境評価**と**全体場評価**を分けている。
 
-これは生存規則であり、音の送り先を決める規則ではありません。Voiceはhabitat busへ寄与し、ほかの
-すべてのVoiceが読むConsonance Fieldを変え続けます。自分も含むConsonance Field全体への適合度を問いたい場合だけ
-`viability_scope("total")`を使います。
+- **生存可能性（`consonance_viability()`）** — 既定で環境評価を使い、Voice が**他者を含む周囲の音**に適合しているかで回復量を決める。自己寄与を含めたい場合だけ `viability_scope("total")` を指定する。
+- **音高移動（`leave_self_out()`）** — Voice の既定は `false`、Flora の既定は `true` である（Flora は多数の部分音が自己支持の格子を作りやすいため）。移動する Voice に `.leave_self_out()` を付けると、外部の音だけに対して次の音高を選ぶ。
+- **自分の余韻との粗さ回避（`tail_roughness_aversion(w)`）** — `leave_self_out(true)` を有効にした再発音 Voice において、`w`（`0..1`、既定 `0`）の割合で自分の減衰中余韻との粗さだけを候補評価へ戻す（調和性は自己除外のまま保つ）。ペダル的な重なりを許すなら `0`、新しいアタックが直前の余韻と濁らないようにするなら `1` 側へ上げる。
 
-音高移動では、別の設定`leave_self_out(true)`を使います。Voiceの既定値は`false`、
-Floraは`true`であり、違いはFloraの一個体が多くの部分音を持ち、自分の倍音格子で
-成長と種の位置を支えられるためです。両者は、混合habitat PCMから
-そのVoice自身のhabitat PCMを引いた音の観測を共有します。減算後も、混合場と同じ聴覚フィルタ群、
-hopごとの統計、周波数の再配置、臨界帯域の圧縮、密度の平滑、H・R・Cの計算を使います。
-habitatへ送られたFloraは、residualを含めて残ります。身体によらず同じ方式を使い、mode選択はありません。
+## エネルギー・死亡・再生成
 
-既定の`tail_roughness_aversion(0)`では、従来どおりH/Rの両方から自己を除きます。
-自分の余韻との粗さを避けて音高を選びたい場合は、Populationに
-`.tail_roughness_aversion(w)`を指定します。初期設定と実行中の更新に対応します。
-これは感覚の変更ではなく、作曲者が選ぶ性向（DCC §5）に属する**作者規則**です。
-速いパッセージでは重なりを無視する、遅いドローンでは避ける、ペダルのように重なりを使う、
-といった選択を残します。作者はUndergrowthのB（VR-1）を「クリアで濁りがすくない」と評価しました。
+各 Voice は `0..1` に正規化されたエネルギーを持つ。`PopulationSpec` に生存過程パラメータを指定すると代謝と寿命が有効になる。
 
-`leave_self_out(true)`で実際に旧ToneをOff・新ToneをOnする候補だけ、同じ観測・格子の
-自己除外Rと混合Rを1-wとwで混ぜます。Hは自己除外のまま、既存の場の係数とsigmoidを使います。
-0は元の既定経路、1は採択したVR-1の読み方です。有限の[0,1]を指定してください。
-範囲外・非有限は警告し、有限値は範囲内へ制限、正の無限大は1、負の無限大とNaNは0にします。
-`leave_self_out(false)`で正の重みは効かず、Populationごとに一度だけ警告します。
-Lock、`rearticulate_above`、最終音高範囲、発音の可否で候補を判定し、保持、Glide、GateSnap、
-独立した参加機会へ持ち越す提案には効きません。共有の和声機会でも同じ規則を使います。
-environmentの継続回復、共有観測、Flora、releaseは変えません。On直前の実音を使うため、
-未来のreleaseや新しい身体の音の予測ではありません。
-
-対象Populationは、後から`leave_self_out(true)`を指定する場合も含めて出生時から観測します。
-出生前の解析状態は混合streamから引き継ぎ、VoiceのIDと世代で観測を対応づけます。
-解析処理は、音声データの欠落を検出すると、混合音と自己除外後の音の履歴をリセットします。
-後続のPCMが届けば、共通の解析窓が再び埋まった時点から有効な観測の公表を再開します。
-一方、Consonance Fieldを利用する実行時の処理は、観測経路の切断・無効化により、
-1 hop以内の遅れで有効な観測を得られない場合、現在の方針では実行を終了します。
-解析窓を埋めるための音声生成を続ける自動復旧は行いません。
-
-生存選択は動かないVoiceにも適用され、現在の音高で継続的なエネルギー回復の得点を求めます。基礎消耗と統計記録が使う混合場のlevelは変更しません。
-
-## Energy、death、replacement
-
-生態学的lifecycleは`brain("entrain")`に属し、energyは`0..1`へ正規化されます。
-
-1. `endurance(seconds)`がzero-fit時の基準寿命を定める。
-2. attackごとに`attack_cost_fraction`を消費する。
-3. consonantなattackは最大`attack_recharge_fraction`まで回復できる。
-4. `recovery(seconds)`が連続回復を有効にし、viability windowが現在位置での回復量を決める。
-5. energyがゼロになるとVoiceは死亡し、音の減衰へ入る。
-6. 再生成の方針があれば、Populationは代わりのVoiceを生み出せる。
+1. `endurance(seconds)` が、適合度ゼロのときの名目寿命（リリース余韻を除く）を定める。
+2. `recovery(seconds)` が、`consonance_viability(low, high)`（無界の場の評価値で指定）に応じた連続回復を有効にする。
+3. `attack_cost_fraction()` と `attack_recharge_fraction()` を加えると、発音ごとの消費と協和度に応じた回復が働く。
+4. `dissonance_penalty()` は、適合度が高いときにゼロ適合寿命からどれだけ延命するかを調整する。
+5. エネルギーがゼロになると Voice はリリースフェードへ入って死亡する。
+6. 再生成方策があれば、Population が新しい交代 Voice を生成する。
 
 ```rhai
 let settlement = consonance(70.0, 1100.0).spacing(0.8);
 
 let ecology = harmonic()
-    .brain("entrain")
     .entrained()
     .cycles(2)
     .seek_consonance()
@@ -148,29 +101,18 @@ place(ecology, consonance(70.0, 1100.0).count(8));
 wait(20.0);
 ```
 
-respawn policyは異なる作曲上の問いに答えます。
+再生成方策は音楽的な系譜の違いに対応する。
 
-- `respawn_random()` — parentの系譜を作りません。Populationを最初に配置したPlacementから
-  candidateを作り、現在のscene scoreで重み付けして選びます。一様random配置ではありません。
-- `respawn_hereditary(sigma_oct)` — living parentをenergyで重み付けして選び、その近くへ
-  offspring候補を作り、現在のField levelが最も高いcandidateを採用します。
-- `respawn_consonance()` — living parentをenergyで重み付けして選び、そのparentの周辺へ
-  偏らせながらfield scoreの高いpeakから選びます。
-- `respawn_capacity(n)` — Populationが維持する生存個体数の上限。未指定時は初代の個体数で、
-  明示値をfounder数より小さくはできない。
-- `respawn_settle(placement)` — replacementを取る場所を示します。`respawn_random()`と
-  `respawn_hereditary()`では、そのPlacementからcandidateを追加し、respawn policy本来の
-  baseline candidateも一つ残ります。`respawn_consonance()`では、初代の範囲ではなく
-  このPlacementの範囲からpeakを取ります。
+- `respawn_random()` — 親の系譜を持たず、元の Placement から引いた候補を現在の場の評価値で重み付けして選ぶ（一様乱数ではない）。
+- `respawn_hereditary(sigma_oct)` — エネルギーに応じた確率で生存中の親を選び、その近傍（オクターブ単位のガウス幅）から最も場の水準が高い候補を採る。
+- `respawn_consonance()` — 生存中の親の周囲へ偏らせながら、現在の Consonance Field の高い山から選ぶ。`respawn_spacing(cents)` を加えると既存の生存音高に重なりすぎるのを防げる。
+- `respawn_capacity(n)` は同時生存の上限（初代数以上）、`respawn_settle(placement)` は再生成の探索範囲、`respawn_min_consonance(level)` は受入の下限水準、`respawn_background_death_rate(rate)` は背景の世代交代率を定める。
 
-respawn後も`Population`と`population_id`は維持され、`voice_id`と`generation`が変わります。
-レポートの記録により、この世代交代を観測できます。
+世代交代が起きても `Population` と `population_id` は維持され、個々の `voice_id` と `generation` だけが進む。
 
-## 実行時のfeedbackと人間による修正
+## 実行時フィードバックと人による改訂
 
-- **実行時のfeedback**は自動です。音がLandscapeを変え、LandscapeがVoiceの振る舞いと
-  生存を変えます。
-- **人間による修正**はrunの間に行います。実行し、聴き、reportを調べ、scenarioを修正して
-  再実行します。
+一つの作品を形づくる循環は二層に分かれる。
 
-実行して結果を確かめ、修正する具体的な手順は[演奏](../tutorial/observing.md)で説明します。
+- **実行時フィードバック** — 放射された音が Landscape を変え、その場が Voice の動きと生存を自律的に変える。
+- **人による改訂** — 実行して聴き、必要なら JSONL レポートを読み、シナリオを修正して再び演奏する（手順は [演奏](../tutorial/observing.md) を参照）。

@@ -1,7 +1,7 @@
 // Fixed-frequency exposure, withdrawal and re-exposure; not autonomous return.
 seed(20260905);
 
-let stimulus = harmonic().brain("drone").amp(0.06).sustain().anchor()
+let stimulus = harmonic().amp(0.06).sustain().anchor()
     .modes(harmonic_modes().count(8)).sustain_drive(0.002)
     .adsr(0.01, 0.01, 1.0, 0.02);
 

@@ -1300,7 +1300,7 @@ mod tests {
             freq_hz,
             hold: (BOUNDED_HOLD_SEC * BOUNDED_FS as f32) as u64,
             adsr: Some(BOUNDED_ADSR),
-            modulator: crate::life::sound::RenderModulatorSpec::SeqGate { duration_sec: 1.0 },
+            modulator: crate::life::sound::RenderModulatorSpec::Unmodulated,
             smoothing_tau_sec: 0.02,
             fs: BOUNDED_FS as f32,
         }

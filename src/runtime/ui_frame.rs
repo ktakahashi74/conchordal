@@ -125,8 +125,8 @@ pub(super) fn build_runtime_ui_frame(input: RuntimeUiFrameInput<'_>) -> UiFrame 
         .collect();
     let pred_stats = input.pop.last_pred_gate_stats();
     let (entrain_phases, kuramoto_order_r) = input.pop.entrain_phases_and_order();
-    let theta_hz = positive_hz(input.current_landscape.rhythm.theta.freq_hz);
-    let delta_hz = positive_hz(input.current_landscape.rhythm.delta.freq_hz);
+    let theta_hz = positive_hz(input.current_landscape.rhythm.subdivision.freq_hz);
+    let delta_hz = positive_hz(input.current_landscape.rhythm.beat.freq_hz);
     let (pred_tau_tick, pred_horizon_tick) = input
         .generator_model
         .predictor_tau_horizon_ticks(&input.current_landscape.rhythm);

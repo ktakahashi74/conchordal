@@ -1,9 +1,6 @@
 use super::*;
 
-fn setup(
-    p: f32,
-    mode: PitchApplyMode,
-) -> (Voice, Timebase, NeuralRhythms, PhonationBatch, Log2Space) {
+fn setup(p: f32, mode: PitchApplyMode) -> (Voice, Timebase, MeterState, PhonationBatch, Log2Space) {
     let mut control = VoiceControl::default();
     control.pitch.mode = PitchMode::Free;
     control.pitch.freq = 330.0;
@@ -22,11 +19,7 @@ fn setup(
     };
     let mut v = Voice::spawn_from_control(
         control,
-        ArticulationCoreConfig::Drone {
-            sway: None,
-            breath_gain_init: None,
-            lifecycle: None,
-        },
+        LifecycleConfig::default(),
         2,
         0,
         VoiceMetadata::default(),
@@ -34,7 +27,6 @@ fn setup(
         None,
         21,
     );
-    v.articulation.set_autonomous_attack_enabled(false);
     v.configure_control_hop(512, 64, 48_000.0);
     let mut out = PhonationBatch::default();
     v.prepare_phonation_batch(&mut out);
@@ -44,7 +36,7 @@ fn setup(
             fs: 48_000.0,
             hop: 512,
         },
-        NeuralRhythms::default(),
+        MeterState::default(),
         out,
         Log2Space::new(55., 8000., 96),
     )
@@ -53,12 +45,12 @@ fn setup(
 fn emit(
     v: &mut Voice,
     tb: &Timebase,
-    r: &NeuralRhythms,
+    r: &MeterState,
     at: Tick,
     out: &mut PhonationBatch,
     space: &Log2Space,
 ) {
-    v.tick_phonation_into_with_arrival(tb, at, r, None, 0.0, 1.0, 0.8, None, Some(space), out);
+    v.tick_phonation_into_with_arrival(tb, at, r, 0.8, None, Some(space), None, out);
 }
 
 fn adoption(v: &mut Voice, at: Tick, hz: f32) {
@@ -218,12 +210,16 @@ fn tie_mode_suspension_and_hop_partition_do_not_add_trials() {
             emit(&mut v, &tb, &r, at, &mut out, &space);
             onsets.extend(out.tones.iter().map(|t| t.onset));
         }
-        let PhonationClock::Participation(c) = &v.phonation_engine.clock else {
-            panic!()
-        };
         (
             onsets,
-            c.shape.as_ref().unwrap().tie.as_ref().unwrap().trials,
+            v.phonation_engine
+                .shape
+                .as_ref()
+                .unwrap()
+                .tie
+                .as_ref()
+                .unwrap()
+                .trials,
         )
     };
     assert_eq!(run(512), run(256));

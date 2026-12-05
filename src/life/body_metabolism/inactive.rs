@@ -1,6 +1,6 @@
 use crate::config::AppConfig;
 use crate::core::landscape::{Landscape, LandscapeParams};
-use crate::core::modulation::NeuralRhythms;
+use crate::core::meter::MeterState;
 use crate::core::nsgt_rt::RtNsgtKernelLog2;
 use crate::core::timebase::Tick;
 use crate::life::schedule_renderer::{SiteBuses, SourcePcm};
@@ -42,9 +42,8 @@ impl BodyMetabolismPort {
         &mut self,
         _: &mut Voice,
         _: f32,
-        _: &NeuralRhythms,
+        _: &MeterState,
         _: &Landscape,
-        _: f32,
     ) -> bool {
         false
     }

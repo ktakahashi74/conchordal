@@ -1,92 +1,165 @@
 use super::*;
 
 #[test]
-fn steady_is_initial_only_and_timing_presets_use_the_last_written_policy() {
-    for earlier in ["steady()", "entrained()", "flow()", "metric()"] {
-        for last in ["steady()", "entrained()", "flow()", "metric()"] {
-            let combined =
-                first_spawn_spec_for_script(&format!("create(sine().{earlier}.{last},1);"));
-            let expected = first_spawn_spec_for_script(&format!("create(sine().{last},1);"));
-            assert_eq!(
-                combined.control.phonation.spec.timing,
-                expected.control.phonation.spec.timing
-            );
-            assert_eq!(
-                combined.control.phonation.tie,
-                expected.control.phonation.tie
-            );
-        }
+fn flat_axes_resolve_to_the_same_control_in_different_orders() {
+    let chains = [
+        "sustain().metric().cycles(1).rest(0.5).seek_consonance().reattack_above(75).glide(0.03).rhythm_role(\"accent\").entrainment(0.7)",
+        "glide(0.03).reattack_above(75).entrainment(0.7).rest(0.5).cycles(1).rhythm_role(\"accent\").metric().sustain().seek_consonance()",
+        "rhythm_role(\"accent\").entrainment(0.7).metric().seek_consonance().glide(0.03).cycles(1).reattack_above(75).sustain().rest(0.5)",
+    ];
+    let place =
+        |chain| first_spawn_spec_for_script(&format!("place(sine().{chain},at(330));")).control;
+    let expected = place(chains[0]);
+    for chain in chains {
+        let actual = place(chain);
+        assert_eq!(actual.phonation.spec, expected.phonation.spec, "{chain}");
+        assert_eq!(format!("{actual:?}"), format!("{expected:?}"), "{chain}");
     }
-    let mut expected = first_spawn_spec_for_script("create(sine().entrained(),1);")
-        .control
-        .phonation
-        .spec;
-    let PhonationTiming::Coupled(timing) = &mut expected.timing else {
-        panic!()
+    let PhonationTiming::Coupled(timing) = expected.phonation.spec.timing else {
+        panic!("expected metric timing");
     };
-    timing.steady = true;
+    assert_eq!((timing.role, timing.coupling), (RhythmRole::Accent, 0.7));
+    assert!(expected.phonation.spec.is_sustained_participation());
     assert_eq!(
-        first_spawn_spec_for_script("create(sine().steady(),1);")
-            .control
-            .phonation
-            .spec,
-        expected
+        expected.phonation.finite_duration,
+        Some(DurationSpec::Gates(1))
     );
-    for chain in ["steady().entrainment(0.3)", "entrainment(0.3).steady()"] {
-        let spec = first_spawn_spec_for_script(&format!("create(sine().{chain},1);"));
-        assert!(
-            matches!(spec.control.phonation.spec.timing, PhonationTiming::Coupled(t) if t.steady && t.coupling == 0.3 && t.flow_depth == 0.0)
-        );
-    }
-    assert!(
-        run_script_err("let p=create(sine().steady(),1); p.steady();")
-            .to_string()
-            .contains("steady")
+    assert_eq!(expected.phonation.rest_periods, Some(0.5));
+    assert_eq!(
+        expected.pitch.pitch_apply_mode,
+        PitchApplyMode::Rearticulate
     );
+    assert_eq!(expected.pitch.pitch_glide_tau_sec, 0.03);
+    assert_eq!(expected.pitch.rearticulate_above_cents, 75.0);
 }
 
 #[test]
-fn steady_sustain_combines_pitch_shape_and_rest_controls() {
-    for pitch in ["glide", "gate_snap", "rearticulate"] {
-        for chain in ["sustain().steady()", "steady().sustain()"] {
-            let (scenario, _) = run_script(&format!(
-                "create(sine().{chain}.seek_consonance().pitch_apply_mode(\"{pitch}\").rearticulate_above(50).articulation_persistence(0.75).tie(0.5).cycles(1).rest(0.5),1);"
-            ));
-            let spec = scenario
-                .events
-                .iter()
-                .flat_map(|e| &e.actions)
-                .find_map(|a| match a {
-                    Action::Spawn { spec, .. } => Some(spec),
-                    _ => None,
-                })
-                .unwrap();
-            assert!(spec.control.phonation.spec.is_sustained_participation());
-            assert_eq!(spec.control.phonation.rest_periods, Some(0.5));
-            assert_eq!(
-                spec.control.phonation.tie,
-                if pitch == "glide" { 0.0 } else { 0.5 }
-            );
-            assert_eq!(
-                spec.control.phonation.articulation_persistence,
-                if pitch == "rearticulate" { 0.75 } else { 0.0 }
-            );
+fn flat_axes_reject_conflicts_in_both_orders() {
+    for (first, second, diagnostic) in [
+        ("metric()", "entrained()", "timing conflict"),
+        ("metric()", "flow()", "timing conflict"),
+        ("entrained()", "flow()", "timing conflict"),
+        ("gate_snap()", "reattack_above(50)", "pitch change conflict"),
+        ("gate_snap()", "glide()", "pitch change conflict"),
+        ("gate_snap()", "glide(0.1)", "pitch change conflict"),
+        ("glide()", "reattack_above(50)", "pitch change conflict"),
+    ] {
+        for (a, b) in [(first, second), (second, first)] {
+            let error = run_script_err(&format!("place(sine().{a}.{b},at(330));"));
+            let message = error.to_string();
+            assert!(message.contains(diagnostic), "{message}");
+            for verb in [a, b] {
+                assert!(
+                    message.contains(verb.split('(').next().unwrap()),
+                    "{message}"
+                );
+            }
+            assert!(error.position.is_some());
         }
     }
-    assert_eq!(
-        first_spawn_spec_for_script(
-            "create(sine().steady().sustain().seek_consonance().pitch_apply_mode(\"gate_snap\"),1);"
-        )
-        .control
-        .phonation
-        .tie,
-        0.0
+    for chain in ["glide().reattack()", "reattack().glide()"] {
+        let error = run_script_err(&format!("place(flora().{chain},random(220,880));"));
+        assert!(error.to_string().contains("Flora pitch change conflict"));
+        assert!(error.position.is_some());
+    }
+    for chain in ["sustain().cycles(1)", "cycles(1).sustain()"] {
+        let error = run_script_err(&format!("place(sine().{chain},at(330));"));
+        assert!(
+            error
+                .to_string()
+                .contains("requires rest() or participation timing")
+        );
+    }
+}
+
+#[test]
+fn flat_duration_resolves_hold_gates_and_bounded_participation() {
+    let place = |chain: &str| {
+        first_spawn_spec_for_script(&format!("place(sine().{chain},at(330));"))
+            .control
+            .phonation
+    };
+    let hold = place("sustain()");
+    assert_eq!(hold.spec.timing, PhonationTiming::None);
+    assert_eq!(hold.spec.duration, DurationSpec::WhileAlive);
+    for timing in ["metric()", "entrained()", "flow()"] {
+        let gated = place(&format!("cycles(2).{timing}"));
+        assert_eq!(gated.spec.duration, DurationSpec::Gates(2));
+        assert!(!gated.spec.is_sustained_participation());
+        for chain in [format!("{timing}.sustain()"), format!("sustain().{timing}")] {
+            assert!(place(&chain).spec.is_sustained_participation());
+        }
+    }
+    let expected = place("sustain().cycles(2).rest(0.5).entrained()");
+    for chain in [
+        "sustain().cycles(2).rest(0.5)",
+        "rest(0.5).cycles(2).sustain()",
+    ] {
+        let bounded = place(chain);
+        assert_eq!(bounded.spec, expected.spec);
+        assert_eq!(bounded.finite_duration, Some(DurationSpec::Gates(2)));
+        assert_eq!(bounded.rest_periods, Some(0.5));
+    }
+    let bounded = place("cycles(2).metric().sustain()");
+    assert!(bounded.spec.is_sustained_participation());
+    assert_eq!(bounded.finite_duration, Some(DurationSpec::Gates(2)));
+    assert_eq!(bounded.rest_periods, Some(0.0));
+}
+
+#[test]
+fn live_pitch_verbs_switch_mode_and_keep_or_set_the_glide_time() {
+    let (scenario, _) = run_script(
+        r#"
+        let p = place(sine().sustain().metric().seek_consonance().reattack_above(50), at(330));
+        p.glide(0.11); wait(1);
+        p.gate_snap(); wait(1);
+        p.glide(0.22); wait(1);
+        p.reattack_above(75); wait(1);
+        p.glide(); wait(1);
+        "#,
     );
+    let expected = [
+        (PitchApplyMode::Glide, 0.11, 50.0),
+        (PitchApplyMode::GateSnap, 0.11, 50.0),
+        (PitchApplyMode::Glide, 0.22, 50.0),
+        (PitchApplyMode::Rearticulate, 0.22, 75.0),
+        (PitchApplyMode::Glide, 0.22, 75.0),
+    ];
+    let mut control = scenario
+        .events
+        .iter()
+        .flat_map(|event| &event.actions)
+        .find_map(|action| match action {
+            Action::Spawn { spec, .. } => Some(spec.control.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let patches: Vec<_> = scenario
+        .events
+        .iter()
+        .flat_map(|event| &event.actions)
+        .filter_map(|action| match action {
+            Action::UpdatePopulation { patch, .. } => Some(patch),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(patches.len(), expected.len());
+    for (patch, state) in patches.into_iter().zip(expected) {
+        control.apply_update(patch);
+        assert_eq!(
+            (
+                control.pitch.pitch_apply_mode,
+                control.pitch.pitch_glide_tau_sec,
+                control.pitch.rearticulate_above_cents
+            ),
+            state
+        );
+    }
 }
 
 #[test]
 fn intrinsic_rate_rejects_invalid_inputs_before_creating_a_population() {
-    for preset in ["entrained()", "steady()", "flow()"] {
+    for preset in ["entrained()", "flow()"] {
         for placement in ["create(sine().CHAIN,1);", "place(sine().CHAIN,at(330.0));"] {
             for rate in [
                 -1.0,
@@ -140,13 +213,7 @@ fn intrinsic_rate_rejects_invalid_inputs_before_creating_a_population() {
 
 #[test]
 fn intrinsic_rate_unsupported_presets_ignore_even_invalid_values_without_a_live_setter() {
-    for chain in [
-        "once()",
-        "repeat()",
-        "pulse(1.7)",
-        "metric()",
-        "entrainment(0.5)",
-    ] {
+    for chain in ["sustain()", "metric()", "entrainment(0.5)"] {
         let plain = first_spawn_spec_for_script(&format!(
             "create(sine().{chain},1); temporal_basin(2.8,3.4);"
         ));
@@ -164,21 +231,18 @@ fn intrinsic_rate_unsupported_presets_ignore_even_invalid_values_without_a_live_
 }
 
 #[test]
-fn intrinsic_rate_omission_matches_explicit_existing_default_and_keeps_rhythm_freq_distinct() {
-    for preset in ["entrained()", "steady()", "flow()"] {
+fn intrinsic_rate_omission_matches_explicit_existing_default_and_honors_an_explicit_rate() {
+    for preset in ["entrained()", "flow()"] {
         let plain = first_spawn_spec_for_script(&format!("create(sine().{preset},1);"));
         let explicit =
             first_spawn_spec_for_script(&format!("create(sine().{preset}.intrinsic_rate(2),1);"));
         assert_eq!(format!("{plain:?}"), format!("{explicit:?}"));
-        let spec = first_spawn_spec_for_script(&format!(
-            "create(sine().{preset}.rhythm_freq(1.3).intrinsic_rate(4),1);"
-        ));
+        let spec =
+            first_spawn_spec_for_script(&format!("create(sine().{preset}.intrinsic_rate(4),1);"));
         let PhonationTiming::Coupled(timing) = spec.control.phonation.spec.timing else {
             panic!()
         };
         assert_eq!(timing.base_rate_hz, 4.0);
-        assert!(matches!(spec.articulation,
-            ArticulationCoreConfig::Entrain { rhythm_freq: Some(rate), .. } if rate == 1.3));
     }
 }
 
@@ -188,24 +252,18 @@ fn intrinsic_rate_respawn_reads_template_and_drops_parent_performance_state() {
         voice: &mut crate::life::voice::Voice,
         spec: &crate::scenario::PhonationSpec,
     ) {
-        let shape = voice
-            .phonation_engine
-            .clock
-            .shape_slot()
-            .and_then(Option::take);
+        let shape = voice.phonation_engine.shape.take();
         voice.phonation_engine =
             crate::life::phonation_engine::PhonationEngine::from_spec(spec, 21);
-        if let Some(slot) = voice.phonation_engine.clock.shape_slot() {
-            *slot = shape;
-        }
+        voice.phonation_engine.shape = shape;
     }
     use crate::life::phonation_engine::PhonationClock;
     use crate::life::shape_policy::Shape;
     for body in ["sine", "harmonic", "modal"] {
-        for preset in ["entrained()", "steady()"] {
+        for preset in ["entrained()", "flow()"] {
             let (scenario, _) = run_script_with_seed(
                 &format!(
-                    "create({body}().sustain().{preset}.intrinsic_rate(1.0/2.128).pitch_apply_mode(\"rearticulate\").rearticulate_above(50).articulation_persistence(0.75).respawn_random().respawn_background_death_rate(10000.0),1);"
+                    "create({body}().sustain().{preset}.intrinsic_rate(1.0/2.128).reattack_above(50).articulation_persistence(0.75).respawn_random().respawn_background_death_rate(10000.0),1);"
                 ),
                 21,
             );
@@ -243,12 +301,11 @@ fn intrinsic_rate_respawn_reads_template_and_drops_parent_performance_state() {
                     .intrinsic_period_sec(),
                 period
             );
-            let PhonationClock::Participation(clock) =
-                &mut community.voices[0].phonation_engine.clock
+            let PhonationClock::Participation(_) = &mut community.voices[0].phonation_engine.clock
             else {
                 panic!()
             };
-            let shape = clock.shape.as_mut().unwrap();
+            let shape = community.voices[0].phonation_engine.shape.as_mut().unwrap();
             shape.state = Shape::Connect;
             shape.veto_plan = true;
             shape.has_tone = true;
@@ -267,9 +324,9 @@ fn intrinsic_rate_respawn_reads_template_and_drops_parent_performance_state() {
                 };
                 assert!(clock.policy.is_none());
                 assert!(
-                    matches!(child.effective_control.phonation.spec.timing, PhonationTiming::Coupled(t) if t.steady == (preset == "steady()"))
+                    matches!(child.effective_control.phonation.spec.timing, PhonationTiming::Coupled(t) if !t.steady && (t.flow_depth > 0.0) == (preset == "flow()"))
                 );
-                let shape = clock.shape.as_ref().unwrap();
+                let shape = child.phonation_engine.shape.as_ref().unwrap();
                 assert_eq!(shape.state, Shape::Base);
                 assert!(!shape.veto_plan && !shape.has_tone);
             }
@@ -468,7 +525,7 @@ fn at_seek_matches_degenerate_line_with_custom_pitch_controls() {
     for count in [1, 3] {
         let chain = "harmonic().freq(110.0).seek_consonance().sustain()\
             .pitch_core(\"peak_sampler\").glide(0.12).proposal_interval(0.5)\
-            .pitch_apply_mode(\"rearticulate\").rearticulate_above(75)";
+            .reattack_above(75)";
         let (at, _) = run_script_with_seed(
             &format!("place({chain},at(330.0).count({count})); wait(1.0);"),
             21,
@@ -485,7 +542,7 @@ fn at_seek_matches_degenerate_line_with_custom_pitch_controls() {
 fn at_seek_can_adopt_a_target_from_its_initial_pitch() {
     use crate::core::landscape::Landscape;
     use crate::core::log2space::Log2Space;
-    use crate::core::modulation::NeuralRhythms;
+    use crate::core::meter::MeterState;
 
     let mut landscape = Landscape::new(Log2Space::new(55.0, 4000.0, 64));
     landscape.acoustic.subjective_intensity.fill(1.0);
@@ -513,9 +570,9 @@ fn at_seek_can_adopt_a_target_from_its_initial_pitch() {
         assert_eq!(voice.body.base_freq_hz(), 220.0);
         voice.set_accumulated_time_for_test(5.0);
         voice.set_theta_phase_state_for_test(6.0, true);
-        let mut rhythms = NeuralRhythms::default();
-        rhythms.theta.mag = 1.0;
-        rhythms.theta.phase = 0.25;
+        let mut rhythms = MeterState::default();
+        rhythms.subdivision.confidence = 1.0;
+        rhythms.subdivision.phase = 0.25;
         let initial = voice.target_pitch_log2();
         voice.update_pitch_target(&rhythms, 0.01, &landscape, &[], &[]);
         if moves {
@@ -555,15 +612,13 @@ fn at_seek_does_not_change_create_or_live_freq_lock() {
 
 #[test]
 fn at_seek_keeps_supported_tie_and_persistence_without_ignored_warnings() {
-    for timing in ["entrained()", "steady()", "flow()"] {
-        for mode in ["gate_snap", "rearticulate"] {
-            let persistence = if mode == "rearticulate" {
-                ".rearticulate_above(75).articulation_persistence(0.75)"
-            } else {
-                ""
-            };
+    for timing in ["entrained()", "flow()"] {
+        for (pitch, persistence) in [
+            ("gate_snap()", ""),
+            ("reattack_above(75)", ".articulation_persistence(0.75)"),
+        ] {
             let (scenario, warnings) = run_script(&format!(
-                "place(harmonic().sustain().{timing}.seek_consonance().pitch_apply_mode(\"{mode}\").tie(0.5){persistence},at(330.0));"
+                "place(harmonic().sustain().{timing}.seek_consonance().{pitch}.tie(0.5){persistence},at(330.0));"
             ));
             assert!(warnings.lock().unwrap().is_empty());
             let spec = scenario
@@ -577,14 +632,14 @@ fn at_seek_keeps_supported_tie_and_persistence_without_ignored_warnings() {
                 .unwrap();
             assert!(spec.control.supports_tie());
             assert_eq!(spec.control.phonation.tie, 0.5);
-            if mode == "rearticulate" {
+            if !persistence.is_empty() {
                 assert!(spec.control.supports_articulation_persistence());
                 assert_eq!(spec.control.phonation.articulation_persistence, 0.75);
             }
         }
     }
     let (_, warnings) = run_script(
-        "place(harmonic().sustain().entrained().anchor().pitch_apply_mode(\"rearticulate\").rearticulate_above(75).articulation_persistence(0.75).tie(0.5),at(330.0));",
+        "place(harmonic().sustain().entrained().anchor().reattack_above(75).articulation_persistence(0.75).tie(0.5),at(330.0));",
     );
     let warnings = warnings.lock().unwrap();
     assert!(
@@ -658,7 +713,7 @@ fn consonance_movement_sets_free_hill_climb_glide_defaults() {
 
 #[test]
 fn consonance_movement_snaps_on_reattacking_phonation() {
-    for preset in ["metric()", "entrained()", "flow()", "repeat().pulse(2.0)"] {
+    for preset in ["metric()", "entrained()", "flow()"] {
         let spec = first_spawn_spec_for_script(&format!(
             r#"
                 create(sine().{preset}.seek_consonance(), 1);
@@ -1224,11 +1279,12 @@ fn population_spec_advanced_pitch_knobs_reach_spawned_core() {
     let (scenario, _warnings) = run_script(
         r#"
             create(
-                sine()                    .proposal_interval(0.3)
+                sine()
+                    .proposal_interval(0.3)
                     .global_peaks(12, 40.0)
                     .ratio_candidates(5)
                     .move_cost_time_scale("proposal_interval")
-                    .pitch_apply_mode("glide")
+                    .glide()
                     .glide(0.08),
                 1
             );
@@ -1277,7 +1333,7 @@ fn population_advanced_pitch_knobs_live_update_reaches_individual() {
                 .global_peaks(10, 30)
                 .ratio_candidates(4)
                 .move_cost_time_scale("proposal_interval")
-                .pitch_apply_mode("glide")
+                .glide()
                 .glide(0.05);
             flush();
         "#,
@@ -1561,7 +1617,8 @@ fn spawn_payload_preserves_consonance_viability_window() {
     let (scenario, _warnings) = run_script(
         r#"
             create(
-                harmonic()                    .endurance(10.0)
+                harmonic()
+                    .endurance(10.0)
                     .recovery(3.3333333)
                     .consonance_viability(0.3, 0.8),
                 1
@@ -1578,18 +1635,13 @@ fn spawn_payload_preserves_consonance_viability_window() {
             _ => None,
         })
         .expect("spawn action");
-    let ArticulationCoreConfig::Entrain { lifecycle, .. } = spawn.articulation else {
-        panic!("expected entrain articulation");
-    };
-    let LifecycleConfig::Sustain {
+    let lifecycle = spawn.lifecycle;
+    let LifecycleConfig {
         continuous_recharge_score_low,
         continuous_recharge_score_high,
         selection_environment,
         ..
-    } = lifecycle
-    else {
-        panic!("expected sustain lifecycle");
-    };
+    } = lifecycle;
     assert_eq!(continuous_recharge_score_low, Some(0.3));
     assert_eq!(continuous_recharge_score_high, Some(0.8));
     assert!(selection_environment);
@@ -1611,37 +1663,29 @@ fn lifecycle_seconds_resolve_to_normalized_runtime_rates() {
             flush();
         "#,
     );
-    let ArticulationCoreConfig::Entrain { lifecycle, .. } = &spawn.articulation else {
-        panic!("expected entrain articulation");
-    };
-    let LifecycleConfig::Sustain {
+    let lifecycle = &spawn.lifecycle;
+    let LifecycleConfig {
         endurance_sec,
         recovery_sec,
         attack_cost_fraction,
         attack_recharge_fraction,
         dissonance_penalty,
         ..
-    } = lifecycle
-    else {
-        panic!("expected sustain lifecycle");
-    };
+    } = lifecycle;
     assert_eq!(*endurance_sec, Some(8.0));
     assert_eq!(*recovery_sec, Some(4.0));
     assert_eq!(*attack_cost_fraction, Some(0.05));
     assert_eq!(*attack_recharge_fraction, Some(0.20));
     assert_eq!(*dissonance_penalty, 3.0);
 
-    let mut rng = rand::rngs::StdRng::seed_from_u64(9);
-    let core = AnyArticulationCore::from_config(&spawn.articulation, 48_000.0, 9, &mut rng);
-    let AnyArticulationCore::Entrain(core) = core else {
-        panic!("expected entrain core");
-    };
-    assert_eq!(core.endurance_sec, Some(8.0));
-    assert_eq!(core.recovery_sec, Some(4.0));
-    assert!((core.metabolism.basal_cost_per_sec - 1.0 / 32.0).abs() < 1e-6);
-    assert!((core.metabolism.continuous_recharge_per_sec - 0.25).abs() < 1e-6);
-    assert!((core.metabolism.action_cost_per_attack - 0.05).abs() < 1e-6);
-    assert!((core.metabolism.recharge_per_attack - 0.20).abs() < 1e-6);
+    let life = crate::life::voice::VoiceLife::from_config(&spawn.lifecycle);
+    assert_eq!(life.endurance_sec, Some(8.0));
+    assert_eq!(life.recovery_sec, Some(4.0));
+    let metabolism = life.metabolism.expect("expected metabolism policy");
+    assert!((metabolism.basal_cost_per_sec - 1.0 / 32.0).abs() < 1e-6);
+    assert!((metabolism.continuous_recharge_per_sec - 0.25).abs() < 1e-6);
+    assert!((metabolism.action_cost_per_attack - 0.05).abs() < 1e-6);
+    assert!((metabolism.recharge_per_attack - 0.20).abs() < 1e-6);
 }
 
 #[test]
@@ -1649,7 +1693,8 @@ fn spawn_payload_preserves_selection_environment() {
     let (scenario, _warnings) = run_script(
         r#"
             create(
-                harmonic()                    .endurance(10.0)
+                harmonic()
+                    .endurance(10.0)
                     .viability_scope("environment"),
                 1
             );
@@ -1665,16 +1710,11 @@ fn spawn_payload_preserves_selection_environment() {
             _ => None,
         })
         .expect("spawn action");
-    let ArticulationCoreConfig::Entrain { lifecycle, .. } = spawn.articulation else {
-        panic!("expected entrain articulation");
-    };
-    let LifecycleConfig::Sustain {
+    let lifecycle = spawn.lifecycle;
+    let LifecycleConfig {
         selection_environment,
         ..
-    } = lifecycle
-    else {
-        panic!("expected sustain lifecycle");
-    };
+    } = lifecycle;
     assert!(selection_environment);
 }
 
@@ -1683,7 +1723,8 @@ fn selection_environment_can_override_consonance_viability_for_reference_assays(
     let (scenario, _warnings) = run_script(
         r#"
             create(
-                harmonic()                    .endurance(10.0)
+                harmonic()
+                    .endurance(10.0)
                     .consonance_viability(0.3, 0.8)
                     .viability_scope("total"),
                 1
@@ -1700,16 +1741,11 @@ fn selection_environment_can_override_consonance_viability_for_reference_assays(
             _ => None,
         })
         .expect("spawn action");
-    let ArticulationCoreConfig::Entrain { lifecycle, .. } = spawn.articulation else {
-        panic!("expected entrain articulation");
-    };
-    let LifecycleConfig::Sustain {
+    let lifecycle = spawn.lifecycle;
+    let LifecycleConfig {
         selection_environment,
         ..
-    } = lifecycle
-    else {
-        panic!("expected sustain lifecycle");
-    };
+    } = lifecycle;
     assert!(!selection_environment);
 }
 
@@ -1773,16 +1809,6 @@ fn removed_pre_040_api_names_are_not_registered() {
             err.message
         );
     }
-}
-
-#[test]
-fn unknown_brain_value_fails_fast_on_population_spec() {
-    let err = run_script_err(r#"harmonic().brain("nonexistent");"#);
-    assert!(
-        err.message.contains("brain") && err.message.contains("nonexistent"),
-        "expected an unknown-brain error, got {}",
-        err.message
-    );
 }
 
 #[test]
@@ -1850,44 +1876,6 @@ fn spread_and_unison_methods_update_timbre() {
 }
 
 #[test]
-fn rhythm_modulators_are_sanitized_at_core_boundary() {
-    let (scenario, _warnings) = run_script(
-        r#"
-            create(
-                sine()                    .rhythm_coupling_vitality(-3.0, 2.0)
-                    .rhythm_reward(-2.0, "attack_phase_match"),
-                1
-            );
-            flush();
-        "#,
-    );
-    let spawn = scenario
-        .events
-        .iter()
-        .flat_map(|event| &event.actions)
-        .find_map(|action| match action {
-            Action::Spawn { spec, .. } => Some(spec.clone()),
-            _ => None,
-        })
-        .expect("spawn action");
-    let mut rng = rand::rngs::StdRng::seed_from_u64(9);
-    let core = AnyArticulationCore::from_config(&spawn.articulation, 48_000.0, 9, &mut rng);
-    let AnyArticulationCore::Entrain(core) = core else {
-        panic!("expected entrain core");
-    };
-
-    assert_eq!(
-        core.rhythm_coupling,
-        RhythmCouplingMode::TemporalTimesVitality {
-            lambda_v: 0.0,
-            v_floor: 0.999
-        }
-    );
-    let reward = core.rhythm_reward.expect("expected rhythm reward");
-    assert_eq!(reward.rho_t, 0.0);
-}
-
-#[test]
 fn metric_founders_read_the_final_scene_basin_through_create_and_place() {
     for placement in [
         "create(sine().metric(), 2);",
@@ -1940,7 +1928,7 @@ fn metric_basin_sanitization_matches_the_listener_center() {
 }
 
 #[test]
-fn basin_preserves_participating_and_explicit_pulse_rates() {
+fn basin_preserves_participating_rates() {
     for preset in ["entrained", "flow"] {
         let spawn = first_spawn_spec_for_script(&format!(
             "create(sine().{preset}(), 1); temporal_basin(2.8, 3.4);"
@@ -1951,11 +1939,6 @@ fn basin_preserves_participating_and_explicit_pulse_rates() {
         assert_eq!(timing.relation, RhythmRelation::Participating);
         assert_eq!(timing.base_rate_hz, 2.0);
     }
-    let spawn = first_spawn_spec_for_script(
-        "create(sine().repeat().pulse(1.7), 1); temporal_basin(2.8, 3.4);",
-    );
-    assert!(matches!(spawn.control.phonation.spec.timing,
-        PhonationTiming::Pulse { rate_hz, .. } if rate_hz == 1.7));
 }
 
 #[test]
@@ -2018,7 +2001,7 @@ fn metric_respawn_starts_from_the_resolved_population_template() {
 }
 
 #[test]
-fn entrained_sets_defaults_and_accepts_prior_social_tuning() {
+fn entrained_sets_periodic_participation_defaults() {
     let spawn = first_spawn_spec_for_script(
         r#"
             create(sine().entrained().cycles(2), 1);
@@ -2033,31 +2016,6 @@ fn entrained_sets_defaults_and_accepts_prior_social_tuning() {
         spec.relation,
         crate::scenario::RhythmRelation::Participating
     );
-    assert!(spec.social > 0.0);
-    let ArticulationCoreConfig::Entrain {
-        rhythm_coupling,
-        rhythm_reward,
-        ..
-    } = spawn.articulation
-    else {
-        panic!("expected entrain articulation");
-    };
-    assert!(matches!(
-        rhythm_coupling,
-        RhythmCouplingMode::TemporalTimesVitality { .. }
-    ));
-    assert!(rhythm_reward.is_some());
-
-    let tuned = first_spawn_spec_for_script(
-        r#"
-            create(sine().social(0.25).entrained().cycles(2), 1);
-            flush();
-        "#,
-    );
-    let PhonationTiming::Coupled(tuned_spec) = tuned.control.phonation.spec.timing else {
-        panic!("expected coupled timing intent");
-    };
-    assert!((tuned_spec.social - 0.25).abs() <= 1e-6);
 }
 
 #[test]
@@ -2070,22 +2028,12 @@ fn default_hold_and_metric_timing_keep_their_durations() {
     );
     assert!(matches!(
         hold.control.phonation.spec.timing,
-        PhonationTiming::Once
+        PhonationTiming::None
     ));
     assert!(matches!(
         hold.control.phonation.spec.duration,
         DurationSpec::WhileAlive
     ));
-    let ArticulationCoreConfig::Entrain {
-        rhythm_coupling,
-        rhythm_reward,
-        ..
-    } = hold.articulation
-    else {
-        panic!("expected entrain articulation");
-    };
-    assert!(matches!(rhythm_coupling, RhythmCouplingMode::TemporalOnly));
-    assert!(rhythm_reward.is_none());
 
     let beat = first_spawn_spec_for_script(
         r#"
@@ -2115,7 +2063,7 @@ fn phonate_when_viable_sets_gate_on_population_spec() {
 
 #[test]
 fn initial_only_methods_are_not_registered_on_population() {
-    for method in ["phonate_when_viable", "brain", "respawn_random"] {
+    for method in ["phonate_when_viable", "respawn_random"] {
         let script = format!("let population = place(sine(), at(220.0)); population.{method}();");
         let err = run_script_err(&script);
         assert!(
@@ -2188,15 +2136,11 @@ fn microtiming_sets_signed_beat_phase_offset() {
 #[test]
 fn rearticulate_respawn_inherits_initial_and_live_population_template() {
     for live in [false, true] {
-        let mode = if live { "glide" } else { "rearticulate" };
-        let update = if live {
-            "p.pitch_apply_mode(\"rearticulate\");"
-        } else {
-            ""
-        };
+        let pitch = if live { "glide()" } else { "reattack_above(0)" };
+        let update = if live { "p.reattack_above(0);" } else { "" };
         let (scenario, _) = run_script_with_seed(
             &format!(
-                "let p = create(sine().sustain().seek_consonance().pitch_apply_mode(\"{mode}\").respawn_random().respawn_background_death_rate(10000.0), 1); {update} flush();"
+                "let p = create(sine().sustain().seek_consonance().{pitch}.respawn_random().respawn_background_death_rate(10000.0), 1); {update} flush();"
             ),
             21,
         );
@@ -2239,7 +2183,7 @@ fn synchronized_fixed_pitch_matches_sustained_participation_and_implicit_couplin
             format!("{preset}.sustain().anchor()"),
         ] {
             let spec = first_spawn_spec_for_script(&format!(
-                "create(sine().{chain}.pitch_apply_mode(\"gate_snap\").tie(1),1);"
+                "create(sine().{chain}.gate_snap().tie(1),1);"
             ));
             assert!(spec.control.phonation.spec.is_sustained_participation());
             assert_eq!(
@@ -2252,7 +2196,7 @@ fn synchronized_fixed_pitch_matches_sustained_participation_and_implicit_couplin
     for chain in [
         "entrainment(0.5).sustain()",
         "rhythm_role(\"beat\").sustain()",
-        "sustain().metric().cycles(1)",
+        "metric().cycles(1)",
     ] {
         let spec = first_spawn_spec_for_script(&format!("create(sine().{chain},1);"));
         assert!(
@@ -2266,7 +2210,7 @@ fn synchronized_fixed_pitch_matches_sustained_participation_and_implicit_couplin
 fn synchronized_respawn_retains_controls_and_starts_fresh_private_policy() {
     use crate::life::shape_policy::Shape;
     let (scene, _) = run_script_with_seed(
-        "create(sine().sustain().metric().pitch_apply_mode(\"rearticulate\").rearticulate_above(50).articulation_persistence(0.5).tie(1).respawn_random().respawn_background_death_rate(10000.0),1);",
+        "create(sine().sustain().metric().reattack_above(50).articulation_persistence(0.5).tie(1).respawn_random().respawn_background_death_rate(10000.0),1);",
         21,
     );
     let mut community = Community::new(Timebase {
@@ -2284,11 +2228,7 @@ fn synchronized_respawn_retains_controls_and_starts_fresh_private_policy() {
         }
     }
     let parent = community.voices[0].id();
-    let shape = community.voices[0]
-        .phonation_engine
-        .clock
-        .shape_mut()
-        .unwrap();
+    let shape = community.voices[0].phonation_engine.shape.as_mut().unwrap();
     shape.state = Shape::Connect;
     shape.has_tone = true;
     shape.tie.as_mut().unwrap().pending_pitch = true;
@@ -2305,7 +2245,7 @@ fn synchronized_respawn_retains_controls_and_starts_fresh_private_policy() {
         );
         assert_eq!(child.effective_control.phonation.tie, 1.);
         assert!(!child.phonation_engine.uses_participation());
-        let shape = child.phonation_engine.clock.shape_mut().unwrap();
+        let shape = child.phonation_engine.shape.as_mut().unwrap();
         assert_eq!(shape.state, Shape::Base);
         assert!(!shape.has_tone && !shape.veto_plan);
         assert!(!shape.tie.as_ref().unwrap().pending_pitch);
@@ -2315,15 +2255,15 @@ fn synchronized_respawn_retains_controls_and_starts_fresh_private_policy() {
 #[test]
 fn boundary_respawn_inherits_initial_and_live_population_template() {
     for live in [false, true] {
-        let mode = if live { "glide" } else { "rearticulate" };
-        let update = if live {
-            "p.pitch_apply_mode(\"rearticulate\"); p.rearticulate_above(100);"
+        let pitch = if live {
+            "glide()"
         } else {
-            ""
+            "reattack_above(100)"
         };
+        let update = if live { "p.reattack_above(100);" } else { "" };
         let (scenario, _) = run_script_with_seed(
             &format!(
-                "let p = create(sine().sustain().seek_consonance().pitch_apply_mode(\"{mode}\").rearticulate_above(100).respawn_random().respawn_background_death_rate(10000.0), 1); {update} flush();"
+                "let p = create(sine().sustain().seek_consonance().{pitch}.respawn_random().respawn_background_death_rate(10000.0), 1); {update} flush();"
             ),
             21,
         );
@@ -2364,15 +2304,11 @@ fn boundary_respawn_inherits_initial_and_live_population_template() {
 #[test]
 fn deferred_participation_respawn_inherits_initial_and_live_population_template() {
     for live in [false, true] {
-        let mode = if live { "glide" } else { "gate_snap" };
-        let update = if live {
-            "p.pitch_apply_mode(\"gate_snap\");"
-        } else {
-            ""
-        };
+        let pitch = if live { "glide()" } else { "gate_snap()" };
+        let update = if live { "p.gate_snap();" } else { "" };
         let (scenario, _) = run_script_with_seed(
             &format!(
-                "let p = create(sine().sustain().entrained().seek_consonance().pitch_apply_mode(\"{mode}\").respawn_random().respawn_background_death_rate(10000.0), 1); {update} flush();"
+                "let p = create(sine().sustain().entrained().seek_consonance().{pitch}.respawn_random().respawn_background_death_rate(10000.0), 1); {update} flush();"
             ),
             21,
         );
@@ -2431,17 +2367,14 @@ fn rest_numeric_overloads_and_sanitize_match_existing_vocabulary() {
     for x in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1., f32::MAX] {
         let mut p = PopulationSpec::preset(BodyMethod::Harmonic);
         p.set_rest(x);
-        assert_eq!(
-            p.rest_periods,
-            Some(if x.is_finite() { x.max(0.) } else { 0. })
-        );
+        assert_eq!(p.rest, Some(if x.is_finite() { x.max(0.) } else { 0. }));
     }
 }
 
 #[test]
 fn rest_respawn_inherits_template_and_starts_with_empty_performance_state() {
     let (scenario, _) = run_script_with_seed(
-        "create(sine().sustain().entrained().cycles(2).rest(0.5).pitch_apply_mode(\"gate_snap\").respawn_random().respawn_background_death_rate(10000.0),1);",
+        "create(sine().sustain().entrained().cycles(2).rest(0.5).gate_snap().respawn_random().respawn_background_death_rate(10000.0),1);",
         21,
     );
     let mut community = Community::new(Timebase {
@@ -2461,7 +2394,8 @@ fn rest_respawn_inherits_template_and_starts_with_empty_performance_state() {
     let parent = community.voices[0].id();
     community.voices[0]
         .phonation_engine
-        .rest
+        .span
+        .fixed
         .as_mut()
         .unwrap()
         .phase = crate::life::phonation_engine::RestPhase::Gap {
@@ -2484,7 +2418,7 @@ fn rest_respawn_inherits_template_and_starts_with_empty_performance_state() {
             Some(DurationSpec::Gates(2))
         );
         assert_eq!(
-            child.phonation_engine.rest.unwrap().phase,
+            child.phonation_engine.span.fixed.unwrap().phase,
             crate::life::phonation_engine::RestPhase::Ready
         );
     }
@@ -2504,7 +2438,7 @@ fn articulation_persistence_values_follow_existing_sanitize01() {
         let ctx = Arc::new(Mutex::new(ScriptContext::with_seed(21)));
         let mut engine = ScriptHost::create_engine(ctx.clone());
         engine.register_fn("test_value", move || value as rhai::FLOAT);
-        let _ = engine.eval::<Dynamic>("create(sine().sustain().entrained().pitch_apply_mode(\"rearticulate\").rearticulate_above(50).articulation_persistence(test_value()),1);").unwrap();
+        let _ = engine.eval::<Dynamic>("create(sine().sustain().entrained().reattack_above(50).articulation_persistence(test_value()),1);").unwrap();
         let state = ctx.lock().unwrap();
         assert_eq!(
             state
@@ -2521,7 +2455,7 @@ fn articulation_persistence_values_follow_existing_sanitize01() {
     }
     for value in ["0", "1", "0.0", "1.0"] {
         let spec = first_spawn_spec_for_script(&format!(
-            "create(sine().sustain().flow().pitch_apply_mode(\"rearticulate\").rearticulate_above(50).articulation_persistence({value}),1);"
+            "create(sine().sustain().flow().reattack_above(50).articulation_persistence({value}),1);"
         ));
         assert_eq!(
             spec.control.phonation.articulation_persistence,
@@ -2535,10 +2469,10 @@ fn articulation_persistence_unsupported_spec_ignored_and_no_live_setter() {
     for chain in [
         "sustain()",
         "sustain().entrained()",
-        "sustain().entrained().pitch_apply_mode(\"rearticulate\")",
-        "sustain().entrained().anchor().pitch_apply_mode(\"rearticulate\").rearticulate_above(50)",
-        "sustain().pitch_apply_mode(\"rearticulate\").rearticulate_above(50)",
-        "pulse(2.0).cycles(1)",
+        "sustain().entrained().reattack_above(0)",
+        "sustain().entrained().anchor().reattack_above(50)",
+        "sustain().reattack_above(50)",
+        "metric().cycles(1)",
     ] {
         let spec = first_spawn_spec_for_script(&format!(
             "create(sine().{chain}.articulation_persistence(0.75),1);"
@@ -2549,7 +2483,7 @@ fn articulation_persistence_unsupported_spec_ignored_and_no_live_setter() {
         );
     }
     let error = run_script_err(
-        "let p=create(sine().sustain().entrained().pitch_apply_mode(\"rearticulate\").rearticulate_above(50).articulation_persistence(0.75),1); p.articulation_persistence(0.5);",
+        "let p=create(sine().sustain().entrained().reattack_above(50).articulation_persistence(0.75),1); p.articulation_persistence(0.5);",
     );
     assert!(error.to_string().contains("articulation_persistence"));
 }
@@ -2559,7 +2493,7 @@ fn articulation_persistence_respawn_inherits_parameter_and_resets_private_policy
     use crate::life::phonation_engine::PhonationClock;
     use crate::life::shape_policy::Shape;
     let (scenario, _) = run_script_with_seed(
-        "create(sine().sustain().entrained().pitch_apply_mode(\"rearticulate\").rearticulate_above(50).articulation_persistence(0.75).respawn_random().respawn_background_death_rate(10000.0),1);",
+        "create(sine().sustain().entrained().reattack_above(50).articulation_persistence(0.75).respawn_random().respawn_background_death_rate(10000.0),1);",
         21,
     );
     let mut community = Community::new(Timebase {
@@ -2577,11 +2511,11 @@ fn articulation_persistence_respawn_inherits_parameter_and_resets_private_policy
         }
     }
     let parent = community.voices[0].id();
-    let PhonationClock::Participation(clock) = &mut community.voices[0].phonation_engine.clock
-    else {
-        panic!()
-    };
-    let shape = clock.shape.as_mut().unwrap();
+    assert!(matches!(
+        &community.voices[0].phonation_engine.clock,
+        PhonationClock::Participation(_)
+    ));
+    let shape = community.voices[0].phonation_engine.shape.as_mut().unwrap();
     shape.state = Shape::Connect;
     shape.veto_plan = true;
     shape.has_tone = true;
@@ -2598,10 +2532,11 @@ fn articulation_persistence_respawn_inherits_parameter_and_resets_private_policy
             child.effective_control.phonation.articulation_persistence,
             0.75
         );
-        let PhonationClock::Participation(clock) = &child.phonation_engine.clock else {
-            panic!()
-        };
-        let shape = clock.shape.as_ref().unwrap();
+        assert!(matches!(
+            &child.phonation_engine.clock,
+            PhonationClock::Participation(_)
+        ));
+        let shape = child.phonation_engine.shape.as_ref().unwrap();
         assert_eq!(shape.state, Shape::Base);
         assert!(!shape.veto_plan && !shape.has_tone);
     }
@@ -2616,9 +2551,7 @@ fn articulation_persistence_endpoints_allocate_no_private_policy() {
         ".articulation_persistence(1)",
     ] {
         let (scenario, _) = run_script_with_seed(
-            &format!(
-                "create(sine().sustain().entrained().pitch_apply_mode(\"rearticulate\").rearticulate_above(50){suffix},1);"
-            ),
+            &format!("create(sine().sustain().entrained().reattack_above(50){suffix},1);"),
             21,
         );
         let mut community = Community::new(Timebase {
@@ -2628,23 +2561,19 @@ fn articulation_persistence_endpoints_allocate_no_private_policy() {
         for action in scenario.events.iter().flat_map(|event| &event.actions) {
             community.apply_action(action.clone(), &Landscape::default());
         }
-        let PhonationClock::Participation(clock) = &community.voices[0].phonation_engine.clock
-        else {
-            panic!()
-        };
-        assert!(clock.shape.is_none());
+        assert!(matches!(
+            &community.voices[0].phonation_engine.clock,
+            PhonationClock::Participation(_)
+        ));
+        assert!(community.voices[0].phonation_engine.shape.is_none());
     }
 }
 
 #[test]
 fn synchronized_tie_default_resolves_omission_and_explicit_values_in_final_specs() {
     for body in ["sine", "harmonic", "modal"] {
-        for mode in ["gate_snap", "rearticulate"] {
-            let words = [
-                "sustain()",
-                "metric()",
-                &format!("pitch_apply_mode(\"{mode}\")"),
-            ];
+        for pitch in ["gate_snap()", "reattack_above(0)"] {
+            let words = ["sustain()", "metric()", pitch];
             for order in [
                 [0, 1, 2],
                 [0, 2, 1],
@@ -2690,19 +2619,18 @@ fn synchronized_tie_default_resolves_omission_and_explicit_values_in_final_specs
         "sustain().metric().cycles(1).rest()",
         "rest().cycles(1).metric().sustain()",
     ] {
-        let src = format!("create(sine().{chain}.pitch_apply_mode(\"gate_snap\"),1);");
+        let src = format!("create(sine().{chain}.gate_snap(),1);");
         assert_eq!(first_spawn_spec_for_script(&src).control.phonation.tie, 1.);
     }
     for chain in [
-        "sustain().entrained().pitch_apply_mode(\"gate_snap\")",
-        "sustain().flow().pitch_apply_mode(\"rearticulate\")",
-        "sustain().metric().anchor().pitch_apply_mode(\"gate_snap\")",
-        "sustain().steady().pitch_apply_mode(\"gate_snap\")",
-        "sustain().steady().pitch_apply_mode(\"rearticulate\")",
-        "sustain().steady().pitch_apply_mode(\"glide\")",
-        "sustain().metric().cycles(1)",
+        "sustain().flow().reattack_above(0)",
+        "sustain().metric().anchor().gate_snap()",
+        "sustain().entrained().gate_snap()",
+        "sustain().entrained().reattack_above(0)",
+        "sustain().entrained().glide()",
+        "metric().cycles(1)",
         "entrainment(0.5).sustain()",
-        "sustain().entrainment(0.5).cycles(1).rest().pitch_apply_mode(\"gate_snap\")",
+        "sustain().entrainment(0.5).cycles(1).rest().gate_snap()",
     ] {
         let script = |extra: &str| format!("create(sine().{chain}{extra},1);");
         let omitted = run_script_with_seed(&script(""), 21).0;
@@ -2721,17 +2649,15 @@ fn synchronized_tie_default_resolves_omission_and_explicit_values_in_final_specs
 #[test]
 fn synchronized_tie_default_sound_and_live_modes_use_existing_policy() {
     use crate::core::log2space::Log2Space;
-    use crate::core::modulation::NeuralRhythms;
+    use crate::core::meter::MeterState;
     use crate::life::voice::PhonationBatch;
     let tb = Timebase {
         fs: 48000.,
         hop: 512,
     };
-    let spawn = |mode: &str, tie: &str| {
+    let spawn = |pitch: &str, tie: &str| {
         let (scene, _) = run_script_with_seed(
-            &format!(
-                "create(sine().brain(\"drone\").sustain().metric().pitch_apply_mode(\"{mode}\"){tie},1);"
-            ),
+            &format!("create(sine().sustain().metric().{pitch}{tie},1);"),
             21,
         );
         let mut c = Community::new(tb);
@@ -2744,12 +2670,12 @@ fn synchronized_tie_default_sound_and_live_modes_use_existing_policy() {
         c.voices.remove(0)
     };
     let space = Log2Space::new(55., 8000., 96);
-    let rhythms = NeuralRhythms::default();
-    let mut default = spawn("gate_snap", "");
-    let mut one = spawn("gate_snap", ".tie(1)");
-    let mut zero = spawn("gate_snap", ".tie(0)");
-    let mut glide = spawn("glide", "");
-    let mut glide_zero = spawn("glide", ".tie(0)");
+    let rhythms = MeterState::default();
+    let mut default = spawn("gate_snap()", "");
+    let mut one = spawn("gate_snap()", ".tie(1)");
+    let mut zero = spawn("gate_snap()", ".tie(0)");
+    let mut glide = spawn("glide()", "");
+    let mut glide_zero = spawn("glide()", ".tie(0)");
     let mut counts = [0; 5];
     for i in 0..200 {
         let mut sounded = Vec::new();
@@ -2769,12 +2695,10 @@ fn synchronized_tie_default_sound_and_live_modes_use_existing_policy() {
                 &tb,
                 i * 512,
                 &rhythms,
-                None,
                 0.,
-                1.,
-                0.8,
                 None,
                 Some(&space),
+                None,
                 &mut out,
             );
             counts[index] += out.onsets.len();
@@ -2810,12 +2734,10 @@ fn synchronized_tie_default_sound_and_live_modes_use_existing_policy() {
                     &tb,
                     i * 512,
                     &rhythms,
-                    None,
                     0.,
-                    1.,
-                    0.8,
                     None,
                     Some(&space),
+                    None,
                     &mut out,
                 );
                 sounded.push(format!("{:?}", out.onsets));
@@ -2829,19 +2751,19 @@ fn synchronized_tie_default_sound_and_live_modes_use_existing_policy() {
 #[test]
 fn synchronized_tie_default_respawn_and_omissions_do_not_warn() {
     for chain in [
-        "sustain().metric().pitch_apply_mode(\"gate_snap\")",
-        "sustain().metric().pitch_apply_mode(\"rearticulate\")",
-        "sustain().metric().pitch_apply_mode(\"glide\")",
-        "sustain().metric().anchor().pitch_apply_mode(\"gate_snap\")",
-        "sustain().steady().pitch_apply_mode(\"gate_snap\")",
-        "sustain().steady().pitch_apply_mode(\"rearticulate\")",
-        "sustain().steady().pitch_apply_mode(\"glide\")",
+        "sustain().metric().gate_snap()",
+        "sustain().metric().reattack_above(0)",
+        "sustain().metric().glide()",
+        "sustain().metric().anchor().gate_snap()",
+        "sustain().entrained().gate_snap()",
+        "sustain().entrained().reattack_above(0)",
+        "sustain().entrained().glide()",
     ] {
         let (_, warnings) = run_script(&format!("create(sine().{chain},1);"));
         assert!(warnings.lock().unwrap().is_empty());
     }
     let (scene, _) = run_script_with_seed(
-        "create(sine().sustain().metric().pitch_apply_mode(\"gate_snap\").respawn_random().respawn_background_death_rate(10000.0),1);",
+        "create(sine().sustain().metric().gate_snap().respawn_random().respawn_background_death_rate(10000.0),1);",
         21,
     );
     let mut c = Community::new(Timebase {
@@ -2865,7 +2787,7 @@ fn synchronized_tie_default_respawn_and_omissions_do_not_warn() {
     for child in c.voices.iter_mut().filter(|v| v.id() != parent) {
         children += 1;
         assert_eq!(child.effective_control.phonation.tie, 1.);
-        let shape = child.phonation_engine.clock.shape_mut().unwrap();
+        let shape = child.phonation_engine.shape.as_mut().unwrap();
         assert!(!shape.has_tone);
         assert!(!shape.tie.as_ref().unwrap().pending_pitch);
         assert_eq!(shape.tie.as_ref().unwrap().trials, 0);
@@ -2878,7 +2800,7 @@ fn tie_respawn_inherits_parameter_and_resets_private_policy() {
     use crate::life::phonation_engine::PhonationClock;
     use crate::life::shape_policy::Shape;
     let (scenario, _) = run_script_with_seed(
-        "create(sine().sustain().entrained().pitch_apply_mode(\"rearticulate\").rearticulate_above(50).tie(0.5).respawn_random().respawn_background_death_rate(10000.0),1);",
+        "create(sine().sustain().entrained().reattack_above(50).tie(0.5).respawn_random().respawn_background_death_rate(10000.0),1);",
         21,
     );
     let mut community = Community::new(Timebase {
@@ -2896,11 +2818,11 @@ fn tie_respawn_inherits_parameter_and_resets_private_policy() {
         }
     }
     let parent = community.voices[0].id();
-    let PhonationClock::Participation(clock) = &mut community.voices[0].phonation_engine.clock
-    else {
-        panic!()
-    };
-    let shape = clock.shape.as_mut().unwrap();
+    assert!(matches!(
+        &community.voices[0].phonation_engine.clock,
+        PhonationClock::Participation(_)
+    ));
+    let shape = community.voices[0].phonation_engine.shape.as_mut().unwrap();
     shape.state = Shape::Connect;
     shape.veto_plan = true;
     shape.has_tone = true;
@@ -2916,10 +2838,11 @@ fn tie_respawn_inherits_parameter_and_resets_private_policy() {
     assert!(!children.is_empty());
     for child in children {
         assert_eq!(child.effective_control.phonation.tie, 0.5);
-        let PhonationClock::Participation(clock) = &child.phonation_engine.clock else {
-            panic!()
-        };
-        let shape = clock.shape.as_ref().unwrap();
+        assert!(matches!(
+            &child.phonation_engine.clock,
+            PhonationClock::Participation(_)
+        ));
+        let shape = child.phonation_engine.shape.as_ref().unwrap();
         assert_eq!(shape.state, Shape::Base);
         assert!(!shape.veto_plan && !shape.has_tone);
         assert!(!shape.tie.as_ref().unwrap().pending_pitch);
@@ -2947,17 +2870,7 @@ fn explicit_pitch_and_viability_choices_override_preset_defaults_in_either_order
             b.control.pitch.pitch_glide_tau_sec
         );
         for spec in [&a, &b] {
-            if let ArticulationCoreConfig::Entrain {
-                lifecycle:
-                    LifecycleConfig::Sustain {
-                        selection_environment,
-                        ..
-                    },
-                ..
-            } = &spec.articulation
-            {
-                assert!(!selection_environment);
-            }
+            assert!(!spec.lifecycle.selection_environment);
         }
     }
     let explicit = first_spawn_spec_for_script(
@@ -2996,7 +2909,7 @@ fn counts_accept_integers_only_and_removed_verbs_are_unregistered() {
 
 #[test]
 fn rest_on_habituation_is_initial_only_validated_and_order_independent() {
-    for timing in ["metric()", "entrained()", "steady()", "flow()"] {
+    for timing in ["metric()", "entrained()", "flow()"] {
         for chain in [
             format!("sustain().{timing}.rest_on_habituation(0.25)"),
             format!("rest_on_habituation(0.25).{timing}.sustain()"),
@@ -3044,7 +2957,7 @@ fn rest_on_habituation_is_initial_only_validated_and_order_independent() {
 #[test]
 fn rest_on_habituation_respawn_resets_private_state_and_retains_weight() {
     let (scenario, _) = run_script_with_seed(
-        "create(sine().sustain().entrained().cycles(2).rest(0.5).rest_on_habituation(0.25).pitch_apply_mode(\"gate_snap\").respawn_random().respawn_background_death_rate(10000.0),1);",
+        "create(sine().sustain().entrained().cycles(2).rest(0.5).rest_on_habituation(0.25).gate_snap().respawn_random().respawn_background_death_rate(10000.0),1);",
         21,
     );
     let mut community = Community::new(Timebase {
@@ -3063,7 +2976,8 @@ fn rest_on_habituation_respawn_resets_private_state_and_retains_weight() {
     }
     let gap = community.voices[0]
         .phonation_engine
-        .span_gap
+        .span
+        .habituation
         .as_mut()
         .unwrap();
     gap.own = 0.8;
@@ -3072,7 +2986,8 @@ fn rest_on_habituation_respawn_resets_private_state_and_retains_weight() {
     let parent = community.voices[0].id();
     community.voices[0]
         .phonation_engine
-        .rest
+        .span
+        .fixed
         .as_mut()
         .unwrap()
         .phase = crate::life::phonation_engine::RestPhase::Gap {
@@ -3089,7 +3004,7 @@ fn rest_on_habituation_respawn_resets_private_state_and_retains_weight() {
     assert!(!children.is_empty());
     assert!(community.rest_enabled);
     for child in children {
-        let gap = child.phonation_engine.span_gap.as_ref().unwrap();
+        let gap = child.phonation_engine.span.habituation.as_ref().unwrap();
         assert_eq!(gap.weight, 0.25);
         assert_eq!(gap.phase, crate::life::span_gap::Phase::Unstarted);
         assert_eq!(
@@ -3102,7 +3017,7 @@ fn rest_on_habituation_respawn_resets_private_state_and_retains_weight() {
             Some(DurationSpec::Gates(2))
         );
         assert_eq!(
-            child.phonation_engine.rest.unwrap().phase,
+            child.phonation_engine.span.fixed.unwrap().phase,
             crate::life::phonation_engine::RestPhase::Ready
         );
     }
@@ -3166,9 +3081,10 @@ fn dwell_is_initial_only_clamped_and_requires_explicit_free_seek() {
 
 #[test]
 fn respond_to_onsets_is_initial_only_validated_and_limited_to_the_supported_line() {
-    let line = r#"harmonic().sustain().seek_consonance().pitch_apply_mode("rearticulate")"#;
-    let p1 = r#"harmonic().brain("drone").sustain().seek_consonance().modes(harmonic_modes().count(8)).amp(0.04).brightness(0.38).temperature(0.10).pitch_apply_mode("rearticulate").leave_self_out(true).adsr(1.5, 0.8, 0.9, 3.0)"#;
-    let metric = r#"harmonic().sustain().metric().seek_consonance().pitch_apply_mode("rearticulate").leave_self_out(true)"#;
+    let line = r#"harmonic().sustain().seek_consonance().reattack_above(0)"#;
+    let p1 = r#"harmonic().sustain().seek_consonance().modes(harmonic_modes().count(8)).amp(0.04).brightness(0.38).temperature(0.10).reattack_above(0).leave_self_out(true).adsr(1.5, 0.8, 0.9, 3.0)"#;
+    let metric =
+        r#"harmonic().sustain().metric().seek_consonance().reattack_above(0).leave_self_out(true)"#;
     for (chain, expected, warns) in [
         (format!("{p1}.respond_to_onsets(4)"), 4.0, false),
         (format!("{line}.leave_self_out(true).respond_to_onsets(0)"), 0.0, false),
@@ -3181,15 +3097,15 @@ fn respond_to_onsets_is_initial_only_validated_and_limited_to_the_supported_line
         (format!("{line}.respond_to_onsets(2)"), 2.0, true),
         // Unsupported forms warn and become zero.
         (
-            r#"harmonic().sustain().seek_consonance().pitch_apply_mode("glide").leave_self_out(true).respond_to_onsets(2)"#.to_string(),
+            r#"harmonic().sustain().seek_consonance().glide().leave_self_out(true).respond_to_onsets(2)"#.to_string(),
             0.0,
             true,
         ),
-        (format!("{line}.rearticulate_above(50).leave_self_out(true).respond_to_onsets(2)"), 0.0, true),
+        (format!("{line}.reattack_above(50).leave_self_out(true).respond_to_onsets(2)"), 0.0, true),
         (format!("{metric}.follow_own_sequence(0.1).respond_to_onsets(2)"), 0.0, true),
         (format!("{metric}.melodic_continuity(0.001).respond_to_onsets(2)"), 0.0, true),
         (
-            r#"harmonic().sustain().pitch_apply_mode("rearticulate").leave_self_out(true).respond_to_onsets(2)"#.to_string(),
+            r#"harmonic().sustain().reattack_above(0).leave_self_out(true).respond_to_onsets(2)"#.to_string(),
             0.0,
             true,
         ),
@@ -3291,20 +3207,24 @@ fn dwell_respawn_inherits_weight_without_phase() {
 
 #[test]
 fn own_sequence_initial_final_shape_and_invalid_weights() {
-    let valid = "sustain().metric().seek_consonance().pitch_apply_mode(\"rearticulate\").rearticulate_above(0)";
+    let valid = "sustain().metric().seek_consonance()";
     for (suffix, expected, warns) in [
-        ("", 0.0, false),
-        (".follow_own_sequence(0)", 0.0, false),
-        (".follow_own_sequence(0.05)", 0.05, false),
-        (".follow_own_sequence(1e100)", 1e100, false),
-        (".follow_own_sequence(-1)", 0.0, true),
-        (".follow_own_sequence(1).rearticulate_above(50)", 0.0, true),
+        (".reattack_above(0)", 0.0, false),
+        (".reattack_above(0).follow_own_sequence(0)", 0.0, false),
+        (".reattack_above(0).follow_own_sequence(0.05)", 0.05, false),
         (
-            ".follow_own_sequence(1).pitch_apply_mode(\"glide\")",
+            ".reattack_above(0).follow_own_sequence(1e100)",
+            1e100,
+            false,
+        ),
+        (".reattack_above(0).follow_own_sequence(-1)", 0.0, true),
+        (".follow_own_sequence(1).reattack_above(50)", 0.0, true),
+        (".follow_own_sequence(1).glide()", 0.0, true),
+        (
+            ".reattack_above(0).follow_own_sequence(1).freq(220)",
             0.0,
             true,
         ),
-        (".follow_own_sequence(1).freq(220)", 0.0, true),
     ] {
         let (scenario, warnings) = run_script(&format!("place(sine().{valid}{suffix},at(220));"));
         assert_eq!(
@@ -3336,7 +3256,7 @@ fn own_sequence_initial_final_shape_and_invalid_weights() {
 #[test]
 fn own_sequence_respawn_inherits_weight_without_learning() {
     let (scenario, _) = run_script_with_seed(
-        "place(sine().sustain().steady().seek_consonance().pitch_apply_mode(\"rearticulate\").follow_own_sequence(0.75).respawn_random().respawn_background_death_rate(10000),at(220));",
+        "place(sine().sustain().entrained().seek_consonance().reattack_above(0).follow_own_sequence(0.75).respawn_random().respawn_background_death_rate(10000),at(220));",
         21,
     );
     let mut community = Community::new(Timebase {
@@ -3382,7 +3302,7 @@ fn own_sequence_respawn_inherits_weight_without_learning() {
 #[test]
 fn own_sequence_resident_limit_keeps_execution_records() {
     let (scenario, _) = run_script(
-        "place(sine().sustain().steady().seek_consonance().pitch_apply_mode(\"rearticulate\").follow_own_sequence(1),at(220).count(17));",
+        "place(sine().sustain().entrained().seek_consonance().reattack_above(0).follow_own_sequence(1),at(220).count(17));",
     );
     let mut community = Community::new(Timebase {
         fs: 48000.0,
@@ -3416,11 +3336,8 @@ fn own_sequence_resident_limit_keeps_execution_records() {
             hop: 512,
         },
         0,
-        &crate::core::modulation::NeuralRhythms::default(),
-        None,
+        &crate::core::meter::MeterState::default(),
         0.0,
-        1.0,
-        0.8,
         &mut batch,
     );
     rejected.finish_sequence_execution(&batch, 512);
@@ -3440,23 +3357,23 @@ fn phrase_boundary_is_initial_only_validated_on_the_final_form() {
     spec.set_phrase_boundary(f64::MAX);
     assert_eq!(spec.control.phonation.phrase_boundary, f64::MAX);
     for chain in [
-        "phrase_boundary(1).sustain().steady().pitch_apply_mode(\"rearticulate\")",
-        "steady().sustain().pitch_apply_mode(\"rearticulate\").phrase_boundary(1.0)",
+        "phrase_boundary(1).sustain().entrained().reattack_above(0)",
+        "entrained().sustain().reattack_above(0).phrase_boundary(1.0)",
     ] {
         let spec = first_spawn_spec_for_script(&format!("create(sine().{chain},1);"));
         assert_eq!(spec.control.phonation.phrase_boundary, 1.);
     }
     for chain in [
         "sine().phrase_boundary(1)",
-        "sine().steady().sustain().pitch_apply_mode(\"glide\").phrase_boundary(1)",
-        "harmonic().steady().sustain().phrase_boundary(1)",
-        "sine().steady().sustain().phrase_boundary(-1)",
+        "sine().entrained().sustain().glide().phrase_boundary(1)",
+        "harmonic().entrained().sustain().phrase_boundary(1)",
+        "sine().entrained().sustain().phrase_boundary(-1)",
     ] {
         let spec = first_spawn_spec_for_script(&format!("create({chain},1);"));
         assert_eq!(spec.control.phonation.phrase_boundary, 0.);
     }
     assert!(
-        run_script_err("let p=create(sine().steady().sustain(),1); p.phrase_boundary(1);")
+        run_script_err("let p=create(sine().entrained().sustain(),1); p.phrase_boundary(1);")
             .to_string()
             .contains("phrase_boundary")
     );
@@ -3464,20 +3381,20 @@ fn phrase_boundary_is_initial_only_validated_on_the_final_form() {
 
 #[test]
 fn melodic_continuity_initial_final_shape_and_invalid_weights() {
-    let valid = "sustain().metric().seek_consonance().pitch_apply_mode(\"rearticulate\").rearticulate_above(0)";
+    let valid = "sustain().metric().seek_consonance()";
     for (suffix, expected, warns) in [
-        ("", 0.0, false),
-        (".melodic_continuity(0)", 0.0, false),
-        (".melodic_continuity(0.05)", 0.05, false),
-        (".melodic_continuity(1e100)", 1e100, false),
-        (".melodic_continuity(-1)", 0.0, true),
-        (".melodic_continuity(1).rearticulate_above(50)", 0.0, true),
+        (".reattack_above(0)", 0.0, false),
+        (".reattack_above(0).melodic_continuity(0)", 0.0, false),
+        (".reattack_above(0).melodic_continuity(0.05)", 0.05, false),
+        (".reattack_above(0).melodic_continuity(1e100)", 1e100, false),
+        (".reattack_above(0).melodic_continuity(-1)", 0.0, true),
+        (".melodic_continuity(1).reattack_above(50)", 0.0, true),
+        (".melodic_continuity(1).glide()", 0.0, true),
         (
-            ".melodic_continuity(1).pitch_apply_mode(\"glide\")",
+            ".reattack_above(0).melodic_continuity(1).freq(220)",
             0.0,
             true,
         ),
-        (".melodic_continuity(1).freq(220)", 0.0, true),
     ] {
         let (scenario, warnings) = run_script(&format!("place(sine().{valid}{suffix},at(220));"));
         assert_eq!(
@@ -3509,7 +3426,7 @@ fn melodic_continuity_initial_final_shape_and_invalid_weights() {
 #[test]
 fn melodic_respawn_inherits_weight_without_learning() {
     let (scenario, _) = run_script_with_seed(
-        "place(sine().sustain().steady().seek_consonance().pitch_apply_mode(\"rearticulate\").melodic_continuity(0.75).respawn_random().respawn_background_death_rate(10000),at(220));",
+        "place(sine().sustain().entrained().seek_consonance().reattack_above(0).melodic_continuity(0.75).respawn_random().respawn_background_death_rate(10000),at(220));",
         21,
     );
     let mut community = Community::new(Timebase {
@@ -3553,7 +3470,7 @@ fn melodic_respawn_inherits_weight_without_learning() {
 #[test]
 fn melodic_resident_limit_keeps_execution_records() {
     let (scenario, _) = run_script(
-        "place(sine().sustain().steady().seek_consonance().pitch_apply_mode(\"rearticulate\").melodic_continuity(1),at(220).count(17));",
+        "place(sine().sustain().entrained().seek_consonance().reattack_above(0).melodic_continuity(1),at(220).count(17));",
     );
     let mut community = Community::new(Timebase {
         fs: 48000.0,
@@ -3587,11 +3504,8 @@ fn melodic_resident_limit_keeps_execution_records() {
             hop: 512,
         },
         0,
-        &crate::core::modulation::NeuralRhythms::default(),
-        None,
+        &crate::core::meter::MeterState::default(),
         0.0,
-        1.0,
-        0.8,
         &mut batch,
     );
     rejected.finish_sequence_execution(&batch, 512);
@@ -3602,20 +3516,24 @@ fn melodic_resident_limit_keeps_execution_records() {
 
 #[test]
 fn tonal_context_initial_final_shape_and_invalid_weights() {
-    let valid = "sustain().metric().seek_consonance().pitch_apply_mode(\"rearticulate\").rearticulate_above(0)";
+    let valid = "sustain().metric().seek_consonance()";
     for (suffix, expected, warns) in [
-        ("", 0.0, false),
-        (".follow_tonal_context(0)", 0.0, false),
-        (".follow_tonal_context(0.05)", 0.05, false),
-        (".follow_tonal_context(1e100)", 1e100, false),
-        (".follow_tonal_context(-1)", 0.0, true),
-        (".follow_tonal_context(1).rearticulate_above(50)", 0.0, true),
+        (".reattack_above(0)", 0.0, false),
+        (".reattack_above(0).follow_tonal_context(0)", 0.0, false),
+        (".reattack_above(0).follow_tonal_context(0.05)", 0.05, false),
         (
-            ".follow_tonal_context(1).pitch_apply_mode(\"glide\")",
+            ".reattack_above(0).follow_tonal_context(1e100)",
+            1e100,
+            false,
+        ),
+        (".reattack_above(0).follow_tonal_context(-1)", 0.0, true),
+        (".follow_tonal_context(1).reattack_above(50)", 0.0, true),
+        (".follow_tonal_context(1).glide()", 0.0, true),
+        (
+            ".reattack_above(0).follow_tonal_context(1).freq(220)",
             0.0,
             true,
         ),
-        (".follow_tonal_context(1).freq(220)", 0.0, true),
     ] {
         let (scenario, warnings) = run_script(&format!("place(sine().{valid}{suffix},at(220));"));
         assert_eq!(
@@ -3648,10 +3566,10 @@ fn tonal_context_initial_final_shape_and_invalid_weights() {
 fn harmonic_rhythm_is_a_scene_initial_integer_and_rejects_conflicting_live_patches() {
     let (scenario, warnings) = run_script(
         r#"
-        let p = place(sine().brain("drone").sustain().seek_consonance()
-            .pitch_apply_mode("rearticulate"), at(220.0));
+        let p = place(sine().sustain().seek_consonance()
+            .reattack_above(0), at(220.0));
         wait(0.1);
-        p.pitch_apply_mode("glide"); p.amp(0.2);
+        p.glide(); p.amp(0.2);
         wait(0.1);
         harmonic_rhythm(4); harmonic_rhythm(-1);
         wait(0.1);
@@ -3755,7 +3673,6 @@ fn nan_unit_interval_controls_do_not_reach_the_engine() {
                 .amp(nan)
                 .brightness(nan)
                 .entrainment(nan)
-                .social(nan)
                 .adsr(0.01, 0.1, nan, 0.2)
                 .respawn_random()
                 .respawn_min_consonance(nan),
@@ -3791,14 +3708,10 @@ fn nan_unit_interval_controls_do_not_reach_the_engine() {
     let timing = crate::scenario::CoupledTimingSpec {
         coupling: f32::NAN,
         flow_depth: f32::NAN,
-        social: f32::NAN,
         ..Default::default()
     }
     .sanitized();
-    assert_eq!(
-        (timing.coupling, timing.flow_depth, timing.social),
-        (0.0, 0.0, 0.0)
-    );
+    assert_eq!((timing.coupling, timing.flow_depth), (0.0, 0.0));
 }
 
 #[test]

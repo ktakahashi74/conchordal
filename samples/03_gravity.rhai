@@ -10,7 +10,6 @@ let body = harmonic()
     .adsr(0.2, 0.3, 0.8, 1.5);
 
 let sun = harmonic()
-    .brain("drone")
     .amp(0.06)
     .sustain()
     .anchor()

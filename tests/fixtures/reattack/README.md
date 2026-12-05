@@ -32,3 +32,7 @@ It is placed at 308.73425 Hz. The fixtures retain the actual Tone IDs, Off/On
 commands, onset samples, body snapshots, modulators and ADSR parameters. The
 renderer test checks causal pre-Off PCM, release gain, independent old/new Tone
 summation and unchanged cold-start construction on both renderer modes.
+
+Wave 1 migrated the replay snapshots to `MeterState` and uses a flat modulator for
+the modal replay. The captured command order, sample clocks, body data, and ADSR
+are retained. The script above records the vocabulary used at capture.

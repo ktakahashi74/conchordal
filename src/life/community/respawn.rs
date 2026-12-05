@@ -2,7 +2,7 @@ use super::{Community, ParentCandidate, RuntimePopulationState, SpawnParams, Spa
 use crate::core::float::unit_gaussian;
 use crate::core::landscape::Landscape;
 use crate::core::peak_extraction::{PeakExtractConfig, extract_peaks_density};
-use crate::life::voice::{AnyArticulationCore, SoundBody};
+use crate::life::voice::SoundBody;
 use crate::scenario::control::{MAX_FREQ_HZ, MIN_FREQ_HZ};
 use crate::scenario::{RespawnPeakBiasConfig, RespawnPolicy, SpawnStrategy};
 use rand::{
@@ -686,13 +686,7 @@ impl Community {
             let id = voice.id();
             statuses.push((id, population_id, alive));
             if alive {
-                let energy = match &voice.articulation.core {
-                    AnyArticulationCore::Entrain(core) => core.energy.max(0.0),
-                    AnyArticulationCore::Drone(core) if core.metabolism.is_some() => {
-                        core.energy.max(0.0)
-                    }
-                    _ => 0.0,
-                };
+                let energy = voice.life.parent_energy();
                 alive_by_population
                     .entry(population_id)
                     .or_default()
@@ -798,7 +792,7 @@ impl Community {
 #[cfg(test)]
 mod tests {
     use super::super::tests::{
-        decay_spawn_spec_with_freq, force_dead, peak_bias_landscape, runtime_landscape,
+        depletion_spawn_spec_with_freq, force_dead, peak_bias_landscape, runtime_landscape,
         spawn_spec_with_freq, step_population, sustain_spawn_spec_with_freq, test_pop,
     };
     use super::*;
@@ -815,7 +809,7 @@ mod tests {
             Action::Spawn {
                 population_id: 7,
                 ids: vec![1].into(),
-                spec: decay_spawn_spec_with_freq(220.0, 0.02),
+                spec: depletion_spawn_spec_with_freq(220.0, 0.02),
                 strategy: None,
             },
             &landscape,
@@ -840,7 +834,7 @@ mod tests {
             Action::Spawn {
                 population_id: 8,
                 ids: vec![10].into(),
-                spec: decay_spawn_spec_with_freq(220.0, 0.02),
+                spec: depletion_spawn_spec_with_freq(220.0, 0.02),
                 strategy: None,
             },
             &landscape,
@@ -955,7 +949,7 @@ mod tests {
             Action::Spawn {
                 population_id: 9,
                 ids: vec![20].into(),
-                spec: decay_spawn_spec_with_freq(330.0, 0.02),
+                spec: depletion_spawn_spec_with_freq(330.0, 0.02),
                 strategy: None,
             },
             &landscape,
@@ -994,7 +988,7 @@ mod tests {
         pop.set_seed(31);
         let landscape = runtime_landscape();
 
-        let mut spec = decay_spawn_spec_with_freq(220.0, 0.02);
+        let mut spec = depletion_spawn_spec_with_freq(220.0, 0.02);
         spec.control.pitch.mode = PitchMode::Lock;
         pop.apply_action(
             Action::Spawn {
@@ -1050,7 +1044,7 @@ mod tests {
             Action::Spawn {
                 population_id: 10,
                 ids: vec![30].into(),
-                spec: decay_spawn_spec_with_freq(220.0, 0.02),
+                spec: depletion_spawn_spec_with_freq(220.0, 0.02),
                 strategy: None,
             },
             &landscape,
@@ -1107,7 +1101,7 @@ mod tests {
             Action::Spawn {
                 population_id: 11,
                 ids: vec![40].into(),
-                spec: decay_spawn_spec_with_freq(220.0, 0.02),
+                spec: depletion_spawn_spec_with_freq(220.0, 0.02),
                 strategy: None,
             },
             &landscape,
@@ -1167,7 +1161,7 @@ mod tests {
             Action::Spawn {
                 population_id: 91,
                 ids: vec![910, 911].into(),
-                spec: decay_spawn_spec_with_freq(220.0, 0.02),
+                spec: depletion_spawn_spec_with_freq(220.0, 0.02),
                 strategy: None,
             },
             &landscape,
@@ -1218,7 +1212,7 @@ mod tests {
             Action::Spawn {
                 population_id: 92,
                 ids: vec![920].into(),
-                spec: decay_spawn_spec_with_freq(220.0, 0.02),
+                spec: depletion_spawn_spec_with_freq(220.0, 0.02),
                 strategy: None,
             },
             &landscape,

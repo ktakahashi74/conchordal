@@ -1,4 +1,5 @@
 use super::*;
+use crate::core::meter::MeterAdvance;
 use crate::scenario::control::ControlUpdate;
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -44,16 +45,6 @@ impl Dirty {
 }
 
 impl Voice {
-    pub(super) fn autonomous_attack_enabled(
-        mode: PhonationMode,
-        application: PitchApplyMode,
-        participating: bool,
-    ) -> bool {
-        matches!(mode, PhonationMode::Hold)
-            && application != PitchApplyMode::Rearticulate
-            && !participating
-    }
-
     pub(crate) fn set_control_tick(&mut self, tick: Tick) {
         self.control_tick = Some(tick);
     }
@@ -61,7 +52,7 @@ impl Voice {
     pub(super) fn apply_pitch_control(&mut self) {
         let next = select_pitch_application(&self.effective_control.pitch, None);
         if next != self.participation_pitch.application {
-            if let Some(shape) = self.phonation_engine.clock.shape_mut() {
+            if let Some(shape) = self.phonation_engine.shape.as_mut() {
                 shape.state = crate::life::shape_policy::Shape::Base;
                 shape.veto_plan = false;
             }
@@ -69,27 +60,20 @@ impl Voice {
             self.participation_pitch.steps.clear();
             self.participation_pitch.pending = None;
             self.participation_pitch.glide_target = None;
-            if let Some(gap) = &mut self.phonation_engine.span_gap {
-                gap.pending_pitch = None;
-                gap.glide_target = None;
-            }
             self.participation_pitch.adopted = false;
-            self.participation_pitch.pulse_update_pending |= (next == PitchApplyMode::Rearticulate)
-                != (self.participation_pitch.application == PitchApplyMode::Rearticulate);
             self.participation_pitch.application = next;
             self.participation_pitch.adoption_application = next;
-            self.articulation
-                .set_autonomous_attack_enabled(Self::autonomous_attack_enabled(
-                    self.phonation_engine.mode,
-                    next,
-                    self.sustain_participation,
-                ));
         }
         let pitch = &self.effective_control.pitch;
         self.pitch_ctl.apply_control(pitch);
     }
 
-    pub(super) fn apply_effective_control(&mut self, mut control: VoiceControl, dirty: Dirty) {
+    pub(super) fn apply_effective_control(
+        &mut self,
+        mut control: VoiceControl,
+        dirty: Dirty,
+        sequence_field: Option<&Landscape>,
+    ) {
         if control.pitch.follow_tonal_context > 0. && !control.supports_own_sequence() {
             tracing::warn!("follow_tonal_context disabled by unsupported live control");
             control.pitch.follow_tonal_context = 0.;
@@ -110,7 +94,7 @@ impl Voice {
             if let Some(s) = &mut self.pitch_ctl.melodic {
                 s.supported = false;
             }
-            self.flush_sequence_controls();
+            self.flush_sequence_controls(sequence_field);
             if let Some(s) = &mut self.pitch_ctl.own_sequence {
                 s.supported = was_supported;
             }
@@ -161,6 +145,14 @@ impl Voice {
     }
 
     pub fn apply_patch(&mut self, patch: &ControlUpdate) -> Result<(), String> {
+        self.apply_patch_with_landscape(patch, None)
+    }
+
+    pub(crate) fn apply_patch_with_landscape(
+        &mut self,
+        patch: &ControlUpdate,
+        landscape: Option<&Landscape>,
+    ) -> Result<(), String> {
         if patch == &ControlUpdate::default() {
             return Ok(());
         }
@@ -177,7 +169,7 @@ impl Voice {
         control.validate_pitch_application()?;
         let dirty = Dirty::from_update(patch);
         self.base_control = control.clone();
-        self.apply_effective_control(control, dirty);
+        self.apply_effective_control(control, dirty, landscape);
         Ok(())
     }
 
@@ -190,11 +182,10 @@ impl Voice {
     pub fn tick_control(
         &mut self,
         dt_sec: f32,
-        rhythms: &NeuralRhythms,
+        rhythms: &MeterState,
         landscape: &Landscape,
         neighbor_pitch_log2: &[f32],
         neighbor_salience: &[f32],
-        global_coupling: f32,
     ) -> ArticulationSignal {
         self.tick_control_with_listener_pressure(
             dt_sec,
@@ -202,7 +193,6 @@ impl Voice {
             landscape,
             neighbor_pitch_log2,
             neighbor_salience,
-            global_coupling,
             ListenerPressure::default(),
         )
     }
@@ -211,11 +201,10 @@ impl Voice {
     pub(crate) fn tick_control_with_listener_pressure(
         &mut self,
         dt_sec: f32,
-        rhythms: &NeuralRhythms,
+        rhythms: &MeterState,
         landscape: &Landscape,
         neighbor_pitch_log2: &[f32],
         neighbor_salience: &[f32],
-        global_coupling: f32,
         listener_pressure: ListenerPressure,
     ) -> ArticulationSignal {
         self.decide_pitch_target_with_listener_pressure(
@@ -226,19 +215,18 @@ impl Voice {
             neighbor_salience,
             listener_pressure,
         );
-        self.commit_decided_control(dt_sec, rhythms, landscape, global_coupling)
+        self.commit_decided_control(dt_sec, rhythms, landscape)
     }
 
     /// Commit phase: applies articulation/body/lifecycle using already-decided targets.
     pub fn commit_decided_control(
         &mut self,
         dt_sec: f32,
-        rhythms: &NeuralRhythms,
+        rhythms: &MeterState,
         landscape: &Landscape,
-        global_coupling: f32,
     ) -> ArticulationSignal {
         self.update_articulation_autonomous(dt_sec, rhythms);
-        self.tick_articulation_lifecycle(dt_sec, rhythms, landscape, global_coupling)
+        self.tick_articulation_lifecycle(dt_sec, rhythms, landscape)
     }
 
     /// Update articulation at control rate (hop-sized steps).
@@ -246,11 +234,10 @@ impl Voice {
     pub fn update_articulation(
         &mut self,
         dt_sec: f32,
-        rhythms: &NeuralRhythms,
+        rhythms: &MeterState,
         landscape: &Landscape,
         neighbor_pitch_log2: &[f32],
         neighbor_salience: &[f32],
-        global_coupling: f32,
     ) -> ArticulationSignal {
         self.update_articulation_with_listener_pressure(
             dt_sec,
@@ -258,7 +245,6 @@ impl Voice {
             landscape,
             neighbor_pitch_log2,
             neighbor_salience,
-            global_coupling,
             ListenerPressure::default(),
         )
     }
@@ -267,11 +253,10 @@ impl Voice {
     pub(crate) fn update_articulation_with_listener_pressure(
         &mut self,
         dt_sec: f32,
-        rhythms: &NeuralRhythms,
+        rhythms: &MeterState,
         landscape: &Landscape,
         neighbor_pitch_log2: &[f32],
         neighbor_salience: &[f32],
-        global_coupling: f32,
         listener_pressure: ListenerPressure,
     ) -> ArticulationSignal {
         self.decide_pitch_target_with_listener_pressure(
@@ -282,12 +267,12 @@ impl Voice {
             neighbor_salience,
             listener_pressure,
         );
-        self.commit_decided_control(dt_sec, rhythms, landscape, global_coupling)
+        self.commit_decided_control(dt_sec, rhythms, landscape)
     }
 
-    pub fn update_articulation_autonomous(&mut self, dt_sec: f32, rhythms: &NeuralRhythms) {
+    pub fn update_articulation_autonomous(&mut self, dt_sec: f32, rhythms: &MeterState) {
         if self.harmonic.member {
-            self.articulation.set_gate(1.0);
+            self.planned_gate = 1.0;
             return;
         }
         let configured = select_pitch_application(&self.effective_control.pitch, None);
@@ -314,19 +299,22 @@ impl Voice {
         }
         let current_pitch_log2 = current_freq.log2();
         let target_pitch_log2 = self.target_pitch_log2();
-        let planned = PlannedPitch {
-            target_pitch_log2,
-            jump_cents_abs: 1200.0 * (target_pitch_log2 - current_pitch_log2).abs(),
-            salience: self.pitch_ctl.last_target_salience(),
+        let jump_cents_abs = 1200.0 * (target_pitch_log2 - current_pitch_log2).abs();
+        let apply_planned_pitch = if jump_cents_abs > 10.0 {
+            self.planned_gate = (self.planned_gate - dt_sec.max(0.0) * 1.5).max(0.0);
+            self.planned_gate < 0.1
+        } else {
+            let attack_rate = 1.0 + rhythms.subdivision_prediction_error();
+            self.planned_gate = (self.planned_gate + dt_sec.max(0.0) * attack_rate).clamp(0.0, 1.0);
+            false
         };
-        let apply_planned_pitch = self.articulation.update_gate(&planned, rhythms, dt_sec);
         if matches!(self.effective_control.pitch.mode, PitchMode::Lock) {
-            self.articulation.set_gate(1.0);
-            self.body.set_pitch_log2(planned.target_pitch_log2);
+            self.planned_gate = 1.0;
+            self.body.set_pitch_log2(target_pitch_log2);
             return;
         }
         if self.defers_participation_pitch() {
-            self.articulation.set_gate(1.0);
+            self.planned_gate = 1.0;
             return;
         }
         let application = if self.participation_pitch.application == PitchApplyMode::Rearticulate {
@@ -337,27 +325,23 @@ impl Voice {
         match application {
             PitchApplyMode::GateSnap => {
                 if apply_planned_pitch {
-                    self.body.set_pitch_log2(planned.target_pitch_log2);
+                    self.body.set_pitch_log2(target_pitch_log2);
                 }
             }
             PitchApplyMode::Rearticulate => {
-                self.articulation.set_gate(1.0);
+                self.planned_gate = 1.0;
                 if self.participation_pitch.adopted {
-                    self.body.set_pitch_log2(planned.target_pitch_log2);
+                    self.body.set_pitch_log2(target_pitch_log2);
                 }
             }
             PitchApplyMode::Glide => {
-                self.articulation.set_gate(1.0);
+                self.planned_gate = 1.0;
                 let tau = self.effective_control.pitch.pitch_glide_tau_sec.max(0.0);
                 if tau <= 1e-6 {
-                    self.body.set_pitch_log2(planned.target_pitch_log2);
+                    self.body.set_pitch_log2(target_pitch_log2);
                 } else {
-                    let next_pitch_log2 = Self::glide_pitch(
-                        current_pitch_log2,
-                        planned.target_pitch_log2,
-                        dt_sec,
-                        tau,
-                    );
+                    let next_pitch_log2 =
+                        Self::glide_pitch(current_pitch_log2, target_pitch_log2, dt_sec, tau);
                     self.body.set_pitch_log2(next_pitch_log2);
                 }
             }
@@ -367,42 +351,33 @@ impl Voice {
     pub fn tick_articulation_lifecycle(
         &mut self,
         dt_sec: f32,
-        rhythms: &NeuralRhythms,
+        rhythms: &MeterState,
         landscape: &Landscape,
-        global_coupling: f32,
     ) -> ArticulationSignal {
-        self.tick_articulation_lifecycle_with_body(
-            dt_sec,
-            rhythms,
-            landscape,
-            global_coupling,
-            None,
-        )
+        self.tick_articulation_lifecycle_with_body(dt_sec, rhythms, landscape, None)
     }
 
     pub(in crate::life) fn tick_articulation_lifecycle_with_body(
         &mut self,
         dt_sec: f32,
-        rhythms: &NeuralRhythms,
+        rhythms: &MeterState,
         landscape: &Landscape,
-        global_coupling: f32,
         body: Option<(f32, f32)>,
     ) -> ArticulationSignal {
         let consonance_level = landscape.evaluate_pitch_level(self.body.base_freq_hz());
-        let selection_score = if self.selection_environment {
+        let selection_score = if self.life.selection_environment {
             self.pitch_ctl
                 .environment_score(landscape, self.body.base_freq_hz())
         } else {
             landscape.evaluate_pitch_score(self.body.base_freq_hz())
         };
         let (level, score) = body.unwrap_or((consonance_level, selection_score));
-        let mut signal = self
-            .articulation
-            .process(level, score, rhythms, dt_sec, global_coupling);
-        let energy_depleted = matches!(
-            &self.articulation.core,
-            AnyArticulationCore::Entrain(core) if core.energy <= 0.0
-        );
+        self.life.step_continuous(dt_sec, level, score);
+        let vitality = self.life.sync_vitality();
+        let mut signal = self.drone_sway.process(rhythms, dt_sec);
+        signal.amplitude *= vitality;
+        signal.strike_gain *= vitality;
+        let energy_depleted = self.life.energy_depleted();
         if let Some(ref mut acc) = self.life_accumulator {
             acc.accumulate_tick(consonance_level, energy_depleted, dt_sec);
         }
@@ -429,7 +404,7 @@ impl Voice {
     }
 
     pub(crate) fn compute_output_gain(&self) -> f32 {
-        let gate = self.articulation.gate().clamp(0.0, 1.0);
+        let gate = self.planned_gate.clamp(0.0, 1.0);
         let release = self.release.gain.clamp(0.0, 1.0);
         let mut gain = gate * release;
         if !gain.is_finite() {
@@ -442,6 +417,6 @@ impl Voice {
         if self.release.remove_pending && self.release.gain <= 0.0 {
             return false;
         }
-        self.articulation.is_alive() && self.release.gain > 0.0
+        self.release.gain > 0.0
     }
 }

@@ -7,7 +7,7 @@ use crate::core::consonance_kernel::{ConsonanceKernel, ConsonanceRepresentationP
 use crate::core::float::sanitize_nonnegative_finite;
 use crate::core::harmonic_support;
 use crate::core::log2space::{Log2Space, sample_scan_linear_log2};
-use crate::core::modulation::NeuralRhythms;
+use crate::core::meter::MeterState;
 use crate::core::psycho_state::sanitize01;
 use crate::core::spectral_history::SpectralHistorySnapshot;
 use crate::core::stream::loo::{self, FloraObservation, RainObservation, TonalObservation};
@@ -271,7 +271,7 @@ pub struct Landscape {
     pub(crate) ecology: EcologyViews,
     pub(crate) harmonic: HarmonicExtensions,
     pub pitch_objective_mode: PitchObjectiveMode,
-    pub rhythm: NeuralRhythms,
+    pub rhythm: MeterState,
 }
 
 impl Clone for Landscape {
@@ -303,6 +303,72 @@ impl Landscape {
             acoustic: self.acoustic.clone(),
             pitch_objective_mode: self.pitch_objective_mode,
             rhythm: self.rhythm,
+        }
+    }
+
+    /// Retain the inputs for a queued sustained pitch decision until its sample is executed.
+    pub(crate) fn copy_sequence_pitch_inputs(&mut self, field: &Self) {
+        let acoustic = &field.acoustic;
+        let space = &acoustic.space;
+        if self.acoustic.space.centers_log2 != space.centers_log2
+            || self.acoustic.space.fmax != space.fmax
+        {
+            self.resize_to_space(space.clone());
+        }
+        let stored = &mut self.acoustic;
+        stored
+            .consonance_field_score_eff
+            .clone_from(&acoustic.consonance_field_score_eff);
+        stored
+            .perc_habituation_state_scan
+            .clone_from(&acoustic.perc_habituation_state_scan);
+        stored
+            .subjective_intensity
+            .clone_from(&acoustic.subjective_intensity);
+        stored.roughness01.clone_from(&acoustic.roughness01);
+        stored.harmonicity01.clone_from(&acoustic.harmonicity01);
+        stored.consonance_theta = acoustic.consonance_theta;
+        stored.consonance_representation = acoustic.consonance_representation;
+        stored.consonance_kernel = acoustic.consonance_kernel;
+        stored.roughness_suppress_sigma_erb = acoustic.roughness_suppress_sigma_erb;
+        stored.roughness_kernel_params = acoustic.roughness_kernel_params;
+        stored.harmonicity_params = acoustic.harmonicity_params;
+        stored.roughness_k = acoustic.roughness_k;
+        stored.roughness_ref_peak = acoustic.roughness_ref_peak;
+        stored.roughness_ref_eps = acoustic.roughness_ref_eps;
+        stored
+            .onset_habituation_state_scan
+            .clone_from(&acoustic.onset_habituation_state_scan);
+        stored.onset_habituation_end = acoustic.onset_habituation_end;
+        stored.onset_habituation_known = acoustic.onset_habituation_known;
+        self.pitch_objective_mode = field.pitch_objective_mode;
+        self.rhythm = field.rhythm;
+        self.harmonic.clone_from(&field.harmonic);
+        self.ecology.pitch_set.clone_from(&field.ecology.pitch_set);
+        self.ecology.pitch_set_weight = field.ecology.pitch_set_weight;
+        self.ecology
+            .tonal_context
+            .clone_from(&field.ecology.tonal_context);
+        self.ecology
+            .tonal_observations
+            .clone_from(&field.ecology.tonal_observations);
+        self.ecology.site_end = field.ecology.site_end;
+
+        // Reuse site storage without retaining the live site's Arc across analysis updates.
+        let sites = &mut self.ecology.sites;
+        sites.retain(|(id, _)| field.ecology.sites.iter().any(|(live, _)| live == id));
+        for (id, site) in &field.ecology.sites {
+            let cached_index = sites
+                .iter()
+                .position(|(cached, _)| cached == id)
+                .unwrap_or_else(|| {
+                    let index = sites.len();
+                    sites.push((*id, Arc::new(Self::new(site.acoustic.space.clone()))));
+                    index
+                });
+            Arc::get_mut(&mut sites[cached_index].1)
+                .expect("sequence pitch snapshot owns its site")
+                .copy_sequence_pitch_inputs(site);
         }
     }
 
@@ -371,7 +437,7 @@ impl Landscape {
             ecology: EcologyViews::default(),
             harmonic: HarmonicExtensions::default(),
             pitch_objective_mode: PitchObjectiveMode::Consonance,
-            rhythm: NeuralRhythms::default(),
+            rhythm: MeterState::default(),
         }
     }
 

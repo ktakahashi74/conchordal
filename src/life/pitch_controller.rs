@@ -1,7 +1,7 @@
 use super::pitch_core::{AnyPitchCore, PitchCore, fill_occupancy_scan};
 use crate::core::landscape::Landscape;
 use crate::core::log2space::Log2Space;
-use crate::core::modulation::NeuralRhythms;
+use crate::core::meter::MeterState;
 use crate::life::adaptation::{AdaptationContext, FeaturesNow};
 use crate::scenario::control::{MAX_FREQ_HZ, MIN_FREQ_HZ, PitchControl, PitchMode};
 use rand::rngs::SmallRng;
@@ -44,56 +44,38 @@ pub(crate) struct RespondRecord {
 /// since the last pitch change, so a new note keeps its ordinary cycle.
 #[derive(Clone, Debug)]
 pub(crate) struct OnsetResponse {
-    weight: f32,
-    tau: f64,
-    prev_scan: Vec<f32>,
-    prev_end: u64,
-    primed: bool,
-    pub(crate) pending: f64,
-    pub(crate) rise_sum: f64,
-    pub(crate) extra_sec: f64,
+    pub(crate) core: crate::life::time::onset_response::OnsetResponseCore,
     cycle_extra: f64,
     since_move_sec: f32,
     protected: bool,
     proposed: bool,
-    listening_bins: u32,
 }
 
 impl OnsetResponse {
     pub(crate) fn new(weight: f32, bins: usize) -> Self {
-        let mut response = Self {
-            weight,
-            tau: 0.0,
-            prev_scan: vec![0.0; bins],
-            prev_end: 0,
-            primed: false,
-            pending: 0.0,
-            rise_sum: 0.0,
-            extra_sec: 0.0,
+        Self {
+            core: crate::life::time::onset_response::OnsetResponseCore::new(weight, bins),
             cycle_extra: 0.0,
             since_move_sec: 0.0,
             protected: true,
             proposed: false,
-            listening_bins: 0,
-        };
-        response.configure(crate::core::habituation::HabituationParams::default());
-        response
+        }
     }
 
     /// The time constant is the existing satiation time: `satiation_sec / ln 10`.
     pub(crate) fn configure(&mut self, params: crate::core::habituation::HabituationParams) {
-        self.tau = f64::from(params.satiation_sec) / std::f64::consts::LN_10;
+        self.core.configure(params);
     }
 
     fn record(&self, at: Option<u64>, event: &'static str) -> RespondRecord {
         RespondRecord {
             at,
             event,
-            weight: self.weight,
-            extra_sec: self.extra_sec,
-            rise_sum: self.rise_sum,
-            pending: self.pending,
-            listening_bins: self.listening_bins,
+            weight: self.core.weight,
+            extra_sec: self.core.extra_sec,
+            rise_sum: self.core.rise_sum,
+            pending: self.core.pending,
+            listening_bins: self.core.listening_bins,
             cycle_extra_sec: None,
             moved: None,
             protected: None,
@@ -135,39 +117,26 @@ impl OnsetResponse {
         match (&input.onset_habituation_state_scan, now) {
             (Some(scan), Some(now)) if input.onset_habituation_known && end <= now => {
                 space.assert_scan_len_named(scan, "onset_habituation_state_scan");
-                if self.prev_scan.len() != scan.len() {
-                    self.prev_scan.clear();
-                    self.prev_scan.resize(scan.len(), 0.0);
-                    self.primed = false;
+                if self.core.prev_scan.len() != scan.len() {
+                    self.core.reset_grid(scan.len());
                 }
-                if !self.primed || end != self.prev_end {
-                    if self.primed && end > self.prev_end {
+                if !self.core.primed || end != self.core.prev_end {
+                    if self.core.primed && end > self.core.prev_end {
                         let rise = bins
                             .clone()
-                            .map(|i| scan[i] - self.prev_scan[i])
+                            .map(|i| scan[i] - self.core.prev_scan[i])
                             .fold(0.0_f32, f32::max);
-                        self.listening_bins = bins.len() as u32;
-                        self.rise_sum += f64::from(rise);
-                        if !self.protected {
-                            self.pending += f64::from(self.weight) * self.tau * f64::from(rise);
-                        }
+                        self.core
+                            .credit_rise(rise, bins.len() as u32, !self.protected);
                     }
-                    self.prev_scan.copy_from_slice(scan);
-                    self.prev_end = end;
-                    self.primed = true;
+                    self.core.prev_scan.copy_from_slice(scan);
+                    self.core.prev_end = end;
+                    self.core.primed = true;
                 }
             }
-            _ => self.primed = false,
+            _ => self.core.primed = false,
         }
-        let spend = if self.protected {
-            self.pending = 0.0;
-            0.0
-        } else {
-            let spend = self.pending.min(f64::from(self.weight) * f64::from(dt));
-            self.pending -= spend;
-            spend
-        };
-        self.extra_sec += spend;
+        let spend = self.core.spend(f64::from(dt), self.protected);
         self.cycle_extra += spend;
         spend
     }
@@ -238,7 +207,7 @@ impl PitchController {
         &self,
         at: u64,
         pitch: &PitchControl,
-        rhythms: &NeuralRhythms,
+        rhythms: &MeterState,
         fs: f32,
         step: u64,
     ) -> Option<u64> {
@@ -249,7 +218,7 @@ impl PitchController {
             return None;
         }
         let interval = pitch.proposal_interval_sec.filter(|v| *v > 0.);
-        if interval.is_none() && rhythms.theta.mag > 0. {
+        if interval.is_none() && rhythms.subdivision.confidence > 0. {
             // Adaptive theta has not published its next proposal sample.
             return None;
         }
@@ -380,7 +349,7 @@ impl PitchController {
         }
         if let Some(response) = &mut self.respond {
             response.since_move_sec = 0.0;
-            response.pending = 0.0;
+            response.core.pending = 0.0;
             response.cycle_extra = 0.0;
         }
         self.last_theta_phase = 0.0;
@@ -393,7 +362,7 @@ impl PitchController {
     pub fn update_pitch_target(
         &mut self,
         current_freq_hz: f32,
-        rhythms: &NeuralRhythms,
+        rhythms: &MeterState,
         dt_sec: f32,
         landscape: &Landscape,
         pitch: &PitchControl,
@@ -434,7 +403,7 @@ impl PitchController {
     fn update_pitch_target_inner(
         &mut self,
         current_freq_hz: f32,
-        rhythms: &NeuralRhythms,
+        rhythms: &MeterState,
         dt_sec: f32,
         landscape: &Landscape,
         pitch: &PitchControl,
@@ -589,10 +558,12 @@ impl PitchController {
         self.core.set_proposal_interval_sec(proposal_interval_sec);
 
         // Detect theta wrap to avoid missing zero-crossings at control rate.
-        let theta_phase = rhythms.theta.phase;
+        let theta_phase = rhythms.subdivision.phase;
         let theta_cross = if theta_phase.is_finite() && self.last_theta_phase.is_finite() {
             let wrapped = self.theta_phase_initialized && theta_phase < self.last_theta_phase;
-            wrapped && rhythms.theta.mag.is_finite() && rhythms.theta.mag > 0.0
+            wrapped
+                && rhythms.subdivision.confidence.is_finite()
+                && rhythms.subdivision.confidence > 0.0
         } else {
             false
         };
@@ -607,7 +578,8 @@ impl PitchController {
         // Pitch proposal runs when timing conditions are met.
         // When theta rhythm is present, sync proposals to theta zero-crossings.
         // When no rhythm is detected (e.g. drone agents), fall back to time-based triggering.
-        let has_rhythm = rhythms.theta.mag.is_finite() && rhythms.theta.mag > 0.0;
+        let has_rhythm =
+            rhythms.subdivision.confidence.is_finite() && rhythms.subdivision.confidence > 0.0;
         let should_propose = if let Some(opportunity) = self.harmonic_gate {
             opportunity
                 && proposal_clock >= proposal_interval_sec.unwrap_or(self.integration_window)
@@ -686,8 +658,10 @@ impl PitchController {
                     } else if phased {
                         sample
                     } else if has_rhythm && proposal_interval_sec.is_none() {
-                        if rhythms.theta.freq_hz.is_finite() && rhythms.theta.freq_hz > 0. {
-                            relations.sample_after(f64::from(rhythms.theta.freq_hz.recip()))
+                        if rhythms.subdivision.freq_hz.is_finite()
+                            && rhythms.subdivision.freq_hz > 0.
+                        {
+                            relations.sample_after(f64::from(rhythms.subdivision.freq_hz.recip()))
                         } else {
                             sample
                         }
@@ -920,7 +894,7 @@ mod dwell_tests {
         ctl.control_tick = Some(512);
         ctl.update_pitch_target(
             220.,
-            &NeuralRhythms::default(),
+            &MeterState::default(),
             1.,
             &landscape,
             &pitch,
@@ -933,7 +907,7 @@ mod dwell_tests {
         ctl.control_tick = Some(24000);
         ctl.update_pitch_target(
             220.,
-            &NeuralRhythms::default(),
+            &MeterState::default(),
             0.5,
             &landscape,
             &pitch,
@@ -947,7 +921,7 @@ mod dwell_tests {
         ctl.control_tick = Some(48000);
         ctl.update_pitch_target(
             220.,
-            &NeuralRhythms::default(),
+            &MeterState::default(),
             0.5,
             &landscape,
             &pitch,
@@ -972,15 +946,15 @@ mod dwell_tests {
                 let mut phase = 0.0_f64;
                 let mut elapsed = 0.0_f32;
                 let mut previous_phase = 0.0;
-                let mut rhythms = NeuralRhythms::default();
+                let mut rhythms = MeterState::default();
                 let mut proposals = 0;
                 for step in 0..180 {
                     let raw = if changing && step >= 70 { -0.7 } else { 0.6 };
                     landscape.acoustic.consonance_field_score_eff.fill(raw);
                     let level = landscape.acoustic.consonance_representation.level(raw);
                     let theta = (step % 9) as f32 / 9.0;
-                    rhythms.theta.phase = theta;
-                    rhythms.theta.mag = if branch == 1 { 1.0 } else { 0.0 };
+                    rhythms.subdivision.phase = theta;
+                    rhythms.subdivision.confidence = if branch == 1 { 1.0 } else { 0.0 };
                     let dt = 0.073_f32;
                     phase += f64::from(dt) * (1.0 + 0.75 * (1.0 - 2.0 * f64::from(level)));
                     elapsed += dt;
@@ -1046,7 +1020,7 @@ mod dwell_tests {
             let before = ctl.dwell_trace.len();
             ctl.update_pitch_target(
                 220.0,
-                &NeuralRhythms::default(),
+                &MeterState::default(),
                 0.13,
                 &landscape,
                 &pitch,
@@ -1093,7 +1067,7 @@ mod dwell_tests {
             for ctl in [&mut traced, &mut quiet] {
                 ctl.update_pitch_target(
                     220.0,
-                    &NeuralRhythms::default(),
+                    &MeterState::default(),
                     0.1,
                     &landscape,
                     &pitch,
@@ -1131,7 +1105,7 @@ mod dwell_tests {
                 for _ in 0..8 {
                     ctl.update_pitch_target(
                         220.0,
-                        &NeuralRhythms::default(),
+                        &MeterState::default(),
                         1.0,
                         &landscape,
                         &pitch,
@@ -1225,7 +1199,7 @@ mod dwell_tests {
         let mut ctl = controller(&pitch, &landscape.acoustic.space);
         ctl.update_pitch_target(
             10000.0,
-            &NeuralRhythms::default(),
+            &MeterState::default(),
             1.0,
             &landscape,
             &pitch,
@@ -1247,7 +1221,7 @@ mod dwell_tests {
         ctl.force_set_target_pitch_log2(10000.0_f32.log2());
         ctl.update_pitch_target(
             10000.0,
-            &NeuralRhythms::default(),
+            &MeterState::default(),
             1.0,
             &landscape,
             &pitch,
@@ -1331,7 +1305,7 @@ mod respond_tests {
         let current = ctl.target_pitch_log2().exp2();
         ctl.update_pitch_target(
             current,
-            &NeuralRhythms::default(),
+            &MeterState::default(),
             DT,
             landscape,
             pitch,
@@ -1356,7 +1330,7 @@ mod respond_tests {
         let mut flat = controller(&positive, &space);
         assert!(observed.respond.is_none() && plain.respond.is_none());
         let still: Arc<[f32]> = vec![0.1; n].into();
-        let rhythms = NeuralRhythms::default();
+        let rhythms = MeterState::default();
         let mut moves = 0;
         for step in 0..1200_usize {
             terrain(&mut landscape, step);
@@ -1408,7 +1382,7 @@ mod respond_tests {
         assert!(moves > 2, "{moves}");
         assert!(observed.respond_trace.is_empty());
         let response = flat.respond.as_ref().unwrap();
-        assert_eq!((response.extra_sec, response.pending), (0.0, 0.0));
+        assert_eq!((response.core.extra_sec, response.core.pending), (0.0, 0.0));
         assert!(flat.respond_trace.iter().all(|r| r.event == "proposal"));
     }
 
@@ -1452,14 +1426,17 @@ mod respond_tests {
                 rises += f64::from(rise);
             }
             if name == "inside" {
-                assert!((response.rise_sum - rises).abs() < 1e-6);
-                assert_eq!(response.pending, 0.0);
-                let expected = f64::from(w) * tau() * response.rise_sum;
-                assert!((response.extra_sec - expected).abs() < 1e-12, "{expected}");
-                assert_eq!(response.listening_bins as usize, range.len());
+                assert!((response.core.rise_sum - rises).abs() < 1e-6);
+                assert_eq!(response.core.pending, 0.0);
+                let expected = f64::from(w) * tau() * response.core.rise_sum;
+                assert!(
+                    (response.core.extra_sec - expected).abs() < 1e-12,
+                    "{expected}"
+                );
+                assert_eq!(response.core.listening_bins as usize, range.len());
             } else {
                 assert_eq!(
-                    (response.extra_sec, response.rise_sum),
+                    (response.core.extra_sec, response.core.rise_sum),
                     (0.0, 0.0),
                     "{name}"
                 );
@@ -1485,7 +1462,7 @@ mod respond_tests {
                 DT,
                 0.0,
             );
-            response.rise_sum
+            response.core.rise_sum
         };
         let h = STEP;
         assert_eq!(next(0, true, 0, &mut response), 0.0);
@@ -1503,10 +1480,10 @@ mod respond_tests {
         response.step(&empty, Some(7 * h), &space, all.clone(), DT, 0.0);
         assert!((next(8 * h, true, 8 * h, &mut response) - 0.003).abs() < 1e-6);
         // A grid change re-primes and keeps the debt.
-        response.pending = 1.0;
+        response.core.pending = 1.0;
         let coarse = Log2Space::new(55.0, 8000.0, 48);
         let scan: Arc<[f32]> = vec![0.9; coarse.n_bins()].into();
-        let rise = response.rise_sum;
+        let rise = response.core.rise_sum;
         response.step(
             &input(&scan, 9 * h, true),
             Some(9 * h),
@@ -1515,7 +1492,7 @@ mod respond_tests {
             0.0,
             0.0,
         );
-        assert_eq!((response.rise_sum, response.pending), (rise, 1.0));
+        assert_eq!((response.core.rise_sum, response.core.pending), (rise, 1.0));
     }
 
     #[test]
@@ -1547,9 +1524,9 @@ mod respond_tests {
             spread |= step % 4 != 0 && b > 0.0;
         }
         assert!(spread, "sparse debt must spill into later steps");
-        assert!((every.rise_sum - sparse.rise_sum).abs() < 1e-5);
-        assert!((every.extra_sec - sparse.extra_sec).abs() < 1e-4);
-        assert_eq!((every.pending, sparse.pending), (0.0, 0.0));
+        assert!((every.core.rise_sum - sparse.core.rise_sum).abs() < 1e-5);
+        assert!((every.core.extra_sec - sparse.core.extra_sec).abs() < 1e-4);
+        assert_eq!((every.core.pending, sparse.core.pending), (0.0, 0.0));
     }
 
     #[test]
@@ -1650,7 +1627,7 @@ mod respond_tests {
             let at = step as u64 * STEP;
             observe(&mut ctl, Some(scans[step % 50].clone()), at, true);
             ctl.control_tick = Some(at);
-            let before = ctl.respond.as_ref().unwrap().extra_sec;
+            let before = ctl.respond.as_ref().unwrap().core.extra_sec;
             begin_allocations();
             update(&mut ctl, &landscape, &pitch);
             let counts = finish_allocations().unwrap();
@@ -1658,7 +1635,7 @@ mod respond_tests {
             if !ctl.harmonic_evaluated {
                 assert_eq!((counts.count, counts.bytes), (0, 0), "step {step}");
                 measured += 1;
-                spending += usize::from(ctl.respond.as_ref().unwrap().extra_sec > before);
+                spending += usize::from(ctl.respond.as_ref().unwrap().core.extra_sec > before);
             }
         }
         assert!(measured > 0 && spending > 0, "{measured} {spending}");
@@ -1692,6 +1669,6 @@ mod respond_tests {
             );
             assert_eq!(responding.target_pitch_log2, plain.target_pitch_log2);
         }
-        assert_eq!(responding.respond.as_ref().unwrap().extra_sec, 0.0);
+        assert_eq!(responding.respond.as_ref().unwrap().core.extra_sec, 0.0);
     }
 }

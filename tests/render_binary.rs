@@ -633,7 +633,7 @@ fn conchordal_render_matches_preintervention_audio_with_reserved_runtime_ids() {
     let source = r#"
 seed(73);
 let turnover = place(
-    sine().brain("drone").sustain().anchor().amp(0.1)
+    sine().sustain().anchor().amp(0.1)
         .respawn_random().respawn_background_death_rate(40.0),
     at(220.0)
 );

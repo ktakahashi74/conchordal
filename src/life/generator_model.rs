@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::core::log2space::{Log2Space, sample_scan_linear_log2};
-use crate::core::modulation::NeuralRhythms;
+use crate::core::meter::MeterState;
 use crate::core::timebase::{Tick, Timebase};
 use crate::life::gate_clock::next_gate_tick;
 use tracing::debug;
@@ -20,9 +20,9 @@ impl TerrainPredictor {
         self.cache_pred_next_gate = None;
     }
 
-    fn n_theta_per_delta(rhythm: &NeuralRhythms) -> u32 {
-        let theta_hz = rhythm.theta.freq_hz;
-        let delta_hz = rhythm.delta.freq_hz;
+    fn n_theta_per_delta(rhythm: &MeterState) -> u32 {
+        let theta_hz = rhythm.subdivision.freq_hz;
+        let delta_hz = rhythm.beat.freq_hz;
         if theta_hz.is_finite() && delta_hz.is_finite() && theta_hz > 0.0 && delta_hz > 0.0 {
             (theta_hz / delta_hz).round().clamp(2.0, 8.0) as u32
         } else {
@@ -30,8 +30,8 @@ impl TerrainPredictor {
         }
     }
 
-    fn theta_period_tick(time: &Timebase, rhythm: &NeuralRhythms) -> Tick {
-        let theta_hz = rhythm.theta.freq_hz;
+    fn theta_period_tick(time: &Timebase, rhythm: &MeterState) -> Tick {
+        let theta_hz = rhythm.subdivision.freq_hz;
         if theta_hz.is_finite() && theta_hz > 0.0 {
             time.sec_to_tick((1.0 / theta_hz) as f64).max(1)
         } else {
@@ -39,7 +39,7 @@ impl TerrainPredictor {
         }
     }
 
-    fn tau_horizon_ticks(time: &Timebase, rhythm: &NeuralRhythms) -> (Tick, Tick) {
+    fn tau_horizon_ticks(time: &Timebase, rhythm: &MeterState) -> (Tick, Tick) {
         // If theta_hz is invalid, theta_period_tick falls back to hop-sized ticks.
         let n_theta = Self::n_theta_per_delta(rhythm).max(1) as Tick;
         let theta_period_tick = Self::theta_period_tick(time, rhythm);
@@ -61,7 +61,7 @@ impl TerrainPredictor {
         &self,
         tick: Tick,
         time: &Timebase,
-        rhythm: &NeuralRhythms,
+        rhythm: &MeterState,
         space: &Log2Space,
     ) -> Option<Arc<[f32]>> {
         let (last_tick, last_scan) = self.last_obs.as_ref()?;
@@ -100,7 +100,7 @@ pub struct GeneratorModel {
     pub now: Tick,
     pub next_gate_tick_est: Option<Tick>,
     last_pred_next_gate: Option<(Tick, Arc<[f32]>)>,
-    last_rhythm: NeuralRhythms,
+    last_rhythm: MeterState,
     terrain_predictor: TerrainPredictor,
 }
 
@@ -112,7 +112,7 @@ impl GeneratorModel {
             now: 0,
             next_gate_tick_est: None,
             last_pred_next_gate: None,
-            last_rhythm: NeuralRhythms::default(),
+            last_rhythm: MeterState::default(),
             terrain_predictor: TerrainPredictor::default(),
         }
     }
@@ -127,8 +127,8 @@ impl GeneratorModel {
         self.last_pred_next_gate = None;
     }
 
-    pub fn update_gate_from_rhythm(&mut self, now_tick: Tick, rhythm: &NeuralRhythms) {
-        self.next_gate_tick_est = next_gate_tick(now_tick, self.time.fs, rhythm.theta, 0.0);
+    pub fn update_gate_from_rhythm(&mut self, now_tick: Tick, rhythm: &MeterState) {
+        self.next_gate_tick_est = next_gate_tick(now_tick, self.time.fs, &rhythm.subdivision, 0.0);
         self.last_rhythm = *rhythm;
         self.last_pred_next_gate = None;
         if self.next_gate_tick_est.is_none() && cfg!(debug_assertions) {
@@ -137,8 +137,8 @@ impl GeneratorModel {
                 "next_gate_tick_est None: now_tick={} fs={:.3} theta_hz={:.3} theta_phase={:.3}",
                 now_tick,
                 self.time.fs,
-                rhythm.theta.freq_hz,
-                rhythm.theta.phase
+                rhythm.subdivision.freq_hz,
+                rhythm.subdivision.phase
             );
         }
     }
@@ -161,11 +161,11 @@ impl GeneratorModel {
     }
 
     /// Engineering limits tied to rhythm; not an identified cognitive memory duration.
-    pub fn predictor_tau_horizon_ticks(&self, rhythm: &NeuralRhythms) -> (Tick, Tick) {
+    pub fn predictor_tau_horizon_ticks(&self, rhythm: &MeterState) -> (Tick, Tick) {
         TerrainPredictor::tau_horizon_ticks(&self.time, rhythm)
     }
 
-    pub fn predictor_n_theta_per_delta(&self, rhythm: &NeuralRhythms) -> u32 {
+    pub fn predictor_n_theta_per_delta(&self, rhythm: &MeterState) -> u32 {
         TerrainPredictor::n_theta_per_delta(rhythm)
     }
 

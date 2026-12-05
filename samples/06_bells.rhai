@@ -35,7 +35,7 @@ section("a glass", || {
 
 section("a bell of the field", || {
     let ground = place(
-        harmonic().brain("drone").send(habitat_bus).amp(0.05).sustain().anchor().brightness(0.26),
+        harmonic().send(habitat_bus).amp(0.05).sustain().anchor().brightness(0.26),
         at(110.0)
     );
     wait(1.0);

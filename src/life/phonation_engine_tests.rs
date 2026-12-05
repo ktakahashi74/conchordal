@@ -1,4 +1,5 @@
 use super::*;
+use rand::SeedableRng;
 use std::collections::BinaryHeap;
 
 #[test]
@@ -38,7 +39,7 @@ fn participation_context_capacity_uses_whole_hop_for_one_sample_segments() {
                         now_tick: start,
                         frame_end: end,
                         fs: fs as f32,
-                        rhythms: NeuralRhythms::default(),
+                        rhythms: MeterState::default(),
                     };
                     let mut cmds = Vec::new();
                     let mut events = Vec::new();
@@ -49,9 +50,6 @@ fn participation_context_capacity_uses_whole_hop_for_one_sample_segments() {
                             is_alive: true,
                             onset_allowed: true,
                         },
-                        None,
-                        0.0,
-                        1.0,
                         None,
                         None,
                         &mut cmds,
@@ -110,7 +108,7 @@ fn intrinsic_rate_scales_duration_rest_prediction_and_preserves_all_note_ends() 
                     now_tick: now,
                     frame_end: now + 512,
                     fs: fs as f32,
-                    rhythms: NeuralRhythms::default(),
+                    rhythms: MeterState::default(),
                 };
                 engine.tick(
                     &ctx,
@@ -118,9 +116,6 @@ fn intrinsic_rate_scales_duration_rest_prediction_and_preserves_all_note_ends() 
                         is_alive: now < active_until,
                         onset_allowed: now < active_until,
                     },
-                    None,
-                    0.,
-                    1.,
                     None,
                     &mut cmds,
                     &mut events,
@@ -156,20 +151,23 @@ fn intrinsic_rate_scales_duration_rest_prediction_and_preserves_all_note_ends() 
             assert_eq!(events.len(), offs.len());
             engine.sustain_participation = true;
             engine.enable_rest(&DurationConfig::FixedGate { length_gates: 1 }, 1.);
-            engine.rest.as_mut().unwrap().phase = RestPhase::Waiting(active_until);
+            engine.span.fixed.as_mut().unwrap().phase = RestPhase::Waiting(active_until);
             engine.rest_tail_finished(active_until + 512, fs as f32);
             let RestPhase::Gap {
                 origin,
                 until: Some(until),
-            } = engine.rest.unwrap().phase
+            } = engine.span.fixed.unwrap().phase
             else {
                 panic!()
             };
             assert_eq!(until - origin, (t0 * fs as f64).round() as u64);
             engine.rest_resume(until - 1);
-            assert!(matches!(engine.rest.unwrap().phase, RestPhase::Gap { .. }));
+            assert!(matches!(
+                engine.span.fixed.unwrap().phase,
+                RestPhase::Gap { .. }
+            ));
             engine.rest_resume(until);
-            assert_eq!(engine.rest.unwrap().phase, RestPhase::Ready);
+            assert_eq!(engine.span.fixed.unwrap().phase, RestPhase::Ready);
         }
     }
 }
@@ -195,7 +193,7 @@ fn intrinsic_rate_adds_no_participation_allocations_after_clock_initialization()
             let mut cmds = Vec::with_capacity(64);
             let mut events = Vec::with_capacity(64);
             let mut onsets = Vec::with_capacity(64);
-            // Existing grid, field and Off storage first allocate at the first onset.
+            // Warm the existing grid and Off storage at the first onset.
             let warmup_hops = (48000. / f64::from(rate)).ceil() as u64 / 512 + 2;
             let mut warmed = None;
             for hop in 0..warmup_hops {
@@ -206,7 +204,7 @@ fn intrinsic_rate_adds_no_participation_allocations_after_clock_initialization()
                     now_tick: hop * 512,
                     frame_end: (hop + 1) * 512,
                     fs: 48000.,
-                    rhythms: NeuralRhythms::default(),
+                    rhythms: MeterState::default(),
                 };
                 engine.tick(
                     &ctx,
@@ -214,9 +212,6 @@ fn intrinsic_rate_adds_no_participation_allocations_after_clock_initialization()
                         is_alive: true,
                         onset_allowed: true,
                     },
-                    None,
-                    0.,
-                    1.,
                     None,
                     &mut cmds,
                     &mut events,
@@ -237,7 +232,7 @@ fn intrinsic_rate_adds_no_participation_allocations_after_clock_initialization()
                     now_tick: hop * 512,
                     frame_end: (hop + 1) * 512,
                     fs: 48000.,
-                    rhythms: NeuralRhythms::default(),
+                    rhythms: MeterState::default(),
                 };
                 engine.tick(
                     &ctx,
@@ -245,9 +240,6 @@ fn intrinsic_rate_adds_no_participation_allocations_after_clock_initialization()
                         is_alive: true,
                         onset_allowed: true,
                     },
-                    None,
-                    0.,
-                    1.,
                     None,
                     &mut cmds,
                     &mut events,
@@ -283,7 +275,7 @@ fn participation_predictions_require_issued_onsets_and_keep_the_original_forecas
             now_tick: 1000,
             frame_end: 1200,
             fs: 1000.0,
-            rhythms: NeuralRhythms::default(),
+            rhythms: MeterState::default(),
         };
         let (mut cmds, mut events, mut onsets) = (Vec::new(), Vec::new(), Vec::new());
         engine.tick(
@@ -292,9 +284,6 @@ fn participation_predictions_require_issued_onsets_and_keep_the_original_forecas
                 is_alive: true,
                 onset_allowed: allowed,
             },
-            None,
-            0.0,
-            1.0,
             None,
             &mut cmds,
             &mut events,
@@ -364,7 +353,7 @@ fn acoustic_cadence_changes_only_periodic_pacing_without_stretching_holds() {
             now_tick: 20 * fs as u64,
             frame_end: 23 * fs as u64,
             fs: fs as f32,
-            rhythms: NeuralRhythms::default(),
+            rhythms: MeterState::default(),
         };
         let mut cmds = Vec::new();
         let mut events = Vec::new();
@@ -375,9 +364,6 @@ fn acoustic_cadence_changes_only_periodic_pacing_without_stretching_holds() {
                 is_alive: true,
                 onset_allowed: true,
             },
-            None,
-            0.0,
-            1.0,
             None,
             &mut cmds,
             &mut events,
@@ -437,16 +423,13 @@ fn participation_releases_acoustic_cadence_through_silence_and_reacquires() {
                 now_tick: now,
                 frame_end: now + hop_size,
                 fs: fs as f32,
-                rhythms: NeuralRhythms::default(),
+                rhythms: MeterState::default(),
             },
             &CoreState {
                 is_alive: true,
                 onset_allowed: allowed,
             },
             None,
-            0.0,
-            1.0,
-            Some(1000),
             &mut cmds,
             &mut events,
             &mut onsets,
@@ -522,11 +505,10 @@ fn participation_execution_is_independent_of_hop_size_and_shared_phase() {
             let mut events = Vec::new();
             let mut onsets = Vec::new();
             for now in (0..4000).step_by(hop as usize) {
-                let mut rhythms = NeuralRhythms::default();
-                rhythms.theta.phase = shared_phase + now as f32 * 0.07;
-                rhythms.theta.freq_hz = 7.3;
-                rhythms.delta.phase = shared_phase - now as f32 * 0.03;
-                rhythms.env_open = if shared_phase == 0.0 { 0.0 } else { 1.0 };
+                let mut rhythms = MeterState::default();
+                rhythms.subdivision.phase = shared_phase + now as f32 * 0.07;
+                rhythms.subdivision.freq_hz = 7.3;
+                rhythms.beat.phase = shared_phase - now as f32 * 0.03;
                 let ctx = CoreTickCtx {
                     now_tick: now,
                     frame_end: (now + hop).min(4000),
@@ -540,9 +522,6 @@ fn participation_execution_is_independent_of_hop_size_and_shared_phase() {
                         is_alive: true,
                         onset_allowed: true,
                     },
-                    None,
-                    0.0,
-                    1.0,
                     Some(1000),
                     &mut cmds,
                     &mut events,
@@ -584,10 +563,6 @@ fn participation_execution_is_independent_of_hop_size_and_shared_phase() {
     }
 }
 
-fn candidate_at_gate(gate: u64) -> CandidatePoint {
-    CandidatePoint { tick: gate, gate }
-}
-
 #[test]
 #[cfg(feature = "research")]
 fn a_footprint_is_representative_only_while_the_comparison_configures_it() {
@@ -596,7 +571,7 @@ fn a_footprint_is_representative_only_while_the_comparison_configures_it() {
         OnsetRule::Always { strength: 1.0 },
         DurationRule::fixed_gate(1),
     );
-    // A theta gate compares no onset times and has no recipe to freeze.
+    // An untimed voice compares no onset times and has no recipe to freeze.
     #[cfg(feature = "research")]
     assert!(engine.footprint_hold().is_none());
     engine.clock = PhonationClock::from_config(
@@ -648,12 +623,12 @@ fn test_engine(onset_rule: OnsetRule, duration_rule: DurationRule) -> PhonationE
         expression_active: false,
         participation_activity: 1.0,
         sway_rng: None,
-        rest: None,
-        span_gap: None,
+        span: crate::life::time::span::ParticipationSpan::default(),
+        shape: None,
         #[cfg(test)]
         synchronized_counts: [0; 4],
         sustain_participation: false,
-        clock: PhonationClock::ThetaGate(ThetaGateClock::default()),
+        clock: PhonationClock::None,
         onset_rule,
         duration_rule,
         mode: PhonationMode::Gated,
@@ -666,7 +641,6 @@ fn test_engine(onset_rule: OnsetRule, duration_rule: DurationRule) -> PhonationE
         scratch_candidates: Vec::new(),
         scratch_merged: Vec::new(),
         scratch_grid: ThetaGrid::default(),
-        scratch_field: TimingField::default(),
     }
 }
 
@@ -770,11 +744,10 @@ fn measure_accent_changes_strength_at_each_onset_without_rescheduling() {
                 });
             }
         }));
-        let mut rhythms = NeuralRhythms::default();
-        rhythms.env_open = 1.0;
+        let mut rhythms = MeterState::default();
         rhythms.measure_ratio = ratio;
         rhythms.measure.freq_hz = 1.0;
-        rhythms.measure.alpha = confidence;
+        rhythms.measure.confidence = confidence;
         let ctx = CoreTickCtx {
             now_tick: 1000,
             frame_end: 2000,
@@ -790,9 +763,6 @@ fn measure_accent_changes_strength_at_each_onset_without_rescheduling() {
                 is_alive: true,
                 onset_allowed: true,
             },
-            None,
-            0.0,
-            1.0,
             None,
             &mut cmds,
             &mut events,
@@ -831,7 +801,7 @@ fn measure_feedback_does_not_invent_grouping_for_uniform_onsets() {
         1,
     );
     let mut meter = MeterNetwork::new();
-    let mut rhythms = NeuralRhythms::default();
+    let mut rhythms = MeterState::default();
     let mut cmds = Vec::new();
     let mut events = Vec::new();
     let mut onsets = Vec::new();
@@ -853,16 +823,13 @@ fn measure_feedback_does_not_invent_grouping_for_uniform_onsets() {
                 onset_allowed: true,
             },
             None,
-            0.0,
-            1.0,
-            None,
             &mut cmds,
             &mut events,
             &mut onsets,
         );
         let drive = onsets.iter().map(|onset| onset.strength).sum::<f32>() * 0.25;
         let state = meter.process(0.005, drive);
-        rhythms = NeuralRhythms::from_meter_state(&state);
+        rhythms = state;
         if hop >= 8000 {
             assert_eq!(
                 state.measure_ratio, 0,
@@ -878,204 +845,12 @@ fn measure_feedback_does_not_invent_grouping_for_uniform_onsets() {
 }
 
 #[test]
-fn accumulator_rate_zero_never_fires() {
-    let mut interval = OnsetRule::Accumulator {
-        rate_hz: 0.0,
-        refractory_gates: 0,
-        acc: 0.0,
-        next_allowed_gate: 0,
-    };
-    let state = CoreState {
-        is_alive: true,
-        onset_allowed: true,
-    };
-    for gate in 0..10u64 {
-        let c = candidate_at_gate(gate);
-        let input = IntervalInput {
-            gate: c.gate,
-            tick: c.tick,
-            dt_sec: 1.0,
-            weight: 1.0,
-        };
-        assert!(interval.on_candidate(&input, &state).is_none());
-    }
-}
-
-#[test]
-fn accumulator_rate_half_fires_every_other_gate() {
-    let mut interval = OnsetRule::Accumulator {
-        rate_hz: 0.5,
-        refractory_gates: 0,
-        acc: 0.0,
-        next_allowed_gate: 0,
-    };
-    let state = CoreState {
-        is_alive: true,
-        onset_allowed: true,
-    };
-    let mut fired = Vec::new();
-    for gate in 0..10u64 {
-        let c = candidate_at_gate(gate);
-        let input = IntervalInput {
-            gate: c.gate,
-            tick: c.tick,
-            dt_sec: 1.0,
-            weight: 1.0,
-        };
-        if interval.on_candidate(&input, &state).is_some() {
-            fired.push(gate);
-        }
-    }
-    assert_eq!(fired, vec![1u64, 3, 5, 7, 9]);
-}
-
-#[test]
-fn accumulator_refractory_blocks_adjacent_gates() {
-    let mut interval = OnsetRule::Accumulator {
-        rate_hz: 1.0,
-        refractory_gates: 1,
-        acc: 0.0,
-        next_allowed_gate: 0,
-    };
-    let state = CoreState {
-        is_alive: true,
-        onset_allowed: true,
-    };
-    let mut fired = Vec::new();
-    for gate in 0..6u64 {
-        let c = candidate_at_gate(gate);
-        let input = IntervalInput {
-            gate: c.gate,
-            tick: c.tick,
-            dt_sec: 1.0,
-            weight: 1.0,
-        };
-        if interval.on_candidate(&input, &state).is_some() {
-            fired.push(gate);
-        }
-    }
-    assert_eq!(fired, vec![0u64, 2, 4]);
-}
-
-#[test]
-fn accumulator_weighted_steps_fire_after_sum() {
-    let mut interval = OnsetRule::Accumulator {
-        rate_hz: 1.0,
-        refractory_gates: 0,
-        acc: 0.0,
-        next_allowed_gate: 0,
-    };
-    let state = CoreState {
-        is_alive: true,
-        onset_allowed: true,
-    };
-    let mut fired = Vec::new();
-    let inputs = [
-        IntervalInput {
-            gate: 0,
-            tick: 0,
-            dt_sec: 1.0,
-            weight: 0.5,
-        },
-        IntervalInput {
-            gate: 1,
-            tick: 1,
-            dt_sec: 1.0,
-            weight: 0.5,
-        },
-    ];
-    for input in inputs {
-        if interval.on_candidate(&input, &state).is_some() {
-            fired.push(input.gate);
-        }
-    }
-    assert_eq!(fired, vec![1u64]);
-}
-
-#[test]
-fn accumulator_ignores_zero_weight() {
-    let mut interval = OnsetRule::Accumulator {
-        rate_hz: 1.0,
-        refractory_gates: 0,
-        acc: 0.0,
-        next_allowed_gate: 0,
-    };
-    let state = CoreState {
-        is_alive: true,
-        onset_allowed: true,
-    };
-    let input = IntervalInput {
-        gate: 0,
-        tick: 0,
-        dt_sec: 1.0,
-        weight: 0.0,
-    };
-    assert!(interval.on_candidate(&input, &state).is_none());
-}
-
-#[test]
-fn accumulator_respects_dt_sec() {
-    let mut interval = OnsetRule::Accumulator {
-        rate_hz: 1.0,
-        refractory_gates: 0,
-        acc: 0.0,
-        next_allowed_gate: 0,
-    };
-    let state = CoreState {
-        is_alive: true,
-        onset_allowed: true,
-    };
-    let input = IntervalInput {
-        gate: 0,
-        tick: 0,
-        dt_sec: 0.5,
-        weight: 1.0,
-    };
-    assert!(interval.on_candidate(&input, &state).is_none());
-    let input = IntervalInput {
-        gate: 1,
-        tick: 1,
-        dt_sec: 0.5,
-        weight: 1.0,
-    };
-    assert!(interval.on_candidate(&input, &state).is_some());
-}
-
-#[test]
-fn accumulator_acc_is_clamped() {
-    let mut interval = OnsetRule::Accumulator {
-        rate_hz: 1.0,
-        refractory_gates: 0,
-        acc: 0.0,
-        next_allowed_gate: 0,
-    };
-    let state = CoreState {
-        is_alive: true,
-        onset_allowed: true,
-    };
-    let input = IntervalInput {
-        gate: 0,
-        tick: 0,
-        dt_sec: 1.0,
-        weight: 1.0e9,
-    };
-    let _ = interval.on_candidate(&input, &state);
-    let OnsetRule::Accumulator { acc, .. } = &interval else {
-        panic!("expected Accumulator");
-    };
-    assert!(acc.is_finite());
-    assert!(*acc <= 32.0);
-}
-
-#[test]
 fn fixed_gate_connect_returns_hold_theta() {
     let mut connect = DurationRule::fixed_gate(0);
     let plan = connect.on_note_on(OnsetContext {
         tone_id: 1,
         tick: 123,
         gate: 10,
-        exc_gate: 1.0,
-        exc_slope: 0.0,
     });
     assert_eq!(plan, DurationPlan::HoldTheta(0.0));
 }
@@ -1083,7 +858,6 @@ fn fixed_gate_connect_returns_hold_theta() {
 #[test]
 fn frozen_clock_opportunities_match_first_crossings_without_consuming_rng() {
     let configs = [
-        PhonationClockConfig::ThetaGate,
         PhonationClockConfig::Coupling {
             coupling: 0.0,
             base_rate_hz: 30.0,
@@ -1102,11 +876,11 @@ fn frozen_clock_opportunities_match_first_crossings_without_consuming_rng() {
         let mut control = PhonationClock::from_config(&config, 19);
         let mut checked = 0;
         for now in (0..20_000).step_by(64) {
-            let mut rhythms = NeuralRhythms::default();
-            rhythms.theta.freq_hz = 30.0;
-            rhythms.theta.phase = (now as f32 * 30.0 / 1000.0 * TAU).rem_euclid(TAU);
-            rhythms.delta.phase = (now as f32 * 2.3 / 1000.0 * TAU).rem_euclid(TAU);
-            rhythms.delta.alpha = 0.9;
+            let mut rhythms = MeterState::default();
+            rhythms.subdivision.freq_hz = 30.0;
+            rhythms.subdivision.phase = (now as f32 * 30.0 / 1000.0 * TAU).rem_euclid(TAU);
+            rhythms.beat.phase = (now as f32 * 2.3 / 1000.0 * TAU).rem_euclid(TAU);
+            rhythms.beat.confidence = 0.9;
             let ctx = CoreTickCtx {
                 now_tick: now,
                 frame_end: now + 64,
@@ -1140,128 +914,15 @@ fn frozen_clock_opportunities_match_first_crossings_without_consuming_rng() {
 }
 
 #[test]
-fn theta_clock_preserves_crossings_on_frame_boundaries() {
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.theta.freq_hz = 16.0;
-    rhythms.theta.phase = 0.0;
-    let mut clock = ThetaGateClock::default();
-    for now_tick in [0, 128, 256] {
-        let ctx = CoreTickCtx {
-            now_tick,
-            frame_end: now_tick + 128,
-            fs: 1024.0,
-            rhythms,
-        };
-        let mut candidates = Vec::new();
-        clock.gather_candidates_impl(&ctx, &mut candidates);
-        assert_eq!(
-            candidates.iter().map(|c| c.tick).collect::<Vec<_>>(),
-            vec![now_tick, now_tick + 64]
-        );
-        candidates.clear();
-        clock.gather_candidates_impl(&ctx, &mut candidates);
-        assert!(
-            candidates.is_empty(),
-            "repeated frames must not emit old crossings"
-        );
-    }
-}
-
-#[test]
-fn theta_clock_near_a_crossing_does_not_repeat_the_phase_remainder() {
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.theta.freq_hz = 8.0;
-    rhythms.theta.phase = TAU * (1.0 - 10.0 / 6000.0);
-    let ctx = CoreTickCtx {
-        now_tick: 912_384,
-        frame_end: 912_896,
-        fs: 48_000.0,
-        rhythms,
-    };
-    let mut clock = ThetaGateClock::default();
-    let mut candidates = Vec::new();
-    clock.gather_candidates_impl(&ctx, &mut candidates);
-    assert_eq!(candidates.len(), 1);
-    assert_eq!(candidates[0].tick, ctx.now_tick + 10);
-    let mut grid = ThetaGrid::from_candidates(&candidates);
-    grid.ensure_boundaries_until(&ctx, 2, None);
-    assert_eq!(grid.boundaries[1].tick - grid.boundaries[0].tick, 6000);
-    assert_eq!(grid.boundaries[2].tick - grid.boundaries[1].tick, 6000);
-}
-
-#[test]
-fn theta_clock_multiple_crossings_are_one_cycle_apart() {
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.theta.freq_hz = 100.0;
-    rhythms.theta.phase = TAU * 0.8;
-    let ctx = CoreTickCtx {
-        now_tick: 0,
-        frame_end: 32,
-        fs: 1000.0,
-        rhythms,
-    };
-    let mut clock = ThetaGateClock::default();
-    let mut candidates = Vec::new();
-    clock.gather_candidates_impl(&ctx, &mut candidates);
-    assert_eq!(
-        candidates.iter().map(|c| c.tick).collect::<Vec<_>>(),
-        vec![2, 12, 22]
-    );
-}
-
-#[test]
-fn theta_gate_clock_emits_multiple_gates_in_hop() {
-    let mut clock = ThetaGateClock::default();
-    let ctx = CoreTickCtx {
-        now_tick: 0,
-        frame_end: 10,
-        fs: 1000.0,
-        rhythms: NeuralRhythms::default(),
-    };
-    let mut out = Vec::new();
-    let mut calls = 0;
-    clock.gather_candidates_core(&ctx, &mut out, |_cursor, _ctx| {
-        let tick = match calls {
-            0 => Some(0),
-            1 => Some(4),
-            2 => Some(8),
-            _ => None,
-        };
-        calls += 1;
-        tick
-    });
-    assert!(out.len() >= 2, "expected multiple gates in hop");
-    assert!(out[0].tick < out[1].tick);
-}
-
-#[test]
-fn theta_gate_clock_emits_candidate_at_frame_start_gate() {
-    let mut clock = ThetaGateClock::default();
-    let rhythms = NeuralRhythms::default();
-    let ctx = CoreTickCtx {
-        now_tick: 0,
-        frame_end: 4,
-        fs: 1000.0,
-        rhythms,
-    };
-    let mut out = Vec::new();
-    clock.gather_candidates_core(&ctx, &mut out, |cursor, _ctx| {
-        if cursor == 0 { Some(cursor) } else { None }
-    });
-    assert_eq!(out.len(), 1);
-    assert_eq!(out[0].tick, 0);
-}
-
-#[test]
 fn basin_rate_preserves_independent_initial_metric_phases() {
     let mut phases = Vec::new();
     for seed in 1..=8 {
         let default = CouplingClock::new(0.95, 2.0, 0.0, 0.0, seed ^ 21);
         let basin = CouplingClock::new(0.95, 0.5 * (2.8 + 3.4), 0.0, 0.0, seed ^ 21);
-        assert_eq!(default.phase, basin.phase);
-        assert!((0.0..1.0).contains(&basin.phase));
-        assert!(!phases.contains(&basin.phase));
-        phases.push(basin.phase);
+        assert_eq!(default.beat.phase, basin.beat.phase);
+        assert!((0.0..1.0).contains(&basin.beat.phase));
+        assert!(!phases.contains(&basin.beat.phase));
+        phases.push(basin.beat.phase);
     }
 }
 
@@ -1271,7 +932,7 @@ fn coupling_clock_free_runs_at_base_rate_with_zero_confidence() {
     // at its intrinsic base rate (renewal/flow limit). depth = 0 keeps the
     // period regular so the assay is deterministic.
     let mut clock = CouplingClock::new(0.95, 10.0, 0.0, 0.0, 1);
-    let rhythms = NeuralRhythms::default(); // delta.alpha (confidence) = 0
+    let rhythms = MeterState::default(); // delta.alpha (confidence) = 0
     let ctx = CoreTickCtx {
         now_tick: 0,
         frame_end: 350,
@@ -1290,10 +951,10 @@ fn coupling_clock_free_runs_at_base_rate_with_zero_confidence() {
 
 #[test]
 fn coupling_subdivisions_follow_private_phase_without_changing_beat_or_rng() {
-    let rhythms = NeuralRhythms::default();
+    let rhythms = MeterState::default();
     for ratio in [2, 3, 4] {
         let mut clock = CouplingClock::new(0.0, 2.0, 0.0, 0.0, 21);
-        clock.phase = 0.125;
+        clock.beat.phase = 0.125;
         let mut beat_only = clock.clone();
         let mut beats = Vec::new();
         let mut points = Vec::new();
@@ -1315,10 +976,13 @@ fn coupling_subdivisions_follow_private_phase_without_changing_beat_or_rng() {
             .map(|n| ((n as f64 / f64::from(ratio) - 0.125) * 24000.0).round() as u64)
             .collect();
         assert_eq!(points.iter().map(|c| c.tick).collect::<Vec<_>>(), expected);
-        assert_eq!(clock.phase, beat_only.phase);
-        assert_eq!(clock.rng.random::<u64>(), beat_only.rng.random::<u64>());
+        assert_eq!(clock.beat.phase, beat_only.beat.phase);
+        assert_eq!(
+            clock.beat.rng.random::<u64>(),
+            beat_only.beat.rng.random::<u64>()
+        );
         let mut split = CouplingClock::new(0.0, 2.0, 0.0, 0.0, 21);
-        split.phase = 0.125;
+        split.beat.phase = 0.125;
         let mut split_reference = split.clone();
         reference.clear();
         points.clear();
@@ -1337,7 +1001,7 @@ fn coupling_subdivisions_follow_private_phase_without_changing_beat_or_rng() {
             beats.iter().map(|c| c.tick).collect::<Vec<_>>(),
             reference.iter().map(|c| c.tick).collect::<Vec<_>>()
         );
-        assert_eq!(split.phase, split_reference.phase);
+        assert_eq!(split.beat.phase, split_reference.beat.phase);
         assert_eq!(points.len(), expected.len());
         for (i, (point, tick)) in points.iter().zip(expected).enumerate() {
             if (i + 1) % usize::from(ratio) == 0 {
@@ -1354,7 +1018,7 @@ fn coupling_subdivisions_follow_private_phase_without_changing_beat_or_rng() {
 fn coupling_clock_clamps_extreme_base_rate() {
     // A pathological base rate must not collapse the period to ~1 tick.
     let mut clock = CouplingClock::new(0.0, 1.0e9, 0.0, 0.0, 1);
-    let rhythms = NeuralRhythms::default();
+    let rhythms = MeterState::default();
     let ctx = CoreTickCtx {
         now_tick: 0,
         frame_end: 1000,
@@ -1379,9 +1043,9 @@ fn coupling_clock_clamps_extreme_base_rate() {
 fn coupling_clock_high_coupling_locks_to_beat_band() {
     // With strong confidence and high coupling, the effective rate is pulled
     // toward the shared beat (delta) band, not the intrinsic base rate.
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.delta.alpha = 1.0; // full confidence
-    rhythms.delta.freq_hz = 2.0; // shared beat at 2 Hz
+    let mut rhythms = MeterState::default();
+    rhythms.beat.confidence = 1.0; // full confidence
+    rhythms.beat.freq_hz = 2.0; // shared beat at 2 Hz
     let mut clock = CouplingClock::new(1.0, 10.0, 0.0, 0.0, 7);
     let ctx = CoreTickCtx {
         now_tick: 0,
@@ -1401,82 +1065,6 @@ fn coupling_clock_high_coupling_locks_to_beat_band() {
     for pair in out.windows(2) {
         assert!(pair[1].tick - pair[0].tick >= 300);
     }
-}
-
-#[test]
-fn phonation_engine_uses_timing_field_weight() {
-    let ctx = CoreTickCtx {
-        now_tick: 0,
-        frame_end: 8,
-        fs: 1000.0,
-        rhythms: NeuralRhythms::default(),
-    };
-    let candidates = vec![
-        CandidatePoint { tick: 0, gate: 0 },
-        CandidatePoint { tick: 4, gate: 1 },
-    ];
-    let timing_field = TimingField::from_values(0, vec![0.0, 1.0]);
-    let interval = OnsetRule::Accumulator {
-        rate_hz: 250.0,
-        refractory_gates: 0,
-        acc: 0.0,
-        next_allowed_gate: 0,
-    };
-    let mut engine = test_engine(interval, DurationRule::fixed_gate(2));
-    let state = CoreState {
-        is_alive: true,
-        onset_allowed: true,
-    };
-    let mut cmds = Vec::new();
-    let mut events = Vec::new();
-    let mut onsets = Vec::new();
-    let mut timing_grid = ThetaGrid {
-        boundaries: vec![
-            GateBoundary { gate: 0, tick: 0 },
-            GateBoundary { gate: 1, tick: 10 },
-            GateBoundary { gate: 2, tick: 20 },
-            GateBoundary { gate: 3, tick: 30 },
-        ],
-    };
-    engine.process_candidates(
-        &ctx,
-        &candidates,
-        &mut timing_grid,
-        &timing_field,
-        &state,
-        None,
-        &mut cmds,
-        &mut events,
-        &mut onsets,
-    );
-    assert_eq!(events.len(), 1);
-    assert_eq!(events[0].onset_tick, 4);
-}
-
-#[test]
-fn timing_field_indexing_from_values() {
-    let timing_field = TimingField::from_values(10, vec![0.2, 0.8]);
-    assert_eq!(timing_field.e(10), 0.2);
-    assert_eq!(timing_field.e(11), 0.8);
-    assert_eq!(timing_field.e(12), 1.0);
-}
-
-#[test]
-fn timing_field_build_from_uses_env_gate() {
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.env_open = 0.0;
-    rhythms.env_level = 1.0;
-    let ctx = CoreTickCtx {
-        now_tick: 0,
-        frame_end: 4,
-        fs: 1000.0,
-        rhythms,
-    };
-    let grid = ThetaGrid {
-        boundaries: vec![GateBoundary { gate: 0, tick: 0 }],
-    };
-    let timing_field = TimingField::build_from(&ctx, &grid, None, 1.0);
-    assert_eq!(timing_field.e(0), 0.0);
 }
 
 #[test]
@@ -1559,37 +1147,12 @@ fn theta_grid_skips_noncontiguous_gates() {
 }
 
 #[test]
-fn timing_field_fill_missing_gates() {
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.env_open = 0.5;
-    rhythms.env_level = 1.0;
-    let ctx = CoreTickCtx {
-        now_tick: 0,
-        frame_end: 1,
-        fs: 1000.0,
-        rhythms,
-    };
-    let grid = ThetaGrid {
-        boundaries: vec![
-            GateBoundary { gate: 0, tick: 0 },
-            GateBoundary { gate: 2, tick: 0 },
-        ],
-    };
-    let timing_field = TimingField::build_from(&ctx, &grid, None, 1.0);
-    assert_eq!(timing_field.e(0), 0.5);
-    assert_eq!(timing_field.e(1), 0.5);
-    assert_eq!(timing_field.e(2), 0.5);
-}
-
-#[test]
 #[cfg(not(debug_assertions))]
 fn timing_field_truncates_oversized_gate_gap() {
     // Release behaviour: a pathological gate gap truncates the fill instead
     // of aborting the hop, and the gates past the truncation read the 1.0
     // fallback. Debug builds trip `debug_assert!` first, hence the cfg gate.
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.env_open = 0.5;
-    rhythms.env_level = 1.0;
+    let mut rhythms = MeterState::default();
     let ctx = CoreTickCtx {
         now_tick: 0,
         frame_end: 16,
@@ -1605,7 +1168,6 @@ fn timing_field_truncates_oversized_gate_gap() {
             },
         ],
     };
-    let timing_field = TimingField::build_from(&ctx, &grid, None, 1.0);
     assert_eq!(
         timing_field.e(0),
         0.5,
@@ -1621,23 +1183,6 @@ fn timing_field_truncates_oversized_gate_gap() {
         1.0,
         "the far boundary falls back to 1.0 instead of panicking"
     );
-}
-
-#[test]
-fn timing_field_rebuild_flat_reuses_buffer_and_clears() {
-    let mut field = TimingField::default();
-    let grid = ThetaGrid {
-        boundaries: vec![
-            GateBoundary { gate: 4, tick: 0 },
-            GateBoundary { gate: 5, tick: 10 },
-        ],
-    };
-    field.rebuild_flat(&grid);
-    assert_eq!(field.start_gate, 4);
-    assert_eq!(field.e_gate, vec![1.0, 1.0]);
-    field.rebuild_flat(&ThetaGrid::default());
-    assert_eq!(field.start_gate, 0);
-    assert!(field.e_gate.is_empty());
 }
 
 #[test]
@@ -1698,9 +1243,9 @@ fn tick_at_returns_boundary_ticks_for_phase_0_and_1() {
 
 #[test]
 fn theta_grid_ensure_boundaries_until_adds_a_full_cycle() {
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.theta.freq_hz = 1.0;
-    rhythms.theta.phase = 0.0;
+    let mut rhythms = MeterState::default();
+    rhythms.subdivision.freq_hz = 1.0;
+    rhythms.subdivision.phase = 0.0;
     let ctx = CoreTickCtx {
         now_tick: 0,
         frame_end: 1000,
@@ -1719,9 +1264,9 @@ fn theta_grid_ensure_boundaries_until_adds_a_full_cycle() {
 
 #[test]
 fn theta_grid_ensure_boundaries_until_is_monotonic() {
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.theta.freq_hz = 1.0;
-    rhythms.theta.phase = 0.0;
+    let mut rhythms = MeterState::default();
+    rhythms.subdivision.freq_hz = 1.0;
+    rhythms.subdivision.phase = 0.0;
     let ctx = CoreTickCtx {
         now_tick: 0,
         frame_end: 1000,
@@ -1745,20 +1290,14 @@ fn active_notes_tracks_note_on_and_off() {
         now_tick: 0,
         frame_end: 2,
         fs: 1000.0,
-        rhythms: NeuralRhythms::default(),
+        rhythms: MeterState::default(),
     };
-    let interval = OnsetRule::Accumulator {
-        rate_hz: 1.0,
-        refractory_gates: 0,
-        acc: 1.0,
-        next_allowed_gate: 0,
-    };
+    let interval = OnsetRule::Always { strength: 1.0 };
     let mut engine = test_engine(interval, DurationRule::fixed_gate(0));
     let state = CoreState {
         is_alive: true,
         onset_allowed: true,
     };
-    let timing_field = TimingField::from_values(0, vec![1.0]);
     let candidates = vec![CandidatePoint { tick: 0, gate: 0 }];
     let mut cmds = Vec::new();
     let mut events = Vec::new();
@@ -1768,7 +1307,6 @@ fn active_notes_tracks_note_on_and_off() {
         &ctx,
         &candidates,
         &mut timing_grid,
-        &timing_field,
         &state,
         None,
         &mut cmds,
@@ -1786,20 +1324,14 @@ fn active_notes_increments_on_note_on() {
         now_tick: 0,
         frame_end: 2,
         fs: 1000.0,
-        rhythms: NeuralRhythms::default(),
+        rhythms: MeterState::default(),
     };
-    let interval = OnsetRule::Accumulator {
-        rate_hz: 1.0,
-        refractory_gates: 0,
-        acc: 1.0,
-        next_allowed_gate: 0,
-    };
+    let interval = OnsetRule::Always { strength: 1.0 };
     let mut engine = test_engine(interval, DurationRule::fixed_gate(2));
     let state = CoreState {
         is_alive: true,
         onset_allowed: true,
     };
-    let timing_field = TimingField::from_values(0, vec![1.0]);
     let candidates = vec![CandidatePoint { tick: 0, gate: 0 }];
     let mut cmds = Vec::new();
     let mut events = Vec::new();
@@ -1816,7 +1348,6 @@ fn active_notes_increments_on_note_on() {
         &ctx,
         &candidates,
         &mut timing_grid,
-        &timing_field,
         &state,
         None,
         &mut cmds,
@@ -1844,9 +1375,9 @@ fn retiring_metric_voice_drains_its_last_three_gate_off_at_the_slowest_beat() {
         },
         21,
     );
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.delta.freq_hz = 1.8;
-    rhythms.delta.alpha = 1.;
+    let mut rhythms = MeterState::default();
+    rhythms.beat.freq_hz = 1.8;
+    rhythms.beat.confidence = 1.;
     let mut events = Vec::new();
     let mut cmds = Vec::new();
     let mut onsets = Vec::new();
@@ -1866,9 +1397,6 @@ fn retiring_metric_voice_drains_its_last_three_gate_off_at_the_slowest_beat() {
                 is_alive: alive,
                 onset_allowed: alive,
             },
-            None,
-            0.,
-            1.,
             None,
             &mut cmds,
             &mut events,
@@ -1905,7 +1433,7 @@ fn pending_off_drains_without_candidates() {
         now_tick: 0,
         frame_end: 10,
         fs: 1000.0,
-        rhythms: NeuralRhythms::default(),
+        rhythms: MeterState::default(),
     };
     let mut engine = test_engine(OnsetRule::None, DurationRule::fixed_gate(1));
     engine.schedule_note_off(42, 5);
@@ -1913,7 +1441,6 @@ fn pending_off_drains_without_candidates() {
         is_alive: true,
         onset_allowed: true,
     };
-    let timing_field = TimingField::from_values(0, Vec::new());
     let candidates: Vec<CandidatePoint> = Vec::new();
     let mut timing_grid = ThetaGrid::from_candidates(&candidates);
     let mut cmds = Vec::new();
@@ -1923,7 +1450,6 @@ fn pending_off_drains_without_candidates() {
         &ctx,
         &candidates,
         &mut timing_grid,
-        &timing_field,
         &state,
         None,
         &mut cmds,
@@ -1945,10 +1471,9 @@ fn note_off_emits_before_note_on_when_due() {
         now_tick: 0,
         frame_end: 2,
         fs: 1000.0,
-        rhythms: NeuralRhythms::default(),
+        rhythms: MeterState::default(),
     };
     let candidates = vec![CandidatePoint { tick: 0, gate: 0 }];
-    let timing_field = TimingField::from_values(0, vec![1.0]);
     let mut engine = test_engine(
         OnsetRule::Custom(Box::new(|_, _| Some(OnsetKick { strength: 1.0 }))),
         DurationRule::Custom(Box::new(|_| DurationPlan::None)),
@@ -1966,7 +1491,6 @@ fn note_off_emits_before_note_on_when_due() {
         &ctx,
         &candidates,
         &mut timing_grid,
-        &timing_field,
         &state,
         None,
         &mut cmds,
@@ -1990,15 +1514,13 @@ fn schedule_hold_theta_fallback_never_schedules_before_onset() {
         now_tick: 0,
         frame_end: 1,
         fs: 100.0,
-        rhythms: NeuralRhythms::default(),
+        rhythms: MeterState::default(),
     };
     let mut engine = test_engine(OnsetRule::None, DurationRule::fixed_gate(1));
     let onset = OnsetContext {
         tone_id: 7,
         tick: 10,
         gate: 0,
-        exc_gate: 0.0,
-        exc_slope: 0.0,
     };
     let mut timing_grid = ThetaGrid {
         boundaries: Vec::new(),
@@ -2018,15 +1540,13 @@ fn schedule_hold_theta_does_not_panic_on_short_interval() {
         now_tick: 0,
         frame_end: 2,
         fs: 100.0,
-        rhythms: NeuralRhythms::default(),
+        rhythms: MeterState::default(),
     };
     let mut engine = test_engine(OnsetRule::None, DurationRule::fixed_gate(1));
     let onset = OnsetContext {
         tone_id: 11,
         tick: 0,
         gate: 0,
-        exc_gate: 0.0,
-        exc_slope: 0.0,
     };
     let mut timing_grid = ThetaGrid {
         boundaries: vec![
@@ -2078,20 +1598,11 @@ fn config_constructs_onset_and_duration_rules() {
         mode: PhonationMode::Gated,
         onset: OnsetConfig::None,
         duration: DurationConfig::FixedGate { length_gates: 1 },
-        clock: PhonationClockConfig::ThetaGate,
+        clock: PhonationClockConfig::None,
     };
     let changed = PhonationConfig {
-        onset: OnsetConfig::Accumulator {
-            rate: 2.0,
-            refractory: 2,
-        },
-        duration: DurationConfig::Field {
-            hold_min_theta: 0.2,
-            hold_max_theta: 0.5,
-            curve_k: 2.0,
-            curve_x0: 0.4,
-            drop_gain: 0.1,
-        },
+        onset: OnsetConfig::Always { strength: 2.0 },
+        duration: DurationConfig::FixedGate { length_gates: 2 },
         ..base
     };
     let mut engine = PhonationEngine::from_config(&changed, 7);
@@ -2108,37 +1619,25 @@ fn config_constructs_onset_and_duration_rules() {
         },
         &state,
     );
-    assert!(kick.is_some(), "expected accumulator interval to be active");
+    assert_eq!(kick.unwrap().strength, 2.0);
     let plan = engine.duration_rule.on_note_on(OnsetContext {
         tone_id: 1,
         tick: 0,
         gate: 0,
-        exc_gate: 0.2,
-        exc_slope: 0.1,
     });
-    assert!(
-        matches!(plan, DurationPlan::HoldTheta(_)),
-        "expected field connect plan"
-    );
+    assert_eq!(plan, DurationPlan::HoldTheta(2.0));
 }
 
 #[test]
 fn fixed_gate_connect_releases_on_next_gate_tick() {
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.env_open = 1.0;
-    rhythms.env_level = 1.0;
+    let rhythms = MeterState::default();
     let ctx = CoreTickCtx {
         now_tick: 0,
         frame_end: 10,
         fs: 1000.0,
         rhythms,
     };
-    let interval = OnsetRule::Accumulator {
-        rate_hz: 250.0,
-        refractory_gates: 0,
-        acc: 0.0,
-        next_allowed_gate: 0,
-    };
+    let interval = OnsetRule::Always { strength: 1.0 };
     let stub_ticks: Vec<Tick> = vec![0, 4, 8];
     let mut stub_index = 0usize;
     let mut engine = test_engine(interval, DurationRule::fixed_gate(1));
@@ -2162,17 +1661,7 @@ fn fixed_gate_connect_releases_on_next_gate_tick() {
     let mut cmds = Vec::new();
     let mut events = Vec::new();
     let mut onsets = Vec::new();
-    engine.tick(
-        &ctx,
-        &state,
-        None,
-        0.0,
-        1.0,
-        None,
-        &mut cmds,
-        &mut events,
-        &mut onsets,
-    );
+    engine.tick(&ctx, &state, None, &mut cmds, &mut events, &mut onsets);
     assert!(events.len() >= 2, "expected at least two note ons");
     let first = events[0];
     let second = events[1];
@@ -2181,224 +1670,6 @@ fn fixed_gate_connect_releases_on_next_gate_tick() {
         _ => None,
     });
     assert_eq!(off_tick, Some(second.onset_tick));
-}
-
-#[test]
-fn timing_field_applies_social_coupling() {
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.env_open = 1.0;
-    rhythms.env_level = 1.0;
-    let ctx = CoreTickCtx {
-        now_tick: 0,
-        frame_end: 20,
-        fs: 1000.0,
-        rhythms,
-    };
-    let grid = ThetaGrid {
-        boundaries: vec![
-            GateBoundary { gate: 0, tick: 0 },
-            GateBoundary { gate: 1, tick: 10 },
-        ],
-    };
-    let trace = SocialDensityTrace {
-        start_tick: 0,
-        bin_ticks: 10,
-        bins: vec![1.0, 0.0],
-    };
-    let timing_field = TimingField::build_from(&ctx, &grid, Some((&trace, -1.0)), 1.0);
-    assert!(timing_field.e(0) < 0.5);
-    assert!((timing_field.e(1) - 1.0).abs() < 1e-6);
-}
-
-#[test]
-fn field_connect_holds_longer_with_high_excitation() {
-    let mut connect = DurationRule::field(0.25, 1.0, 10.0, 0.5, 0.0);
-    let low_plan = connect.on_note_on(OnsetContext {
-        tone_id: 1,
-        tick: 0,
-        gate: 0,
-        exc_gate: 0.0,
-        exc_slope: 0.0,
-    });
-    let high_plan = connect.on_note_on(OnsetContext {
-        tone_id: 2,
-        tick: 0,
-        gate: 0,
-        exc_gate: 1.0,
-        exc_slope: 0.0,
-    });
-    let hold_low = match low_plan {
-        DurationPlan::HoldTheta(hold) => hold,
-        _ => panic!("expected hold plan for low excitation"),
-    };
-    let hold_high = match high_plan {
-        DurationPlan::HoldTheta(hold) => hold,
-        _ => panic!("expected hold plan for high excitation"),
-    };
-    assert!(hold_high > hold_low);
-}
-
-#[test]
-fn field_connect_schedules_off_tick_when_next_boundary_not_in_candidates() {
-    let onset_tick: Tick = 0;
-
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.theta.freq_hz = 1.0;
-    rhythms.theta.phase = 0.0;
-    let fs = 100.0;
-    // Half a 1 Hz cycle at 100 samples/sec is exactly 50 ticks.
-    let expected_off_tick: Tick = 50;
-    let ctx = CoreTickCtx {
-        now_tick: 0,
-        frame_end: expected_off_tick.saturating_add(1),
-        fs,
-        rhythms,
-    };
-    let timing_field = TimingField::from_values(0, vec![1.0, 1.0]);
-    let state = CoreState {
-        is_alive: true,
-        onset_allowed: true,
-    };
-    let candidates = vec![CandidatePoint { tick: 0, gate: 0 }];
-    let mut engine = test_engine(
-        OnsetRule::Custom(Box::new(move |c, _| {
-            if c.tick == onset_tick {
-                Some(OnsetKick { strength: 1.0 })
-            } else {
-                None
-            }
-        })),
-        DurationRule::field(0.5, 0.5, 10.0, 0.5, 0.0),
-    );
-    let mut cmds = Vec::new();
-    let mut events = Vec::new();
-    let mut onsets = Vec::new();
-    let mut timing_grid = ThetaGrid::from_candidates(&candidates);
-    engine.process_candidates(
-        &ctx,
-        &candidates,
-        &mut timing_grid,
-        &timing_field,
-        &state,
-        None,
-        &mut cmds,
-        &mut events,
-        &mut onsets,
-    );
-    assert!(cmds.iter().any(|cmd| matches!(
-        cmd,
-        ToneCmd::Off {
-            off_tick,
-            ..
-        } if *off_tick == expected_off_tick
-    )));
-}
-
-#[test]
-fn field_connect_note_off_survives_empty_hop() {
-    let onset_tick: Tick = 0;
-
-    let timing_field = TimingField::from_values(0, vec![1.0, 1.0]);
-    let state = CoreState {
-        is_alive: true,
-        onset_allowed: true,
-    };
-    let mut engine = test_engine(
-        OnsetRule::Custom(Box::new(move |c, _| {
-            if c.tick == onset_tick {
-                Some(OnsetKick { strength: 1.0 })
-            } else {
-                None
-            }
-        })),
-        DurationRule::field(1.0, 1.0, 10.0, 0.5, 0.0),
-    );
-
-    let ctx1 = CoreTickCtx {
-        now_tick: 0,
-        frame_end: 50,
-        fs: 1000.0,
-        rhythms: NeuralRhythms::default(),
-    };
-    let candidates = vec![CandidatePoint { tick: 0, gate: 0 }];
-    let mut timing_grid = ThetaGrid {
-        boundaries: vec![
-            GateBoundary { gate: 0, tick: 0 },
-            GateBoundary { gate: 1, tick: 100 },
-            GateBoundary { gate: 2, tick: 200 },
-        ],
-    };
-    let mut cmds = Vec::new();
-    let mut events = Vec::new();
-    let mut onsets = Vec::new();
-    engine.process_candidates(
-        &ctx1,
-        &candidates,
-        &mut timing_grid,
-        &timing_field,
-        &state,
-        None,
-        &mut cmds,
-        &mut events,
-        &mut onsets,
-    );
-    let note_on_id = cmds.iter().find_map(|cmd| match cmd {
-        ToneCmd::On { tone_id, .. } => Some(*tone_id),
-        _ => None,
-    });
-    assert!(note_on_id.is_some());
-    assert!(!cmds.iter().any(|cmd| matches!(cmd, ToneCmd::Off { .. })));
-
-    let ctx2 = CoreTickCtx {
-        now_tick: 50,
-        frame_end: 120,
-        fs: 1000.0,
-        rhythms: NeuralRhythms::default(),
-    };
-    let empty: Vec<CandidatePoint> = Vec::new();
-    let mut timing_grid = ThetaGrid::from_candidates(&empty);
-    let mut cmds2 = Vec::new();
-    let mut events2 = Vec::new();
-    let mut onsets2 = Vec::new();
-    engine.process_candidates(
-        &ctx2,
-        &empty,
-        &mut timing_grid,
-        &timing_field,
-        &state,
-        None,
-        &mut cmds2,
-        &mut events2,
-        &mut onsets2,
-    );
-    let off_tick = cmds2.iter().find_map(|cmd| match cmd {
-        ToneCmd::Off { tone_id, off_tick } if Some(*tone_id) == note_on_id => Some(*off_tick),
-        _ => None,
-    });
-    assert_eq!(off_tick, Some(100));
-}
-
-#[test]
-fn timing_field_social_coupling_clamps_exponent() {
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.env_open = 1.0;
-    rhythms.env_level = 1.0;
-    let ctx = CoreTickCtx {
-        now_tick: 0,
-        frame_end: 1,
-        fs: 1000.0,
-        rhythms,
-    };
-    let grid = ThetaGrid {
-        boundaries: vec![GateBoundary { gate: 0, tick: 0 }],
-    };
-    let trace = SocialDensityTrace {
-        start_tick: 0,
-        bin_ticks: 1,
-        bins: vec![1000.0],
-    };
-    let timing_field = TimingField::build_from(&ctx, &grid, Some((&trace, 1000.0)), 1.0);
-    assert!(timing_field.e(0).is_finite());
 }
 
 #[test]
@@ -2454,22 +1725,12 @@ fn tick_hold_defers_onset_while_disallowed_then_fires_when_allowed() {
         now_tick: 0,
         frame_end: 1,
         fs: 1000.0,
-        rhythms: NeuralRhythms::default(),
+        rhythms: MeterState::default(),
     };
     let mut cmds = Vec::new();
     let mut events = Vec::new();
     let mut onsets = Vec::new();
-    engine.tick(
-        &ctx1,
-        &gated,
-        None,
-        0.0,
-        1.0,
-        None,
-        &mut cmds,
-        &mut events,
-        &mut onsets,
-    );
+    engine.tick(&ctx1, &gated, None, &mut cmds, &mut events, &mut onsets);
     assert!(cmds.is_empty(), "no onset while disallowed");
     assert!(events.is_empty());
     assert!(
@@ -2485,22 +1746,12 @@ fn tick_hold_defers_onset_while_disallowed_then_fires_when_allowed() {
         now_tick: 1,
         frame_end: 2,
         fs: 1000.0,
-        rhythms: NeuralRhythms::default(),
+        rhythms: MeterState::default(),
     };
     cmds.clear();
     events.clear();
     onsets.clear();
-    engine.tick(
-        &ctx2,
-        &open,
-        None,
-        0.0,
-        1.0,
-        None,
-        &mut cmds,
-        &mut events,
-        &mut onsets,
-    );
+    engine.tick(&ctx2, &open, None, &mut cmds, &mut events, &mut onsets);
     assert!(cmds.iter().any(|cmd| matches!(cmd, ToneCmd::On { .. })));
     assert_eq!(events.len(), 1);
     assert!(engine.hold.note_on_sent);
@@ -2511,11 +1762,9 @@ fn tick_hold_defers_onset_while_disallowed_then_fires_when_allowed() {
 fn tick_reuses_scratch_buffers_across_hops() {
     // The per-hop path must settle into its buffers: once warm, no scratch
     // buffer capacity grows again (i.e. no per-hop heap allocation).
-    let mut rhythms = NeuralRhythms::default();
-    rhythms.env_open = 1.0;
-    rhythms.env_level = 1.0;
-    rhythms.theta.freq_hz = 5.0;
-    rhythms.theta.phase = 0.0;
+    let mut rhythms = MeterState::default();
+    rhythms.subdivision.freq_hz = 5.0;
+    rhythms.subdivision.phase = 0.0;
     let mut engine = test_engine(
         OnsetRule::Always { strength: 1.0 },
         DurationRule::fixed_gate(1),
@@ -2553,26 +1802,15 @@ fn tick_reuses_scratch_buffers_across_hops() {
         cmds.clear();
         events.clear();
         onsets.clear();
-        engine.tick(
-            &ctx,
-            &state,
-            None,
-            0.0,
-            1.0,
-            None,
-            &mut cmds,
-            &mut events,
-            &mut onsets,
-        );
+        engine.tick(&ctx, &state, None, &mut cmds, &mut events, &mut onsets);
         assert_eq!(events.len(), 2, "hop {hop} should emit both onsets");
         let now = (
             engine.scratch_candidates.capacity(),
             engine.scratch_merged.capacity(),
             engine.scratch_grid.boundaries.capacity(),
-            engine.scratch_field.e_gate.capacity(),
         );
         if hop == 1 {
-            assert!(now.0 > 0 && now.1 > 0 && now.2 > 0 && now.3 > 0);
+            assert!(now.0 > 0 && now.1 > 0 && now.2 > 0);
             caps = Some(now);
         } else if hop > 1 {
             assert_eq!(caps, Some(now), "scratch buffers reallocated on hop {hop}");
@@ -2593,12 +1831,12 @@ fn coupling_clock_keeps_advancing_while_onset_disallowed_then_resumes_promptly()
     engine.clock = PhonationClock::Coupling(CouplingClock::new(0.0, 10.0, 0.0, 0.0, 1));
     fn phase_of(engine: &PhonationEngine) -> f64 {
         match &engine.clock {
-            PhonationClock::Coupling(c) => c.phase,
+            PhonationClock::Coupling(c) => c.beat.phase,
             _ => panic!("expected coupling clock"),
         }
     }
 
-    let rhythms = NeuralRhythms::default();
+    let rhythms = MeterState::default();
     let gated = CoreState {
         is_alive: true,
         onset_allowed: false,
@@ -2621,17 +1859,7 @@ fn coupling_clock_keeps_advancing_while_onset_disallowed_then_resumes_promptly()
     let mut cmds = Vec::new();
     let mut events = Vec::new();
     let mut onsets = Vec::new();
-    engine.tick(
-        &ctx1,
-        &gated,
-        None,
-        0.0,
-        1.0,
-        None,
-        &mut cmds,
-        &mut events,
-        &mut onsets,
-    );
+    engine.tick(&ctx1, &gated, None, &mut cmds, &mut events, &mut onsets);
     assert!(onsets.is_empty(), "no onsets while gated");
     assert!(!cmds.iter().any(|cmd| matches!(cmd, ToneCmd::On { .. })));
     let phase1 = phase_of(&engine);
@@ -2651,17 +1879,7 @@ fn coupling_clock_keeps_advancing_while_onset_disallowed_then_resumes_promptly()
     cmds.clear();
     events.clear();
     onsets.clear();
-    engine.tick(
-        &ctx2,
-        &open,
-        None,
-        0.0,
-        1.0,
-        None,
-        &mut cmds,
-        &mut events,
-        &mut onsets,
-    );
+    engine.tick(&ctx2, &open, None, &mut cmds, &mut events, &mut onsets);
     assert!(
         !onsets.is_empty(),
         "onsets resume promptly once the gate opens"
@@ -2671,7 +1889,7 @@ fn coupling_clock_keeps_advancing_while_onset_disallowed_then_resumes_promptly()
 
 #[test]
 fn span_exit_integrates_between_candidates_and_cancels_exactly_one_pending_off() {
-    use crate::life::span_gap::{Phase, SpanGap};
+    use crate::life::time::span::{Phase, SpanGap};
     let mut engine = test_engine(
         OnsetRule::Always { strength: 1.0 },
         DurationRule::fixed_gate(1),
@@ -2685,12 +1903,12 @@ fn span_exit_integrates_between_candidates_and_cancels_exactly_one_pending_off()
     gap.advance(0, false);
     gap.on(0, true);
     gap.target = 200.0 / 48000.0 * std::f64::consts::LN_10 / 5.0;
-    engine.span_gap = Some(gap);
+    engine.span.habituation = Some(gap);
     engine.hold.tone_id = Some(7);
     engine.hold.note_on_sent = true;
     engine.active_notes = 1;
     engine.schedule_note_off(7, 1000);
-    engine.rest = Some(RestState {
+    engine.span.fixed = Some(RestState {
         periods: 1.0,
         phase: RestPhase::Continue(1000),
     });
@@ -2700,8 +1918,6 @@ fn span_exit_integrates_between_candidates_and_cancels_exactly_one_pending_off()
     ];
     let mut grid = ThetaGrid::default();
     grid.rebuild_from_candidates(&candidates);
-    let mut field = TimingField::default();
-    field.rebuild_flat(&grid);
     let mut cmds = Vec::new();
     let mut events = Vec::new();
     let mut onsets = Vec::new();
@@ -2710,11 +1926,10 @@ fn span_exit_integrates_between_candidates_and_cancels_exactly_one_pending_off()
             now_tick: 0,
             frame_end: 512,
             fs: 48000.0,
-            rhythms: NeuralRhythms::default(),
+            rhythms: MeterState::default(),
         },
         &candidates,
         &mut grid,
-        &field,
         &CoreState {
             is_alive: true,
             onset_allowed: false,
@@ -2734,29 +1949,35 @@ fn span_exit_integrates_between_candidates_and_cancels_exactly_one_pending_off()
     ));
     assert!(engine.pending_off.is_empty());
     assert_eq!(engine.active_notes, 0);
-    assert_eq!(engine.span_gap.as_ref().unwrap().phase, Phase::GapTail);
+    assert_eq!(
+        engine.span.habituation.as_ref().unwrap().phase,
+        Phase::GapTail
+    );
     engine.drain_note_offs(2000, &mut cmds);
     assert_eq!(cmds.len(), 1);
-    let exit = engine.span_gap.as_ref().unwrap().exit_integral;
+    let exit = engine.span.habituation.as_ref().unwrap().exit_integral;
     engine.advance_span(2000);
-    assert_eq!(engine.span_gap.as_ref().unwrap().exit_integral, exit);
+    assert_eq!(
+        engine.span.habituation.as_ref().unwrap().exit_integral,
+        exit
+    );
 }
 
 #[test]
 fn span_gap_ready_veto_keeps_target_and_initial_hold_obeys_the_block() {
-    use crate::life::span_gap::{Phase, SpanGap};
+    use crate::life::time::span::{Phase, SpanGap};
     let mut engine = test_engine(
         OnsetRule::Always { strength: 1.0 },
         DurationRule::fixed_gate(1),
     );
     engine.sustain_participation = true;
-    engine.span_gap = Some(SpanGap::new(1.0, 21, 2, 0, 48000.0, 440.0));
-    engine.span_gap.as_mut().unwrap().phase = Phase::GapActive;
+    engine.span.habituation = Some(SpanGap::new(1.0, 21, 2, 0, 48000.0, 440.0));
+    engine.span.habituation.as_mut().unwrap().phase = Phase::GapActive;
     let ctx = CoreTickCtx {
         now_tick: 0,
         frame_end: 512,
         fs: 48000.0,
-        rhythms: NeuralRhythms::default(),
+        rhythms: MeterState::default(),
     };
     let state = CoreState {
         is_alive: true,
@@ -2767,7 +1988,7 @@ fn span_gap_ready_veto_keeps_target_and_initial_hold_obeys_the_block() {
     let mut onsets = Vec::new();
     engine.initial_participating_hold(&ctx, &state, &mut cmds, &mut events, &mut onsets);
     assert!(onsets.is_empty());
-    let gap = engine.span_gap.as_mut().unwrap();
+    let gap = engine.span.habituation.as_mut().unwrap();
     gap.phase = Phase::Ready;
     gap.target = 4.0;
     engine.tick_hold(
@@ -2781,11 +2002,14 @@ fn span_gap_ready_veto_keeps_target_and_initial_hold_obeys_the_block() {
         &mut events,
         &mut onsets,
     );
-    assert_eq!(engine.span_gap.as_ref().unwrap().phase, Phase::Ready);
-    assert_eq!(engine.span_gap.as_ref().unwrap().target, 4.0);
+    assert_eq!(
+        engine.span.habituation.as_ref().unwrap().phase,
+        Phase::Ready
+    );
+    assert_eq!(engine.span.habituation.as_ref().unwrap().target, 4.0);
     engine.tick_hold(&ctx, &state, None, &mut cmds, &mut events, &mut onsets);
     assert_eq!(onsets.len(), 1);
-    assert_eq!(engine.span_gap.as_ref().unwrap().phase, Phase::Span);
+    assert_eq!(engine.span.habituation.as_ref().unwrap().phase, Phase::Span);
 }
 
 #[test]
@@ -2849,11 +2073,10 @@ fn phrase_boundary_consumes_vetoed_opportunity_without_changing_commands_or_stre
                         now_tick: at,
                         frame_end: at + 1,
                         fs: 1000.,
-                        rhythms: NeuralRhythms::default(),
+                        rhythms: MeterState::default(),
                     },
                     &[CandidatePoint { tick: at, gate: at }],
                     &mut ThetaGrid::default(),
-                    &TimingField::default(),
                     &CoreState {
                         is_alive: true,
                         onset_allowed: allowed,
@@ -2864,25 +2087,21 @@ fn phrase_boundary_consumes_vetoed_opportunity_without_changing_commands_or_stre
                     &mut onsets,
                 );
             }
-            let mut core = crate::life::voice::AnyArticulationCore::from_config(
-                &crate::scenario::ArticulationCoreConfig::default(),
-                1000.,
-                21,
-                &mut rand::rngs::SmallRng::seed_from_u64(21),
-            );
-            if let crate::life::voice::AnyArticulationCore::Entrain(inner) = &mut core {
-                inner.energy = 0.6;
-                inner.metabolism.action_cost_per_attack = 0.2;
-                inner.metabolism.recharge_per_attack = 0.3;
-            }
+            let mut life =
+                crate::life::voice::VoiceLife::from_config(&crate::scenario::LifecycleConfig {
+                    attack_cost_fraction: Some(0.2),
+                    attack_recharge_fraction: Some(0.3),
+                    ..Default::default()
+                });
+            life.energy = 0.6;
+            let metabolism = life.metabolism.as_mut().expect("metabolism");
+            metabolism.action_cost_per_attack = 0.2;
+            metabolism.recharge_per_attack = 0.3;
             for onset in &onsets {
-                core.apply_phonation_onset(0.8, onset.strength);
+                life.apply_onset(0.8, onset.strength);
             }
-            let crate::life::voice::AnyArticulationCore::Entrain(inner) = core else {
-                panic!("expected Entrain metabolism");
-            };
-            assert!(inner.energy > 0.6);
-            outputs.push(serde_json::to_value((&commands, &onsets, inner.energy)).unwrap());
+            assert!(life.energy > 0.6);
+            outputs.push(serde_json::to_value((&commands, &onsets, life.energy)).unwrap());
         }
         assert_eq!(outputs[0], outputs[1]);
         let phrase = active.phrase_boundary.as_mut().unwrap();
@@ -2920,7 +2139,7 @@ fn expression_maps_new_gate_offs_but_preserves_already_reserved_off() {
     };
     clock.expression = Some(e);
     let mut candidates = Vec::new();
-    clock.gather_rhythm(fs, 48000, 96000, &NeuralRhythms::default(), &mut candidates);
+    clock.gather_rhythm(fs, 48000, 96000, &MeterState::default(), &mut candidates);
     let first = candidates[0];
     let expected = clock
         .expression_gate_tick(first.gate as f64 + 2.5, fs)
@@ -2929,15 +2148,13 @@ fn expression_maps_new_gate_offs_but_preserves_already_reserved_off() {
         now_tick: 48000,
         frame_end: 96000,
         fs,
-        rhythms: NeuralRhythms::default(),
+        rhythms: MeterState::default(),
     };
     let off = engine.schedule_hold_theta(
         OnsetContext {
             tone_id: 78,
             tick: first.tick,
             gate: first.gate,
-            exc_gate: 1.0,
-            exc_slope: 0.0,
         },
         2.5,
         &ctx,
@@ -2981,7 +2198,7 @@ fn sway_activity_thins_participation_opportunities() {
                 now_tick: now,
                 frame_end: now + 512,
                 fs: fs as f32,
-                rhythms: NeuralRhythms::default(),
+                rhythms: MeterState::default(),
             };
             engine.tick(
                 &ctx,
@@ -2989,9 +2206,6 @@ fn sway_activity_thins_participation_opportunities() {
                     is_alive: true,
                     onset_allowed: true,
                 },
-                None,
-                0.,
-                1.,
                 None,
                 &mut cmds,
                 &mut events,

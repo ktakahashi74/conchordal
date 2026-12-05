@@ -2,7 +2,7 @@
 endless();
 seed(21);
 let drone = place(
-    sine().brain("drone").sustain().anchor().amp(0.06)
+    sine().sustain().anchor().amp(0.06)
         .adsr(0.02, 0.1, 1.0, 0.2),
     at(196.0)
 );

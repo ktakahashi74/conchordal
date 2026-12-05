@@ -5,7 +5,7 @@ use std::io::{BufRead, BufReader, BufWriter, Write};
 const SCRIPT: &str = r#"
 seed(1128749181177961461);
 output_gain(9.0);
-let p = place(sine().sustain().seek_consonance().pitch_apply_mode("rearticulate")
+let p = place(sine().sustain().seek_consonance().reattack_above(0)
     .leave_self_out(true) WEIGHT .temperature(0.2).amp(0.1).adsr(0.02,0.1,0.8,1.5), at(440));
 let q = place(sine().sustain().anchor().amp(0.12), at(466));
 wait(3); q.amp(0.2); wait(3); release(q); wait(2); release(p); wait(2);
@@ -47,7 +47,6 @@ fn render(directory: &Path, script: &str, config: AppConfig, native: bool) {
                 serde_json::json!({
                     "sample": start, "id": voice.id(),
                     "pitch_rng": voice.pitch_ctl.rng_state_for_test(),
-                    "articulation": format!("{:?}", voice.articulation),
                     "sway_rng": format!("{:?}", voice.phonation_engine.sway_rng),
                 })
             )

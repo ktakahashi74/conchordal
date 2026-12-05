@@ -339,14 +339,13 @@ fn join(wiring: RuntimeWiring) -> Result<(), String> {
 }
 
 #[test]
-fn flora_meter_is_reserved_for_any_flora_and_observes_before_placement() {
+fn shared_habitat_meter_observes_before_flora_placement() {
     for continuous in [
         false,
         #[cfg(feature = "research")]
         true,
     ] {
         for placement in ["", "let g = place(flora(), consonance(220, 880));"] {
-            let has_flora = !placement.is_empty();
             let dir = std::env::temp_dir().join(format!(
                 "flora-meter-{}-{continuous}-{}",
                 std::process::id(),
@@ -360,13 +359,12 @@ fn flora_meter_is_reserved_for_any_flora_and_observes_before_placement() {
             let observed = Arc::clone(&seen);
             let mut opts = options();
             opts.offline_body_probe = Some(Box::new(move |state, tick, _, _| {
-                assert_eq!(state.temporal.flora_meter.is_some(), has_flora);
                 if tick > 0 {
-                    assert_eq!(
-                        state.temporal.flora_rhythm.observed_end,
-                        has_flora.then_some(tick)
-                    );
-                    assert_eq!(state.temporal.flora_rhythm.known, has_flora);
+                    assert_eq!(state.temporal.habitat_rhythm.observed_end, Some(tick));
+                    assert!(state.temporal.habitat_rhythm.known);
+                    let beat = state.temporal.habitat_rhythm.state.beat;
+                    let voice = state.current_landscape.rhythm.beat;
+                    assert_eq!((beat.phase, beat.freq_hz), (voice.phase, voice.freq_hz));
                     observed.lock().unwrap()[usize::from(tick >= 2400)] = true;
                 }
                 if tick < 2400 {
@@ -384,7 +382,7 @@ fn flora_meter_is_reserved_for_any_flora_and_observes_before_placement() {
             let wiring = wire_runtime(
                 &config,
                 48_000,
-                "Flora meter reservation".into(),
+                "shared habitat meter".into(),
                 scenario,
                 Arc::new(AtomicBool::new(false)),
                 opts,
@@ -682,7 +680,7 @@ fn renderer_tail_does_not_bypass_ui_rate_limit_before_finish() {
     }));
     let (wiring, _, _, _output) = fixture(
         opts,
-        "seed(21); let v = place(sine().brain(\"drone\").sustain().anchor().amp(0.03).adsr(0.001, 0.0, 1.0, 0.2), at(220.0)); wait(0.1);",
+        "seed(21); let v = place(sine().sustain().anchor().amp(0.03).adsr(0.001, 0.0, 1.0, 0.2), at(220.0)); wait(0.1);",
     );
     join(wiring).unwrap();
     assert!(saw_tail.load(Ordering::SeqCst));
@@ -959,7 +957,7 @@ fn auditory_listener_clocks_and_device_rate_validation() {
         "conchordal-auditory-clock-{}.rhai",
         std::process::id()
     ));
-    std::fs::write(&script, "seed(29); let v = place(sine().brain(\"drone\").sustain().anchor().amp(0.05), at(220)); wait(0.2); release(v); wait(0.02);").unwrap();
+    std::fs::write(&script, "seed(29); let v = place(sine().sustain().anchor().amp(0.05), at(220)); wait(0.2); release(v); wait(0.02);").unwrap();
     let scenario = compile_scenario_from_script(&script, None).unwrap();
     let mut config = AppConfig::default();
     config.analysis.nfft = 2048;
@@ -1210,11 +1208,11 @@ fn onset_habituation_wiring_starts_before_late_birth_and_zero_allocates_no_state
                 if weight == 0.0 {
                     assert!(frame.acoustic.onset_habituation_state_scan.is_empty());
                     assert!(
-                        state
-                            .pop
-                            .voices
-                            .iter()
-                            .all(|v| v.phonation_engine.span_gap.is_none())
+                        state.pop.voices.iter().all(|v| v
+                            .phonation_engine
+                            .span
+                            .habituation
+                            .is_none())
                     );
                 } else if tick > 512 && tick < 48000 {
                     assert!(frame.acoustic.onset_habituation_known);
@@ -1229,7 +1227,7 @@ fn onset_habituation_wiring_starts_before_late_birth_and_zero_allocates_no_state
                         .any(|&x| x > 0.0);
                 }
                 for voice in &state.pop.voices {
-                    if let Some(gap) = &voice.phonation_engine.span_gap {
+                    if let Some(gap) = &voice.phonation_engine.span.habituation {
                         observed.1 = true;
                         assert!(gap.own >= 0.0 && gap.own <= 1.0);
                     }
@@ -1336,7 +1334,7 @@ fn voice_respond_to_onsets_reserves_history_at_run_start_and_reports_only_when_p
                 &script,
                 format!(
                     "wait(1.0);\n\
-                     place(harmonic().sustain().seek_consonance().pitch_apply_mode(\"rearticulate\").leave_self_out(true).respond_to_onsets({weight}),at(220.0));\n\
+                     place(harmonic().sustain().seek_consonance().reattack_above(0).leave_self_out(true).respond_to_onsets({weight}),at(220.0));\n\
                      wait(1.0); place(sine().amp(0.1),at(660.0)); wait(1.0); place(sine().amp(0.1),at(990.0)); wait(3.0);"
                 ),
             )
@@ -1428,7 +1426,7 @@ fn dwell_reporting_preserves_real_tone_commands_and_records_stopped_end_state() 
         let mut runs = Vec::new();
         for reporting in [false, true] {
             let script = root.join(format!("{stopped}-{reporting}.rhai"));
-            std::fs::write(&script, "place(sine().sustain().metric().seek_consonance().dwell(1).proposal_interval(0.1).pitch_apply_mode(\"rearticulate\").rearticulate_above(50).rest_on_habituation(0.25).leave_self_out(true),at(330)); wait(3.0);").unwrap();
+            std::fs::write(&script, "place(sine().sustain().metric().seek_consonance().dwell(1).proposal_interval(0.1).reattack_above(50).rest_on_habituation(0.25).leave_self_out(true),at(330)); wait(3.0);").unwrap();
             let scenario = compile_scenario_from_script(&script, Some(21)).unwrap();
             let report = root.join(format!("{stopped}.jsonl"));
             let capture = Arc::new(Mutex::new(Vec::new()));
@@ -1723,7 +1721,7 @@ fn open_harmonic_queue_does_not_finish_on_exhaustion() {
     }));
     let (wiring, _, _, _output) = fixture(
         opts,
-        "endless(); harmonic_rhythm(1); place(sine().sustain().seek_consonance().pitch_apply_mode(\"rearticulate\").rearticulate_above(0), at(220));",
+        "endless(); harmonic_rhythm(1); place(sine().sustain().seek_consonance().reattack_above(0), at(220));",
     );
     join(wiring).unwrap();
     assert!(reached.load(Ordering::SeqCst));
@@ -1894,7 +1892,7 @@ fn endless_onset_history_starts_before_future_consumers() {
                     .pop
                     .voices
                     .iter()
-                    .all(|v| v.phonation_engine.span_gap.is_none())
+                    .all(|v| v.phonation_engine.span.habituation.is_none())
             );
             observed.store(true, Ordering::SeqCst);
         }
@@ -2097,7 +2095,7 @@ fn listener_prediction_is_invariant_to_hidden_habitat_and_hidden_id_renaming() {
 seed(21);
 let hidden = harmonic().send(habitat_bus).sustain().anchor().amp(0.03);
 place(hidden, at({hidden_hz}));
-let audible = harmonic().brain("drone").send(presentation_bus).sustain().anchor().amp(0.06).adsr(0.005, 0.02, 0.8, 0.02);
+let audible = harmonic().send(presentation_bus).sustain().anchor().amp(0.06).adsr(0.005, 0.02, 0.8, 0.02);
 for i in 0..16 {{
     let v = place(audible, at(if i % 2 == 0 {{ 220.0 }} else {{ 330.0 }}));
     wait(0.12); release(v); wait(0.38);

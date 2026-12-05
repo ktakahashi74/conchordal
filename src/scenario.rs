@@ -4,11 +4,11 @@ pub(crate) mod lifecycle;
 
 use std::fmt;
 
-use crate::core::float::{sanitize_nonnegative_finite, sanitize01};
+use crate::core::float::sanitize01;
 use crate::core::landscape::LandscapeUpdate;
 use crate::core::meter::MeterShaping;
 use control::{BodyMethod, ControlUpdate, VoiceControl};
-use lifecycle::LifecycleConfig;
+pub use lifecycle::LifecycleConfig;
 
 // Bounds acquired at 48 kHz / hop 512 on the default 690-bin grid.
 // The minimum protects finite retirement at 0.5 Hz; the maximum budgets 4 Hz advance.
@@ -365,36 +365,19 @@ impl Default for TimbreGenotype {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) enum OnsetConfig {
+    #[default]
     None,
-    /// Fire on every candidate the clock emits (gated only by liveness). The
-    /// coupling clock already emits candidates exactly at onset times, so the
-    /// onset rule does not need to re-decide timing. Each onset carries
-    /// `strength`: 1.0 is a plain beat, > 1.0 marks an accent that drives the
-    /// shared meter harder so a recurring downbeat can seed an emergent measure.
-    Always {
-        strength: f32,
-    },
-    Accumulator {
-        rate: f32,
-        refractory: u32,
-    },
-}
-
-impl Default for OnsetConfig {
-    fn default() -> Self {
-        OnsetConfig::Accumulator {
-            rate: 1.0,
-            refractory: 1,
-        }
-    }
+    /// Fire on every candidate the clock emits (gated only by liveness). Each
+    /// onset carries `strength`: 1.0 is a plain beat, > 1.0 marks an accent.
+    Always { strength: f32 },
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) enum PhonationClockConfig {
     #[default]
-    ThetaGate,
+    None,
     /// Per-voice phase oscillator that entrains its onset phase to the shared
     /// production meter beat for explicit synchronization. `base_rate_hz` is the intrinsic onset rate the
     /// voice free-runs at before/while it entrains; `flow_depth` shapes the
@@ -417,16 +400,7 @@ pub(crate) enum PhonationClockConfig {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum DurationConfig {
-    FixedGate {
-        length_gates: u32,
-    },
-    Field {
-        hold_min_theta: f32,
-        hold_max_theta: f32,
-        curve_k: f32,
-        curve_x0: f32,
-        drop_gain: f32,
-    },
+    FixedGate { length_gates: u32 },
 }
 
 impl Default for DurationConfig {
@@ -456,12 +430,7 @@ pub(crate) struct PhonationConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum PhonationTiming {
     #[default]
-    Once,
-    Pulse {
-        rate_hz: f32,
-        sync: f32,
-        social: f32,
-    },
+    None,
     /// A bodily timing policy with an explicit relation to temporal evidence.
     Coupled(CoupledTimingSpec),
 }
@@ -509,9 +478,6 @@ pub struct CoupledTimingSpec {
     /// Survival coupling. Non-zero only when the voice's timing should feed its
     /// life cycle (the entrained preset); zero leaves the life cycle untouched.
     pub social: f32,
-    pub vitality_lambda: f32,
-    pub vitality_floor: f32,
-    pub reward: f32,
 }
 
 impl Default for CoupledTimingSpec {
@@ -526,9 +492,6 @@ impl Default for CoupledTimingSpec {
             measure_accent: 0.0,
             role: RhythmRole::Beat,
             social: 0.0,
-            vitality_lambda: 0.0,
-            vitality_floor: 0.0,
-            reward: 0.0,
         }
     }
 }
@@ -551,9 +514,6 @@ impl CoupledTimingSpec {
             role: self.role,
             measure_accent: sanitize01(self.measure_accent),
             social: sanitize01(self.social),
-            vitality_lambda: sanitize_nonnegative_finite(self.vitality_lambda),
-            vitality_floor: sanitize_v_floor(self.vitality_floor),
-            reward: sanitize_nonnegative_finite(self.reward),
         }
     }
 }
@@ -580,28 +540,11 @@ impl PhonationSpec {
             && matches!(self.duration, DurationSpec::WhileAlive)
             && matches!(self.timing, PhonationTiming::Coupled(_))
     }
-    pub fn social_coupling(&self) -> f32 {
-        match self.timing {
-            PhonationTiming::Coupled(spec) => spec.sanitized().social,
-            PhonationTiming::Pulse { social, .. } => sanitize01(social),
-            PhonationTiming::Once => 0.0,
-        }
-    }
-
-    pub fn prediction_sync(&self) -> f32 {
-        match self.timing {
-            PhonationTiming::Coupled(spec) => sanitize01(spec.sanitized().coupling * 0.25),
-            PhonationTiming::Pulse { sync, .. } => sanitize01(sync),
-            PhonationTiming::Once => 0.0,
-        }
-    }
 
     pub(crate) fn timing_update_kind(&self) -> PhonationTimingUpdateKind {
         match self.timing {
-            PhonationTiming::Once => PhonationTimingUpdateKind::Once,
-            PhonationTiming::Pulse { .. } | PhonationTiming::Coupled(_) => {
-                PhonationTimingUpdateKind::Repeating
-            }
+            PhonationTiming::None => PhonationTimingUpdateKind::Unclocked,
+            PhonationTiming::Coupled(_) => PhonationTimingUpdateKind::Repeating,
         }
     }
 }
@@ -609,7 +552,7 @@ impl PhonationSpec {
 impl Default for PhonationSpec {
     fn default() -> Self {
         Self {
-            timing: PhonationTiming::Once,
+            timing: PhonationTiming::None,
             duration: DurationSpec::WhileAlive,
             sustain_participation: false,
         }
@@ -618,7 +561,7 @@ impl Default for PhonationSpec {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PhonationTimingUpdateKind {
-    Once,
+    Unclocked,
     Repeating,
 }
 
@@ -626,34 +569,12 @@ pub(crate) enum PhonationTimingUpdateKind {
 pub enum DurationSpec {
     WhileAlive,
     Gates(u32),
-    Field(FieldDurationSpec),
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct FieldDurationSpec {
-    pub hold_min_theta: f32,
-    pub hold_max_theta: f32,
-    pub curve_k: f32,
-    pub curve_x0: f32,
-    pub drop_gain: f32,
-}
-
-impl Default for FieldDurationSpec {
-    fn default() -> Self {
-        Self {
-            hold_min_theta: 0.2,
-            hold_max_theta: 0.8,
-            curve_k: 2.0,
-            curve_x0: 0.5,
-            drop_gain: 0.5,
-        }
-    }
 }
 
 #[derive(Debug, Clone)]
 pub struct VoiceSpec {
     pub control: VoiceControl,
-    pub articulation: ArticulationCoreConfig,
+    pub lifecycle: LifecycleConfig,
 }
 
 #[derive(Debug, Clone)]
@@ -664,92 +585,6 @@ pub enum SoundBodyConfig {
 impl Default for SoundBodyConfig {
     fn default() -> Self {
         SoundBodyConfig::Sine { phase: None }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub enum ArticulationCoreConfig {
-    Entrain {
-        lifecycle: LifecycleConfig,
-        rhythm_freq: Option<f32>,
-        rhythm_coupling: RhythmCouplingMode,
-        rhythm_reward: Option<MetabolismRhythmReward>,
-        breath_gain_init: Option<f32>,
-    },
-    Seq {
-        duration: f32,
-        breath_gain_init: Option<f32>,
-    },
-    Drone {
-        sway: Option<f32>,
-        breath_gain_init: Option<f32>,
-        /// Energy economy of a sustained voice; `None` keeps it immortal.
-        lifecycle: Option<LifecycleConfig>,
-    },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub enum RhythmCouplingMode {
-    #[default]
-    TemporalOnly,
-    TemporalTimesVitality {
-        lambda_v: f32,
-        v_floor: f32,
-    },
-}
-
-impl RhythmCouplingMode {
-    pub fn sanitized(self) -> Self {
-        match self {
-            RhythmCouplingMode::TemporalOnly => RhythmCouplingMode::TemporalOnly,
-            RhythmCouplingMode::TemporalTimesVitality { lambda_v, v_floor } => {
-                RhythmCouplingMode::TemporalTimesVitality {
-                    lambda_v: sanitize_nonnegative_finite(lambda_v),
-                    v_floor: sanitize_v_floor(v_floor),
-                }
-            }
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RhythmRewardMetric {
-    AttackPhaseMatch,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct MetabolismRhythmReward {
-    pub rho_t: f32,
-    pub metric: RhythmRewardMetric,
-}
-
-impl MetabolismRhythmReward {
-    pub fn sanitized(self) -> Self {
-        Self {
-            rho_t: sanitize_nonnegative_finite(self.rho_t),
-            metric: self.metric,
-        }
-    }
-}
-
-fn sanitize_v_floor(v_floor: f32) -> f32 {
-    if v_floor.is_finite() {
-        // Keep denominator in g(v) = (v - v_floor) / (1 - v_floor) stable.
-        v_floor.clamp(0.0, 0.999)
-    } else {
-        0.0
-    }
-}
-
-impl Default for ArticulationCoreConfig {
-    fn default() -> Self {
-        ArticulationCoreConfig::Entrain {
-            lifecycle: LifecycleConfig::default(),
-            rhythm_freq: None,
-            rhythm_coupling: RhythmCouplingMode::TemporalOnly,
-            rhythm_reward: None,
-            breath_gain_init: None,
-        }
     }
 }
 
@@ -1102,33 +937,5 @@ impl fmt::Display for Action {
             }
             Action::Finish => write!(f, "Finish"),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rhythm_sanitizers_handle_nonfinite_and_negative_inputs() {
-        let mode = RhythmCouplingMode::TemporalTimesVitality {
-            lambda_v: f32::NAN,
-            v_floor: f32::INFINITY,
-        }
-        .sanitized();
-        assert_eq!(
-            mode,
-            RhythmCouplingMode::TemporalTimesVitality {
-                lambda_v: 0.0,
-                v_floor: 0.0
-            }
-        );
-
-        let reward = MetabolismRhythmReward {
-            rho_t: -1.0,
-            metric: RhythmRewardMetric::AttackPhaseMatch,
-        }
-        .sanitized();
-        assert_eq!(reward.rho_t, 0.0);
     }
 }

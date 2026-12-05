@@ -32,14 +32,14 @@ output_gain(9.0);
 temporal_basin(1.6, 2.4);
 meter_stability(0.55);
 
-let wanderer = harmonic().brain("drone").sustain().seek_consonance()
+let wanderer = harmonic().sustain().seek_consonance()
     .modes(harmonic_modes().count(8)).amp(0.04).brightness(0.38)
     .temperature(0.10)
-    .pitch_apply_mode("rearticulate").leave_self_out(true).adsr(1.5, 0.8, 0.9, 3.0);
+    .reattack_above(0).leave_self_out(true).adsr(1.5, 0.8, 0.9, 3.0);
 let moss = flora().amp(0.035).fade(6.0).pace(1.0)
-    .pitch_apply_mode("rearticulate").rest_on_habituation(0.25).respond_to_onsets(1);
+    .reattack().rest_on_habituation(0.25).respond_to_onsets(1);
 let lichen = flora().tone("resonant").amp(0.025).fade(8.0).pace(1.0)
-    .pitch_apply_mode("rearticulate").rest_on_habituation(0.25);
+    .reattack().rest_on_habituation(0.25);
 
 let drift = place(wanderer, at(196.0));
 wait(4.0);

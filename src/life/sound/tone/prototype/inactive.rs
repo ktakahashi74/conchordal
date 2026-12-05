@@ -1,4 +1,4 @@
-use super::{NeuralRhythms, Tick, Tone, ToneUpdate};
+use super::{MeterState, Tick, Tone, ToneUpdate};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct PrototypeTone;
@@ -31,7 +31,7 @@ impl Tone {
         &mut self,
         _: Tick,
         _: f32,
-        _: &NeuralRhythms,
+        _: &MeterState,
     ) -> Option<f32> {
         None
     }

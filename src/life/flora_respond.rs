@@ -3,58 +3,32 @@
 use super::*;
 use crate::core::habituation::HabituationParams;
 use crate::core::onset_habituation::SUPPORT_ERB;
+use crate::life::time::onset_response::OnsetResponseCore;
 
 #[derive(Clone, Debug, Serialize)]
 pub(super) struct Respond {
-    weight: f32,
-    /// Cumulative per-observation maximum rise of the listened history.
-    pub(super) rise_sum: f64,
-    /// Cumulative extra clock seconds spent, before the beat-relative pace.
-    pub(super) extra_sec: f64,
-    pub(super) pending: f64,
-    pub(super) listening_bins: u32,
-    #[serde(skip)]
-    tau: f64,
-    #[serde(skip)]
-    prev_scan: Vec<f32>,
+    #[serde(flatten)]
+    pub(super) core: OnsetResponseCore,
     #[serde(skip)]
     own: Vec<bool>,
     #[serde(skip)]
-    prev_end: u64,
-    #[serde(skip)]
-    primed: bool,
-    #[serde(skip)]
     pub(super) factor: f32,
-}
-
-fn satiation_tau(params: HabituationParams) -> f64 {
-    f64::from(params.satiation_sec) / std::f64::consts::LN_10
 }
 
 impl Respond {
     pub(super) fn new(weight: f32) -> Self {
         Self {
-            weight,
-            rise_sum: 0.0,
-            extra_sec: 0.0,
-            pending: 0.0,
-            listening_bins: 0,
-            tau: satiation_tau(HabituationParams::default()),
-            prev_scan: Vec::new(),
+            core: OnsetResponseCore::new(weight, 0),
             own: Vec::new(),
-            prev_end: 0,
-            primed: false,
             factor: 1.0,
         }
     }
 
     /// A grid change discards the previous history; the next known observation re-primes.
     pub(super) fn reset_grid(&mut self, bins: usize) {
-        self.prev_scan.clear();
-        self.prev_scan.resize(bins, 0.0);
+        self.core.reset_grid(bins);
         self.own.clear();
         self.own.resize(bins, false);
-        self.primed = false;
     }
 }
 
@@ -74,7 +48,7 @@ impl Flora {
 
     pub(crate) fn configure_respond(&mut self, params: HabituationParams) {
         if let Some(respond) = &mut self.respond {
-            respond.tau = satiation_tau(params);
+            respond.core.configure(params);
         }
     }
 
@@ -118,11 +92,11 @@ impl Flora {
             )
         };
         if !known || end > now {
-            respond.primed = false;
-        } else if !respond.primed || end > respond.prev_end {
+            respond.core.primed = false;
+        } else if !respond.core.primed || end > respond.core.prev_end {
             self.space
                 .assert_scan_len_named(scan, "onset_habituation_state_scan");
-            if respond.primed {
+            if respond.core.primed {
                 respond.own.fill(false);
                 for lane in &self.lanes {
                     if lane.mode == Mode::Free || !(lane.tonal || lane.r > 0.0) {
@@ -138,21 +112,17 @@ impl Flora {
                 for i in self.range.clone() {
                     if !respond.own[i] {
                         bins += 1;
-                        rise = rise.max(scan[i] - respond.prev_scan[i]);
+                        rise = rise.max(scan[i] - respond.core.prev_scan[i]);
                     }
                 }
-                respond.listening_bins = bins;
-                respond.rise_sum += f64::from(rise);
-                respond.pending += f64::from(respond.weight) * respond.tau * f64::from(rise);
+                respond.core.credit_rise(rise, bins, true);
             }
-            respond.prev_scan.copy_from_slice(scan);
-            respond.prev_end = end;
-            respond.primed = true;
+            respond.core.prev_scan.copy_from_slice(scan);
+            respond.core.prev_end = end;
+            respond.core.primed = true;
         }
         let hop_dt = self.hop as f64 / f64::from(self.fs);
-        let spend = respond.pending.min(f64::from(respond.weight) * hop_dt);
-        respond.pending -= spend;
-        respond.extra_sec += spend;
+        let spend = respond.core.spend(hop_dt, false);
         respond.factor = (1.0 + spend / hop_dt) as f32;
     }
 }
@@ -280,7 +250,7 @@ mod tests {
             assert_eq!(out[1], out[2], "hop {hop}");
         }
         assert!(observed.births > 0);
-        assert_eq!(respond(&flat).extra_sec, 0.0);
+        assert_eq!(respond(&flat).core.extra_sec, 0.0);
     }
 
     #[test]
@@ -314,7 +284,7 @@ mod tests {
             }
             assert!(respond(&f).factor <= 1.0 + w + 1e-6);
         }
-        let r = respond(&f);
+        let r = &respond(&f).core;
         assert!((r.rise_sum - rises).abs() < 1e-6);
         assert_eq!(r.pending, 0.0);
         let expected = f64::from(w) * tau() * r.rise_sum;
@@ -353,8 +323,8 @@ mod tests {
                 f.observe_onsets(&l, hop * HOP as u64);
                 assert_eq!(respond(&f).factor, 1.0, "{name} hop {hop}");
             }
-            assert_eq!(respond(&f).extra_sec, 0.0, "{name}");
-            assert_eq!(respond(&f).rise_sum, 0.0, "{name}");
+            assert_eq!(respond(&f).core.extra_sec, 0.0, "{name}");
+            assert_eq!(respond(&f).core.rise_sum, 0.0, "{name}");
         }
         // Without a sounding lane the whole extent listens.
         let (mut l, mut f) = setup(2.0);
@@ -379,34 +349,34 @@ mod tests {
         // Repeat of the same end, even with changed values.
         observe(&mut l, 0, up);
         f.observe_onsets(&l, h);
-        assert_eq!(respond(&f).rise_sum, 0.0);
+        assert_eq!(respond(&f).core.rise_sum, 0.0);
         // Unknown.
         observe(&mut l, 2 * h, up);
         l.acoustic.onset_habituation_known = false;
         f.observe_onsets(&l, 2 * h);
-        assert_eq!(respond(&f).rise_sum, 0.0);
+        assert_eq!(respond(&f).core.rise_sum, 0.0);
         // The next known observation only re-primes.
         l.acoustic.onset_habituation_known = true;
         observe(&mut l, 3 * h, up);
         f.observe_onsets(&l, 3 * h);
-        assert_eq!(respond(&f).rise_sum, 0.0);
+        assert_eq!(respond(&f).core.rise_sum, 0.0);
         // Future.
         observe(&mut l, 5 * h, up);
         f.observe_onsets(&l, 4 * h);
-        assert_eq!(respond(&f).rise_sum, 0.0);
+        assert_eq!(respond(&f).core.rise_sum, 0.0);
         observe(&mut l, 5 * h, up);
         f.observe_onsets(&l, 5 * h);
-        assert_eq!(respond(&f).rise_sum, 0.0);
+        assert_eq!(respond(&f).core.rise_sum, 0.0);
         observe(&mut l, 6 * h, up);
         f.observe_onsets(&l, 6 * h);
-        assert!((respond(&f).rise_sum - 0.003).abs() < 1e-6);
+        assert!((respond(&f).core.rise_sum - 0.003).abs() < 1e-6);
         // A grid change discards the history while keeping the debt.
         observe(&mut l, 7 * h, up);
         f.on_space_change(&l.acoustic.space.clone());
-        let pending = respond(&f).pending;
+        let pending = respond(&f).core.pending;
         f.observe_onsets(&l, 7 * h);
-        assert!((respond(&f).rise_sum - 0.003).abs() < 1e-6);
-        assert!(respond(&f).pending <= pending);
+        assert!((respond(&f).core.rise_sum - 0.003).abs() < 1e-6);
+        assert!(respond(&f).core.pending <= pending);
     }
 
     #[test]
@@ -433,7 +403,7 @@ mod tests {
             spread |= hop % 4 != 0 && respond(&b).factor > 1.0;
         }
         assert!(spread, "sparse debt must spill into later hops");
-        let (ra, rb) = (respond(&a), respond(&b));
+        let (ra, rb) = (&respond(&a).core, &respond(&b).core);
         // f32 history differences round separately; the totals agree within that rounding.
         assert!((ra.rise_sum - rb.rise_sum).abs() < 1e-6);
         assert!((ra.extra_sec - rb.extra_sec).abs() < 1e-5);
@@ -512,9 +482,9 @@ mod tests {
             }
             println!(
                 "respond acoustic births_hz={births_hz:?} max_factor_after_1s={max_factor} extra_sec={}",
-                respond(&f).extra_sec
+                respond(&f).core.extra_sec
             );
-            extra.push((respond(&f).extra_sec, max_factor));
+            extra.push((respond(&f).core.extra_sec, max_factor));
         }
         let (background, own, other) = (extra[0], extra[1], extra[2]);
         // The background's own start is heard by every case alike.

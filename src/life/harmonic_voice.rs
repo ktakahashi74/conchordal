@@ -1,5 +1,6 @@
 //! Chronological pitch integration and held-tone materialization for HRY.
 use super::*;
+use crate::core::meter::MeterAdvance;
 
 impl Voice {
     pub(crate) fn tick_harmonic(
@@ -69,9 +70,6 @@ impl Voice {
                     onset_allowed: false,
                 },
                 None,
-                0.0,
-                1.0,
-                None,
                 None,
                 &mut out.cmds,
                 &mut self.phonation_scratch.events,
@@ -103,15 +101,7 @@ impl Voice {
             let legal = !terminal
                 && state.onset_allowed
                 && lo <= hi
-                && self
-                    .phonation_engine
-                    .rest
-                    .is_none_or(|r| r.phase == crate::life::phonation_engine::RestPhase::Ready)
-                && self
-                    .phonation_engine
-                    .span_gap
-                    .as_ref()
-                    .is_none_or(|g| g.allows_on());
+                && self.phonation_engine.span.allows_on();
             let initial =
                 at == now && !self.phonation_engine.has_active_notes() && !self.harmonic.waiting;
             self.pitch_ctl.control_tick = Some(at);
@@ -164,9 +154,6 @@ impl Voice {
                 self.phonation_engine.tick_with_arrival(
                     &ctx,
                     &state,
-                    None,
-                    0.0,
-                    1.0,
                     None,
                     None,
                     &mut out.cmds,
@@ -221,9 +208,7 @@ impl Voice {
             if !self.phonation_scratch.events.is_empty() {
                 let freq = self.body.base_freq_hz();
                 let body = self.body_snapshot();
-                let modulator = self
-                    .articulation
-                    .render_modulator_spec(PhonationMode::Gated);
+                let modulator = self.drone_sway.spec();
                 for event in self.phonation_scratch.events.drain(..) {
                     out.tones.push(ToneSpec::from_event(
                         event,
@@ -271,11 +256,7 @@ mod tests {
         c.pitch.proposal_interval_sec = Some(0.001);
         let mut v = Voice::spawn_from_control(
             c,
-            ArticulationCoreConfig::Drone {
-                sway: None,
-                breath_gain_init: None,
-                lifecycle: None,
-            },
+            LifecycleConfig::default(),
             1,
             0,
             VoiceMetadata::default(),
@@ -370,7 +351,7 @@ mod tests {
             v.tick_harmonic(&tb, i * 512, &land, &[], &mut out);
         }
         assert_eq!(v.body.base_freq_hz(), pitch);
-        v.update_pitch_target(&NeuralRhythms::default(), 100., &land, &[], &[]);
+        v.update_pitch_target(&MeterState::default(), 100., &land, &[], &[]);
         v.tick_harmonic(&tb, 5120, &land, &[5130], &mut out);
         let r = v.pitch_ctl.dwell_trace.last().unwrap();
         assert!((r.elapsed_sec - 5130. / 48000.).abs() < 1e-6);

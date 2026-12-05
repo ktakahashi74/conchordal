@@ -1,4 +1,4 @@
-use super::articulation_core::ArticulationSignal;
+use super::ArticulationSignal;
 use crate::core::landscape::Landscape;
 use crate::core::log2space::Log2Space;
 use crate::core::mode_pattern::DEFAULT_MODE_COUNT;

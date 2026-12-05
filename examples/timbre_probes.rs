@@ -8,9 +8,9 @@
 //! Run: `cargo run --release --example timbre_probes`
 //! Output: `target/timbre_probes/*.wav` (ephemeral, untracked)
 
+use conchordal::core::MeterState;
 use conchordal::core::log2space::Log2Space;
 use conchordal::core::mode_pattern::ModePattern;
-use conchordal::core::modulation::NeuralRhythms;
 use conchordal::core::timebase::{Tick, Timebase};
 use conchordal::life::sound::{BodyKind, BodySnapshot, Tone};
 use hound::{SampleFormat, WavSpec, WavWriter};
@@ -86,7 +86,7 @@ fn render_probe(probe: &Probe) -> Vec<f32> {
     let restrike_tick = probe.restrike_sec.map(|s| (s * FS) as Tick);
     let total_samples = (probe.total_sec * FS) as usize;
     let dt = 1.0 / FS;
-    let mut rhythms = NeuralRhythms::default();
+    let mut rhythms = MeterState::default();
     let mut out = vec![0.0f32; total_samples];
     let mut tick: Tick = 0;
     for chunk in out.chunks_mut(HOP) {

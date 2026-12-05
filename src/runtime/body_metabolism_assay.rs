@@ -63,12 +63,7 @@ fn n3_offline_body_equivalence() {
             .voices
             .iter()
             .map(|voice| {
-                let energy = match &voice.articulation.core {
-                    crate::life::voice::AnyArticulationCore::Entrain(core) => {
-                        Some(core.energy.to_bits())
-                    }
-                    _ => None,
-                };
+                let energy = voice.life.assay_energy().map(f32::to_bits);
                 json!({"id":voice.id(),"generation":voice.metadata.generation,
                 "alive":voice.is_alive(),"energy_bits":energy,
                 "frequency_bits":voice.body.base_freq_hz().to_bits(),
@@ -173,13 +168,10 @@ fn render_metabolism_flags(metabolism: Option<bool>, prototype: bool) -> Vec<Fla
             .voices
             .iter()
             .map(|voice| {
-                let energy = match &voice.articulation.core {
-                    crate::life::voice::AnyArticulationCore::Entrain(core) => {
-                        assert!((0.0..=1.0).contains(&core.energy));
-                        Some(core.energy.to_bits())
-                    }
-                    _ => None,
-                };
+                let energy = voice.life.assay_energy().map(|e| {
+                    assert!((0.0..=1.0).contains(&e));
+                    e.to_bits()
+                });
                 let frequency = voice.body.base_freq_hz();
                 assert!(frequency.is_finite() && frequency > 0.0);
                 json!({"id":voice.id(),"generation":voice.metadata.generation,
@@ -398,10 +390,7 @@ fn b7_dynamic_etude_render() {
             .voices
             .iter()
             .map(|voice| {
-                let energy = match &voice.articulation.core {
-                    crate::life::voice::AnyArticulationCore::Entrain(core) => Some(core.energy),
-                    _ => None,
-                };
+                let energy = voice.life.assay_energy();
                 json!({"id":voice.id(),"generation":voice.metadata.generation,"energy":energy,
                 "alive":voice.is_alive(),"freq_hz":voice.body.base_freq_hz(),
                 "target_bits":voice.pitch_ctl.target_pitch_log2().to_bits()})

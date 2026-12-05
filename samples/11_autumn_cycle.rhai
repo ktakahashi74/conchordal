@@ -3,10 +3,11 @@
 
 output_gain(-2.0);
 
-let bass = sine().amp(0.1).sustain();
+let bass = sine().amp(0.1).sustain().adsr(0.005, 1.0, 0.0, 0.05);
 let pad = harmonic()
     .amp(0.05)
     .sustain()
+    .adsr(0.03, 1.0, 0.0, 0.1)
     .brightness(0.7)
     .anchor();
 

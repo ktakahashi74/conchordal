@@ -185,7 +185,7 @@ fn temporal_mode_is_a_single_pre_performance_setting() {
 #[test]
 fn intrinsic_rate_resolves_at_creation_independent_of_builder_order() {
     for body in ["sine", "harmonic", "modal"] {
-        for preset in ["entrained()", "steady()", "flow()"] {
+        for preset in ["entrained()", "flow()"] {
             for chain in [
                 format!("intrinsic_rate(1.0/2.128).sustain().{preset}"),
                 format!("sustain().intrinsic_rate(1.0/2.128).{preset}"),
@@ -467,16 +467,16 @@ fn flush_events_have_increasing_order_at_same_time() {
 }
 
 #[test]
-fn explicit_pitch_apply_mode_is_order_independent() {
+fn explicit_glide_is_order_independent() {
     for script in [
-        r#"create(sine().pitch_apply_mode("glide").metric().seek_consonance(), 1); flush();"#,
-        r#"create(sine().metric().seek_consonance().pitch_apply_mode("glide"), 1); flush();"#,
+        r#"create(sine().glide().metric().seek_consonance(), 1); flush();"#,
+        r#"create(sine().metric().seek_consonance().glide(), 1); flush();"#,
     ] {
         let spec = first_spawn_spec_for_script(script);
         assert_eq!(
             spec.control.pitch.pitch_apply_mode,
             PitchApplyMode::Glide,
-            "explicit pitch_apply_mode must win regardless of call order"
+            "explicit glide() must win regardless of call order"
         );
     }
 }
@@ -619,16 +619,11 @@ fn viability_scope_total_overrides_environment_default() {
             _ => None,
         })
         .expect("spawn action");
-    let ArticulationCoreConfig::Entrain { lifecycle, .. } = spawn.articulation else {
-        panic!("expected entrain articulation");
-    };
-    let LifecycleConfig::Sustain {
+    let lifecycle = spawn.lifecycle;
+    let LifecycleConfig {
         selection_environment,
         ..
-    } = lifecycle
-    else {
-        panic!("expected sustain lifecycle");
-    };
+    } = lifecycle;
     assert!(!selection_environment);
 }
 
@@ -654,16 +649,11 @@ fn population_spec_viability_scope_total_overrides_environment_default() {
             _ => None,
         })
         .expect("spawn action");
-    let ArticulationCoreConfig::Entrain { lifecycle, .. } = spawn.articulation else {
-        panic!("expected entrain articulation");
-    };
-    let LifecycleConfig::Sustain {
+    let lifecycle = spawn.lifecycle;
+    let LifecycleConfig {
         selection_environment,
         ..
-    } = lifecycle
-    else {
-        panic!("expected sustain lifecycle");
-    };
+    } = lifecycle;
     assert!(!selection_environment);
 }
 
@@ -764,47 +754,6 @@ fn metric_and_pulse_tuning_are_order_independent() {
         assert!((spec.coupling - 0.8).abs() <= 1e-6, "{label}");
         assert_eq!(spec.role, RhythmRole::Accent, "{label}");
     }
-
-    for (label, script) in [
-        (
-            "pulse then tuning",
-            r#"
-                create(sine().repeat().pulse(2.0).pulse_lock(0.35).cycles(2), 1);
-                flush();
-            "#,
-        ),
-        (
-            "tuning then pulse",
-            r#"
-                create(sine().pulse_lock(0.35).pulse(2.0).cycles(2), 1);
-                flush();
-            "#,
-        ),
-    ] {
-        let spawn = first_spawn_spec_for_script(script);
-        let PhonationTiming::Pulse { rate_hz, sync, .. } = &spawn.control.phonation.spec.timing
-        else {
-            panic!("{label}: expected pulse timing");
-        };
-        assert!((*rate_hz - 2.0).abs() <= 1e-6, "{label}");
-        assert!((*sync - 0.35).abs() <= 1e-6, "{label}");
-        assert!(
-            matches!(
-                spawn.control.phonation.spec.duration,
-                DurationSpec::Gates(2)
-            ),
-            "{label}"
-        );
-    }
-}
-
-#[test]
-fn adaptive_duration_uses_the_default_field_rule() {
-    let spawn = first_spawn_spec_for_script("create(sine().adaptive_duration(), 1);");
-    assert_eq!(
-        spawn.control.phonation.spec.duration,
-        DurationSpec::Field(FieldDurationSpec::default())
-    );
 }
 
 #[test]
@@ -812,26 +761,28 @@ fn rearticulate_live_error_preserves_spec_pending_patch_and_future_template() {
     let ctx = Arc::new(Mutex::new(ScriptContext::with_seed(21)));
     let engine = ScriptHost::create_engine(ctx.clone());
     let mut scope = rhai::Scope::new();
-    let _ = engine.eval_with_scope::<Dynamic>(&mut scope, "let p = place(sine().repeat().pulse(2.0).seek_consonance(), line(330.0, 330.0)); p.amp(0.2);").unwrap();
+    let _ = engine
+        .eval_with_scope::<Dynamic>(
+            &mut scope,
+            "let p = place(sine().metric().seek_consonance(), line(330.0, 330.0)); p.amp(0.2);",
+        )
+        .unwrap();
     let (mode, patch, event_count) = {
         let state = ctx.lock().unwrap();
         let population = state.populations.values().next().unwrap();
         (
-            population.spec.spawn_spec().control.pitch.pitch_apply_mode,
+            population.spec.control.pitch.pitch_apply_mode,
             population.pending_patch.clone(),
             state.scenario.events.len(),
         )
     };
     let error = engine
-        .eval_with_scope::<Dynamic>(&mut scope, "p.pitch_apply_mode(\"rearticulate\");")
+        .eval_with_scope::<Dynamic>(&mut scope, "p.reattack_above(0);")
         .expect_err("incompatible live designation");
     assert!(error.to_string().contains("Gated"));
     let state = ctx.lock().unwrap();
     let population = state.populations.values().next().unwrap();
-    assert_eq!(
-        population.spec.spawn_spec().control.pitch.pitch_apply_mode,
-        mode
-    );
+    assert_eq!(population.spec.control.pitch.pitch_apply_mode, mode);
     assert_eq!(population.pending_patch, patch);
     assert_eq!(state.scenario.events.len(), event_count);
 }
@@ -839,7 +790,7 @@ fn rearticulate_live_error_preserves_spec_pending_patch_and_future_template() {
 #[test]
 fn rearticulate_native_invalid_patch_keeps_voice_and_respawn_template() {
     let (scenario, _) = run_script_with_seed(
-        "create(sine().repeat().pulse(2.0).seek_consonance().respawn_random().respawn_background_death_rate(10000.0), 1);",
+        "create(sine().metric().seek_consonance().respawn_random().respawn_background_death_rate(10000.0), 1);",
         21,
     );
     let mut community = Community::new(Timebase {
@@ -897,7 +848,7 @@ fn rearticulate_native_invalid_patch_keeps_voice_and_respawn_template() {
 #[test]
 fn sustained_participation_explicit_builders_are_order_independent() {
     use crate::life::phonation_engine::PhonationEngine;
-    for preset in ["entrained()", "steady()", "flow()"] {
+    for preset in ["entrained()", "flow()"] {
         for pitch in ["", ".seek_consonance()"] {
             let a = first_spawn_spec_for_script(&format!(
                 "create(harmonic().sustain().{preset}{pitch}, 1);"
@@ -906,10 +857,7 @@ fn sustained_participation_explicit_builders_are_order_independent() {
                 "create(harmonic().{preset}.sustain(){pitch}, 1);"
             ));
             assert_eq!(a.control.phonation.spec, b.control.phonation.spec);
-            assert_eq!(
-                format!("{:?}", a.articulation),
-                format!("{:?}", b.articulation)
-            );
+            assert_eq!(format!("{:?}", a.lifecycle), format!("{:?}", b.lifecycle));
             assert!(a.control.phonation.spec.is_sustained_participation());
             assert_eq!(a.control.pitch.pitch_apply_mode, PitchApplyMode::Glide);
             assert_eq!(b.control.pitch.pitch_apply_mode, PitchApplyMode::Glide);
@@ -933,17 +881,6 @@ fn sustained_participation_explicit_builders_are_order_independent() {
             PitchApplyMode::GateSnap
         );
     }
-    for preset in ["pulse(2.0)", "repeat()"] {
-        for (chain, hold) in [
-            (format!("sustain().{preset}"), false),
-            (format!("{preset}.sustain()"), true),
-        ] {
-            let spec = first_spawn_spec_for_script(&format!("create(sine().{chain}, 1);"));
-            assert!(!spec.control.phonation.spec.is_sustained_participation());
-            let config = PhonationEngine::from_spec(&spec.control.phonation.spec, 21);
-            assert_eq!(config.mode == crate::scenario::PhonationMode::Hold, hold);
-        }
-    }
 }
 
 #[test]
@@ -952,8 +889,8 @@ fn synchronized_explicit_builders_and_finite_rest_are_order_independent() {
     for chain in ["sustain().metric()", "metric().sustain()"] {
         for pitch in [
             "",
-            ".pitch_apply_mode(\"gate_snap\").tie(1)",
-            ".pitch_apply_mode(\"rearticulate\").rearticulate_above(50).articulation_persistence(0.5)",
+            ".gate_snap().tie(1)",
+            ".reattack_above(50).articulation_persistence(0.5)",
         ] {
             let spec = first_spawn_spec_for_script(&format!("create(sine().{chain}{pitch},1);"));
             assert!(spec.control.phonation.spec.is_sustained_participation());
@@ -976,7 +913,7 @@ fn synchronized_explicit_builders_and_finite_rest_are_order_independent() {
                     }
                     let chain = [words[a], words[b], words[c], words[d]].join(".");
                     let spec = first_spawn_spec_for_script(&format!(
-                        "create(sine().{chain}.pitch_apply_mode(\"rearticulate\"),1);"
+                        "create(sine().{chain}.reattack_above(0),1);"
                     ));
                     assert!(
                         spec.control.phonation.spec.is_sustained_participation(),
@@ -995,11 +932,11 @@ fn synchronized_explicit_builders_and_finite_rest_are_order_independent() {
 
 #[test]
 fn sustained_participation_rearticulate_order_live_and_respawn_are_valid() {
-    for preset in ["entrained()", "steady()", "flow()"] {
+    for preset in ["entrained()", "flow()"] {
         for chain in [
-            format!("sustain().{preset}.pitch_apply_mode(\"rearticulate\").rearticulate_above(50)"),
-            format!("rearticulate_above(50).pitch_apply_mode(\"rearticulate\").{preset}.sustain()"),
-            format!("{preset}.pitch_apply_mode(\"rearticulate\").sustain().rearticulate_above(50)"),
+            format!("sustain().{preset}.reattack_above(50)"),
+            format!("reattack_above(50).{preset}.sustain()"),
+            format!("{preset}.reattack_above(0).sustain().reattack_above(50)"),
         ] {
             let spec = first_spawn_spec_for_script(&format!("create(sine().{chain}, 1);"));
             assert!(spec.control.phonation.spec.is_sustained_participation());
@@ -1011,7 +948,7 @@ fn sustained_participation_rearticulate_order_live_and_respawn_are_valid() {
         }
         let (scenario, _) = run_script_with_seed(
             &format!(
-                "let p = create(sine().sustain().{preset}.seek_consonance().respawn_random().respawn_background_death_rate(10000.0),1); p.pitch_apply_mode(\"rearticulate\"); p.rearticulate_above(100); flush();"
+                "let p = create(sine().sustain().{preset}.seek_consonance().respawn_random().respawn_background_death_rate(10000.0),1); p.reattack_above(100); flush();"
             ),
             21,
         );
@@ -1058,61 +995,12 @@ fn sustained_participation_rearticulate_order_live_and_respawn_are_valid() {
 }
 
 #[test]
-fn boundary_script_order_sanitize_and_outside_mode_ignore() {
-    for chain in [
-        "rearticulate_above(50).pitch_apply_mode(\"rearticulate\")",
-        "pitch_apply_mode(\"rearticulate\").rearticulate_above(50)",
-    ] {
-        let (scenario, _) = run_script(&format!("create(sine().sustain().{chain}, 1);"));
-        let spec = scenario
-            .events
-            .iter()
-            .flat_map(|e| &e.actions)
-            .find_map(|a| match a {
-                Action::Spawn { spec, .. } => Some(spec),
-                _ => None,
-            })
-            .unwrap();
-        assert_eq!(spec.control.pitch.rearticulate_above_cents, 50.0);
-    }
-    let ctx = Arc::new(Mutex::new(ScriptContext::with_seed(21)));
-    let engine = ScriptHost::create_engine(ctx.clone());
-    let mut scope = rhai::Scope::new();
-    let _ = engine.eval_with_scope::<Dynamic>(&mut scope, "let p = create(sine().sustain().pitch_apply_mode(\"glide\").rearticulate_above(50), 1); p.rearticulate_above(100); p.amp(0.2);").unwrap();
-    {
-        let state = ctx.lock().unwrap();
-        let p = state.populations.values().next().unwrap();
-        assert_eq!(p.spec.control.pitch.rearticulate_above_cents, 0.0);
-        assert_eq!(p.pending_patch.rearticulate_above_cents, None);
-    }
-    let _ = engine
-        .eval_with_scope::<Dynamic>(
-            &mut scope,
-            "p.pitch_apply_mode(\"rearticulate\"); p.rearticulate_above(100);",
-        )
-        .unwrap();
-    {
-        let state = ctx.lock().unwrap();
-        let p = state.populations.values().next().unwrap();
-        assert_eq!(p.spec.control.pitch.rearticulate_above_cents, 100.0);
-        assert_eq!(p.pending_patch.rearticulate_above_cents, Some(100.0));
-    }
-    let mut pitch = crate::scenario::control::PitchControl::default();
-    for value in [-1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-        pitch.set_rearticulate_above_cents_clamped(value);
-        assert_eq!(pitch.rearticulate_above_cents, 0.0);
-    }
-    pitch.set_rearticulate_above_cents_clamped(f32::MAX);
-    assert_eq!(pitch.rearticulate_above_cents, f32::MAX);
-}
-
-#[test]
 fn deferred_participation_script_order_and_live_gate_snap_are_valid() {
-    for preset in ["entrained()", "steady()", "flow()"] {
+    for preset in ["entrained()", "flow()"] {
         for chain in [
-            format!("sustain().{preset}.pitch_apply_mode(\"gate_snap\")"),
-            format!("pitch_apply_mode(\"gate_snap\").{preset}.sustain()"),
-            format!("{preset}.pitch_apply_mode(\"gate_snap\").sustain()"),
+            format!("sustain().{preset}.gate_snap()"),
+            format!("gate_snap().{preset}.sustain()"),
+            format!("{preset}.gate_snap().sustain()"),
         ] {
             let (scenario, _) =
                 run_script(&format!("create(sine().{chain}.seek_consonance(), 1);"));
@@ -1132,15 +1020,15 @@ fn deferred_participation_script_order_and_live_gate_snap_are_valid() {
             assert!(spec.control.phonation.spec.is_sustained_participation());
         }
         run_script(&format!(
-            "let p = create(sine().sustain().{preset}.seek_consonance(), 1); p.pitch_apply_mode(\"gate_snap\"); wait(0.1); p.pitch_apply_mode(\"glide\"); flush();"
+            "let p = create(sine().sustain().{preset}.seek_consonance(), 1); p.gate_snap(); wait(0.1); p.glide(); flush();"
         ));
     }
 }
 
 #[test]
 fn rest_builder_order_preserves_duration_and_participation() {
-    for preset in ["entrained()", "steady()", "flow()"] {
-        let words = ["sustain()", preset, "adaptive_duration()", "rest()"];
+    for preset in ["entrained()", "flow()"] {
+        let words = ["sustain()", preset, "cycles(2)", "rest()"];
         for a in 0..4 {
             for b in 0..4 {
                 for c in 0..4 {
@@ -1161,8 +1049,7 @@ fn rest_builder_order_preserves_duration_and_participation() {
                         );
                         assert_eq!(spec.control.phonation.rest_periods, Some(1.));
                         assert!(
-                            spec.control.phonation.finite_duration
-                                == Some(DurationSpec::Field(FieldDurationSpec::default())),
+                            spec.control.phonation.finite_duration == Some(DurationSpec::Gates(2)),
                             "{chain}"
                         );
                         assert_eq!(spec.control.pitch.pitch_apply_mode, PitchApplyMode::Glide);
@@ -1203,12 +1090,11 @@ fn articulation_persistence_builder_order_and_common_creation_point() {
         }
         result
     }
-    for timing in ["entrained()", "steady()", "flow()"] {
+    for timing in ["entrained()", "flow()"] {
         for chain in permutations(&[
             "sustain()",
             timing,
-            "pitch_apply_mode(\"rearticulate\")",
-            "rearticulate_above(50)",
+            "reattack_above(50)",
             "articulation_persistence(0.75)",
         ]) {
             for script in [
@@ -1228,10 +1114,10 @@ fn articulation_persistence_respawn_during_suspension_can_reenter_scope() {
     use crate::life::phonation_engine::PhonationClock;
     use crate::life::shape_policy::Shape;
     use crate::life::voice::PhonationBatch;
-    for suspend in ["p.pitch_apply_mode(\"glide\");", "p.rearticulate_above(0);"] {
+    for suspend in ["p.glide();", "p.reattack_above(0);"] {
         let (scenario, _) = run_script_with_seed(
             &format!(
-                "let p=create(sine().sustain().entrained().pitch_apply_mode(\"rearticulate\").rearticulate_above(50).articulation_persistence(0.75).respawn_random().respawn_background_death_rate(10000.0),1); {suspend} flush();"
+                "let p=create(sine().sustain().entrained().reattack_above(50).articulation_persistence(0.75).respawn_random().respawn_background_death_rate(10000.0),1); {suspend} flush();"
             ),
             21,
         );
@@ -1253,11 +1139,16 @@ fn articulation_persistence_respawn_during_suspension_can_reenter_scope() {
             }
         }
         let parent = community.voices[0].id();
-        let PhonationClock::Participation(clock) = &mut community.voices[0].phonation_engine.clock
-        else {
-            panic!()
-        };
-        clock.shape.as_mut().unwrap().state = Shape::Connect;
+        assert!(matches!(
+            &community.voices[0].phonation_engine.clock,
+            PhonationClock::Participation(_)
+        ));
+        community.voices[0]
+            .phonation_engine
+            .shape
+            .as_mut()
+            .unwrap()
+            .state = Shape::Connect;
         community.advance(257, 0, 257. / 48000., &landscape);
         community.cleanup_dead(0, 257. / 48000., false, &landscape);
         assert!(community.voices.iter().any(|v| v.id() != parent));
@@ -1267,10 +1158,12 @@ fn articulation_persistence_respawn_during_suspension_can_reenter_scope() {
                 0.75
             );
             assert!(!child.effective_control.supports_articulation_persistence());
-            let PhonationClock::Participation(clock) = &child.phonation_engine.clock else {
-                panic!()
-            };
-            let shape = clock
+            assert!(matches!(
+                &child.phonation_engine.clock,
+                PhonationClock::Participation(_)
+            ));
+            let shape = child
+                .phonation_engine
                 .shape
                 .as_ref()
                 .expect("inherited persistence must survive temporary suspension");
@@ -1289,18 +1182,17 @@ fn articulation_persistence_respawn_during_suspension_can_reenter_scope() {
                 &tb,
                 257,
                 &landscape.rhythm,
-                None,
                 0.,
-                1.,
-                0.8,
+                None,
                 None,
                 None,
                 &mut out,
             );
-            let PhonationClock::Participation(clock) = &child.phonation_engine.clock else {
-                panic!()
-            };
-            assert!(clock.shape.as_ref().unwrap().enabled);
+            assert!(matches!(
+                &child.phonation_engine.clock,
+                PhonationClock::Participation(_)
+            ));
+            assert!(child.phonation_engine.shape.as_ref().unwrap().enabled);
             assert_eq!(out.tones.len(), 1);
         }
     }
@@ -1308,11 +1200,11 @@ fn articulation_persistence_respawn_during_suspension_can_reenter_scope() {
 
 #[test]
 fn tie_builder_order_values_scope_and_no_live_setter() {
-    for timing in ["entrained()", "steady()", "flow()"] {
-        for mode in ["gate_snap", "rearticulate"] {
+    for timing in ["entrained()", "flow()"] {
+        for verb in ["gate_snap()", "reattack_above(0)"] {
             for chain in [
-                format!("tie(0.5).sustain().{timing}.pitch_apply_mode(\"{mode}\")"),
-                format!("sustain().{timing}.pitch_apply_mode(\"{mode}\").tie(0.5)"),
+                format!("tie(0.5).sustain().{timing}.{verb}"),
+                format!("sustain().{timing}.{verb}.tie(0.5)"),
             ] {
                 for script in [
                     format!("create(sine().{chain},1);"),
@@ -1337,7 +1229,11 @@ fn tie_builder_order_values_scope_and_no_live_setter() {
         let ctx = Arc::new(Mutex::new(ScriptContext::with_seed(21)));
         let mut engine = ScriptHost::create_engine(ctx.clone());
         engine.register_fn("test_value", move || value as rhai::FLOAT);
-        let _ = engine.eval::<Dynamic>("create(sine().sustain().entrained().pitch_apply_mode(\"gate_snap\").tie(test_value()),1);").unwrap();
+        let _ = engine
+            .eval::<Dynamic>(
+                "create(sine().sustain().entrained().gate_snap().tie(test_value()),1);",
+            )
+            .unwrap();
         assert_eq!(
             ctx.lock()
                 .unwrap()
@@ -1355,8 +1251,8 @@ fn tie_builder_order_values_scope_and_no_live_setter() {
     for chain in [
         "sustain()",
         "sustain().entrained()",
-        "pulse(2).cycles(1)",
-        "sustain().entrained().anchor().pitch_apply_mode(\"gate_snap\")",
+        "metric().cycles(1)",
+        "sustain().entrained().anchor().gate_snap()",
     ] {
         assert_eq!(
             first_spawn_spec_for_script(&format!("create(sine().{chain}.tie(1),1);"))
@@ -1366,43 +1262,29 @@ fn tie_builder_order_values_scope_and_no_live_setter() {
             0.0
         );
     }
-    assert!(run_script_err("let p=create(sine().sustain().entrained().pitch_apply_mode(\"gate_snap\").tie(1),1); p.tie(0.5);").to_string().contains("tie"));
+    assert!(
+        run_script_err(
+            "let p=create(sine().sustain().entrained().gate_snap().tie(1),1); p.tie(0.5);"
+        )
+        .to_string()
+        .contains("tie")
+    );
 }
 
 #[test]
 fn ignored_controls_are_collected_with_their_input_positions() {
     for (expression, label) in [
         ("sine().tie(0.5)", "tie()"),
-        (
-            "harmonic().rhythm_reward(1, \"attack_phase_match\").sustain()",
-            "rhythm_reward()",
-        ),
         ("sine().tie(0)", "tie()"),
         (
             "sine().articulation_persistence(0)",
             "articulation_persistence()",
-        ),
-        ("sine().rearticulate_above(0)", "rearticulate_above()"),
-        (
-            "harmonic().sustain().pitch_apply_mode(\"rearticulate\").rhythm_reward(1, \"attack_phase_match\")",
-            "rhythm_reward()",
-        ),
-        (
-            "harmonic().rhythm_reward(1, \"attack_phase_match\").repeat().pulse(2)",
-            "rhythm_reward()",
         ),
         (
             "sine().articulation_persistence(0.5)",
             "articulation_persistence()",
         ),
         ("sine().intrinsic_rate(2)", "intrinsic_rate()"),
-        ("sine().rearticulate_above(50)", "rearticulate_above()"),
-        ("harmonic().brain(\"seq\").endurance(2)", "endurance()"),
-        ("harmonic().recovery(2).brain(\"seq\")", "recovery()"),
-        (
-            "harmonic().repeat().pulse(2).rhythm_reward(2, \"attack_phase_match\")",
-            "rhythm_reward()",
-        ),
     ] {
         let (_, warnings) = run_script(&format!(
             "\nlet spec = {expression};\nplace(spec, at(220));"
@@ -1430,20 +1312,11 @@ fn ignored_controls_are_collected_with_their_input_positions() {
         assert_eq!(warnings.len(), 1, "{expression}: {warnings:?}");
         assert_eq!(warnings.iter().next().unwrap().position.line(), Some(2));
     }
-    let (_, warnings) = run_script(
-        "place(harmonic().sustain().rhythm_reward(1, \"attack_phase_match\"), at(220));",
-    );
-    assert!(warnings.lock().unwrap().is_empty());
 }
 
 #[test]
 fn invalid_enum_names_stop_before_writes_and_show_one_position() {
     for (function, canonical, aliases) in [
-        (
-            "pitch_apply_mode",
-            "glide",
-            vec!["snap", "gatesnap", "gliss", "glissando"],
-        ),
         (
             "pitch_core",
             "hill_climb",
@@ -1455,7 +1328,6 @@ fn invalid_enum_names_stop_before_writes_and_show_one_position() {
             vec!["proposal", "integration", "integration_window"],
         ),
         ("viability_scope", "environment", vec!["off"]),
-        ("brain", "drone", vec!["dronee"]),
         ("rhythm_role", "beat", vec!["beats"]),
     ] {
         for bad in aliases.into_iter().map(str::to_string).chain([
@@ -1489,20 +1361,18 @@ fn invalid_enum_names_stop_before_writes_and_show_one_position() {
     ] {
         assert!(run_script_err(&format!("\n{call};")).position.is_some());
     }
-    for method in ["pitch_apply_mode", "move_cost_time_scale"] {
-        let ctx = Arc::new(Mutex::new(ScriptContext::default()));
-        let engine = ScriptHost::create_engine(ctx.clone());
-        assert!(
-            engine
-                .eval::<Dynamic>(&format!(
-                    "let p = place(harmonic(), at(220)); p.{method}(\"unknown\");"
-                ))
-                .is_err()
-        );
-        let ctx = ctx.lock().unwrap();
-        let population = ctx.populations.values().next().unwrap();
-        assert_eq!(population.pending_patch, ControlUpdate::default());
-    }
+    let ctx = Arc::new(Mutex::new(ScriptContext::default()));
+    let engine = ScriptHost::create_engine(ctx.clone());
+    assert!(
+        engine
+            .eval::<Dynamic>(
+                "let p = place(harmonic(), at(220)); p.move_cost_time_scale(\"unknown\");"
+            )
+            .is_err()
+    );
+    let ctx = ctx.lock().unwrap();
+    let population = ctx.populations.values().next().unwrap();
+    assert_eq!(population.pending_patch, ControlUpdate::default());
 }
 
 #[test]
@@ -2027,15 +1897,15 @@ fn flora_pace_clamps_specs_and_live_patches_with_positioned_warnings() {
 }
 
 #[test]
-fn flora_pitch_apply_mode_initial_live_and_invalid_names() {
+fn flora_pitch_modes_apply_at_placement_and_live() {
     let (scenario, warnings) = run_script(
         r#"
-        let f = place(flora().pitch_apply_mode("rearticulate"), random(220, 880));
-        f.pitch_apply_mode("glide"); wait(0.1);
-        f.pitch_apply_mode("rearticulate"); f.pitch_apply_mode("gate_snap"); wait(0.1);
-        place(flora().pitch_apply_mode("gate_snap"), random(220, 880));
-        place(flora().pitch_apply_mode("invalid"), random(220, 880));
-        release(f); f.pitch_apply_mode("glide"); wait(0.1);
+        let f = place(flora().reattack(), random(220, 880));
+        f.glide(); wait(0.1);
+        f.reattack(); wait(0.1);
+        place(flora().glide(), random(220, 880));
+        place(flora(), random(220, 880));
+        release(f); f.glide(); wait(0.1);
     "#,
     );
     let placements: Vec<_> = action_times(&scenario)
@@ -2065,7 +1935,7 @@ fn flora_pitch_apply_mode_initial_live_and_invalid_names() {
         [PitchApplyMode::Glide, PitchApplyMode::Rearticulate]
     );
     let warnings = warnings.lock().unwrap();
-    assert_eq!(warnings.len(), 4);
+    assert_eq!(warnings.len(), 1);
     assert!(warnings.iter().all(|w| w.position.line().is_some()));
 }
 
@@ -2223,11 +2093,11 @@ fn expressive_section_weights_are_finite_nonnegative_and_saturate_at_full_applic
 fn expressive_section_validates_final_shapes_and_global_release() {
     for body in [
         "modal().sustain().metric()",
-        "harmonic().sustain().seek_consonance().pitch_apply_mode(\"rearticulate\")",
+        "harmonic().sustain().seek_consonance().reattack_above(0)",
         "modal().entrained()",
-        "modal().once().phonate_when_viable()",
+        "modal().phonate_when_viable()",
         "modal().sustain().metric().cycles(1).rest(0.5)",
-        "modal().sustain().metric().seek_consonance().pitch_apply_mode(\"rearticulate\").rearticulate_above(0).follow_own_sequence(1)",
+        "modal().sustain().metric().seek_consonance().reattack_above(0).follow_own_sequence(1)",
     ] {
         let script = format!(
             "expressive_section(\"last\", 1, 1, || {{ place({body}, at(330)); wait(2); }});"
@@ -2254,7 +2124,7 @@ fn expressive_section_validates_final_shapes_and_global_release() {
         "expressive_section(\"last\",1,1,|| {});",
         "expressive_section(\"last\",1,1,|| {wait(2);});wait(1);",
         "expressive_section(\"a\",1,0,|| {wait(1);});expressive_section(\"b\",1,0,|| {wait(1);});",
-        "expressive_section(\"last\",1,1,|| {let p=place(modal().once(),at(330));wait(1);p.pitch_apply_mode(\"glide\");wait(1);});",
+        "expressive_section(\"last\",1,1,|| {let p=place(modal(),at(330));wait(1);p.glide();wait(1);});",
     ] {
         let (scene, warnings) = run_script(script);
         assert!(scene.expression.is_none(), "{script}");
@@ -2274,9 +2144,8 @@ fn expressive_section_validates_final_shapes_and_global_release() {
 
 #[test]
 fn expressive_section_same_hop_once_is_disabled_before_any_transform() {
-    let (mut scene, _) = run_script(
-        "expressive_section(\"last\",1,1,|| {place(modal().once(),at(330));wait(0.001);});",
-    );
+    let (mut scene, _) =
+        run_script("expressive_section(\"last\",1,1,|| {place(modal(),at(330));wait(0.001);});");
     assert!(scene.expression.is_some());
     let events = format!("{:?}", scene.events);
     scene.prepare_expression(48000.0, 512);
@@ -2284,7 +2153,7 @@ fn expressive_section_same_hop_once_is_disabled_before_any_transform() {
     assert!(scene.expression.is_some());
     assert_ne!(format!("{:?}", scene.events), events);
     let (mut scene, _) = run_script(
-        "wait(0.001);expressive_section(\"last\",1,1,|| {place(modal().once(),at(330));wait(0.001);});",
+        "wait(0.001);expressive_section(\"last\",1,1,|| {place(modal(),at(330));wait(0.001);});",
     );
     let events = format!("{:?}", scene.events);
     scene.prepare_expression(48000.0, 512);
@@ -2295,12 +2164,12 @@ fn expressive_section_same_hop_once_is_disabled_before_any_transform() {
 #[test]
 fn expressive_section_maps_parallel_once_events_without_stealing_release_ownership() {
     let script = r#"
-        let outer = place(sine().once().anchor(),at(220));
+        let outer = place(sine().anchor(),at(220));
         wait(1);
         expressive_section("ending",1,1,|| {
             parallel([
                 || {place(modal().metric().respawn_random(),at(330));wait(2);},
-                || {wait(1);place(sine().once().anchor(),at(440));wait(3);}
+                || {wait(1);place(sine().anchor(),at(440));wait(3);}
             ]);
             release(outer);
         });
@@ -2371,7 +2240,7 @@ fn expressive_section_respawn_keeps_global_weights_with_a_fresh_clock() {
         48000.0,
         0,
         512,
-        &crate::core::modulation::NeuralRhythms::default(),
+        &crate::core::meter::MeterState::default(),
         &mut Vec::new(),
     );
     assert!(clock.expression_gate_tick(0.0, 48000.0).is_some());
@@ -2395,35 +2264,26 @@ fn expressive_section_respawn_keeps_global_weights_with_a_fresh_clock() {
 
 #[test]
 fn listener_profile_resolves_final_forms_and_explicit_zero_into_voices() {
-    let base = r#"sine().sustain().metric().seek_consonance().pitch_apply_mode("rearticulate").rearticulate_above(0)"#;
+    let base = r#"sine().sustain().metric().seek_consonance()"#;
     for (tail, expected) in [
-        ("", (0.05, 1.0, 0.00076066292)),
+        (".reattack_above(0)", (0.05, 1.0, 0.00076066292)),
         (
-            ".follow_own_sequence(0).phrase_boundary(0).melodic_continuity(0)",
+            ".reattack_above(0).follow_own_sequence(0).phrase_boundary(0).melodic_continuity(0)",
             (0.0, 0.0, 0.0),
         ),
         (
-            ".follow_own_sequence(0.2).phrase_boundary(0.4).melodic_continuity(0.7)",
+            ".reattack_above(0).follow_own_sequence(0.2).phrase_boundary(0.4).melodic_continuity(0.7)",
             (0.2, 0.4, 0.7),
         ),
-        (".rearticulate_above(50)", (0.0, 1.0, 0.0)),
-        (".pitch_apply_mode(\"glide\")", (0.0, 0.0, 0.0)),
+        (".reattack_above(50)", (0.0, 1.0, 0.0)),
+        (".glide()", (0.0, 0.0, 0.0)),
     ] {
         let (scenario, warnings) = run_script_with_seed(
             &format!("listener_profile(\"tonal\"); place({base}{tail}, at(220)); wait(1);"),
             21,
         );
         let warnings = warnings.lock().unwrap();
-        if tail.contains("glide") {
-            assert_eq!(warnings.len(), 1);
-            assert!(
-                warnings.snapshot()[0]
-                    .message
-                    .starts_with("rearticulate_above() ignored")
-            );
-        } else {
-            assert!(warnings.is_empty(), "{tail}: {warnings:?}");
-        }
+        assert!(warnings.is_empty(), "{tail}: {warnings:?}");
         let mut community = Community::new(Timebase {
             fs: 48000.0,
             hop: 512,
@@ -2461,7 +2321,7 @@ fn listener_profile_resolves_final_forms_and_explicit_zero_into_voices() {
     }
     let (scene, warnings) = run_script(
         r#"listener_profile("tonal");
-        place(modal().sustain().steady().seek_consonance().pitch_apply_mode("gate_snap"),at(220));"#,
+        place(modal().sustain().entrained().seek_consonance().gate_snap(),at(220));"#,
     );
     assert!(warnings.lock().unwrap().is_empty());
     for (_, action) in action_times(&scene) {
@@ -2473,7 +2333,7 @@ fn listener_profile_resolves_final_forms_and_explicit_zero_into_voices() {
     }
     // Cloned builders retain explicit zero regardless of method order.
     let spec = first_spawn_spec_for_script(
-        "listener_profile(\"tonal\"); let p=sine().follow_own_sequence(0).phrase_boundary(0).melodic_continuity(0); place(p.sustain().steady().seek_consonance().pitch_apply_mode(\"gate_snap\"),at(220));",
+        "listener_profile(\"tonal\"); let p=sine().follow_own_sequence(0).phrase_boundary(0).melodic_continuity(0); place(p.sustain().entrained().seek_consonance().gate_snap(),at(220));",
     );
     assert_eq!(spec.control.pitch.follow_own_sequence, 0.0);
     assert_eq!(spec.control.pitch.melodic_continuity, 0.0);
@@ -2505,7 +2365,7 @@ fn listener_profile_unsupported_is_silent_but_explicit_warnings_remain() {
 #[test]
 fn listener_profile_sensory_and_omission_keep_scenario_identical() {
     let body = r#"seed(21); section("end", || {
-        place(sine().sustain().metric().seek_consonance().pitch_apply_mode("gate_snap"),at(220)); wait(2);
+        place(sine().sustain().metric().seek_consonance().gate_snap(),at(220)); wait(2);
     });"#;
     let (implicit, _) = run_script(body);
     let (explicit, _) = run_script(&format!("listener_profile(\"sensory\"); {body}"));

@@ -20,5 +20,5 @@ pub use control::{ControlRamp, ToneControlBlock};
 pub use events::{BodyKind, BodySnapshot, VoiceId};
 pub use modal_engine::{ModalEngine, ModalMode, ModeShape};
 pub(crate) use render_modulator::RenderModulator;
-pub use render_modulator::{AutonomousPulseSpec, RenderModulatorSpec, RenderModulatorStateKind};
+pub use render_modulator::RenderModulatorSpec;
 pub use tone::{Tone, ToneAdsr, default_release_ticks};

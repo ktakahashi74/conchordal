@@ -11,8 +11,8 @@ use crate::config::AppConfig;
 use crate::core::consonance_kernel::ConsonanceRepresentationParams;
 use crate::core::landscape::Landscape;
 use crate::core::log2space::Log2Space;
+use crate::core::meter::MeterState;
 use crate::core::mode_pattern::ModePattern;
-use crate::core::modulation::NeuralRhythms;
 use crate::core::roughness_kernel::erb_grid;
 use crate::core::stream::analysis::AnalysisStream;
 use crate::core::stream::synchronous::SynchronousAnalysis;
@@ -27,7 +27,7 @@ use crate::life::schedule_renderer::ScheduleRenderer;
 use crate::life::sound::{BodyKind, BodySnapshot, RenderModulatorSpec, ToneAdsr};
 use crate::life::voice::{PhonationBatch, ToneSpec, VoiceMetadata};
 use crate::scenario::control::{BodyMethod, PitchCoreKind, VoiceControl};
-use crate::scenario::{ArticulationCoreConfig, VoiceSpec};
+use crate::scenario::{LifecycleConfig, VoiceSpec};
 use rand::{SeedableRng, rngs::SmallRng};
 use serde_json::json;
 use std::cell::Cell;
@@ -142,7 +142,7 @@ fn recipe(family: &str, hz: f32, environment: &Landscape) -> Recipe {
         control.pitch.freq = hz;
         let voice = VoiceSpec {
             control,
-            articulation: ArticulationCoreConfig::default(),
+            lifecycle: LifecycleConfig::default(),
         }
         .spawn_with_landscape(700, 0, VoiceMetadata::default(), FS, Some(environment), 17);
         return voice.representative_body_recipe(FS, 48_000);
@@ -161,7 +161,7 @@ fn recipe(family: &str, hz: f32, environment: &Landscape) -> Recipe {
                 sway_rate: 0.8,
             }
         } else {
-            RenderModulatorSpec::SeqGate { duration_sec: 1.0 }
+            RenderModulatorSpec::Unmodulated
         },
     }
 }
@@ -209,7 +209,7 @@ fn viability_voice(hz: f32, kind: PitchCoreKind) -> crate::life::voice::Voice {
     control.pitch.freq = hz;
     control.pitch.core_kind = kind;
     control.pitch.leave_self_out = false;
-    let lifecycle = crate::scenario::lifecycle::LifecycleConfig::Sustain {
+    let lifecycle = LifecycleConfig {
         endurance_sec: Some(10.0),
         recovery_sec: Some(1.0),
         attack_cost_fraction: Some(0.0),
@@ -218,22 +218,16 @@ fn viability_voice(hz: f32, kind: PitchCoreKind) -> crate::life::voice::Voice {
         continuous_recharge_score_high: Some(1.0),
         selection_environment: true,
         dissonance_penalty: 0.0,
-        envelope: crate::scenario::EnvelopeConfig::default(),
     };
-    let mut voice = VoiceSpec {
-        control,
-        articulation: ArticulationCoreConfig::Entrain {
-            lifecycle,
-            rhythm_freq: None,
-            rhythm_coupling: crate::scenario::RhythmCouplingMode::TemporalOnly,
-            rhythm_reward: None,
-            breath_gain_init: Some(1.0),
-        },
-    }
-    .spawn_with_landscape(2, 0, VoiceMetadata::default(), FS, None, 17);
-    if let crate::life::voice::AnyArticulationCore::Entrain(core) = &mut voice.articulation.core {
-        core.energy = 0.5;
-    }
+    let mut voice = VoiceSpec { control, lifecycle }.spawn_with_landscape(
+        2,
+        0,
+        VoiceMetadata::default(),
+        FS,
+        None,
+        17,
+    );
+    voice.life.energy = 0.5;
     voice
 }
 
@@ -338,7 +332,7 @@ fn rendered_loo_conformance() {
                     .render(
                         if frame == 0 { &others } else { &[] },
                         (frame * hop) as u64,
-                        &NeuralRhythms::default(),
+                        &MeterState::default(),
                     )
                     .unwrap()
                     .habitat
@@ -381,7 +375,7 @@ fn rendered_loo_conformance() {
                         .render(
                             if frame == 0 { &all } else { &[] },
                             now,
-                            &NeuralRhythms::default(),
+                            &MeterState::default(),
                         )
                         .unwrap()
                         .habitat
@@ -390,7 +384,7 @@ fn rendered_loo_conformance() {
                         .render(
                             if frame == 0 { &own } else { &[] },
                             now,
-                            &NeuralRhythms::default(),
+                            &MeterState::default(),
                         )
                         .unwrap()
                         .habitat
@@ -557,22 +551,14 @@ fn rendered_loo_conformance() {
                         }
                         viability_failures.push(json!({"family":family,"base_hz":base_hz,"other_hz":other_hz,"kind":format!("{kind:?}"),"path":"environment"}));
                     }
-                    let mut expected = voice.articulation.clone();
-                    expected.process(
+                    let mut expected_life = voice.life.clone();
+                    expected_life.step_continuous(
+                        0.1,
                         mix.evaluate_pitch_level(base_hz),
                         expected_score,
-                        &NeuralRhythms::default(),
-                        0.1,
-                        0.0,
                     );
-                    voice.tick_articulation_lifecycle(0.1, &NeuralRhythms::default(), &mix, 0.0);
-                    match (&voice.articulation.core, &expected.core) {
-                        (
-                            crate::life::voice::AnyArticulationCore::Entrain(actual),
-                            crate::life::voice::AnyArticulationCore::Entrain(expected),
-                        ) => assert_eq!(actual.energy, expected.energy),
-                        _ => unreachable!(),
-                    }
+                    voice.tick_articulation_lifecycle(0.1, &MeterState::default(), &mix);
+                    assert_eq!(voice.life.energy, expected_life.energy);
                 }
                 let mut legacy_errors = [0.0_f32; 4];
                 let old_exact_scan = exact_loo_consonance_score_scan(
@@ -888,7 +874,7 @@ fn projected_power(recipe: &Recipe, environment: &Landscape) -> Vec<f32> {
         .map(|ratios| ModePattern::custom_modes(ratios.to_vec()));
     let mut voice = VoiceSpec {
         control,
-        articulation: ArticulationCoreConfig::default(),
+        lifecycle: LifecycleConfig::default(),
     }
     .spawn_with_landscape(2, 0, VoiceMetadata::default(), FS, Some(environment), 17);
     // B-1 fixes a representative onset, not a live articulation trajectory.
@@ -926,15 +912,13 @@ fn representative_density(
     tone.set_smoothing_tau_sec(recipe.smoothing_tau_sec);
     tone.seed_modal_phases(modal_phase_seed(2, 0, 0));
     let kick = OnsetKick { strength: 1.0 };
-    tone.schedule_planned_kick(kick);
     tone.arm_onset_trigger(kick.strength);
     analysis.reset_density();
-    let mut rhythms = NeuralRhythms::default();
+    let mut rhythms = MeterState::default();
     let mut pcm = vec![0.0; hop];
     let mut density = vec![0.0; analysis.landscape.acoustic.space.n_bins()];
     for frame in 0..BODY_FRAMES {
         let now = (frame * hop) as u64;
-        tone.kick_planned_if_due(now);
         tone.render_block(now, FS, 1.0 / FS, &mut rhythms, &mut pcm);
         let spectral = analysis.density(&pcm, params);
         for (sum, &value) in density.iter_mut().zip(spectral.subjective_intensity) {
@@ -1032,7 +1016,7 @@ fn flora_ownership_cases(supported: bool, active_timing: bool) {
         let mut flora_only = flora[0].clone();
         let mut own_recipe = recipe("sine", 440., &terrain);
         own_recipe.hold = (hop * 300) as u64;
-        own_recipe.modulator = RenderModulatorSpec::SeqGate { duration_sec: 10.0 };
+        own_recipe.modulator = RenderModulatorSpec::Unmodulated;
         let own_batch = [batch(2, &own_recipe)];
         let mut mixed_renderer = ScheduleRenderer::new(timebase);
         let mut own_renderer = ScheduleRenderer::new(timebase);
@@ -1095,7 +1079,7 @@ fn flora_ownership_cases(supported: bool, active_timing: bool) {
                 .render_with_source_pcm(
                     commands,
                     now,
-                    &NeuralRhythms::default(),
+                    &MeterState::default(),
                     &mut sources,
                     &mut flora,
                     &mut [],
@@ -1105,7 +1089,7 @@ fn flora_ownership_cases(supported: bool, active_timing: bool) {
                 .habitat
                 .to_vec();
             let own = own_renderer
-                .render(commands, now, &NeuralRhythms::default())
+                .render(commands, now, &MeterState::default())
                 .unwrap()
                 .habitat;
             assert_eq!(sources[0].habitat, own);
@@ -1191,7 +1175,7 @@ fn flora_ownership_cases(supported: bool, active_timing: bool) {
                 control.pitch.leave_self_out = true;
                 let mut voice = VoiceSpec {
                     control,
-                    articulation: ArticulationCoreConfig::default(),
+                    lifecycle: LifecycleConfig::default(),
                 }
                 .spawn_with_landscape(
                     2,
@@ -1201,7 +1185,7 @@ fn flora_ownership_cases(supported: bool, active_timing: bool) {
                     Some(&mix),
                     17,
                 );
-                voice.selection_environment = true;
+                voice.life.selection_environment = true;
                 voice.last_signal = ArticulationSignal {
                     amplitude: 1.,
                     is_active: true,
@@ -1498,8 +1482,7 @@ fn rearticulation_mixed_roughness_matches_independent_pcm() {
                 .map(|(i, hz)| {
                     let mut b = batch(i as u64 + 10, &recipe("sine", hz, template.last()));
                     b.tones[0].hold_ticks = Some(u64::MAX);
-                    b.tones[0].render_modulator =
-                        RenderModulatorSpec::SeqGate { duration_sec: 10. };
+                    b.tones[0].render_modulator = RenderModulatorSpec::Unmodulated;
                     if i != 0 {
                         b.routing.to_habitat = habitat;
                     }
@@ -1535,7 +1518,7 @@ fn rearticulation_mixed_roughness_matches_independent_pcm() {
                     };
                     pcm[i].copy_from_slice(
                         renderers[i]
-                            .render(commands, now, &NeuralRhythms::default())
+                            .render(commands, now, &MeterState::default())
                             .unwrap()
                             .habitat,
                     );

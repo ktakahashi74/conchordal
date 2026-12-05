@@ -50,7 +50,7 @@ impl Fixed {
             AppConfig::load_or_default(Some(&std::env::var("ROOM_CONFIG").unwrap())).unwrap();
         let core = build_analysis_runtime_core(&config, config.audio.sample_rate);
         Self {
-            mixed: AnalysisStream::new(core.lparams, core.nsgt),
+            mixed: AnalysisStream::new(core.lparams, core.geometry),
             observers: BTreeMap::new(),
             end: 0,
         }
@@ -231,9 +231,9 @@ fn isolated_tones() {
     writeln!(file,"other_hz\tobserver\thop\tmeasure\tpeak\tfirst_hz\tsecond_hz\tthird_hz\town_value\trise_sum\textra_sec").unwrap();
     let mut attacks = BufWriter::new(File::create(out.join("attacks.tsv")).unwrap());
     writeln!(attacks, "other_hz\tobserver\thop\tchannel").unwrap();
-    let (nsgt, mut params) = crate::runtime::body_metabolism_test_core();
+    let (geometry, mut params) = crate::runtime::body_metabolism_test_core();
     params.habituation.enabled = true;
-    let mut template = AnalysisStream::new(params, nsgt).with_nsgt_power(false);
+    let mut template = AnalysisStream::new(params, geometry).with_power(false);
     template.enable_onset_habituation(0.5);
     let hop = template.hop_samples();
     let silence = vec![0.; hop];

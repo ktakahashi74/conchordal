@@ -63,7 +63,7 @@ fn landscape_scans_match_space_bins() {
             "subjective_intensity",
             &landscape.acoustic.subjective_intensity,
         ),
-        ("nsgt_power", &landscape.acoustic.nsgt_power),
+        ("power_scan", &landscape.acoustic.power_scan),
     ];
 
     assert!(n > 0, "space must have bins for this test to mean anything");

@@ -10,20 +10,27 @@ use crate::core::auditory_frontend::AuditoryFrontEnd;
 #[cfg(test)]
 use crate::core::auditory_frontend::ShadowFrontEnd as AuditoryFrontEnd;
 use crate::core::landscape::{Landscape, LandscapeParams};
-#[cfg(test)]
-use crate::core::landscape_spectral::SpectralFrontEnd;
-use crate::core::nsgt_rt::RtNsgtKernelLog2;
+use crate::core::log2space::Log2Space;
 use crate::core::psycho_state::roughness_ratio_to_state01;
 use crate::core::psycho_state::{compute_roughness_reference, r_pot_scan_to_r_state01_scan};
 use std::sync::Arc;
 
+/// Frequency grid and hop geometry of one analysis stream. `window` is the warm-up
+/// (`analysis.nfft`) before power and onset history are published after a gap.
+#[derive(Clone, Debug)]
+pub(crate) struct AnalysisGeometry {
+    pub space: Log2Space,
+    pub hop: usize,
+    pub window: usize,
+}
+
 #[derive(Clone)]
 pub(crate) struct SynchronousAnalysis {
-    pub(super) nsgt: RtNsgtKernelLog2,
+    pub(super) hop: usize,
+    pub(super) window: usize,
     pub(super) frontend: AuditoryFrontEnd,
-    pub(super) nsgt_enabled: bool,
-    #[cfg(test)]
-    pub(super) legacy: Option<SpectralFrontEnd>,
+    /// Publish `acoustic.power_scan` on full hops.
+    pub(super) power_enabled: bool,
     pub landscape: Landscape,
     pub du: Arc<[f32]>,
     pub(super) potentials: PotentialScratch,
@@ -32,8 +39,9 @@ pub(crate) struct SynchronousAnalysis {
 }
 
 impl SynchronousAnalysis {
-    pub(crate) fn new(nsgt: RtNsgtKernelLog2, params: &LandscapeParams) -> Self {
-        let space = nsgt.space();
+    pub(crate) fn new(geometry: AnalysisGeometry, params: &LandscapeParams) -> Self {
+        let AnalysisGeometry { space, hop, window } = geometry;
+        let space = &space;
         let reference = compute_roughness_reference(params, space);
         let potentials =
             PotentialScratch::new(space, &params.harmonicity_kernel, &params.roughness_kernel);
@@ -48,34 +56,25 @@ impl SynchronousAnalysis {
         );
         landscape.recompute_consonance(params);
         Self {
-            frontend: AuditoryFrontEnd::selected(space.clone(), params.fs, nsgt.hop(), nsgt.nfft()),
-            nsgt_enabled: true,
-            #[cfg(test)]
-            legacy: None,
+            frontend: AuditoryFrontEnd::selected(space.clone(), params.fs, hop, window),
+            power_enabled: true,
             landscape,
             du: Arc::clone(&potentials.du),
             potentials,
             ref_total: reference.total,
             ref_peak: reference.peak,
-            nsgt,
+            hop,
+            window,
         }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn legacy_new(nsgt: RtNsgtKernelLog2, params: &LandscapeParams) -> Self {
-        let frontend = SpectralFrontEnd::new(nsgt.space().clone());
-        let mut analysis = Self::new(nsgt, params);
-        analysis.legacy = Some(frontend);
-        analysis
     }
 
     pub(crate) fn reset_density(&mut self) {
-        self.nsgt.reset();
         self.frontend.reset();
-        #[cfg(test)]
-        if let Some(legacy) = &mut self.legacy {
-            legacy.reset();
-        }
+    }
+
+    /// The published power scan, once the front end has a full window of history.
+    pub(super) fn power(&self) -> Option<&[f32]> {
+        (self.power_enabled && self.frontend.ready()).then_some(&self.landscape.acoustic.power_scan)
     }
 
     #[cfg(test)]
@@ -90,41 +89,16 @@ impl SynchronousAnalysis {
         params: &LandscapeParams,
         full: bool,
     ) {
-        if full && self.nsgt_enabled {
-            let power = if gap == 1 {
-                self.nsgt.process_hop(audio)
-            } else {
-                self.nsgt.process_hop_gap(audio, gap)
-            };
-            self.landscape.acoustic.nsgt_power.copy_from_slice(power);
-        }
-        #[cfg(test)]
-        let density = if let Some(legacy) = &mut self.legacy {
-            let power = if full {
-                &self.landscape.acoustic.nsgt_power
-            } else {
-                self.nsgt.process_hop_gap(audio, gap)
-            };
-            legacy
-                .process_nsgt_power(power, audio.len() as f32 / params.fs * gap as f32, params)
-                .subjective_intensity
+        if full && gap == 1 {
+            self.frontend.process(audio, params);
         } else {
-            if full && gap == 1 {
-                self.frontend.process(audio, params);
-            } else {
-                self.frontend.process_body_gap(audio, gap as usize, params);
-            }
-            &self.frontend.density_scan
-        };
-        #[cfg(not(test))]
-        let density = {
-            if full && gap == 1 {
-                self.frontend.process(audio, params);
-            } else {
-                self.frontend.process_body_gap(audio, gap as usize, params);
-            }
-            &self.frontend.density_scan
-        };
+            self.frontend.process_body_gap(audio, gap as usize, params);
+        }
+        if full && self.power_enabled {
+            self.frontend
+                .linear_power_scan(&mut self.landscape.acoustic.power_scan);
+        }
+        let density = &self.frontend.density_scan;
         let space = &self.landscape.acoustic.space;
         let eps = params.roughness_ref_eps.max(1e-12);
         let roughness_k = params.roughness_k.max(1e-6);
@@ -205,7 +179,7 @@ impl SynchronousAnalysis {
     pub(super) fn reset(&mut self, params: &LandscapeParams) {
         self.reset_density();
         let mode = self.landscape.pitch_objective_mode;
-        self.landscape = Landscape::new(self.nsgt.space().clone());
+        self.landscape = Landscape::new(self.landscape.acoustic.space.clone());
         self.landscape.pitch_objective_mode = mode;
         self.landscape.set_analysis_metadata(
             params.roughness_kernel.params,
@@ -219,7 +193,7 @@ impl SynchronousAnalysis {
 
     #[cfg(test)]
     pub(crate) fn process_gap(&mut self, audio: &[f32], gap: i32, params: &LandscapeParams) {
-        assert_eq!(audio.len(), self.nsgt.hop(), "one complete analysis hop");
+        assert_eq!(audio.len(), self.hop, "one complete analysis hop");
         self.process_spectral(audio, gap, params, true);
         self.landscape.recompute_consonance(params);
     }
@@ -230,19 +204,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn auditory_frontend_preserves_nsgt_and_selected_history() {
-        let (params, kernel, hop) =
+    fn selected_frontend_matches_direct_density_and_gap_history() {
+        let (params, geometry) =
             crate::runtime::analysis_runtime_test_core(&crate::config::AppConfig::default(), 48000);
-        let mut baseline = SynchronousAnalysis::legacy_new(kernel.clone(), &params);
-        let mut selected = crate::core::auditory_shadow::with_selected_test_frontend(|| {
-            SynchronousAnalysis::new(kernel.clone(), &params)
-        });
+        let hop = geometry.hop;
+        let window = geometry.window;
         let mut direct = crate::core::auditory_frontend::AuditoryFrontEnd::selected(
-            kernel.space().clone(),
+            geometry.space.clone(),
             params.fs,
             hop,
-            kernel.nfft(),
+            window,
         );
+        let mut selected = crate::core::auditory_shadow::with_selected_test_frontend(|| {
+            SynchronousAnalysis::new(geometry, &params)
+        });
         let assert_density_bits = |actual: &[f32], expected: &[f32]| {
             assert!(
                 actual
@@ -259,22 +234,13 @@ mod tests {
                         + 0.05 * (std::f32::consts::TAU * 150.0 * t).cos()
                 })
                 .collect();
-            baseline.process(&pcm, &params);
             selected.process(&pcm, &params);
             direct.process(&pcm, &params);
             assert_density_bits(
                 &selected.landscape.acoustic.subjective_intensity,
                 &direct.density_scan,
             );
-            assert_eq!(
-                selected.landscape.acoustic.nsgt_power,
-                baseline.landscape.acoustic.nsgt_power
-            );
         }
-        assert_ne!(
-            selected.landscape.acoustic.subjective_intensity,
-            baseline.landscape.acoustic.subjective_intensity
-        );
         let mut copy = selected.clone();
         let silence = vec![0.0; hop];
         selected.process(&silence, &params);
@@ -287,7 +253,7 @@ mod tests {
         selected.reset_density();
         direct.reset();
         let pcm: Vec<_> = (0..hop).map(|i| 0.1 * (i as f32 * 0.13).sin()).collect();
-        for frame in 0..kernel.nfft().div_ceil(hop) + 4 {
+        for frame in 0..window.div_ceil(hop) + 4 {
             if frame % 4 != 3 {
                 selected.skip(&pcm);
                 direct.skip(&pcm);
@@ -303,12 +269,12 @@ mod tests {
 
     #[test]
     fn rt_and_body_frontend_match_bits() {
-        let (nsgt, params) = crate::runtime::body_metabolism_test_core();
+        let (geometry, params) = crate::runtime::body_metabolism_test_core();
         let mut rt =
-            crate::core::stream::analysis::AnalysisStream::new(params.clone(), nsgt.clone());
-        let mut body = SynchronousAnalysis::new(nsgt.clone(), &params);
-        let mut body_only = SynchronousAnalysis::new(nsgt, &params);
-        let mut audio = vec![0.; body.nsgt.hop()];
+            crate::core::stream::analysis::AnalysisStream::new(params.clone(), geometry.clone());
+        let mut body = SynchronousAnalysis::new(geometry.clone(), &params);
+        let mut body_only = SynchronousAnalysis::new(geometry, &params);
+        let mut audio = vec![0.; body.hop];
         for frame in 0..24 {
             let hop = audio.len();
             for (i, sample) in audio.iter_mut().enumerate() {
@@ -325,8 +291,8 @@ mod tests {
             body_only.process_body_gap(&audio, 1, &params);
             for (a, b) in [
                 (
-                    &actual.acoustic.nsgt_power,
-                    &body.landscape.acoustic.nsgt_power,
+                    &actual.acoustic.power_scan,
+                    &body.landscape.acoustic.power_scan,
                 ),
                 (
                     &actual.acoustic.subjective_intensity,
@@ -381,8 +347,8 @@ mod tests {
     #[test]
     fn body_only_analysis_and_birth_state_match_full_bits() {
         for gap in [1, 2, 4, 8, 18] {
-            let (nsgt, mut params) = crate::runtime::body_metabolism_test_core();
-            let mut full_shared = SynchronousAnalysis::new(nsgt, &params);
+            let (geometry, mut params) = crate::runtime::body_metabolism_test_core();
+            let mut full_shared = SynchronousAnalysis::new(geometry, &params);
             let mut density_shared = full_shared.clone();
             assert!(Arc::ptr_eq(
                 &full_shared.potentials.geometry,
@@ -390,7 +356,7 @@ mod tests {
             ));
             let mut full = full_shared.clone();
             let mut body = density_shared.clone();
-            let mut audio = vec![0.; full.nsgt.hop()];
+            let mut audio = vec![0.; full.hop];
             let mut habituation = vec![0.; full.landscape.acoustic.space.n_bins()];
             let mut last = 0;
             for frame in 0..(2 * gap + 5) {

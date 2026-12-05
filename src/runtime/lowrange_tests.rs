@@ -5,7 +5,7 @@ fn production_analysis() -> (AnalysisStream, LandscapeParams) {
     let config = AppConfig::default();
     let core = build_analysis_runtime_core(&config, 48_000);
     let params = core.lparams;
-    let stream = AnalysisStream::new(params.clone(), core.nsgt);
+    let stream = AnalysisStream::new(params.clone(), core.geometry);
     assert_eq!(stream.hop_samples(), 512);
     assert_eq!(stream.window_samples(), 16384);
     (stream, params)

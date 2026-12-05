@@ -249,25 +249,12 @@ fn invalid_epoch_inputs_fail_closed_and_new_epoch_does_not_inherit_identity() {
 }
 
 #[test]
-fn actual_nsgt_hops_feed_two_independent_buses_with_warmup_and_conserved_energy() {
-    use crate::core::nsgt_kernel::{NsgtKernelLog2, NsgtLog2Config, PowerMode};
-    use crate::core::nsgt_rt::RtNsgtKernelLog2;
+fn actual_bank_hops_feed_two_independent_buses_with_warmup_and_conserved_energy() {
     let grid = Log2Space::new(100., 6400., 24);
-    let kernel = NsgtKernelLog2::new(
-        NsgtLog2Config {
-            fs: 48000.,
-            overlap: 0.75,
-            nfft_override: Some(2048),
-            ..Default::default()
-        },
-        grid.clone(),
-        None,
-        PowerMode::Coherent,
-    );
-    let mut analysis = [
-        RtNsgtKernelLog2::new(kernel.clone()),
-        RtNsgtKernelLog2::new(kernel),
-    ];
+    let bank =
+        crate::core::auditory_frontend::AuditoryFrontEnd::selected(grid.clone(), 48000., 512, 2048)
+            .power_observer();
+    let mut analysis = [bank.clone(), bank];
     let mut frontends = [
         Frontend::new(grid.clone(), config(0)).unwrap(),
         Frontend::new(grid, config(1)).unwrap(),
@@ -292,9 +279,9 @@ fn actual_nsgt_hops_feed_two_independent_buses_with_warmup_and_conserved_energy(
                 .map(|&x| f64::from(x).powi(2))
                 .sum::<f64>()
                 / 512.;
-            let window = analysis[bus].nfft();
-            assert_eq!(analysis[bus].hop(), 512);
-            let power = analysis[bus].process_hop(&audio[bus]);
+            let window = 2048;
+            analysis[bus].process(&audio[bus]);
+            let power = analysis[bus].power().unwrap();
             let input = (step * 512 >= window).then(|| Observation {
                 power_scan: power,
                 mono_energy: energy,
@@ -359,7 +346,7 @@ fn actual_nsgt_hops_feed_two_independent_buses_with_warmup_and_conserved_energy(
     assert_eq!(raw_count[1], 237);
     assert_eq!(accent_count[1], 0);
     println!(
-        "acoustic_nsgt_trace {}",
+        "acoustic_bank_trace {}",
         serde_json::json!({"hops_per_bus":240,"fully_supported_per_bus":complete,"admitted_per_bus":admitted,"raw_descriptors_per_bus":raw_count,"accents_per_bus":accent_count,"max_energy_error":max_error,"fs":48000,"hop":512,"nfft":2048,"bins":frontends[0].space.n_bins(),"fixture":"bus0 synthetic AM500+750Hz, bus1 known silence; supplied numeric scales; not source recovery acceptance"})
     );
 }
@@ -541,7 +528,7 @@ fn split_children_start_without_parent_features_and_superseded_handles_are_maske
 }
 
 #[test]
-#[ignore = "release composed acoustic frontend cost; excludes NSGT, beam and full O04"]
+#[ignore = "release composed acoustic frontend cost; excludes the auditory front end, beam and full O04"]
 fn acoustic_frontend_cost_probe() {
     use std::{hint::black_box, time::Instant};
     for bins_per_oct in [32, 128] {
@@ -599,7 +586,7 @@ fn acoustic_frontend_cost_probe() {
         times.sort_by(f64::total_cmp);
         println!(
             "acoustic_frontend_cost {}",
-            serde_json::json!({"bins":bins,"calls":times.len(),"current_trajectories":8,"median_us":times[3000],"p99_us":times[5939],"max_us":times[5999],"ridge_distance_evaluations":ridge_evaluations,"group_distance_evaluations":group_evaluations,"admitted":accepted,"capacity_or_parent_rejections":rejected,"retired":retired,"frontend_header_bytes":std::mem::size_of::<Frontend>(),"output_bytes":std::mem::size_of::<Output>(),"feature_previous_scan_payload_bytes":8*bins*std::mem::size_of::<f64>(),"energy_scan_buffer_bytes":f.energy_scans.iter().map(|v|v.capacity()*std::mem::size_of::<f64>()).sum::<usize>(),"full_O04":false,"scope":"single bus composed frontend, 7 peaks plus nonzero residual; spectra and mono input preparation outside timing; NSGT/beam/context/queues/device excluded; not saturated full-worker inventory"})
+            serde_json::json!({"bins":bins,"calls":times.len(),"current_trajectories":8,"median_us":times[3000],"p99_us":times[5939],"max_us":times[5999],"ridge_distance_evaluations":ridge_evaluations,"group_distance_evaluations":group_evaluations,"admitted":accepted,"capacity_or_parent_rejections":rejected,"retired":retired,"frontend_header_bytes":std::mem::size_of::<Frontend>(),"output_bytes":std::mem::size_of::<Output>(),"feature_previous_scan_payload_bytes":8*bins*std::mem::size_of::<f64>(),"energy_scan_buffer_bytes":f.energy_scans.iter().map(|v|v.capacity()*std::mem::size_of::<f64>()).sum::<usize>(),"full_O04":false,"scope":"single bus composed frontend, 7 peaks plus nonzero residual; spectra and mono input preparation outside timing; auditory front end/beam/context/queues/device excluded; not saturated full-worker inventory"})
         );
     }
 }

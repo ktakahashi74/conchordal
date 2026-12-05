@@ -1,4 +1,4 @@
-//! Ordered NSGT evidence before delivery coalescing; not source or stream identity.
+//! Ordered bank power evidence before delivery coalescing; not source or stream identity.
 
 use std::sync::Arc;
 
@@ -10,7 +10,7 @@ pub(crate) struct SpectralHistorySnapshot {
     pub(crate) space: Arc<Log2Space>,
     pub(crate) sample_rate: f64,
     pub(crate) observed_through_sample: u64,
-    /// FFT container support, not the latency of each smoothed NSGT band.
+    /// Analysis window (the front end's warm-up span), not the latency of each band.
     pub(crate) window_samples: usize,
     pub(crate) post_order: usize,
     pub(crate) known_rms_by_age_scan: Vec<[f32; 8]>,

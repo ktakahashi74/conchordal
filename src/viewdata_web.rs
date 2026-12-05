@@ -36,7 +36,6 @@ impl crate::viewdata::UiFrame {
         let k = a.consonance_kernel;
         wire::UiFrame {
             wave: self.wave.clone(),
-            spec: self.spec.clone(),
             listener: self.listener,
             listener_rhythm: self.listener_rhythm.clone(),
             prediction: self.prediction.clone(),
@@ -60,7 +59,6 @@ impl crate::viewdata::UiFrame {
                 acoustic: wire::AcousticField {
                     space: space(&a.space),
                     subjective_intensity: a.subjective_intensity.clone(),
-                    nsgt_power: a.nsgt_power.clone(),
                     consonance_field_score: a.consonance_field_score.clone(),
                     consonance_field_level: a.consonance_field_level.clone(),
                     harmonicity01: a.harmonicity01.clone(),
@@ -177,7 +175,6 @@ mod tests {
             "space",
             "support",
             "subjective_intensity",
-            "nsgt_power",
             "consonance_field_score",
             "consonance_field_level",
             "harmonicity01",

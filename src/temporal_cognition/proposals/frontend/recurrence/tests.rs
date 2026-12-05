@@ -5,8 +5,6 @@ use std::collections::{BTreeMap, BTreeSet};
 #[test]
 fn actual_pcm_t2_delivers_without_legacy_accent_to_both_consumers() {
     use crate::config::{T2Attribution, T2Combination, T2Unknown, T2Window, TemporalT2Config};
-    use crate::core::nsgt_kernel::{NsgtKernelLog2, NsgtLog2Config, PowerMode};
-    use crate::core::nsgt_rt::RtNsgtKernelLog2;
     use crate::temporal_cognition::t2;
     let grid = space();
     let mut c = config(0);
@@ -42,17 +40,9 @@ fn actual_pcm_t2_delivers_without_legacy_accent_to_both_consumers() {
         true,
     )
     .unwrap();
-    let mut nsgt = RtNsgtKernelLog2::new(NsgtKernelLog2::new(
-        NsgtLog2Config {
-            fs: 48000.0,
-            overlap: 0.75,
-            nfft_override: Some(2048),
-            ..Default::default()
-        },
-        grid,
-        None,
-        PowerMode::Coherent,
-    ));
+    let mut bank =
+        crate::core::auditory_frontend::AuditoryFrontEnd::selected(grid, 48000.0, 512, 2048)
+            .power_observer();
     let mut producer = t2::Producer::new(48000).unwrap();
     let mut events = 0;
     let mut forecasts = 0;
@@ -68,7 +58,8 @@ fn actual_pcm_t2_delivers_without_legacy_accent_to_both_consumers() {
             })
             .collect();
         let mono = pcm.iter().map(|&x| f64::from(x).powi(2)).sum::<f64>() / 512.0;
-        let power = nsgt.process_hop(&pcm);
+        bank.process(&pcm);
+        let power = bank.power().unwrap();
         let observation = (end >= 2048).then_some(Observation {
             power_scan: power,
             mono_energy: mono,
@@ -101,7 +92,12 @@ fn actual_pcm_t2_delivers_without_legacy_accent_to_both_consumers() {
                         .delivered,
                     [Some(accent); 2]
                 );
-                if model.slots[i].owner != Some(accent.group) {
+                // A slot rebound to a newborn starts a new ledger. A retired slot keeps
+                // its last ledger unread until a newborn takes it.
+                if model.slots[i]
+                    .owner
+                    .is_some_and(|owner| owner != accent.group)
+                {
                     assert_eq!(
                         model.slots[i].estimator.ledger_summary().cumulative_count,
                         0
@@ -459,22 +455,12 @@ fn bus_epoch_and_actual_availability_remain_separate_from_acoustic_event_time() 
 }
 
 #[test]
-fn actual_nsgt_pulse_silence_and_steady_controls_reach_separate_inventories() {
-    use crate::core::nsgt_kernel::{NsgtKernelLog2, NsgtLog2Config, PowerMode};
-    use crate::core::nsgt_rt::RtNsgtKernelLog2;
+fn actual_bank_pulse_silence_and_steady_controls_reach_separate_inventories() {
     let grid = Log2Space::new(100., 6400., 24);
-    let kernel = NsgtKernelLog2::new(
-        NsgtLog2Config {
-            fs: 48000.,
-            overlap: 0.75,
-            nfft_override: Some(2048),
-            ..Default::default()
-        },
-        grid.clone(),
-        None,
-        PowerMode::Coherent,
-    );
-    let mut analysis: [_; 6] = std::array::from_fn(|_| RtNsgtKernelLog2::new(kernel.clone()));
+    let bank =
+        crate::core::auditory_frontend::AuditoryFrontEnd::selected(grid.clone(), 48000., 512, 2048)
+            .power_observer();
+    let mut analysis: [_; 6] = std::array::from_fn(|_| bank.clone());
     let mut models = Vec::new();
     for (index, bus) in [0, 1, 0, 0, 1, 0].into_iter().enumerate() {
         let mut cfg = config(bus);
@@ -516,8 +502,9 @@ fn actual_nsgt_pulse_silence_and_steady_controls_reach_separate_inventories() {
                 .map(|&x| f64::from(x).powi(2))
                 .sum::<f64>()
                 / 512.;
-            let window = analysis[bus].nfft() as u64;
-            let power = analysis[bus].process_hop(&audio[bus]);
+            let window = 2048;
+            analysis[bus].process(&audio[bus]);
+            let power = analysis[bus].power().unwrap();
             let input = (end >= window).then(|| Observation {
                 power_scan: power,
                 mono_energy: energy,
@@ -576,7 +563,7 @@ fn actual_nsgt_pulse_silence_and_steady_controls_reach_separate_inventories() {
         }
     }
     println!(
-        "RECURRENCE_NSGT_TRACE {}",
+        "RECURRENCE_POWER_TRACE {}",
         serde_json::json!({"hops_per_instance":480,"sample_rate":48000,"hop":512,"nfft":2048,"instances":["diagnostic_pulse_bus0","diagnostic_silence_bus1","diagnostic_steady_bus0","baseline_pulse_bus0","baseline_silence_bus1","baseline_steady_bus0"],"thresholds":[0.05,0.05,0.05,1.,1.,1.],"salience_deviations":[0.2,0.2,0.2,1.,1.,1.],"accents":accents,"arrival_forecasts":forecasts,"periodic_frames":periodic,"frames_with_0_256s_candidate":target_period,"fixture":"500Hz carrier with24-hop amplitude pulses versus silence and separate steady-amplitude control; fixed supplied numeric scales; candidate presence alone is not full O11 recovery or perceptual acceptance"})
     );
     assert!(forecasts[0] > 0 && forecasts[3] > 0);

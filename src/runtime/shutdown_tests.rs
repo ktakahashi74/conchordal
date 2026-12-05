@@ -536,7 +536,7 @@ fn ui_rhythm_batch_retains_actual_hops_across_channel_backpressure() {
 }
 
 #[test]
-fn nsgt_wiring_retains_only_requested_bus_power() {
+fn power_wiring_retains_only_requested_bus_power() {
     for kind in [
         "none",
         "gui",
@@ -546,7 +546,7 @@ fn nsgt_wiring_retains_only_requested_bus_power() {
         "flora",
     ] {
         let directory =
-            std::env::temp_dir().join(format!("conchordal-nsgt-{}-{kind}", std::process::id()));
+            std::env::temp_dir().join(format!("conchordal-power-{}-{kind}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let script = directory.join("input.rhai");
         let flora = if kind == "flora" {
@@ -569,9 +569,16 @@ fn nsgt_wiring_retains_only_requested_bus_power() {
         config.analysis.nfft = 2048;
         config.dcc.coupling_strength = 0.0;
         let core = build_analysis_runtime_core(&config, 48000);
-        let mut reference = core.nsgt;
+        let mut reference = crate::core::auditory_frontend::AuditoryFrontEnd::selected(
+            core.geometry.space.clone(),
+            core.fs,
+            core.geometry.hop,
+            core.geometry.window,
+        );
+        let reference_params = core.lparams.clone();
         let mut previous = vec![0.0; core.landscape.acoustic.space.n_bins()];
-        let mixed_enabled = kind != "none";
+        // The GUI no longer displays power, so it does not request it.
+        let mixed_enabled = !matches!(kind, "none" | "gui");
         // Only reports read spectral history, on either bus.
         let history = kind == "report";
         let seen = Arc::new(std::sync::Mutex::new([false; 3]));
@@ -583,13 +590,13 @@ fn nsgt_wiring_retains_only_requested_bus_power() {
                 && state.frame_idx > 0
             {
                 if mixed_enabled {
-                    assert_eq!(state.current_landscape.acoustic.nsgt_power, previous);
+                    assert_eq!(state.current_landscape.acoustic.power_scan, previous);
                 } else {
                     assert!(
                         state
                             .current_landscape
                             .acoustic
-                            .nsgt_power
+                            .power_scan
                             .iter()
                             .all(|&p| p == 0.0)
                     );
@@ -599,12 +606,13 @@ fn nsgt_wiring_retains_only_requested_bus_power() {
             seen[0] |= state
                 .current_landscape
                 .acoustic
-                .nsgt_power
+                .power_scan
                 .iter()
                 .any(|&p| p > 0.0);
             seen[1] |= state.listener.listener_twin.spectral_history.is_some();
             seen[2] |= state.current_landscape.ecology.spectral_history.is_some();
-            previous.copy_from_slice(reference.process_hop(pcm[0]));
+            reference.process(pcm[0], &reference_params);
+            reference.linear_power_scan(&mut previous);
         }));
         let (ui_tx, ui_rx) = crate::handoff::unbounded();
         if kind == "gui" {
@@ -618,7 +626,7 @@ fn nsgt_wiring_retains_only_requested_bus_power() {
         let wiring = wire_runtime(
             &config,
             48000,
-            "NSGT consumer wiring".into(),
+            "power consumer wiring".into(),
             scenario,
             Arc::new(AtomicBool::new(false)),
             opts,
@@ -631,18 +639,7 @@ fn nsgt_wiring_retains_only_requested_bus_power() {
             "{kind}"
         );
         if kind == "gui" {
-            let frames: Vec<_> = ui_rx.try_iter().collect();
-            assert!(frames.iter().any(|f| f.spec.amps.iter().any(|&p| p > 0.0)));
-            for frame in frames {
-                for (amp, power) in frame
-                    .spec
-                    .amps
-                    .iter()
-                    .zip(&frame.landscape.acoustic.nsgt_power)
-                {
-                    assert_eq!(amp.to_bits(), power.sqrt().to_bits());
-                }
-            }
+            assert!(ui_rx.try_iter().next().is_some());
         }
         std::fs::remove_dir_all(directory).unwrap();
     }
@@ -707,7 +704,8 @@ fn private_body_worker_panic_fails_the_run_after_final_report_flush() {
         config.analysis.nfft = 2048;
         let core = build_analysis_runtime_core(&config, 48_000);
         let mut capture = crate::temporal_cognition::body::Capture::spawn(
-            core.nsgt,
+            core.geometry,
+            48_000,
             crate::config::TemporalBodyConfig {
                 means: [0.; 6],
                 deviations: [1.; 6],
@@ -2028,7 +2026,7 @@ fn harmonic_observer_reservation_cost() {
     for support in [false, true, true, false] {
         let initial_heap = crate::runtime_profile::heap_live_bytes();
         let core = build_analysis_runtime_core(&AppConfig::default(), 48000);
-        let mut mixed = AnalysisStream::new(core.lparams.clone(), core.nsgt).with_nsgt_power(true);
+        let mut mixed = AnalysisStream::new(core.lparams.clone(), core.geometry).with_power(true);
         if support {
             let geometry = crate::core::harmonic_support::Geometry::new(
                 &mixed.last().acoustic.space,
@@ -2179,7 +2177,7 @@ fn gui1_listener_replay_cost() {
     let output = std::env::var("GUI1_COST_OUTPUT").unwrap();
     let config = AppConfig::default();
     let core = build_analysis_runtime_core(&config, 48000);
-    let mut stream = AnalysisStream::new(core.lparams.clone(), core.nsgt).with_nsgt_power(true);
+    let mut stream = AnalysisStream::new(core.lparams.clone(), core.geometry).with_power(true);
     let mut twin = ListenerTwin::with_sample_rate(
         48000.,
         crate::listener_twin::ListenerTwinConfig {

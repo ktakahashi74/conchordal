@@ -303,25 +303,25 @@ fn erb_context_matches_direct_sum_and_isolated_power() {
 #[cfg(test)]
 #[test]
 fn boxcar_matches_explicit_hop_history_and_body_skip() {
-    let (params, kernel, _) = super::tests::prototype_core(false);
+    let (params, geometry) = super::tests::prototype_core(false);
     for beta in [0.25, 1.0 / 3.0] {
         for erb in [false, true] {
             let plain = ShadowFrontEnd::new(
-                kernel.space().clone(),
+                geometry.space.clone(),
                 params.fs,
                 beta,
                 false,
-                kernel.nfft(),
+                geometry.window,
             );
-            let mut every = plain.clone().with_statistics(kernel.hop(), erb);
+            let mut every = plain.clone().with_statistics(geometry.hop, erb);
             let counts = every.bank.statistics.as_ref().unwrap().counts.clone();
             let mut raw = plain;
             let mut sparse = every.clone();
             let mut history = Vec::new();
             for frame in 0..24 {
-                let pcm: Vec<_> = (0..kernel.hop())
+                let pcm: Vec<_> = (0..geometry.hop)
                     .map(|i| {
-                        let t = (frame * kernel.hop() + i) as f64 / f64::from(params.fs);
+                        let t = (frame * geometry.hop + i) as f64 / f64::from(params.fs);
                         (0.1 * (std::f64::consts::TAU * 110.0 * t).cos()
                             + 0.05 * (std::f64::consts::TAU * 150.0 * t + 0.7).cos())
                             as f32
@@ -334,7 +334,7 @@ fn boxcar_matches_explicit_hop_history_and_body_skip() {
                     let first = history.len().saturating_sub(count);
                     let e = history[first..]
                         .iter()
-                        .map(|h| f64::from(h.0[c]) * (kernel.hop() as f64 / 2.0))
+                        .map(|h| f64::from(h.0[c]) * (geometry.hop as f64 / 2.0))
                         .sum::<f64>() as f32;
                     let s = history[first..]
                         .iter()
@@ -342,7 +342,7 @@ fn boxcar_matches_explicit_hop_history_and_body_skip() {
                         .sum::<Complex64>();
                     // Normalizing raw hop means and summing raw energy differ only
                     // by the documented f32 scaling of each stored hop.
-                    let expected = e * 2.0 / (kernel.hop() * count) as f32;
+                    let expected = e * 2.0 / (geometry.hop * count) as f32;
                     assert!(
                         (every.bank.energy[c] - expected).abs()
                             <= 4.0 * f32::EPSILON * expected.abs().max(f32::MIN_POSITIVE)
@@ -367,7 +367,7 @@ fn boxcar_matches_explicit_hop_history_and_body_skip() {
                 }
             }
             let mut clone = every.clone();
-            let silence = vec![0.0; kernel.hop()];
+            let silence = vec![0.0; geometry.hop];
             every.process(&silence, &params);
             clone.process(&silence, &params);
             assert_eq!(every.density_scan, clone.density_scan);

@@ -9,7 +9,6 @@ pub(super) struct RuntimeUiFrameInput<'a> {
     pub(super) schedule_renderer: &'a crate::life::schedule_renderer::ScheduleRenderer,
     pub(super) generator_model: &'a crate::life::generator_model::GeneratorModel,
     pub(super) current_landscape: &'a Landscape,
-    pub(super) log_space: &'a Log2Space,
     pub(super) presentation_chunk: Arc<[f32]>,
     pub(super) output_gain: f32,
     pub(super) listener_fast_state: Option<ListenerFastState>,
@@ -40,10 +39,6 @@ pub(super) fn build_initial_ui_frame(
             fs,
             samples: Arc::from(Vec::<f32>::new()),
             gain: 1.0,
-        },
-        spec: SpecFrame {
-            spec_hz: current_landscape.acoustic.space.centers_hz.clone(),
-            amps: vec![0.0; current_landscape.acoustic.space.n_bins()],
         },
         listener: ListenerFrame::default(),
         listener_rhythm: Vec::new(),
@@ -147,16 +142,6 @@ pub(super) fn build_runtime_ui_frame(input: RuntimeUiFrameInput<'_>) -> UiFrame 
         samples: input.presentation_chunk,
         gain: input.output_gain,
     };
-    let spec = SpecFrame {
-        spec_hz: input.log_space.centers_hz.clone(),
-        amps: input
-            .current_landscape
-            .acoustic
-            .nsgt_power
-            .iter()
-            .map(|&x| x.sqrt())
-            .collect(),
-    };
     let voices: Vec<VoiceStateInfo> = input
         .pop
         .voices
@@ -210,7 +195,6 @@ pub(super) fn build_runtime_ui_frame(input: RuntimeUiFrameInput<'_>) -> UiFrame 
     UiFrame {
         wave,
         observation: input.observation.ui_snapshot(),
-        spec,
         listener: listener_frame_from_states(input.listener_fast_state, input.listener_state),
         listener_rhythm: Vec::new(),
         landscape,
@@ -356,7 +340,6 @@ pub(super) fn send_runtime_ui_frame(
         schedule_renderer: &state.schedule_renderer,
         generator_model: &state.generator_model,
         current_landscape: &state.current_landscape,
-        log_space: &state.log_space,
         presentation_chunk,
         output_gain: cfg.output_gain,
         listener_fast_state: state.listener.latest_listener_fast_state,

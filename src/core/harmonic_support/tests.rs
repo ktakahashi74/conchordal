@@ -412,8 +412,8 @@ fn support_quadratic_forms_match_direct_convolved_templates() {
 #[test]
 fn support_reuses_actual_projection_and_does_not_change_hr() {
     use crate::core::stream::analysis::AnalysisStream;
-    let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-    let mut baseline = AnalysisStream::new(params.clone(), nsgt).with_nsgt_power(false);
+    let (analysis, params) = crate::runtime::body_metabolism_test_core();
+    let mut baseline = AnalysisStream::new(params.clone(), analysis).with_power(false);
     let mut active = baseline.clone();
     let geometry = Geometry::new(&baseline.last().acoustic.space, &params.harmonicity_kernel);
     active.enable_support(geometry, false);
@@ -480,8 +480,8 @@ fn support_reuses_actual_projection_and_does_not_change_hr() {
 #[test]
 fn support_processing_reuses_scratch_with_one_publication_in_flight() {
     use crate::core::stream::analysis::AnalysisStream;
-    let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-    let mut stream = AnalysisStream::new(params.clone(), nsgt).with_nsgt_power(false);
+    let (analysis, params) = crate::runtime::body_metabolism_test_core();
+    let mut stream = AnalysisStream::new(params.clone(), analysis).with_power(false);
     let g = Geometry::new(&stream.last().acoustic.space, &params.harmonicity_kernel);
     stream.enable_support(g, false);
     let pcm = vec![0.002; stream.hop_samples()];
@@ -502,8 +502,8 @@ fn support_processing_reuses_scratch_with_one_publication_in_flight() {
 #[test]
 fn support_display_survives_zero_updates_and_gaps_without_enabling_loo() {
     use crate::core::stream::analysis::AnalysisStream;
-    let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-    let mut stream = AnalysisStream::new(params.clone(), nsgt).with_nsgt_power(false);
+    let (analysis, params) = crate::runtime::body_metabolism_test_core();
+    let mut stream = AnalysisStream::new(params.clone(), analysis).with_power(false);
     let geometry = Geometry::new(&stream.last().acoustic.space, &params.harmonicity_kernel);
     stream.enable_support(geometry, false);
     stream.publish_support_for_display(false);
@@ -553,10 +553,10 @@ fn support_display_survives_zero_updates_and_gaps_without_enabling_loo() {
 #[test]
 fn display_only_support_defers_projection_to_identical_bits() {
     use crate::core::stream::analysis::AnalysisStream;
-    let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-    let geometry = Geometry::new(nsgt.space(), &params.harmonicity_kernel);
+    let (analysis, params) = crate::runtime::body_metabolism_test_core();
+    let geometry = Geometry::new(&analysis.space, &params.harmonicity_kernel);
     let mut streams = [false, true].map(|only| {
-        let mut stream = AnalysisStream::new(params.clone(), nsgt.clone()).with_nsgt_power(false);
+        let mut stream = AnalysisStream::new(params.clone(), analysis.clone()).with_power(false);
         stream.enable_support(geometry.clone(), false);
         stream.publish_support_for_display(only);
         stream

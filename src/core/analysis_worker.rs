@@ -45,7 +45,7 @@ fn publish_latest(
     }
 }
 
-/// Analysis worker: receives complete PCM hops, runs auditory and NSGT power analysis,
+/// Analysis worker: receives complete PCM hops, runs the auditory front end and its bank power,
 /// and publishes either current state or every observation for listener memory.
 #[cfg(feature = "native")]
 pub(crate) fn run(
@@ -158,10 +158,10 @@ impl AnalysisState {
         self.observe_from(frame_id, hop, loo_pcm, None)
     }
 
-    /// Without NSGT power, the front end is the only analysis state a follower skips.
+    /// Without a power scan, the front end is the only analysis state a follower skips.
     #[cfg(any(test, not(feature = "native")))]
     pub(crate) fn can_follow(&self) -> bool {
-        !self.stream.nsgt_power_enabled()
+        !self.stream.power_enabled()
     }
 
     /// Observe a hop bit-identical to the one `mixed` has just observed.
@@ -242,12 +242,12 @@ impl AnalysisState {
             }
         }
         let frame = stream.process_from(hop, source);
-        temporal.observe_spectrum(frame_id, hop, &frame.acoustic.nsgt_power, t2);
+        temporal.observe_spectrum(frame_id, hop, &frame.acoustic.power_scan, t2);
         if let Some(history) = spectral_history {
             history.observe(
                 frame_id * hop_samples as u64,
                 (frame_id + 1) * hop_samples as u64,
-                &frame.acoustic.nsgt_power,
+                &frame.acoustic.power_scan,
             );
         }
         *warmup_samples = warmup_samples.saturating_sub(hop.len());
@@ -415,9 +415,8 @@ mod tests {
     use crate::core::harmonicity_kernel::{HarmonicityKernel, HarmonicityParams};
     use crate::core::landscape::LandscapeParams;
     use crate::core::log2space::Log2Space;
-    use crate::core::nsgt_kernel::{NsgtKernelLog2, NsgtLog2Config, PowerMode};
-    use crate::core::nsgt_rt::RtNsgtKernelLog2;
     use crate::core::roughness_kernel::{KernelParams, RoughnessKernel};
+    use crate::core::stream::analysis::AnalysisGeometry;
     use crate::core::stream::loo::test_support::{flora, voice};
     use std::f32::consts::PI;
     use std::sync::Arc;
@@ -425,24 +424,17 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn disabling_nsgt_keeps_gap_publication_and_auditory_frames() {
+    fn disabling_power_keeps_gap_publication_and_auditory_frames() {
         let space = Log2Space::new(200.0, 4000.0, 12);
         let params = build_params(&space);
-        let kernel = NsgtKernelLog2::new(
-            NsgtLog2Config {
-                fs: 48000.0,
-                overlap: 0.75,
-                nfft_override: Some(512),
-                ..Default::default()
-            },
+        let kernel = AnalysisGeometry {
             space,
-            None,
-            PowerMode::Coherent,
-        );
+            hop: 128,
+            window: 512,
+        };
         let mut results = Vec::new();
         for enabled in [true, false] {
-            let stream = AnalysisStream::new(params.clone(), RtNsgtKernelLog2::new(kernel.clone()))
-                .with_nsgt_power(enabled);
+            let stream = AnalysisStream::new(params.clone(), kernel.clone()).with_power(enabled);
             let (hop_tx, hop_rx) = crate::handoff::unbounded();
             let (tx, rx) = crate::handoff::unbounded();
             let (_update_tx, update_rx) = crate::handoff::unbounded();
@@ -491,7 +483,7 @@ mod tests {
                 );
                 assert_eq!(actual.acoustic.harmonicity, expected.acoustic.harmonicity);
                 assert_eq!(actual.acoustic.roughness01, expected.acoustic.roughness01);
-                assert!(actual.acoustic.nsgt_power.iter().all(|&p| p == 0.0));
+                assert!(actual.acoustic.power_scan.iter().all(|&p| p == 0.0));
             }
         }
     }
@@ -500,22 +492,14 @@ mod tests {
     fn onset_habituation_ordered_and_latest_publish_identical_audio_history() {
         let space = Log2Space::new(200.0, 4000.0, 12);
         let params = build_params(&space);
-        let kernel = NsgtKernelLog2::new(
-            NsgtLog2Config {
-                fs: 48000.0,
-                overlap: 0.0,
-                nfft_override: Some(512),
-                ..Default::default()
-            },
+        let kernel = AnalysisGeometry {
             space,
-            None,
-            PowerMode::Coherent,
-        );
+            hop: 512,
+            window: 512,
+        };
         let mut last = Vec::new();
         for latest in [false, true] {
-            let mut stream =
-                AnalysisStream::new(params.clone(), RtNsgtKernelLog2::new(kernel.clone()))
-                    .with_nsgt_power(false);
+            let mut stream = AnalysisStream::new(params.clone(), kernel.clone()).with_power(false);
             stream.enable_onset_habituation(0.5);
             let (hop_tx, hop_rx) = crate::handoff::unbounded();
             let (tx, rx) = crate::handoff::unbounded();
@@ -621,19 +605,12 @@ mod tests {
         let hop = 128;
         let space = Log2Space::new(200.0, 4_000.0, 12);
         let params = build_params(&space);
-        let nsgt = NsgtKernelLog2::new(
-            NsgtLog2Config {
-                fs,
-                overlap: 0.75,
-                nfft_override: Some(512),
-                ..Default::default()
-            },
+        let geometry = AnalysisGeometry {
             space,
-            None,
-            PowerMode::Coherent,
-        );
-        let mut reference =
-            AnalysisStream::new(params.clone(), RtNsgtKernelLog2::new(nsgt.clone()));
+            hop: 128,
+            window: 512,
+        };
+        let mut reference = AnalysisStream::new(params.clone(), geometry.clone());
         let mut expected = Vec::new();
         let mut hops = Vec::new();
         for frame_id in 0..24 {
@@ -649,7 +626,7 @@ mod tests {
         }
         let mut final_history = None;
         for capacity in [1, 4, 24] {
-            let stream = AnalysisStream::new(params.clone(), RtNsgtKernelLog2::new(nsgt.clone()));
+            let stream = AnalysisStream::new(params.clone(), geometry.clone());
             let (hop_tx, hop_rx) = crate::handoff::unbounded();
             let (result_tx, result_rx) = crate::handoff::bounded(capacity);
             let (_update_tx, update_rx) = crate::handoff::unbounded();
@@ -671,7 +648,7 @@ mod tests {
                 let (frame_id, frame) = result_rx.recv_timeout(Duration::from_secs(2)).unwrap();
                 assert_eq!(frame_id, index as u64);
                 let frame = frame.expect("contiguous evidence");
-                assert_eq!(frame.acoustic.nsgt_power, reference.acoustic.nsgt_power);
+                assert_eq!(frame.acoustic.power_scan, reference.acoustic.power_scan);
                 assert_eq!(
                     frame.acoustic.subjective_intensity,
                     reference.acoustic.subjective_intensity
@@ -729,7 +706,7 @@ mod tests {
             );
             let observed = Arc::clone(&tap.snapshot);
             run(
-                AnalysisStream::new(params.clone(), RtNsgtKernelLog2::new(nsgt.clone())),
+                AnalysisStream::new(params.clone(), geometry.clone()),
                 hop_rx,
                 result_tx,
                 update_rx,
@@ -772,7 +749,7 @@ mod tests {
             );
         }
         // A blocked ordered publisher must stop when its consumer goes away.
-        let stream = AnalysisStream::new(params, RtNsgtKernelLog2::new(nsgt));
+        let stream = AnalysisStream::new(params, geometry);
         let (hop_tx, hop_rx) = crate::handoff::unbounded();
         let (result_tx, result_rx) = crate::handoff::bounded(1);
         let (_update_tx, update_rx) = crate::handoff::unbounded();
@@ -808,18 +785,12 @@ mod tests {
         {
             let space = Log2Space::new(200.0, 4_000.0, 12);
             let params = build_params(&space);
-            let nsgt = NsgtKernelLog2::new(
-                NsgtLog2Config {
-                    fs,
-                    overlap: 0.75,
-                    nfft_override: Some(512),
-                    ..Default::default()
-                },
+            let geometry = AnalysisGeometry {
                 space,
-                None,
-                PowerMode::Coherent,
-            );
-            let mut stream = AnalysisStream::new(params, RtNsgtKernelLog2::new(nsgt));
+                hop: 128,
+                window: 512,
+            };
+            let mut stream = AnalysisStream::new(params, geometry);
             let tone: Arc<[f32]> = (0..hop)
                 .map(|i| (2.0 * PI * 440.0 * i as f32 / fs).sin() * 0.1)
                 .collect();
@@ -830,7 +801,7 @@ mod tests {
                 stream
                     .last()
                     .acoustic
-                    .nsgt_power
+                    .power_scan
                     .iter()
                     .any(|power| *power > 0.0)
             );
@@ -870,7 +841,7 @@ mod tests {
                     frame
                         .unwrap()
                         .acoustic
-                        .nsgt_power
+                        .power_scan
                         .iter()
                         .any(|&power| power > 0.0)
                 );
@@ -882,7 +853,7 @@ mod tests {
                 let (frame_id, frame) = result_rx.recv().unwrap();
                 assert_eq!(frame_id, 5);
                 let frame = frame.unwrap();
-                assert!(frame.acoustic.nsgt_power.iter().all(|power| *power == 0.0));
+                assert!(frame.acoustic.power_scan.iter().all(|power| *power == 0.0));
                 assert!(
                     frame.ecology.observations[0]
                         .perception
@@ -906,19 +877,12 @@ mod tests {
         let hop = 128usize;
         let space = Log2Space::new(200.0, 4000.0, 12);
         let params = build_params(&space);
-        let nsgt = NsgtKernelLog2::new(
-            NsgtLog2Config {
-                fs,
-                overlap: 0.5,
-                nfft_override: Some(256),
-                ..Default::default()
-            },
+        let geometry = AnalysisGeometry {
             space,
-            None,
-            PowerMode::Coherent,
-        );
-        let nsgt_rt = RtNsgtKernelLog2::new(nsgt);
-        let stream = AnalysisStream::new(params, nsgt_rt);
+            hop: 128,
+            window: 256,
+        };
+        let stream = AnalysisStream::new(params, geometry);
 
         // Use unbounded channels so try_send never drops in tests.
         let (hop_tx, hop_rx) = crate::handoff::unbounded::<AnalysisHop>();
@@ -1046,16 +1010,21 @@ mod tests {
     #[test]
     fn flora_and_voice_share_numeric_id_without_sharing_history() {
         use crate::core::stream::loo::{PcmPacket, SourcePcm};
-        let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-        let mut stream = AnalysisStream::new(params, nsgt);
-        stream.enable_resource_power();
+        let (geometry, params) = crate::runtime::body_metabolism_test_core();
+        let fs = params.fs;
+        let stream = AnalysisStream::new(params, geometry);
         let hop = stream.hop_samples();
         let (tx, rx) = crate::handoff::unbounded();
         let (result_tx, result_rx) = crate::handoff::unbounded();
         let (_, updates) = crate::handoff::unbounded();
         let (recycle, _) = crate::handoff::unbounded();
         for frame in 0..40 {
-            let mix: Arc<[f32]> = vec![0.03; hop].into();
+            let mix: Arc<[f32]> = (0..hop)
+                .map(|i| {
+                    0.03 * (std::f32::consts::TAU * 440.0 * (frame as usize * hop + i) as f32 / fs)
+                        .sin()
+                })
+                .collect();
             let sources = vec![
                 SourcePcm {
                     owner: crate::core::stream::loo::OwnerKey {
@@ -1132,8 +1101,8 @@ mod tests {
 
     #[test]
     fn loo_birth_history_and_generation_share_publication_frame() {
-        let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-        let template = AnalysisStream::new(params.clone(), nsgt);
+        let (geometry, params) = crate::runtime::body_metabolism_test_core();
+        let template = AnalysisStream::new(params.clone(), geometry);
         let hop = template.hop_samples();
         for ordered in [false, true] {
             let mut reference = template.clone();
@@ -1193,8 +1162,8 @@ mod tests {
 
     #[test]
     fn pcm_loo_latest_publishes_active_final_hop() {
-        let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-        let template = AnalysisStream::new(params.clone(), nsgt);
+        let (geometry, params) = crate::runtime::body_metabolism_test_core();
+        let template = AnalysisStream::new(params.clone(), geometry);
         let mut reference = template.clone();
         let hop = template.hop_samples();
         let (tx, rx) = crate::handoff::unbounded();
@@ -1252,8 +1221,8 @@ mod tests {
 
     #[test]
     fn pcm_loo_generation_starts_from_mixed_not_old_exclusion_history() {
-        let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-        let template = AnalysisStream::new(params.clone(), nsgt);
+        let (geometry, params) = crate::runtime::body_metabolism_test_core();
+        let template = AnalysisStream::new(params.clone(), geometry);
         let hop = template.hop_samples();
         let mut mixed = template.clone();
         let mut old_reference = template.clone();
@@ -1361,8 +1330,8 @@ mod tests {
     #[cfg(feature = "profile-alloc")]
     #[test]
     fn loo_analysis_steady_state_allocation_census() {
-        let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-        let template = AnalysisStream::new(params, nsgt);
+        let (geometry, params) = crate::runtime::body_metabolism_test_core();
+        let template = AnalysisStream::new(params, geometry);
         let hop = template.hop_samples();
         for active in [false, true] {
             let (tx, rx) = crate::handoff::bounded(1);
@@ -1392,16 +1361,17 @@ mod tests {
 
     #[test]
     fn listener_following_the_field_matches_independent_listener_analysis() {
-        // GUI-like wiring: the field has NSGT power, display support and resource power;
-        // the listener has neither NSGT power nor history, but keeps its own TC state.
-        let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-        let geometry =
-            crate::core::harmonic_support::Geometry::new(nsgt.space(), &params.harmonicity_kernel);
-        let mut field_stream = AnalysisStream::new(params.clone(), nsgt.clone());
-        field_stream.enable_support(geometry, false);
+        // Flora-like wiring: the field has a power scan and display support; the listener
+        // has neither power nor history, but keeps its own TC state.
+        let (geometry, params) = crate::runtime::body_metabolism_test_core();
+        let support = crate::core::harmonic_support::Geometry::new(
+            &geometry.space,
+            &params.harmonicity_kernel,
+        );
+        let mut field_stream = AnalysisStream::new(params.clone(), geometry.clone());
+        field_stream.enable_support(support, false);
         field_stream.publish_support_for_display(true);
-        field_stream.enable_resource_power();
-        let mut listener_stream = AnalysisStream::new(params.clone(), nsgt).with_nsgt_power(false);
+        let mut listener_stream = AnalysisStream::new(params.clone(), geometry).with_power(false);
         listener_stream
             .enable_tonal_context(crate::core::tonal_context::Decoder::unqueried_for_test());
         let mut field = AnalysisState::new(field_stream, Default::default());

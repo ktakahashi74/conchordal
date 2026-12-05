@@ -90,7 +90,7 @@ mod tests {
     use super::*;
 
     #[test]
-    #[ignore = "release kernel timing probe; excludes queues, NSGT and other workers"]
+    #[ignore = "release kernel timing probe; excludes queues, the auditory front end and other workers"]
     fn trajectory_kernel_cost_probe() {
         use crate::clock::Instant;
         use std::hint::black_box;

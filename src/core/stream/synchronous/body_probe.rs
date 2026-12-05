@@ -8,15 +8,7 @@ impl SynchronousAnalysis {
         audio: &[f32],
         params: &LandscapeParams,
     ) -> SpectralFrameView<'a> {
-        assert_eq!(audio.len(), self.nsgt.hop(), "one complete analysis hop");
-        #[cfg(test)]
-        if let Some(legacy) = &mut self.legacy {
-            return legacy.process_nsgt_power(
-                self.nsgt.process_hop(audio),
-                audio.len() as f32 / params.fs,
-                params,
-            );
-        }
+        assert_eq!(audio.len(), self.hop, "one complete analysis hop");
         self.frontend.process(audio, params);
         SpectralFrameView {
             subjective_intensity: &self.frontend.density_scan,
@@ -24,17 +16,12 @@ impl SynchronousAnalysis {
     }
 
     pub(crate) fn skip(&mut self, audio: &[f32]) {
-        #[cfg(test)]
-        if self.legacy.is_some() {
-            self.nsgt.push_without_analysis(audio);
-            return;
-        }
         self.frontend.skip(audio);
     }
 
     pub(crate) fn process_body_gap(&mut self, audio: &[f32], gap: i32, params: &LandscapeParams) {
         assert!(gap > 0);
-        assert_eq!(audio.len(), self.nsgt.hop(), "one complete analysis hop");
+        assert_eq!(audio.len(), self.hop, "one complete analysis hop");
         self.process_spectral(audio, gap, params, false);
     }
 

@@ -3,7 +3,7 @@
 use crate::config::BodyMetabolismConfig;
 use crate::core::landscape::{Landscape, LandscapeParams};
 use crate::core::meter::MeterState;
-use crate::core::nsgt_rt::RtNsgtKernelLog2;
+use crate::core::stream::analysis::AnalysisGeometry;
 use crate::core::stream::synchronous::SynchronousAnalysis;
 use crate::core::timebase::{Tick, Timebase};
 use crate::life::body_fitness::{BodyFitness, evaluate};
@@ -249,19 +249,19 @@ pub(crate) struct BodyMetabolism {
 
 impl BodyMetabolism {
     pub(crate) fn new(
-        nsgt: RtNsgtKernelLog2,
+        geometry: AnalysisGeometry,
         params: &LandscapeParams,
         settings: BodyMetabolismConfig,
     ) -> Self {
         let time = Timebase {
             fs: params.fs,
-            hop: nsgt.hop(),
+            hop: geometry.hop,
         };
         Self {
             pcm: Vec::new(),
             sources: Vec::new(),
             sites: Vec::new(),
-            shared: SynchronousAnalysis::new(nsgt, params),
+            shared: SynchronousAnalysis::new(geometry, params),
             subtraction: vec![0.; time.hop],
             time,
             settings,
@@ -577,14 +577,14 @@ pub(crate) struct BodyMetabolismPort(Option<BodyMetabolism>);
 impl BodyMetabolismPort {
     pub(crate) fn from_config(
         config: &crate::config::AppConfig,
-        nsgt: &RtNsgtKernelLog2,
+        geometry: &AnalysisGeometry,
         params: &LandscapeParams,
     ) -> Self {
         let state = config
             .body_metabolism
             .filter(|settings| settings.enabled)
             .map(|settings| {
-                BodyMetabolism::new(nsgt.clone(), params, settings)
+                BodyMetabolism::new(geometry.clone(), params, settings)
                     .with_renderer_phase3(config.render_prototype)
             });
         Self(state)

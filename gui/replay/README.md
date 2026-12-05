@@ -25,7 +25,7 @@ stop after 512 ordinary GUI deliveries, then drains terminal delivery. Set
 `WP3_CAPTURE_STATS` only under the timing lock to record projection and encoding
 costs separately. It runs the native runtime
 with GUI snapshots and without device output or a WAV writer. The file holds
-version 3 packets, each preceded by its little-endian u32 length; one encoder
+version 4 packets, each preceded by its little-endian u32 length; one encoder
 writes them in order, so only the first packet carries the frequency axes. This
 test does not add an output option to the instrument.
 

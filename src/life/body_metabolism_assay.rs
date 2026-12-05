@@ -186,7 +186,7 @@ fn b7_static_current_scores() {
     let mut output = std::io::BufWriter::new(
         std::fs::File::create(std::env::var("B7_OUTPUT").unwrap()).unwrap(),
     );
-    let (nsgt, params) = crate::runtime::body_metabolism_test_core();
+    let (geometry, params) = crate::runtime::body_metabolism_test_core();
     let gaps = [1_i32, 2, 4, 8, 18];
     let native = std::env::var("N1_NATIVE").as_deref() == Ok("1");
     let mut count = 0;
@@ -205,7 +205,7 @@ fn b7_static_current_scores() {
         );
         other.renderer_phase3 = native;
         let mut runtime = BodyMetabolism::new(
-            nsgt.clone(),
+            geometry.clone(),
             &params,
             settings(row["representative_frames"].as_u64().unwrap() as usize),
         )
@@ -220,7 +220,7 @@ fn b7_static_current_scores() {
         }
         let mut thinned: Vec<_> = gaps
             .iter()
-            .map(|_| SynchronousAnalysis::new(nsgt.clone(), &params))
+            .map(|_| SynchronousAnalysis::new(geometry.clone(), &params))
             .collect();
         let mut last = [0_i32; 5];
         let frames = row["environment_frames"].as_u64().unwrap() as usize;
@@ -304,8 +304,8 @@ fn b7_static_current_scores() {
 
 #[test]
 fn newborn_unknown_hold_and_exact_density_invalidation() {
-    let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-    let mut runtime = BodyMetabolism::new(nsgt, &params, settings(8));
+    let (geometry, params) = crate::runtime::body_metabolism_test_core();
+    let mut runtime = BodyMetabolism::new(geometry, &params, settings(8));
     let voices = [voice(2, 0, BodyMethod::Sine)];
     runtime.prepare(&voices, 0, &params);
     let shared = runtime.shared.landscape.clone();
@@ -337,9 +337,9 @@ fn newborn_unknown_hold_and_exact_density_invalidation() {
 fn site_metabolism_matches_a_local_mixture_without_the_owner() {
     use crate::core::stream::loo::SitePcm;
     use crate::life::schedule_renderer::SiteBuses;
-    let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-    let mut actual = BodyMetabolism::new(nsgt.clone(), &params, settings(8));
-    let mut reference = BodyMetabolism::new(nsgt, &params, settings(8));
+    let (geometry, params) = crate::runtime::body_metabolism_test_core();
+    let mut actual = BodyMetabolism::new(geometry.clone(), &params, settings(8));
+    let mut reference = BodyMetabolism::new(geometry, &params, settings(8));
     let mut buses = SiteBuses::prepare(&[crate::scenario::Site::DEFAULT], 512).unwrap();
     buses.full.push(SitePcm {
         id: 0,
@@ -399,8 +399,8 @@ fn site_metabolism_matches_a_local_mixture_without_the_owner() {
 
 #[test]
 fn harmonicity_preference_revalues_body_metabolism_without_reanalyzing_sensation() {
-    let (nsgt, mut params) = crate::runtime::body_metabolism_test_core();
-    let mut runtime = BodyMetabolism::new(nsgt, &params, settings(8));
+    let (geometry, mut params) = crate::runtime::body_metabolism_test_core();
+    let mut runtime = BodyMetabolism::new(geometry, &params, settings(8));
     let voices = [voice(2, 0, BodyMethod::Sine)];
     let hop = runtime.time.hop;
     for frame in 0..8 {
@@ -457,8 +457,8 @@ fn harmonicity_preference_revalues_body_metabolism_without_reanalyzing_sensation
 
 #[test]
 fn numbered_slots_match_the_registered_cursor_for_eighteen_voices() {
-    let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-    let mut runtime = BodyMetabolism::new(nsgt, &params, settings(1));
+    let (geometry, params) = crate::runtime::body_metabolism_test_core();
+    let mut runtime = BodyMetabolism::new(geometry, &params, settings(1));
     let voices: Vec<_> = (1..=18).map(|id| voice(id, 0, BodyMethod::Sine)).collect();
     runtime.prepare(&voices, 0, &params);
     for frame in 0..27 {
@@ -481,8 +481,8 @@ fn numbered_slots_match_the_registered_cursor_for_eighteen_voices() {
 
 #[test]
 fn numbered_slots_match_the_former_queue_across_membership_changes() {
-    let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-    let mut runtime = BodyMetabolism::new(nsgt, &params, settings(1));
+    let (geometry, params) = crate::runtime::body_metabolism_test_core();
+    let mut runtime = BodyMetabolism::new(geometry, &params, settings(1));
     let mut voices: Vec<_> = [6, 4, 2, 5, 1, 3]
         .into_iter()
         .map(|id| voice(id, 0, BodyMethod::Sine))
@@ -560,8 +560,8 @@ fn numbered_slots_match_the_former_queue_across_membership_changes() {
 
 #[test]
 fn numbered_slots_keep_cursor_order_when_the_population_is_not_divisible() {
-    let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-    let mut runtime = BodyMetabolism::new(nsgt, &params, settings(1));
+    let (geometry, params) = crate::runtime::body_metabolism_test_core();
+    let mut runtime = BodyMetabolism::new(geometry, &params, settings(1));
     let voices: Vec<_> = (1..=3).map(|id| voice(id, 0, BodyMethod::Sine)).collect();
     runtime.prepare(&voices, 0, &params);
     for (frame, expected) in [[1, 2], [3, 1], [2, 3], [1, 2]].into_iter().enumerate() {
@@ -579,11 +579,11 @@ fn numbered_slots_keep_cursor_order_when_the_population_is_not_divisible() {
 
 #[test]
 fn bounded_number_selection_matches_sort_without_depending_on_slot_order() {
-    let (nsgt, params) = crate::runtime::body_metabolism_test_core();
+    let (geometry, params) = crate::runtime::body_metabolism_test_core();
     for budget in [1, 2, 9, 20] {
         let mut config = settings(1);
         config.updates_per_hop = budget;
-        let mut runtime = BodyMetabolism::new(nsgt.clone(), &params, config);
+        let mut runtime = BodyMetabolism::new(geometry.clone(), &params, config);
         let voices: Vec<_> = (1..=18)
             .rev()
             .map(|id| voice(id, 0, BodyMethod::Sine))
@@ -614,10 +614,10 @@ fn bounded_number_selection_matches_sort_without_depending_on_slot_order() {
 #[test]
 fn prepared_body_slots_capture_skip_and_density_rebuild_without_allocating() {
     for native in [false, true] {
-        let (nsgt, params) = crate::runtime::body_metabolism_test_core();
+        let (geometry, params) = crate::runtime::body_metabolism_test_core();
         crate::life::modal::register_modal();
         let mut runtime =
-            BodyMetabolism::new(nsgt, &params, settings(8)).with_renderer_phase3(native);
+            BodyMetabolism::new(geometry, &params, settings(8)).with_renderer_phase3(native);
         let voices = [
             voice(3, 0, BodyMethod::Modal),
             voice(1, 0, BodyMethod::Sine),
@@ -695,15 +695,15 @@ fn prepared_body_slots_capture_skip_and_density_rebuild_without_allocating() {
 #[test]
 fn native_body_models_exclude_modal_sources() {
     crate::life::modal::register_modal();
-    let (nsgt, params) = crate::runtime::body_metabolism_test_core();
+    let (geometry, params) = crate::runtime::body_metabolism_test_core();
     let voices = [
         voice(1, 0, BodyMethod::Sine),
         voice(2, 0, BodyMethod::Harmonic),
         voice(3, 0, BodyMethod::Modal),
     ];
     for native in [false, true] {
-        let mut runtime =
-            BodyMetabolism::new(nsgt.clone(), &params, settings(8)).with_renderer_phase3(native);
+        let mut runtime = BodyMetabolism::new(geometry.clone(), &params, settings(8))
+            .with_renderer_phase3(native);
         runtime.prepare(&voices, 0, &params);
         assert_eq!(runtime.sources.len(), if native { 2 } else { 3 });
         assert_eq!(runtime.pcm.len(), runtime.sources.len());
@@ -723,10 +723,10 @@ fn native_body_models_exclude_modal_sources() {
 fn strict_room_advances_own_sound_between_selected_metabolism_hops() {
     use crate::config::RoomMode;
     use crate::life::schedule_renderer::{RoomBuses, ScheduleRenderer};
-    let (nsgt, params) = crate::runtime::body_metabolism_test_core();
+    let (geometry, params) = crate::runtime::body_metabolism_test_core();
     let mut config = settings(8);
     config.updates_per_hop = 1;
-    let mut runtime = BodyMetabolism::new(nsgt, &params, config);
+    let mut runtime = BodyMetabolism::new(geometry, &params, config);
     let voices = [voice(1, 0, BodyMethod::Sine), voice(2, 0, BodyMethod::Sine)];
     let mut renderer = ScheduleRenderer::new(runtime.time);
     renderer.room = RoomBuses::prepare(

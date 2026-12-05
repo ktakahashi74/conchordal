@@ -1,6 +1,7 @@
+pub(crate) use super::synchronous::AnalysisGeometry;
 use super::synchronous::SynchronousAnalysis;
+use crate::core::auditory_frontend::PowerObserver;
 use crate::core::landscape::{Landscape, LandscapeParams, LandscapeUpdate};
-use crate::core::nsgt_rt::RtNsgtKernelLog2;
 
 /// Spectral analysis shared with the body's synchronous perception path.
 #[derive(Clone)]
@@ -26,11 +27,11 @@ impl AnalysisStream {
         self.analysis.frontend.diagnostic()
     }
 
-    pub fn new(params: LandscapeParams, nsgt_rt: RtNsgtKernelLog2) -> Self {
-        let mut analysis = SynchronousAnalysis::new(nsgt_rt, &params);
+    pub(crate) fn new(params: LandscapeParams, geometry: AnalysisGeometry) -> Self {
+        let mut analysis = SynchronousAnalysis::new(geometry, &params);
         // Live analysis publishes raw perception; the worker derives consonance.
         let ref_peak = analysis.landscape.acoustic.roughness_ref_peak;
-        analysis.landscape = Landscape::new(analysis.nsgt.space().clone());
+        analysis.landscape = Landscape::new(analysis.landscape.acoustic.space.clone());
         analysis.landscape.set_analysis_metadata(
             params.roughness_kernel.params,
             params.harmonicity_kernel.params,
@@ -163,31 +164,29 @@ impl AnalysisStream {
         self.analysis.landscape.acoustic.onset_habituation_known = false;
     }
 
+    /// The physical power scan for Flora resources, once a full window has been heard.
     pub(crate) fn resource_power(&self) -> Option<&[f32]> {
-        self.analysis.nsgt.resource_power()
+        self.analysis.power()
     }
 
-    pub(crate) fn enable_resource_power(&mut self) {
-        self.analysis.nsgt.enable_resource_power();
-    }
-
-    pub(crate) fn with_nsgt_power(mut self, enabled: bool) -> Self {
-        self.analysis.nsgt_enabled = enabled;
+    /// Publish `acoustic.power_scan` for display, reports, taps and Flora resources.
+    pub(crate) fn with_power(mut self, enabled: bool) -> Self {
+        self.analysis.power_enabled = enabled;
         self
     }
 
-    pub(crate) fn nsgt_power_enabled(&self) -> bool {
-        self.analysis.nsgt_enabled
+    pub(crate) fn power_enabled(&self) -> bool {
+        self.analysis.power_enabled
     }
 
-    /// Reports are the only reader of spectral history; it summarizes NSGT power.
+    /// Reports are the only reader of spectral history; it summarizes the power scan.
     pub(crate) fn with_spectral_history(mut self, enabled: bool) -> Self {
         self.spectral_history = enabled;
         self
     }
 
     pub(crate) fn spectral_history_enabled(&self) -> bool {
-        self.spectral_history && self.nsgt_power_enabled()
+        self.spectral_history && self.power_enabled()
     }
 
     /// `onset_history` copies the mixed attack detector, with its pre-birth state, so the
@@ -240,21 +239,13 @@ impl AnalysisStream {
             observer.analysis.landscape.acoustic.onset_habituation_known = false;
         }
         // Voice observers consume H/R only, even when the mixed stream feeds Flora.
-        observer.analysis.nsgt.disable_resource_power();
-        observer.analysis.nsgt_enabled = false;
-        #[cfg(test)]
-        if self.analysis.legacy.is_some() {
-            observer.analysis.nsgt_enabled = true;
-        }
+        observer.analysis.power_enabled = false;
         observer
     }
 
     pub(crate) fn site_observer(&self, f: &super::loo::SitePcm) -> Self {
         let mut stream = self.voice_observer(f.onset);
-        if f.resource_power {
-            stream.enable_resource_power();
-            stream.analysis.nsgt_enabled = true;
-        }
+        stream.analysis.power_enabled = f.resource_power;
         if f.tonal {
             stream.tonal_context = self.new_tonal_observer(true);
         }
@@ -264,9 +255,8 @@ impl AnalysisStream {
     }
 
     pub(crate) fn retain_site_components(&mut self, plan: &super::loo::SitePcm) {
-        if !plan.resource_power && self.analysis.nsgt_enabled {
-            self.analysis.nsgt_enabled = false;
-            self.analysis.nsgt.disable_resource_power();
+        if !plan.resource_power {
+            self.analysis.power_enabled = false;
         }
         if !plan.onset && self.onset_habituation.take().is_some() {
             self.analysis
@@ -280,9 +270,8 @@ impl AnalysisStream {
         }
     }
 
-    pub(crate) fn resource_observer(&mut self) -> RtNsgtKernelLog2 {
-        self.analysis.nsgt.enable_resource_power();
-        self.analysis.nsgt.clone()
+    pub(crate) fn resource_observer(&self) -> PowerObserver {
+        self.analysis.frontend.power_observer()
     }
 
     #[cfg(all(test, feature = "native", feature = "loo-diagnostic"))]
@@ -302,10 +291,10 @@ impl AnalysisStream {
         &self.analysis.landscape
     }
     pub(crate) fn window_samples(&self) -> usize {
-        self.analysis.nsgt.nfft()
+        self.analysis.window
     }
     pub(crate) fn hop_samples(&self) -> usize {
-        self.analysis.nsgt.hop()
+        self.analysis.hop
     }
     pub(crate) fn sample_rate(&self) -> f32 {
         self.params.fs
@@ -325,14 +314,14 @@ impl AnalysisStream {
     }
 
     /// With a `source` that has just processed bit-identical PCM, reuse its perception.
-    /// Valid only while both front ends saw the same history and this stream has no NSGT
-    /// power to advance; see `adopt_frontend`.
+    /// Valid only while both front ends saw the same history and this stream publishes no
+    /// power scan; see `adopt_frontend`.
     pub(crate) fn process_from(
         &mut self,
         audio: &[f32],
         source: Option<&AnalysisStream>,
     ) -> &Landscape {
-        debug_assert!(source.is_none() || !self.analysis.nsgt_enabled);
+        debug_assert!(source.is_none() || !self.analysis.power_enabled);
         if !audio.is_empty() {
             assert_eq!(audio.len(), self.hop_samples(), "one complete analysis hop");
             if self.pitch_set.is_none()
@@ -475,8 +464,8 @@ mod tests {
 
     #[test]
     fn pitch_set_scene_reset_restarts_without_reviving_tc() {
-        let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-        let mut stream = AnalysisStream::new(params, nsgt).with_nsgt_power(false);
+        let (geometry, params) = crate::runtime::body_metabolism_test_core();
+        let mut stream = AnalysisStream::new(params, geometry).with_power(false);
         stream.enable_tonal_context(crate::core::tonal_context::Decoder::unqueried_for_test());
         stream.enable_pitch_set(1.);
         let site = stream.site_observer(&super::super::loo::SitePcm {
@@ -508,8 +497,8 @@ mod tests {
 
     #[test]
     fn onset_habituation_has_one_optional_owner_and_reset_invalidates_publication() {
-        let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-        let mut stream = AnalysisStream::new(params, nsgt).with_nsgt_power(false);
+        let (geometry, params) = crate::runtime::body_metabolism_test_core();
+        let mut stream = AnalysisStream::new(params, geometry).with_power(false);
         assert!(stream.onset_habituation.is_none());
         assert!(
             stream
@@ -549,12 +538,10 @@ mod tests {
     }
 
     #[test]
-    fn disabling_nsgt_preserves_perception_and_does_not_advance_its_state() {
-        let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-        let mut frozen = nsgt.clone();
-        let mut enabled = AnalysisStream::new(params.clone(), nsgt.clone());
-        let mut disabled = AnalysisStream::new(params.clone(), nsgt).with_nsgt_power(false);
-        let mut last_audio = Vec::new();
+    fn disabling_power_preserves_perception() {
+        let (geometry, params) = crate::runtime::body_metabolism_test_core();
+        let mut enabled = AnalysisStream::new(params.clone(), geometry.clone());
+        let mut disabled = AnalysisStream::new(params.clone(), geometry).with_power(false);
         for frame in 0..80 {
             let audio: Vec<_> = (0..enabled.hop_samples())
                 .map(|n| {
@@ -590,7 +577,10 @@ mod tests {
             ] {
                 assert!(a.iter().zip(b).all(|(a, b)| a.to_bits() == b.to_bits()));
             }
-            assert!(actual.acoustic.nsgt_power.iter().all(|&p| p == 0.0));
+            assert!(actual.acoustic.power_scan.iter().all(|&p| p == 0.0));
+            if (9..64).contains(&frame) {
+                assert!(expected.acoustic.power_scan.iter().any(|&p| p > 0.0));
+            }
             assert_eq!(
                 crate::life::community::Community::aud_m1_respawn(&actual),
                 crate::life::community::Community::aud_m1_respawn(&expected)
@@ -609,38 +599,33 @@ mod tests {
                     crate::life::voice::pitch_core::aud_m1_hill_choice(&expected, a, &anchors);
                 assert_eq!(chosen.to_bits(), reference.to_bits());
             }
-            last_audio = audio;
         }
-        // A hidden push_without_analysis would make this next NSGT output differ.
-        assert_eq!(
-            disabled.analysis.nsgt.process_hop(&last_audio),
-            frozen.process_hop(&last_audio)
-        );
     }
 
     #[test]
     fn voice_observers_drop_resource_work_without_changing_perception() {
-        let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-        let geometry =
-            crate::core::harmonic_support::Geometry::new(nsgt.space(), &params.harmonicity_kernel);
-        let mut mixed = AnalysisStream::new(params, nsgt);
-        mixed.enable_support(geometry, false);
-        mixed.enable_resource_power();
+        let (geometry, params) = crate::runtime::body_metabolism_test_core();
+        let support = crate::core::harmonic_support::Geometry::new(
+            &geometry.space,
+            &params.harmonicity_kernel,
+        );
+        let mut mixed = AnalysisStream::new(params, geometry);
+        mixed.enable_support(support, false);
         let audio: Vec<_> = (0..mixed.hop_samples())
             .map(|i| 0.03 * (i as f32 * 0.11).sin())
             .collect();
         for _ in 0..40 {
             mixed.process(&audio);
         }
-        assert!(mixed.analysis.nsgt.resource_power().is_some());
+        assert!(mixed.resource_power().is_some());
         let mut voice = mixed.voice_observer(false);
-        assert!(voice.analysis.nsgt.resource_power().is_none());
-        let retained_power = voice.last().acoustic.nsgt_power.clone();
+        assert!(voice.resource_power().is_none());
+        let retained_power = voice.last().acoustic.power_scan.clone();
         for _ in 0..40 {
-            assert!(!voice.analysis.nsgt_enabled);
+            assert!(!voice.analysis.power_enabled);
             let expected = mixed.process(&audio);
             let actual = voice.process(&audio);
-            assert_eq!(actual.acoustic.nsgt_power, retained_power);
+            assert_eq!(actual.acoustic.power_scan, retained_power);
             assert_eq!(actual.acoustic.harmonicity, expected.acoustic.harmonicity);
             assert_eq!(actual.acoustic.roughness01, expected.acoustic.roughness01);
             assert_eq!(
@@ -653,8 +638,8 @@ mod tests {
     #[test]
     fn harmonicity_preference_live_update_reaches_analysis_and_loo_without_changing_sensation() {
         use crate::core::stream::loo::Observer;
-        let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-        let mut original = AnalysisStream::new(params.clone(), nsgt).with_nsgt_power(false);
+        let (geometry, params) = crate::runtime::body_metabolism_test_core();
+        let mut original = AnalysisStream::new(params.clone(), geometry).with_power(false);
         let audio: Vec<_> = (0..original.hop_samples())
             .map(|i| 0.03 * (i as f32 * 0.11).sin())
             .collect();
@@ -665,7 +650,7 @@ mod tests {
         let mut observer = Observer::new(
             crate::core::stream::loo::test_support::voice(7, 0),
             crate::core::stream::loo::test_support::voice_request(false),
-            &mut original,
+            &original,
         );
         let update = LandscapeUpdate {
             harmonicity_preference: Some(0.0),
@@ -727,8 +712,8 @@ mod tests {
 
     #[test]
     fn incomplete_hops_are_rejected_before_state_changes() {
-        let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-        let mut stream = AnalysisStream::new(params, nsgt);
+        let (geometry, params) = crate::runtime::body_metabolism_test_core();
+        let mut stream = AnalysisStream::new(params, geometry);
         let hop = stream.hop_samples();
         for len in [hop / 2, 2 * hop + 1] {
             assert!(
@@ -749,19 +734,21 @@ mod tests {
 
     #[test]
     fn complete_hops_reset_and_empty_input_preserve_analysis_contract() {
-        let (mut nsgt, mut params) = crate::runtime::body_metabolism_test_core();
-        nsgt.process_hop(&vec![0.1; nsgt.hop()]);
-        let mut reference = nsgt.clone();
-        let hop = nsgt.hop();
-        let mut stream = AnalysisStream::new(params.clone(), nsgt);
-        for len in [hop, hop, hop] {
-            let audio: Vec<_> = (0..len).map(|i| 0.1 * (i as f32 * 0.13).sin()).collect();
-            let expected = reference.process_hop(&audio);
+        let (geometry, mut params) = crate::runtime::body_metabolism_test_core();
+        let hop = geometry.hop;
+        let mut stream = AnalysisStream::new(params.clone(), geometry.clone());
+        stream.process(&vec![0.1; hop]);
+        let mut reference = stream.analysis.frontend.clone();
+        let mut expected = vec![0.0; geometry.space.n_bins()];
+        for _ in 0..3 {
+            let audio: Vec<_> = (0..hop).map(|i| 0.1 * (i as f32 * 0.13).sin()).collect();
+            reference.process(&audio, &params);
+            reference.linear_power_scan(&mut expected);
             let frame = stream.process(&audio);
             assert_eq!(
                 frame
                     .acoustic
-                    .nsgt_power
+                    .power_scan
                     .iter()
                     .map(|v| v.to_bits())
                     .collect::<Vec<_>>(),
@@ -777,8 +764,7 @@ mod tests {
         stream.apply_update(update);
         params.set_roughness_aversion(0.3);
         stream.reset();
-        let (nsgt, _) = crate::runtime::body_metabolism_test_core();
-        let mut fresh = AnalysisStream::new(params.clone(), nsgt);
+        let mut fresh = AnalysisStream::new(params.clone(), geometry);
         let audio: Vec<_> = (0..hop).map(|i| 0.1 * (i as f32 * 0.11).sin()).collect();
         let actual = stream.process(&audio);
         let expected = fresh.process(&audio);
@@ -809,27 +795,18 @@ mod onset_habituation_tests {
 
     #[test]
     fn short_worker_window_and_band_boxcars_exclude_reset_transients() {
-        use crate::core::nsgt_kernel::{NsgtKernelLog2, NsgtLog2Config, PowerMode};
         let mut config = crate::config::AppConfig::default();
         config.analysis.nfft = 512;
         config.analysis.hop_size = 512;
         config.validate().unwrap();
         let (_, mut params) = crate::runtime::body_metabolism_test_core();
         params.habituation.enabled = true;
-        let space = crate::core::log2space::Log2Space::new(55.0, 8000.0, 96);
-        let kernel = NsgtKernelLog2::new(
-            NsgtLog2Config {
-                fs: params.fs,
-                overlap: 0.0,
-                nfft_override: Some(config.analysis.nfft),
-                ..Default::default()
-            },
-            space,
-            None,
-            PowerMode::Coherent,
-        );
-        let mut stream = AnalysisStream::new(params.clone(), RtNsgtKernelLog2::new(kernel))
-            .with_nsgt_power(false);
+        let geometry = AnalysisGeometry {
+            space: crate::core::log2space::Log2Space::new(55.0, 8000.0, 96),
+            hop: config.analysis.hop_size,
+            window: config.analysis.nfft,
+        };
+        let mut stream = AnalysisStream::new(params.clone(), geometry).with_power(false);
         let hop = stream.hop_samples();
         assert_eq!(hop, 512);
         assert_eq!(stream.window_samples(), config.analysis.nfft);
@@ -887,10 +864,10 @@ mod onset_habituation_tests {
     // Reusing the worker window excludes reconstruction transients from evidence.
     #[test]
     fn continuous_pcm_after_gap_does_not_create_an_attack() {
-        let (nsgt, mut params) = crate::runtime::body_metabolism_test_core();
+        let (geometry, mut params) = crate::runtime::body_metabolism_test_core();
         params.habituation.enabled = true;
         let fs = params.fs;
-        let mut stream = AnalysisStream::new(params.clone(), nsgt).with_nsgt_power(false);
+        let mut stream = AnalysisStream::new(params.clone(), geometry).with_power(false);
         let mut observer = OnsetHabituation::new(
             &stream.last().acoustic.space,
             stream.analysis.frontend.band_energy().0,

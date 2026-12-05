@@ -1,7 +1,7 @@
 use crate::config::AppConfig;
 use crate::core::landscape::{Landscape, LandscapeParams};
 use crate::core::meter::MeterState;
-use crate::core::nsgt_rt::RtNsgtKernelLog2;
+use crate::core::stream::analysis::AnalysisGeometry;
 use crate::core::timebase::Tick;
 use crate::life::schedule_renderer::{SiteBuses, SourcePcm};
 use crate::life::sound::BodyKind;
@@ -12,7 +12,7 @@ pub(crate) struct BodyMetabolismPort;
 
 impl BodyMetabolismPort {
     #[inline(always)]
-    pub(crate) fn from_config(_: &AppConfig, _: &RtNsgtKernelLog2, _: &LandscapeParams) -> Self {
+    pub(crate) fn from_config(_: &AppConfig, _: &AnalysisGeometry, _: &LandscapeParams) -> Self {
         Self
     }
 

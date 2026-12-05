@@ -6,7 +6,6 @@ use conchordal::config::{
     ConsonanceFieldConfig, ConsonanceKernelConfig, ConsonanceLevelConfig, DccConfig,
     HabituationConfig, LimiterSetting, PlaybackConfig, PsychoAcousticsConfig,
 };
-use conchordal::core::nsgt_kernel::KernelAlign;
 
 fn unique_path(name: &str) -> PathBuf {
     let mut path = std::env::temp_dir();
@@ -42,7 +41,6 @@ fn assert_config_eq(actual: &AppConfig, expected: &AppConfig) {
         expected.analysis.tau_ms,
         "analysis.tau_ms",
     );
-    assert_eq!(actual.analysis.kernel_align, expected.analysis.kernel_align);
     assert_close(
         actual.psychoacoustics.loudness_exp,
         expected.psychoacoustics.loudness_exp,
@@ -173,7 +171,6 @@ fn config_load_custom_values() {
             nfft: 8192,
             hop_size: 256,
             tau_ms: 60.0,
-            kernel_align: KernelAlign::Center,
         },
         psychoacoustics: PsychoAcousticsConfig {
             loudness_exp: 0.3,

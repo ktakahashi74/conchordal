@@ -1,173 +1,183 @@
-#[test]
-fn parseval_resource_power_units_support_boundaries_and_amplitude() {
-    let (mut analyzer, _) = crate::runtime::body_metabolism_test_core();
-    analyzer.enable_resource_power();
-    for state in &mut analyzer.bands_state {
-        state.alpha = 0.0;
-    }
-    let n = analyzer.nfft;
-    let fs = analyzer.fs();
-    // Derive f64 power directly from unnormalized coherent NSGT kernels.
-    let kernels: Vec<Vec<_>> = analyzer
-        .nsgt
-        .bands()
-        .iter()
-        .map(|band| {
-            band.spec_conj_sparse
-                .as_ref()
-                .expect("coherent oracle kernels")
-                .iter()
-                .filter(|(k, _)| *k <= n / 2)
-                .map(|&(k, w)| (k, f64::from(w.re).powi(2) + f64::from(w.im).powi(2)))
-                .collect()
-        })
-        .collect();
-    let mut kernel_sums = vec![0.0; n / 2 + 1];
-    for row in &kernels {
-        for &(k, power) in row {
-            kernel_sums[k] += power;
-        }
-    }
-    let support: Vec<_> = kernel_sums.iter().map(|&power| power > 0.0).collect();
-    let tones = [
-        vec![(440.0, 0.03, 0.0)],
-        vec![(440.0, 0.03, 0.0), (445.0, 0.02, 1.0)],
-        vec![(440.0, 0.03, 0.0), (440.0, 0.03, 0.7)],
-        vec![(440.0, 0.03, 0.0), (440.0, 0.03, std::f32::consts::PI)],
-        vec![(fs * 0.49, 0.03, 0.0)],
-        vec![(0.0, 0.03, 1.57)],
-        vec![(fs * 0.5, 0.03, 1.57)],
-        vec![(analyzer.space().fmin, 0.03, 0.2)],
-        vec![(analyzer.space().fmax, 0.03, 0.2)],
-        vec![(
-            440.0 * 2_f32.powf(0.5 / analyzer.space().bins_per_oct as f32),
-            0.03,
-            0.2,
-        )],
-    ];
-    let mut cases: Vec<Vec<f32>> = tones
-        .iter()
-        .map(|tones| {
-            (0..n)
-                .map(|i| {
-                    tones
-                        .iter()
-                        .map(|&(f, a, phase)| {
-                            a * (std::f32::consts::TAU * f * i as f32 / fs + phase).sin()
-                        })
-                        .sum()
-                })
-                .collect()
-        })
-        .collect();
-    // A deterministic broadband sequence exercises every supported FFT bin.
-    cases.push(
-        (0..n)
-            .map(|i| {
-                ((i as u32).wrapping_mul(2654435761) as f64 / u32::MAX as f64 - 0.5) as f32 * 0.1
-            })
-            .collect(),
+//! `linear_power_scan`: physical mean-square power per Log2Space bin from the bank.
+use super::AuditoryFrontEnd;
+use crate::core::landscape::LandscapeParams;
+use crate::core::stream::analysis::AnalysisGeometry;
+
+fn production() -> (AuditoryFrontEnd, AnalysisGeometry, LandscapeParams) {
+    let (geometry, params) = crate::runtime::body_metabolism_test_core();
+    let front = AuditoryFrontEnd::selected(
+        geometry.space.clone(),
+        params.fs,
+        geometry.hop,
+        geometry.window,
     );
-    for (case, pcm) in cases.iter().enumerate() {
-        let mut fft: Vec<_> = pcm
-            .iter()
-            .map(|&x| rustfft::num_complex::Complex64::new(x as f64, 0.0))
-            .collect();
-        rustfft::FftPlanner::<f64>::new()
-            .plan_fft_forward(n)
-            .process(&mut fft);
-        let fft_power: Vec<_> = (0..=n / 2)
-            .map(|k| {
-                fft[k].norm_sqr() * if k == 0 || k == n / 2 { 1.0 } else { 2.0 } / (n * n) as f64
-            })
-            .collect();
-        let supported: f64 = fft_power
-            .iter()
-            .zip(&support)
-            .filter(|(_, supported)| **supported)
-            .map(|(power, _)| power)
-            .sum();
-        let expected: Vec<f64> = kernels
-            .iter()
-            .map(|row| {
-                row.iter()
-                    .filter(|(k, _)| kernel_sums[*k] > 0.0)
-                    .map(|&(k, power)| fft_power[k] * power / kernel_sums[k])
-                    .sum()
-            })
-            .collect();
-        analyzer.reset();
-        for hop in pcm.chunks(analyzer.hop) {
-            analyzer.process_resource(hop);
+    (front, geometry, params)
+}
+
+fn settling_hops(geometry: &AnalysisGeometry) -> usize {
+    geometry.window.div_ceil(geometry.hop) + 8
+}
+
+fn sine(hz: f32, amplitude: f32, fs: f32) -> impl Fn(usize) -> f32 {
+    move |n| amplitude * (std::f32::consts::TAU * hz * n as f32 / fs).sin()
+}
+
+/// Feed `pcm(sample)` through a fresh front end; return the settled power scan.
+fn settled_power(pcm: impl Fn(usize) -> f32) -> Vec<f32> {
+    let (mut front, geometry, params) = production();
+    let mut audio = vec![0.0; geometry.hop];
+    for hop in 0..settling_hops(&geometry) {
+        for (i, x) in audio.iter_mut().enumerate() {
+            *x = pcm(hop * geometry.hop + i);
         }
-        let actual: f64 = analyzer
-            .resource_power()
-            .unwrap()
-            .iter()
-            .map(|&x| x as f64)
-            .sum();
-        // f32 FFT and sparse sums are compared with a separate f64 Parseval oracle.
-        let roundoff =
-            128.0 * f32::EPSILON as f64 * pcm.iter().map(|&x| (x as f64).powi(2)).sum::<f64>()
-                / n as f64;
-        assert!(
-            (actual - supported).abs() <= roundoff,
-            "case {case}: {actual} vs {supported}"
-        );
-        let original = analyzer.resource_power().unwrap().to_vec();
-        analyzer.reset();
-        let doubled: Vec<_> = pcm.iter().map(|x| 2.0 * x).collect();
-        for hop in doubled.chunks(analyzer.hop) {
-            analyzer.process_resource(hop);
-        }
-        for (&a, &b) in analyzer.resource_power().unwrap().iter().zip(&original) {
-            assert_eq!(a, 4.0 * b, "amplitude scaling case {case}");
-        }
-        assert_eq!(original.len(), expected.len());
-        for (bin, (&actual, expected)) in original.iter().zip(expected).enumerate() {
-            assert!(
-                (f64::from(actual) - expected).abs() <= roundoff,
-                "case {case}, band {bin}: {actual} vs {expected}"
-            );
-        }
+        front.process(&audio, &params);
     }
-    // FFT-bin support is a partition, including DC and Nyquist when supported.
-    for k in 0..=n / 2 {
-        let sum: f64 = analyzer
-            .resource_weights
-            .get()
-            .unwrap()
-            .rows
+    let mut power = vec![0.0; geometry.space.n_bins()];
+    front.linear_power_scan(&mut power);
+    power
+}
+
+fn total(power: &[f32]) -> f64 {
+    power.iter().map(|&p| f64::from(p)).sum()
+}
+
+// Flora's resource scale is defined on this unit: amplitude 0.03 has mean square 0.00045.
+// Coverage division makes a sine exact up to boxcar ripple and f32 rounding (measured
+// <= 3e-4 over the support).
+#[test]
+fn sine_power_sums_to_its_mean_square_across_the_support() {
+    let (_, geometry, params) = production();
+    for hz in [
+        30.0, 55.0, 110.0, 220.0, 440.0, 1000.0, 3000.0, 8000.0, 12000.0,
+    ] {
+        let power = settled_power(sine(hz, 0.03, params.fs));
+        let ratio = total(&power) / 0.00045;
+        assert!((ratio - 1.0).abs() <= 1e-3, "{hz} Hz: ratio {ratio}");
+        // The power sits at the tone, not spread over the channels that hear it.
+        let peak = geometry.space.nearest_index(hz);
+        let near: f64 = power[peak.saturating_sub(1)..=(peak + 1).min(power.len() - 1)]
             .iter()
-            .flat_map(|r| r.iter())
-            .filter(|(j, _)| *j == k)
-            .map(|(_, w)| *w as f64)
+            .map(|&p| f64::from(p))
             .sum();
-        assert!((sum - if support[k] { 1.0 } else { 0.0 }).abs() <= 8.0 * f32::EPSILON as f64);
+        assert!(near / total(&power) > 0.99, "{hz} Hz: {near}");
     }
 }
 
+// Broadband power inside the bank's support agrees with Parseval on the same samples. The
+// edge fade at the support boundaries loses about 1%; 2% bounds it.
 #[test]
-fn resource_history_clone_reset_and_warmup() {
-    let (mut mixed, _) = crate::runtime::body_metabolism_test_core();
-    mixed.enable_resource_power();
-    let pcm = vec![0.03; mixed.hop];
-    mixed.process_hop(&pcm);
-    assert!(mixed.resource_power().is_none());
-    for _ in 0..mixed.nfft.div_ceil(mixed.hop) {
-        mixed.process_hop(&pcm);
+fn broadband_noise_time_average_matches_fft_band_power() {
+    let (mut front, geometry, params) = production();
+    let hops = 400;
+    let noise: Vec<f32> = crate::core::utils::white_noise(geometry.hop * hops, 11)
+        .into_iter()
+        .map(|x| 0.1 * x)
+        .collect();
+    let start = settling_hops(&geometry);
+    let mut power = vec![0.0; geometry.space.n_bins()];
+    let mut mean = 0.0;
+    for (h, hop) in noise.chunks(geometry.hop).enumerate() {
+        front.process(hop, &params);
+        if h >= start {
+            front.linear_power_scan(&mut power);
+            mean += total(&power);
+        }
     }
-    let mut observer = mixed.clone();
-    mixed.process_hop(&pcm);
-    observer.process_resource(&pcm);
-    assert_eq!(mixed.resource_power(), observer.resource_power());
-    observer.reset();
-    assert!(observer.resource_power().is_none());
-    for i in 1..=observer.nfft.div_ceil(observer.hop) {
-        observer.process_resource(&pcm);
+    mean /= (hops - start) as f64;
+    let segment = &noise[start * geometry.hop..];
+    let n = segment.len();
+    let mut fft: Vec<_> = segment
+        .iter()
+        .map(|&x| rustfft::num_complex::Complex64::new(f64::from(x), 0.0))
+        .collect();
+    rustfft::FftPlanner::<f64>::new()
+        .plan_fft_forward(n)
+        .process(&mut fft);
+    let df = f64::from(params.fs) / n as f64;
+    let support = f64::from(geometry.space.fmin)..=f64::from(geometry.space.fmax);
+    let band: f64 = (1..n / 2)
+        .filter(|&k| support.contains(&(k as f64 * df)))
+        .map(|k| 2.0 * fft[k].norm_sqr() / (n * n) as f64)
+        .sum();
+    let ratio = mean / band;
+    assert!((ratio - 1.0).abs() <= 0.02, "ratio {ratio}");
+}
+
+#[test]
+fn silence_publishes_zero_power() {
+    let power = settled_power(|_| 0.0);
+    assert!(power.iter().all(|&p| p == 0.0));
+}
+
+#[test]
+#[should_panic(expected = "linear_power_scan")]
+fn power_scan_length_is_checked() {
+    let (front, _, _) = production();
+    front.linear_power_scan(&mut [0.0; 3]);
+}
+
+#[test]
+fn power_observer_continues_the_bank_and_waits_a_window_after_reset() {
+    let (mut front, geometry, params) = production();
+    assert!(front.ready(), "a new front end starts from silent history");
+    let tone = sine(440.0, 0.03, params.fs);
+    let hop_of = |h: usize| -> Vec<f32> {
+        (0..geometry.hop)
+            .map(|i| tone(h * geometry.hop + i))
+            .collect()
+    };
+    for h in 0..12 {
+        front.process(&hop_of(h), &params);
+    }
+    let mut observer = front.power_observer();
+    let mut expected = vec![0.0; geometry.space.n_bins()];
+    for h in 12..16 {
+        let audio = hop_of(h);
+        front.process(&audio, &params);
+        front.linear_power_scan(&mut expected);
+        observer.process(&audio);
         assert_eq!(
-            observer.resource_power().is_some(),
-            i * observer.hop >= observer.nfft
+            observer
+                .power()
+                .unwrap()
+                .iter()
+                .map(|p| p.to_bits())
+                .collect::<Vec<_>>(),
+            expected.iter().map(|p| p.to_bits()).collect::<Vec<_>>()
         );
     }
+    front.reset();
+    observer.reset();
+    let warmup = geometry.window.div_ceil(geometry.hop);
+    for h in 1..=warmup {
+        let audio = hop_of(16 + h);
+        front.process(&audio, &params);
+        observer.process(&audio);
+        let ready = h * geometry.hop >= geometry.window;
+        assert_eq!(front.ready(), ready);
+        assert_eq!(observer.power().is_some(), ready);
+    }
+}
+
+#[cfg(feature = "profile-alloc")]
+#[test]
+fn power_projection_allocates_nothing() {
+    let (mut front, geometry, params) = production();
+    let tone = sine(440.0, 0.03, params.fs);
+    let audio: Vec<f32> = (0..geometry.hop).map(&tone).collect();
+    let mut observer = front.power_observer();
+    let mut power = vec![0.0; geometry.space.n_bins()];
+    for _ in 0..4 {
+        front.process(&audio, &params);
+        observer.process(&audio);
+    }
+    crate::runtime_profile::begin_allocations();
+    for _ in 0..16 {
+        front.process(&audio, &params);
+        front.linear_power_scan(&mut power);
+        observer.process(&audio);
+    }
+    let counts = crate::runtime_profile::finish_allocations().unwrap();
+    assert_eq!((counts.count, counts.bytes), (0, 0));
+    assert!(observer.power().is_some_and(|p| p.iter().any(|&x| x > 0.0)));
 }

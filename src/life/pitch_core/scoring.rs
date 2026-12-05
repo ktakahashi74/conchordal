@@ -537,7 +537,7 @@ pub(super) fn prepare_loo_scratch<'a>(
             suppression_ranges: {
                 let (erb, _) = crate::core::roughness_kernel::erb_grid(&landscape.acoustic.space);
                 let sep =
-                    crate::core::peak_extraction::PeakExtractConfig::nsgt_default().min_sep_erb;
+                    crate::core::peak_extraction::PeakExtractConfig::power_default().min_sep_erb;
                 erb.iter()
                     .map(|&u| {
                         (

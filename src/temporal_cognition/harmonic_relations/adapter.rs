@@ -212,9 +212,9 @@ mod tests {
         use crate::clock::Instant;
         use crate::core::stream::analysis::AnalysisStream;
         let begin = Instant::now();
-        let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-        let geometry = Geometry::new(nsgt.space(), &params.harmonicity_kernel);
-        let mut stream = AnalysisStream::new(params, nsgt).with_nsgt_power(false);
+        let (analysis, params) = crate::runtime::body_metabolism_test_core();
+        let geometry = Geometry::new(&analysis.space, &params.harmonicity_kernel);
+        let mut stream = AnalysisStream::new(params, analysis).with_power(false);
         stream.enable_support(geometry, false);
         let hop = stream.hop_samples();
         assert_eq!(hop, 512);

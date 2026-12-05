@@ -24,10 +24,6 @@ pub(crate) use test_support::{
     ShadowFrontEnd, save_v3_witness, selected_test_active, with_selected_test_frontend,
 };
 
-#[cfg(test)]
-#[path = "auditory_spread.rs"]
-mod spread;
-
 #[path = "auditory_statistics.rs"]
 mod statistics;
 
@@ -192,7 +188,7 @@ impl Bank {
         self.read_scalar();
     }
 
-    // Per-sample loops; also the reference and the spread diagnostic path.
+    // Per-sample loops; also the reference path.
     fn read_scalar(&mut self) {
         self.read_scalar_observing(|_| {});
     }
@@ -370,9 +366,89 @@ impl Bank {
 pub(crate) struct AuditoryFrontEnd {
     bank: Bank,
     reassignment: Reassignment,
+    power: PowerProjection,
     pub density_scan: Vec<f32>,
     pub warmup_samples: usize,
     missing_samples: usize,
+}
+
+/// Places each channel's energy at its instantaneous frequency and divides out the bank's
+/// summed squared response there, as the density deposit does. A real sine of amplitude
+/// `A` then fills bins summing to `A^2/2` inside the bank's support; edges fade as the
+/// density deposit's do.
+#[derive(Clone)]
+struct PowerProjection {
+    first_log2: f32,
+    step: f32,
+    bins: usize,
+    nyquist: f32,
+    cover: Coverage,
+}
+
+impl PowerProjection {
+    fn new(reassignment: &Reassignment, fs: f32) -> Self {
+        let space = &reassignment.space;
+        Self {
+            first_log2: space.centers_log2[0],
+            step: space.step(),
+            bins: space.n_bins(),
+            nyquist: fs / 2.0,
+            cover: reassignment.cover.clone(),
+        }
+    }
+
+    fn project(&self, bank: &Bank, out: &mut [f32]) {
+        out.fill(0.0);
+        let last = (self.bins - 1) as f32;
+        for (&frequency, &energy) in bank.frequency.iter().zip(&bank.energy) {
+            let f = frequency.clamp(1.0, self.nyquist - 1.0);
+            let position = (f.log2() - self.first_log2) / self.step;
+            let bin_pos = position.clamp(0.0, last);
+            let lo = bin_pos.floor() as usize;
+            let deposit = ChannelDeposit {
+                position,
+                lo,
+                hi: (lo + 1).min(self.bins - 1),
+                fraction: (bin_pos - lo as f32).clamp(0.0, 1.0),
+                mass: 0.0,
+            };
+            let power = deposit.edge(self.bins) * energy / self.cover.at(f);
+            for (i, weight) in deposit.linear_weights() {
+                out[i] += weight * power;
+            }
+        }
+    }
+}
+
+/// The bank and power projection of a front end, without reassignment or H/R: the
+/// self-excluded resource power of a source that requests nothing else.
+#[derive(Clone)]
+pub(crate) struct PowerObserver {
+    bank: Bank,
+    power: PowerProjection,
+    power_scan: Vec<f32>,
+    warmup_samples: usize,
+    missing_samples: usize,
+}
+
+impl PowerObserver {
+    pub(crate) fn process(&mut self, pcm: &[f32]) {
+        self.bank
+            .read_complex_hop(pcm.iter().map(|&x| Complex32::new(x, 0.0)));
+        self.power.project(&self.bank, &mut self.power_scan);
+        self.missing_samples = self.missing_samples.saturating_sub(pcm.len());
+    }
+
+    /// `None` until a full analysis window has passed since birth or the last reset.
+    pub(crate) fn power(&self) -> Option<&[f32]> {
+        (self.missing_samples == 0).then_some(&self.power_scan)
+    }
+
+    pub(crate) fn reset(&mut self) {
+        self.bank.clear();
+        self.power_scan.fill(0.0);
+        self.missing_samples = self.warmup_samples;
+    }
 }
 
 impl AuditoryFrontEnd {
@@ -388,6 +464,31 @@ impl AuditoryFrontEnd {
         self.bank.band_settling_samples()
     }
 
+    /// Physical mean-square power per Log2Space bin from the last hop's channel
+    /// energies. Allocation-free; one coverage lookup and log per channel.
+    pub(crate) fn linear_power_scan(&self, out: &mut [f32]) {
+        self.reassignment
+            .space
+            .assert_scan_len_named(out, "linear_power_scan");
+        self.power.project(&self.bank, out);
+    }
+
+    /// A full analysis window has passed since construction or the last reset.
+    pub(crate) fn ready(&self) -> bool {
+        self.missing_samples == 0
+    }
+
+    /// Continue this front end's bank history as a power-only observer.
+    pub(crate) fn power_observer(&self) -> PowerObserver {
+        PowerObserver {
+            bank: self.bank.clone(),
+            power: self.power.clone(),
+            power_scan: vec![0.0; self.reassignment.space.n_bins()],
+            warmup_samples: self.warmup_samples,
+            missing_samples: self.missing_samples,
+        }
+    }
+
     pub(crate) fn selected(space: Log2Space, fs: f32, hop: usize, window: usize) -> Self {
         let mut front = Self::configured(space, fs, 0.25, window);
         front
@@ -401,9 +502,11 @@ impl AuditoryFrontEnd {
         let bank = Bank::new(&space, fs, step, beta);
         let density_scan = vec![0.0; space.n_bins()];
         let reassignment = Reassignment::new(space, &bank);
+        let power = PowerProjection::new(&reassignment, fs);
         Self {
             bank,
             reassignment,
+            power,
             density_scan,
             warmup_samples: window,
             missing_samples: 0,
@@ -476,9 +579,25 @@ struct Reassignment {
     // Critical-band context power per channel, batched before the deposit loop.
     local_power: Vec<f32>,
     erb_context: Option<statistics::ErbContext>,
-    cover: std::sync::Arc<[f32]>,
-    cover_first: f64,
-    cover_step: f64,
+    cover: Coverage,
+}
+
+/// The bank's summed squared response, tabulated on a uniform ERB-number grid.
+#[derive(Clone)]
+struct Coverage {
+    table: std::sync::Arc<[f32]>,
+    first: f64,
+    step: f64,
+}
+
+impl Coverage {
+    fn at(&self, f: f32) -> f32 {
+        let pos = ((erbn(f64::from(f)) - self.first) / self.step)
+            .clamp(0.0, (self.table.len() - 1) as f64);
+        let lo = (pos.floor() as usize).min(self.table.len() - 2);
+        let w = (pos - lo as f64) as f32;
+        (1.0 - w) * self.table[lo] + w * self.table[lo + 1]
+    }
 }
 
 impl Reassignment {
@@ -506,9 +625,11 @@ impl Reassignment {
             deposit_power: vec![0.0; channels],
             local_power: vec![0.0; channels],
             erb_context: None,
-            cover,
-            cover_first,
-            cover_step,
+            cover: Coverage {
+                table: cover,
+                first: cover_first,
+                step: cover_step,
+            },
         }
     }
 
@@ -525,11 +646,7 @@ impl Reassignment {
     }
 
     fn coverage(&self, f: f32) -> f32 {
-        let pos = ((erbn(f64::from(f)) - self.cover_first) / self.cover_step)
-            .clamp(0.0, (self.cover.len() - 1) as f64);
-        let lo = (pos.floor() as usize).min(self.cover.len() - 2);
-        let w = (pos - lo as f64) as f32;
-        (1.0 - w) * self.cover[lo] + w * self.cover[lo + 1]
+        self.cover.at(f)
     }
 
     fn prepare(
@@ -566,7 +683,7 @@ impl Reassignment {
         local: f32,
         params: &LandscapeParams,
     ) -> (ChannelDeposit, f32) {
-        // Same power-per-ERB floor as the former NSGT peak extractor.
+        // Same power-per-ERB floor as `PeakExtractConfig::power_default`.
         let floor_density = 1e-6;
         let position = if raw_frequency > 0.0 {
             (raw_frequency.log2() - self.space.centers_log2[0]) / self.space.step()
@@ -637,3 +754,7 @@ impl ChannelDeposit {
 #[cfg(test)]
 #[path = "auditory_shadow_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "resource_power_tests.rs"]
+mod resource_power_tests;

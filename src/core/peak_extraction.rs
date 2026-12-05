@@ -124,7 +124,7 @@ impl PeakExtractConfig {
     }
 
     #[cfg(test)]
-    pub fn nsgt_default() -> Self {
+    pub fn power_default() -> Self {
         Self {
             max_peaks: Some(32),
             min_rel_db_power: -50.0,
@@ -373,7 +373,7 @@ mod tests {
         let mut scratch = PeakScratch::new(8);
         let cfg = PeakExtractConfig {
             min_prominence_db_power: 0.,
-            ..PeakExtractConfig::nsgt_default()
+            ..PeakExtractConfig::power_default()
         };
         let peaks = extract_peaks_density_with_grid_reuse(&power, &erb, &du, &cfg, &mut scratch);
         assert_eq!(peaks.len(), 2);
@@ -603,7 +603,7 @@ mod tests {
     }
 
     #[test]
-    fn nsgt_default_collapses_small_ripples() {
+    fn power_default_collapses_small_ripples() {
         let space = Log2Space::new(100.0, 4000.0, 96);
         let (_erb, _du) = erb_grid(&space);
         let mut density = vec![0.0f32; space.centers_hz.len()];
@@ -612,7 +612,7 @@ mod tests {
         density[center - 12] = 0.02;
         density[center + 14] = 0.015;
 
-        let peaks = extract_peaks_density(&density, &space, &PeakExtractConfig::nsgt_default());
+        let peaks = extract_peaks_density(&density, &space, &PeakExtractConfig::power_default());
         assert_eq!(peaks.len(), 1, "expected one dominant peak");
         assert_eq!(peaks[0].bin_idx, center);
     }

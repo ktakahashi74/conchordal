@@ -7,7 +7,7 @@ fn hr2_production_bank_and_new_input_bands() {
     for frequency in [22.0_f64, 25.0, 10000.0, 12000.0] {
         let core = build_analysis_runtime_core(&AppConfig::default(), 48_000);
         let params = core.lparams;
-        let mut stream = AnalysisStream::new(params.clone(), core.nsgt);
+        let mut stream = AnalysisStream::new(params.clone(), core.geometry);
         let diagnostic = stream.aud_m1_shadow_diagnostic();
         let centers = diagnostic["centers_hz"].as_array().unwrap();
         println!(
@@ -118,7 +118,7 @@ fn hr2_flora_uses_full_low_and_high_fields() {
     use crate::scenario::{FloraSeeding, FloraSpec};
     for (extent, frequency) in [((20.0, 30.0), 25.0_f64), ((9000.0, 12000.0), 10000.0)] {
         let core = build_analysis_runtime_core(&AppConfig::default(), 48000);
-        let mut stream = AnalysisStream::new(core.lparams.clone(), core.nsgt);
+        let mut stream = AnalysisStream::new(core.lparams.clone(), core.geometry);
         let mut flora = Flora::new(
             7,
             FloraSpec::default(),

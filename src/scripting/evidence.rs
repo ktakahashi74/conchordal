@@ -450,10 +450,6 @@ pub const CONFIG_DOCS: &[ConfigDoc] = &[
         evidence: RESEARCH,
     },
     ConfigDoc {
-        name: "analysis.kernel_align",
-        evidence: OPERATION,
-    },
-    ConfigDoc {
         name: "psychoacoustics.loudness_exp",
         evidence: SENSORY_SCALE,
     },

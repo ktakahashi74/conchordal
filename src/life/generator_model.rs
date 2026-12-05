@@ -144,7 +144,7 @@ impl GeneratorModel {
     }
 
     pub fn observe_consonance_field_level(&mut self, tick: Tick, scan: Arc<[f32]>) {
-        // NSGT is right-aligned, so observations are stamped at frame_end_tick.
+        // Analysis frames are right-aligned, so observations are stamped at frame_end_tick.
         self.terrain_predictor
             .observe_consonance_field_level(tick, scan, &self.space);
         self.last_pred_next_gate = None;

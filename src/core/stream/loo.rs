@@ -22,7 +22,7 @@ pub(crate) struct ObservationRequest {
     pub hr: bool,
     /// Attack history without own PCM; requires `hr`.
     pub onset_history: bool,
-    /// Self-excluded NSGT resource power.
+    /// Self-excluded physical power scan for Flora resources.
     pub resource_power: bool,
     /// Publish the consonance density mass; requires `hr`.
     pub density_mass: bool,
@@ -42,7 +42,7 @@ pub(crate) struct SourcePcm {
 
 pub(crate) struct SitePcm {
     pub id: u32,
-    /// The site's NSGT resource power is observed.
+    /// The site's physical power scan is observed.
     pub resource_power: bool,
     /// The site keeps an energy history and feeds body metabolism.
     pub site_energy_and_metabolism: bool,
@@ -159,7 +159,8 @@ pub(crate) struct Observer {
     pub owner: OwnerKey,
     request: ObservationRequest,
     stream: Option<AnalysisStream>,
-    power: Option<crate::core::nsgt_rt::RtNsgtKernelLog2>,
+    /// Bank-only power for a source that requests resource power without H/R.
+    power: Option<crate::core::auditory_frontend::PowerObserver>,
     pcm: Vec<f32>,
     tonal: Option<crate::core::tonal_context::Context>,
     tonal_ownership: Option<bool>,
@@ -167,20 +168,21 @@ pub(crate) struct Observer {
 }
 
 impl Observer {
-    /// Resource power is enabled on `before_birth` before the H/R copy is taken,
-    /// which disables it on the copy.
+    /// Both paths continue `before_birth`'s front-end history. With H/R, resource power
+    /// comes from the observer stream's own bank rather than a second one.
     pub(crate) fn new(
         owner: OwnerKey,
         request: ObservationRequest,
-        before_birth: &mut AnalysisStream,
+        before_birth: &AnalysisStream,
     ) -> Self {
         let pcm = vec![0.0; before_birth.hop_samples()];
-        let power = request
-            .resource_power
-            .then(|| before_birth.resource_observer());
-        let stream = request
-            .hr
-            .then(|| before_birth.voice_observer(request.onset_history));
+        let power =
+            (request.resource_power && !request.hr).then(|| before_birth.resource_observer());
+        let stream = request.hr.then(|| {
+            before_birth
+                .voice_observer(request.onset_history)
+                .with_power(request.resource_power)
+        });
         Self {
             owner,
             request,
@@ -256,7 +258,7 @@ impl Observer {
             stream.process(&self.pcm);
         }
         if let Some(power) = &mut self.power {
-            power.process_resource(&self.pcm);
+            power.process(&self.pcm);
         }
     }
 
@@ -299,10 +301,12 @@ impl Observer {
         Observation {
             owner: self.owner,
             perception: self.stream.as_ref().map(|_| self.perception()),
-            power_scan: self
-                .power
-                .as_ref()
-                .and_then(|power| power.resource_power().map(<[f32]>::to_vec)),
+            power_scan: match (&self.power, &self.stream) {
+                (Some(power), _) => power.power(),
+                (None, Some(stream)) => stream.resource_power(),
+                (None, None) => None,
+            }
+            .map(<[f32]>::to_vec),
             mass_scan: frame
                 .filter(|_| self.request.density_mass)
                 .map(|frame| frame.acoustic.consonance_density_mass.clone()),
@@ -385,8 +389,8 @@ mod tests {
 
     #[test]
     fn tonal_birth_live_ownership_and_gap() {
-        let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-        let mut mixed = AnalysisStream::new(params, nsgt).with_nsgt_power(false);
+        let (geometry, params) = crate::runtime::body_metabolism_test_core();
+        let mut mixed = AnalysisStream::new(params, geometry).with_power(false);
         mixed.enable_tonal_context(crate::core::tonal_context::Decoder::unqueried_for_test());
         let pcm = vec![0.01; mixed.hop_samples()];
         let own = vec![0.005; mixed.hop_samples()];
@@ -394,7 +398,7 @@ mod tests {
             mixed.process(&pcm);
         }
         let before = mixed.tonal_snapshot().unwrap();
-        let mut observer = Observer::new(voice(7, 2), voice_request(false), &mut mixed);
+        let mut observer = Observer::new(voice(7, 2), voice_request(false), &mixed);
         observer.configure_tonal(&mixed, Some(true), true);
         observer.process(&pcm, &own);
         let born = observer.tonal_snapshot().unwrap();
@@ -425,12 +429,12 @@ mod tests {
     fn flora_voice_observer_cost() {
         use crate::clock::Instant;
         use std::hint::black_box;
-        let (params, kernel, hop) = crate::runtime::analysis_runtime_test_core(
+        let (params, geometry) = crate::runtime::analysis_runtime_test_core(
             &crate::config::AppConfig::default(),
             48_000,
         );
-        let mut mixed = AnalysisStream::new(params.clone(), kernel);
-        mixed.enable_resource_power();
+        let hop = geometry.hop;
+        let mut mixed = AnalysisStream::new(params.clone(), geometry);
         let mut mix: Vec<_> = (0..hop)
             .map(|i| 0.1 * (i as f32 * 0.13).sin() + 0.03 * (i as f32 * 0.17).sin())
             .collect();
@@ -438,8 +442,8 @@ mod tests {
         for _ in 0..64 {
             mixed.process(&mix);
         }
-        let mut voice = Observer::new(voice(1, 0), voice_request(false), &mut mixed);
-        let mut flora = Observer::new(flora(2), flora_request(), &mut mixed);
+        let mut voice = Observer::new(voice(1, 0), voice_request(false), &mixed);
+        let mut flora = Observer::new(flora(2), flora_request(), &mixed);
         let input = std::env::var("F19B_INPUT").unwrap_or_else(|_| "repeated".into());
         let capture = std::env::var("F19B_PCM")
             .ok()
@@ -452,7 +456,7 @@ mod tests {
         let steps = capture.as_ref().map_or(1088, |b| b.len() / record_bytes);
         let mut active = false;
         let mut measured = 0;
-        let mut times = [0.0; 9];
+        let mut times = [0.0; 8];
         let mut rows = Vec::new();
         for step in 0..steps {
             if let Some(bytes) = &capture {
@@ -473,10 +477,9 @@ mod tests {
                     voice = Observer::new(
                         super::test_support::voice(1, 0),
                         voice_request(false),
-                        &mut mixed,
+                        &mixed,
                     );
-                    flora =
-                        Observer::new(super::test_support::flora(2), flora_request(), &mut mixed);
+                    flora = Observer::new(super::test_support::flora(2), flora_request(), &mixed);
                     active = true;
                 }
             } else if input != "repeated" {
@@ -491,7 +494,7 @@ mod tests {
                     *own = 0.3 * *mix;
                 }
             }
-            let mut elapsed = [0.0; 9];
+            let mut elapsed = [0.0; 8];
             let start = Instant::now();
             voice.process(&mix, &own);
             elapsed[0] = start.elapsed().as_secs_f64();
@@ -501,26 +504,24 @@ mod tests {
             }
             elapsed[1] = start.elapsed().as_secs_f64();
             let start = Instant::now();
+            // Flora power is projected from the same bank inside its H/R stream.
             flora.stream.as_mut().unwrap().process(&flora.pcm);
             elapsed[2] = start.elapsed().as_secs_f64();
             let start = Instant::now();
-            flora.power.as_mut().unwrap().process_resource(&flora.pcm);
+            let mut v = voice.snapshot();
             elapsed[3] = start.elapsed().as_secs_f64();
             let start = Instant::now();
-            let mut v = voice.snapshot();
+            let mut f = flora.snapshot();
             elapsed[4] = start.elapsed().as_secs_f64();
             let start = Instant::now();
-            let mut f = flora.snapshot();
+            v.revalue(&mixed.last().acoustic.space, &params);
             elapsed[5] = start.elapsed().as_secs_f64();
             let start = Instant::now();
-            v.revalue(&mixed.last().acoustic.space, &params);
+            f.revalue(&mixed.last().acoustic.space, &params);
             elapsed[6] = start.elapsed().as_secs_f64();
             let start = Instant::now();
-            f.revalue(&mixed.last().acoustic.space, &params);
-            elapsed[7] = start.elapsed().as_secs_f64();
-            let start = Instant::now();
             black_box(mixed.last().clone());
-            elapsed[8] = start.elapsed().as_secs_f64();
+            elapsed[7] = start.elapsed().as_secs_f64();
             assert_eq!(
                 voice.last().acoustic.harmonicity,
                 flora.last().acoustic.harmonicity
@@ -554,7 +555,7 @@ mod tests {
                 "input": input,
                 "mean_us": times.map(|t| t * 1e6 / measured as f64),
                 "measured_hops": measured,
-                "stages": ["voice_process", "pcm_subtract", "flora_hr", "flora_power", "voice_snapshot", "flora_snapshot", "voice_revalue", "flora_revalue", "landscape_clone"],
+                "stages": ["voice_process", "pcm_subtract", "flora_hr_power", "voice_snapshot", "flora_snapshot", "voice_revalue", "flora_revalue", "landscape_clone"],
                 "hr_ratio": times[2] / times[0],
                 "hop": hop,
             })
@@ -564,9 +565,9 @@ mod tests {
     #[test]
     #[cfg(feature = "profile-alloc")]
     fn pcm_loo_steady_state_allocates_nothing() {
-        let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-        let mut template = AnalysisStream::new(params, nsgt);
-        let mut observer = Observer::new(voice(7, 2), voice_request(false), &mut template);
+        let (geometry, params) = crate::runtime::body_metabolism_test_core();
+        let template = AnalysisStream::new(params, geometry);
+        let mut observer = Observer::new(voice(7, 2), voice_request(false), &template);
         let mix: Vec<_> = (0..template.hop_samples())
             .map(|i| 0.2 * (i as f32 * 0.13).sin())
             .collect();
@@ -598,9 +599,9 @@ mod tests {
     #[test]
     #[cfg(feature = "profile-alloc")]
     fn flora_pcm_hr_and_power_steady_state_allocate_nothing() {
-        let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-        let mut mixed = AnalysisStream::new(params, nsgt);
-        let mut observer = Observer::new(flora(7), flora_request(), &mut mixed);
+        let (geometry, params) = crate::runtime::body_metabolism_test_core();
+        let mixed = AnalysisStream::new(params, geometry);
+        let mut observer = Observer::new(flora(7), flora_request(), &mixed);
         let mix: Vec<_> = (0..mixed.hop_samples())
             .map(|i| 0.03 * (i as f32 * 0.17).sin())
             .collect();
@@ -647,9 +648,9 @@ mod tests {
     }
 
     fn onset_mixed() -> AnalysisStream {
-        let (nsgt, mut params) = crate::runtime::body_metabolism_test_core();
+        let (geometry, mut params) = crate::runtime::body_metabolism_test_core();
         params.habituation.enabled = true;
-        let mut mixed = AnalysisStream::new(params, nsgt).with_nsgt_power(false);
+        let mut mixed = AnalysisStream::new(params, geometry).with_power(false);
         mixed.enable_onset_habituation(0.5);
         let silence = vec![0.0; mixed.hop_samples()];
         for _ in 0..400 {
@@ -675,7 +676,7 @@ mod tests {
             ("same pitch", Some((440.0, 0.5))),
         ] {
             let mut mixed = template.clone();
-            let mut observer = Observer::new(voice(7, 2), voice_request(true), &mut mixed);
+            let mut observer = Observer::new(voice(7, 2), voice_request(true), &mixed);
             // The observer starts from the mixed pre-birth history.
             let born = observer.perception();
             assert_eq!(
@@ -744,7 +745,7 @@ mod tests {
                 .any(|&x| x > 0.0)
         );
         let silence = vec![0.0; hop];
-        let mut observer = Observer::new(voice(7, 2), voice_request(true), &mut template);
+        let mut observer = Observer::new(voice(7, 2), voice_request(true), &template);
         observer.process(&silence, &silence);
         observer.reset();
         let reset = observer.perception();
@@ -762,8 +763,8 @@ mod tests {
             assert!(frames < 2000);
         }
         // Observers that did not request the detector are unchanged.
-        let mut plain = Observer::new(voice(7, 2), voice_request(false), &mut template);
-        let mut flora = Observer::new(flora(8), flora_request(), &mut template);
+        let mut plain = Observer::new(voice(7, 2), voice_request(false), &template);
+        let mut flora = Observer::new(flora(8), flora_request(), &template);
         for observer in [&mut plain, &mut flora] {
             observer.process(&pcm, &silence);
             assert!(
@@ -781,8 +782,8 @@ mod tests {
     #[test]
     #[cfg(feature = "profile-alloc")]
     fn onset_history_observer_steady_state_allocates_nothing() {
-        let mut template = onset_mixed();
-        let mut observer = Observer::new(voice(7, 2), voice_request(true), &mut template);
+        let template = onset_mixed();
+        let mut observer = Observer::new(voice(7, 2), voice_request(true), &template);
         let mix: Vec<_> = (0..template.hop_samples())
             .map(|i| 0.2 * (i as f32 * 0.13).sin())
             .collect();
@@ -803,10 +804,10 @@ mod tests {
     #[test]
     #[should_panic(expected = "loo_score_scan")]
     fn score_geometry_boundary_is_checked() {
-        let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-        let mut template = AnalysisStream::new(params.clone(), nsgt);
+        let (geometry, params) = crate::runtime::body_metabolism_test_core();
+        let template = AnalysisStream::new(params.clone(), geometry);
         let mut observation =
-            Observer::new(voice(7, 0), voice_request(false), &mut template).perception();
+            Observer::new(voice(7, 0), voice_request(false), &template).perception();
         observation.score_scan = vec![0.].into();
         observation.revalue(&template.last().acoustic.space, &params);
     }

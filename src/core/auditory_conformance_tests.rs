@@ -3,13 +3,14 @@ use super::*;
 
 #[test]
 fn aud_m1_v3_onsets() {
-    let (params, kernel, hop) =
+    let (params, geometry) =
         crate::runtime::analysis_runtime_test_core(&crate::config::AppConfig::default(), 48000);
-    let space = kernel.space().clone();
+    let hop = geometry.hop;
+    let space = geometry.space.clone();
     let peak = compute_roughness_reference(&params, &space).peak;
     let mut scratch =
         PotentialScratch::new(&space, &params.harmonicity_kernel, &params.roughness_kernel);
-    let template = ShadowFrontEnd::new(space.clone(), params.fs, 0.25, false, kernel.nfft())
+    let template = ShadowFrontEnd::new(space.clone(), params.fs, 0.25, false, geometry.window)
         .with_statistics(hop, true);
     for complex in [false, true] {
         let kind = if complex { "complex" } else { "real" };
@@ -91,18 +92,19 @@ fn aud_m1_v3_onsets() {
 
 #[test]
 fn aud_m1_v4_state() {
-    let (params, kernel, hop) =
+    let (params, geometry) =
         crate::runtime::analysis_runtime_test_core(&crate::config::AppConfig::default(), 48000);
-    let space = kernel.space().clone();
+    let hop = geometry.hop;
+    let space = geometry.space.clone();
     let peak = compute_roughness_reference(&params, &space).peak;
     let mut scratch =
         PotentialScratch::new(&space, &params.harmonicity_kernel, &params.roughness_kernel);
-    let template = ShadowFrontEnd::new(space.clone(), params.fs, 0.25, false, kernel.nfft())
+    let template = ShadowFrontEnd::new(space.clone(), params.fs, 0.25, false, geometry.window)
         .with_statistics(hop, true);
     let mut every = template.clone();
     let mut sparse = template.clone();
     let mut body =
-        with_selected_test_frontend(|| SynchronousAnalysis::new(kernel.clone(), &params));
+        with_selected_test_frontend(|| SynchronousAnalysis::new(geometry.clone(), &params));
     for frame in 0..32 {
         let pcm: Vec<_> = (0..hop)
             .map(|i| {
@@ -156,15 +158,15 @@ fn aud_m1_v4_state() {
     let mut reset = every.clone();
     reset.reset();
     let silence = vec![0.0; hop];
-    for frame in 0..kernel.nfft() / hop {
+    for frame in 0..geometry.window / hop {
         assert_eq!(
             reset.process(&silence, &params),
-            frame + 1 == kernel.nfft() / hop,
+            frame + 1 == geometry.window / hop,
             "nfft publication hold"
         );
     }
     let mut mixed = with_selected_test_frontend(|| {
-        crate::core::stream::analysis::AnalysisStream::new(params.clone(), kernel.clone())
+        crate::core::stream::analysis::AnalysisStream::new(params.clone(), geometry.clone())
     });
     for frame in 0..40 {
         let pcm: Vec<_> = (0..hop)
@@ -175,7 +177,7 @@ fn aud_m1_v4_state() {
     let mut observer = crate::core::stream::loo::Observer::new(
         crate::core::stream::loo::test_support::voice(2, 0),
         crate::core::stream::loo::test_support::voice_request(false),
-        &mut mixed,
+        &mixed,
     );
     let mut oracle = mixed.clone();
     let mut maximum_clone_error = 0.0_f32;

@@ -42,7 +42,7 @@ struct Observation {
     end_sample: usize,
     fft_start_sample: usize,
     startup_zero_samples: usize,
-    nsgt_power_scan: Vec<f32>,
+    power_scan: Vec<f32>,
     intensity_scan: Vec<f32>,
     r_state01_scan: Vec<f32>,
     h_state01_scan: Vec<f32>,
@@ -69,7 +69,7 @@ fn observe(
                 end_sample,
                 fft_start_sample: end_sample.saturating_sub(stream.window_samples()),
                 startup_zero_samples: stream.window_samples().saturating_sub(end_sample),
-                nsgt_power_scan: frame.acoustic.nsgt_power,
+                power_scan: frame.acoustic.power_scan,
                 intensity_scan: frame.acoustic.subjective_intensity,
                 r_state01_scan: frame.acoustic.roughness01,
                 h_state01_scan: frame.acoustic.harmonicity01,
@@ -132,7 +132,7 @@ fn export_perceptual_action_assay() -> anyhow::Result<()> {
             past.len() == case.issued_sample,
             "history must run from sample zero through issue"
         );
-        let mut observed = AnalysisStream::new(core.lparams.clone(), core.nsgt);
+        let mut observed = AnalysisStream::new(core.lparams.clone(), core.geometry);
         for chunk in past.chunks_exact(core.hop) {
             observed.process(chunk);
         }
@@ -178,7 +178,7 @@ fn export_perceptual_action_assay() -> anyhow::Result<()> {
             );
             anyhow::ensure!(
                 rows.iter().all(|row| {
-                    row.nsgt_power_scan
+                    row.power_scan
                         .iter()
                         .chain(&row.intensity_scan)
                         .chain(&row.r_state01_scan)
@@ -221,7 +221,7 @@ fn perceptual_forks_preserve_history_pending_pcm_and_branch_independence() {
                 0.07 * (std::f32::consts::TAU * (400.0 * t + 90.0 * t * t)).sin()
             })
             .collect();
-        let mut observed = AnalysisStream::new(core.lparams.clone(), core.nsgt.clone());
+        let mut observed = AnalysisStream::new(core.lparams.clone(), core.geometry.clone());
         for chunk in past.chunks_exact(core.hop) {
             observed.process(chunk);
         }
@@ -247,7 +247,7 @@ fn perceptual_forks_preserve_history_pending_pcm_and_branch_independence() {
             );
             let mut complete = past.clone();
             complete.extend_from_slice(&future);
-            let mut replay = AnalysisStream::new(core.lparams.clone(), core.nsgt.clone());
+            let mut replay = AnalysisStream::new(core.lparams.clone(), core.geometry.clone());
             let expected = observe(&mut replay, &core.lparams, core.hop, 0, &complete);
             assert_eq!(forked, expected[processed / core.hop..]);
             assert_eq!(
@@ -258,8 +258,8 @@ fn perceptual_forks_preserve_history_pending_pcm_and_branch_independence() {
         }
         assert_ne!(branches[0], branches[1]);
         assert_eq!(
-            observed.last().acoustic.nsgt_power,
-            before.acoustic.nsgt_power
+            observed.last().acoustic.power_scan,
+            before.acoustic.power_scan
         );
         assert_eq!(
             observed.last().acoustic.subjective_intensity,
@@ -277,7 +277,7 @@ fn perceptual_forks_preserve_history_pending_pcm_and_branch_independence() {
             .is_empty()
         );
         let continuation = vec![0.0; core.hop];
-        let mut untouched = AnalysisStream::new(core.lparams.clone(), core.nsgt);
+        let mut untouched = AnalysisStream::new(core.lparams.clone(), core.geometry);
         for chunk in past.chunks_exact(core.hop) {
             untouched.process(chunk);
         }
@@ -315,7 +315,7 @@ fn perceptual_distribution_cannot_be_replaced_by_its_mean_waveform() {
         })
         .collect();
     let opposite: Vec<_> = audio.iter().map(|x| -*x).collect();
-    let mut stream = AnalysisStream::new(core.lparams.clone(), core.nsgt);
+    let mut stream = AnalysisStream::new(core.lparams.clone(), core.geometry);
     let positive = observe(&mut stream.clone(), &core.lparams, core.hop, 0, &audio);
     let negative = observe(&mut stream.clone(), &core.lparams, core.hop, 0, &opposite);
     let mean = observe(

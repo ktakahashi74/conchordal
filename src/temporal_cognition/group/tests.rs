@@ -228,7 +228,7 @@ fn group_assignment_cost_probe() {
 }
 
 #[test]
-#[ignore = "release group-energy scan cost; excludes NSGT, grouping, queues and full O04"]
+#[ignore = "release group-energy scan cost; excludes the auditory front end, grouping, queues and full O04"]
 fn group_energy_cost_probe() {
     use crate::clock::Instant;
     use std::hint::black_box;

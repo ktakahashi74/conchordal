@@ -1,6 +1,6 @@
 //! core/log2space.rs — Log2 frequency space (octave-based).
 //!
-//! Provides uniform log2(Hz) mapping used by NSGT and kernel convolution.
+//! Provides uniform log2(Hz) mapping used by the auditory front end and kernel convolution.
 //! Example: 27.5 Hz → log2(27.5)=4.78, 55 Hz→5.78 (1 octave up).
 
 /// Uniform log2(Hz) frequency space.

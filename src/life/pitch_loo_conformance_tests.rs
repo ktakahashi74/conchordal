@@ -285,8 +285,9 @@ fn rendered_loo_conformance() {
     crate::life::modal::register_modal();
     let mut config = AppConfig::default();
     config.psychoacoustics.habituation.enabled = false;
-    let (params, kernel, hop) = crate::runtime::analysis_runtime_test_core(&config, FS as u32);
-    let mut template = AnalysisStream::new(params.clone(), kernel.clone());
+    let (params, geometry) = crate::runtime::analysis_runtime_test_core(&config, FS as u32);
+    let hop = geometry.hop;
+    let template = AnalysisStream::new(params.clone(), geometry.clone());
     let space = template.last().acoustic.space.clone();
     let (_, du) = erb_grid(&space);
     let repr = params.consonance_representation;
@@ -366,7 +367,7 @@ fn rendered_loo_conformance() {
                 let mut candidate = crate::core::stream::loo::Observer::new(
                     crate::life::owner::voice(2, 0),
                     crate::core::stream::loo::test_support::voice_request(false),
-                    &mut template,
+                    &template,
                 );
                 let mut mixed_stream = template.clone();
                 let mut removed_stream = template.clone();
@@ -617,7 +618,7 @@ fn rendered_loo_conformance() {
                     let mut point_reference = Vec::new();
                     let mut body_shortcut = Vec::new();
                     let mut body_reference = Vec::new();
-                    let mut representative = SynchronousAnalysis::new(kernel.clone(), &params);
+                    let mut representative = SynchronousAnalysis::new(geometry.clone(), &params);
                     for &pitch in &pitches {
                         point_shortcut.push(score(pitch));
                         point_reference.push(removed.evaluate_pitch_score_log2(pitch));
@@ -964,8 +965,9 @@ fn flora_ownership_cases(supported: bool, active_timing: bool) {
 
     let mut config = AppConfig::default();
     config.psychoacoustics.habituation.enabled = false;
-    let (params, kernel, hop) = crate::runtime::analysis_runtime_test_core(&config, FS as u32);
-    let mut template = AnalysisStream::new(params.clone(), kernel.clone());
+    let (params, geometry) = crate::runtime::analysis_runtime_test_core(&config, FS as u32);
+    let hop = geometry.hop;
+    let template = AnalysisStream::new(params.clone(), geometry.clone());
     let timebase = Timebase { fs: FS, hop };
     let mut failed_cases = Vec::new();
     let mut records = Vec::new();
@@ -1031,7 +1033,7 @@ fn flora_ownership_cases(supported: bool, active_timing: bool) {
         let mut candidate = crate::core::stream::loo::Observer::new(
             crate::life::owner::voice(2, 0),
             crate::core::stream::loo::test_support::voice_request(false),
-            &mut template,
+            &template,
         );
         let mut mixed_stream = template.clone();
         let mut removed_stream = template.clone();
@@ -1267,7 +1269,7 @@ fn flora_ownership_cases(supported: bool, active_timing: bool) {
                         .iter()
                         .map(|p| sample_ownership_score(&mix, *p, legacy_scan.as_deref()))
                         .collect();
-                    let mut representative = SynchronousAnalysis::new(kernel.clone(), &params);
+                    let mut representative = SynchronousAnalysis::new(geometry.clone(), &params);
                     let mut body = Vec::new();
                     let mut body_ref = Vec::new();
                     let mut body_old = Vec::new();
@@ -1481,8 +1483,9 @@ fn flora_ownership_cases(supported: bool, active_timing: bool) {
 fn rearticulation_mixed_roughness_matches_independent_pcm() {
     let mut config = AppConfig::default();
     config.psychoacoustics.habituation.enabled = false;
-    let (params, kernel, hop) = crate::runtime::analysis_runtime_test_core(&config, FS as u32);
-    let mut template = AnalysisStream::new(params.clone(), kernel);
+    let (params, geometry) = crate::runtime::analysis_runtime_test_core(&config, FS as u32);
+    let hop = geometry.hop;
+    let template = AnalysisStream::new(params.clone(), geometry);
     let tb = Timebase { fs: FS, hop };
     let mut rows = Vec::new();
     for tails in [0, 2] {
@@ -1492,7 +1495,7 @@ fn rearticulation_mixed_roughness_matches_independent_pcm() {
             let mut observer = crate::core::stream::loo::Observer::new(
                 owner,
                 crate::core::stream::loo::test_support::voice_request(false),
-                &mut template,
+                &template,
             );
             let mut renderers: [_; 5] = std::array::from_fn(|_| ScheduleRenderer::new(tb));
             let mut batches: Vec<_> = [660., 440., 392., 466., 452.]
@@ -1759,7 +1762,7 @@ fn rearticulation_mixed_roughness_matches_independent_pcm() {
                     let mut fresh = crate::core::stream::loo::Observer::new(
                         owner,
                         crate::core::stream::loo::test_support::voice_request(false),
-                        &mut template,
+                        &template,
                     );
                     fresh.process(&zeros, &zeros);
                     assert_eq!(

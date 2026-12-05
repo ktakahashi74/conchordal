@@ -2,8 +2,6 @@ use crate::core::landscape::Landscape;
 
 pub use conchordal_web_ui::frame::WaveFrame;
 
-pub use conchordal_web_ui::frame::SpecFrame;
-
 pub use conchordal_web_ui::frame::DorsalFrame;
 
 pub(crate) use conchordal_web_ui::frame::RHYTHM_HISTORY_SEC;
@@ -75,7 +73,6 @@ pub use conchordal_web_ui::frame::{
 pub struct UiFrame {
     pub(crate) observation: crate::temporal_cognition::ui_observation::TemporalUi,
     pub wave: WaveFrame,
-    pub spec: SpecFrame,
     pub listener: ListenerFrame,
     pub(crate) listener_rhythm: Vec<ListenerRhythmHop>,
     pub landscape: Landscape,

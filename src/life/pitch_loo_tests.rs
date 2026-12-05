@@ -270,7 +270,7 @@ fn density_floor_silences_both_potentials_on_reference_and_loo_paths() {
 #[test]
 fn redistribution_steady_state_allocates_nothing() {
     let mut l = fixture();
-    l.acoustic.nsgt_power = l.acoustic.subjective_intensity.clone();
+    l.acoustic.power_scan = l.acoustic.subjective_intensity.clone();
     let n = l.acoustic.space.n_bins();
     let idx = l.acoustic.space.nearest_index(220.);
     let mut input = LooInput {

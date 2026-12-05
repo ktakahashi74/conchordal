@@ -410,7 +410,7 @@ impl RoughnessKernel {
         }
     }
 
-    /// Compute perc_potential_R roughness from log2-domain amplitude spectrum (NSGT).
+    /// Compute perc_potential_R roughness from a log2-domain amplitude spectrum.
     /// Uses `d = erb_probe - erb_masker`.
     /// Input values are ERB power densities (mass per ERB), so the internal
     /// accumulation performs a du-weighted integral. This models the potential

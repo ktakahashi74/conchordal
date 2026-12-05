@@ -257,7 +257,9 @@ pub struct AcousticField {
     pub(crate) consonance_representation: ConsonanceRepresentationParams,
     pub(crate) loudness_exp: f32,
     pub subjective_intensity: Vec<f32>,
-    pub nsgt_power: Vec<f32>,
+    /// Physical mean-square power per bin (`AuditoryFrontEnd::linear_power_scan`);
+    /// zero unless the stream publishes power.
+    pub power_scan: Vec<f32>,
     /// perc_state_R (summary statistics).
     pub(crate) roughness01_scalar: f32,
     pub(crate) loudness_mass: f32,
@@ -430,7 +432,7 @@ impl Landscape {
                 consonance_representation: ConsonanceRepresentationParams::default(),
                 loudness_exp: 1.0,
                 subjective_intensity: vec![0.0; n],
-                nsgt_power: vec![0.0; n],
+                power_scan: vec![0.0; n],
                 roughness01_scalar: 0.0,
                 loudness_mass: 0.0,
                 harmonicity_params: crate::core::harmonicity_kernel::HarmonicityParams::default(),
@@ -472,7 +474,7 @@ impl Landscape {
         acoustic.consonance_density_mass_eff.resize(n, 0.0);
         acoustic.perc_habituation_state_scan.resize(n, 0.0);
         acoustic.subjective_intensity.resize(n, 0.0);
-        acoustic.nsgt_power.resize(n, 0.0);
+        acoustic.power_scan.resize(n, 0.0);
     }
 
     fn assert_scan_lengths(&self) {
@@ -528,7 +530,7 @@ impl Landscape {
             .assert_scan_len_named(&acoustic.subjective_intensity, "subjective_intensity");
         acoustic
             .space
-            .assert_scan_len_named(&acoustic.nsgt_power, "nsgt_power");
+            .assert_scan_len_named(&acoustic.power_scan, "power_scan");
     }
 
     /// Layer 1 score. Prefer `evaluate_pitch_level` for normalized usage.
@@ -1613,7 +1615,7 @@ mod tests {
         assert_eq!(landscape.acoustic.consonance_density_mass_eff.len(), n);
         assert_eq!(landscape.acoustic.perc_habituation_state_scan.len(), n);
         assert_eq!(landscape.acoustic.subjective_intensity.len(), n);
-        assert_eq!(landscape.acoustic.nsgt_power.len(), n);
+        assert_eq!(landscape.acoustic.power_scan.len(), n);
 
         let params = build_params(&space_b);
         landscape.recompute_consonance(&params);

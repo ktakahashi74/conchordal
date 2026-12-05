@@ -124,7 +124,7 @@ impl TemporalWiring {
                         bus as u8,
                         runtime_sample_rate,
                         hop,
-                        core.nsgt.nfft(),
+                        core.geometry.window,
                         core.landscape.acoustic.space.clone(),
                         crate::temporal_cognition::observation::Options {
                             body_prototypes: config.temporal_body_prototypes.as_ref().map(
@@ -159,7 +159,8 @@ impl TemporalWiring {
         let body_capture = if observing || arrival_enabled {
             config.temporal_body.map(|body| {
                 crate::temporal_cognition::body::Capture::spawn(
-                    core.nsgt.clone(),
+                    core.geometry.clone(),
+                    runtime_sample_rate,
                     body,
                     deterministic_analysis,
                     config.temporal_body_prototypes.as_ref().map(|model| {

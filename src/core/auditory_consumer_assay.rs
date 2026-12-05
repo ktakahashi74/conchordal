@@ -10,9 +10,10 @@ fn acquire_current_v2_consumers() {
     let out = PathBuf::from(std::env::var("AUD_V2_OUTPUT").unwrap());
     let manifest: Value =
         serde_json::from_slice(&std::fs::read(input.join("manifest.json")).unwrap()).unwrap();
-    let (params, kernel, hop) =
+    let (params, geometry) =
         crate::runtime::analysis_runtime_test_core(&crate::config::AppConfig::default(), 48000);
-    let space = kernel.space().clone();
+    let hop = geometry.hop;
+    let space = geometry.space.clone();
     let (_, du) = erb_grid(&space);
     let peak = compute_roughness_reference(&params, &space).peak;
     let mut scratch =
@@ -112,7 +113,7 @@ fn acquire_current_v2_consumers() {
         anchors.sort_unstable_by(f32::total_cmp);
         anchors.dedup();
         let mut streams: Vec<_> = (0..NAMES.len())
-            .map(|_| SynchronousAnalysis::new(kernel.clone(), &params))
+            .map(|_| SynchronousAnalysis::new(geometry.clone(), &params))
             .collect();
         let leak = (-(hop as f32) / params.fs / (params.tau_ms * 1e-3)).exp();
         let mut populations: Option<Vec<Vec<Flora>>> = None;

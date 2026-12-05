@@ -370,7 +370,7 @@ pub(super) fn apply_landscape_updates(
     if (analysis_updated || landscape_params_updated)
         && let Some(analysis_id) = state.listener.last_analysis_frame
     {
-        // NSGT is right-aligned; the observed scan is stamped at the analysis frame end.
+        // Analysis frames are right-aligned; the observed scan is stamped at the frame end.
         let obs_tick = state.timebase.frame_end_tick(analysis_id);
         state.generator_model.observe_consonance_field_level(
             obs_tick,

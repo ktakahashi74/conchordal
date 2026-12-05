@@ -2,7 +2,7 @@
 
 use super::{
     AuditoryFrontEnd as ProductionFrontEnd, Bank, Complex32, LandscapeParams, Log2Space,
-    Reassignment, TAU, bank_step, erbn, spread,
+    PowerObserver, PowerProjection, Reassignment, TAU, bank_step, erbn,
 };
 
 thread_local! {
@@ -93,17 +93,16 @@ impl AnalyticPair {
 pub(crate) struct ShadowFrontEnd {
     pub(super) bank: Bank,
     pub(super) reassignment: Reassignment,
+    power: PowerProjection,
     #[cfg(all(feature = "native", feature = "loo-diagnostic"))]
     oracle: Option<Box<PowerOracle>>,
     pair: Option<AnalyticPair>,
-    pub(super) spread: Option<spread::SpreadHistory>,
     pub(super) power_scan: Vec<f32>,
     pub density_scan: Vec<f32>,
     pub(super) channel_power: Vec<f32>,
     pub(super) channel_mass: Vec<f32>,
     pub(super) context_power: Vec<f32>,
     pub(super) reference_context: bool,
-    pub(super) beta: f64,
     step_erb: f64,
     pub(super) warmup_samples: usize,
     missing_samples: usize,
@@ -137,6 +136,7 @@ impl ShadowFrontEnd {
         let ProductionFrontEnd {
             bank,
             reassignment,
+            power,
             density_scan,
             warmup_samples,
             missing_samples,
@@ -146,17 +146,16 @@ impl ShadowFrontEnd {
         Self {
             bank,
             reassignment,
+            power,
             #[cfg(all(feature = "native", feature = "loo-diagnostic"))]
             oracle: None,
             pair: analytic.then(AnalyticPair::default),
-            spread: None,
             power_scan: vec![0.0; density_scan.len()],
             density_scan,
             channel_power: vec![0.0; channels],
             channel_mass: vec![0.0; channels],
             context_power: vec![0.0; channels],
             reference_context: false,
-            beta,
             step_erb: bank_step(beta),
             warmup_samples,
             missing_samples,
@@ -176,6 +175,27 @@ impl ShadowFrontEnd {
         self.bank.band_settling_samples()
     }
 
+    pub(crate) fn linear_power_scan(&self, out: &mut [f32]) {
+        self.reassignment
+            .space
+            .assert_scan_len_named(out, "linear_power_scan");
+        self.power.project(&self.bank, out);
+    }
+
+    pub(crate) fn ready(&self) -> bool {
+        self.missing_samples == 0
+    }
+
+    pub(crate) fn power_observer(&self) -> PowerObserver {
+        PowerObserver {
+            bank: self.bank.clone(),
+            power: self.power.clone(),
+            power_scan: vec![0.0; self.reassignment.space.n_bins()],
+            warmup_samples: self.warmup_samples,
+            missing_samples: self.missing_samples,
+        }
+    }
+
     pub(super) fn with_statistics(mut self, hop: usize, erb_context: bool) -> Self {
         self.reassignment
             .configure_statistics(&mut self.bank, hop, erb_context);
@@ -189,38 +209,16 @@ impl ShadowFrontEnd {
             "pcb":self.context_power,"mass":self.channel_mass,"density":self.density_scan,"power":self.power_scan})
     }
 
-    pub(super) fn with_gaussian_spread(mut self) -> Self {
-        self.spread = Some(spread::SpreadHistory::new(
-            &self.bank.centers,
-            self.bank.fs,
-            self.beta,
-        ));
-        self
-    }
-
     fn read_hop(&mut self, pcm: &[f32]) {
         let pair = &mut self.pair;
         let input = pcm
             .iter()
             .map(|&x| pair.as_mut().map_or(Complex32::new(x, 0.0), |p| p.one(x)));
-        if let Some(spread) = &mut self.spread {
-            let samples = self.bank.buffer_hop(input);
-            spread.start_hop();
-            self.bank
-                .read_scalar_observing(|state| spread.observe(state));
-            self.bank.push_statistics(samples);
-            self.bank.finish_boxcar(samples);
-            spread.finish(self.bank.fs);
-        } else {
-            self.bank.read_complex_hop(input);
-        }
+        self.bank.read_complex_hop(input);
     }
 
     pub(crate) fn reset(&mut self) {
         self.bank.clear();
-        if let Some(spread) = &mut self.spread {
-            spread.clear();
-        }
         #[cfg(all(feature = "native", feature = "loo-diagnostic"))]
         if let Some(oracle) = &mut self.oracle {
             oracle.own.clear();
@@ -245,9 +243,6 @@ impl ShadowFrontEnd {
                         .as_mut()
                         .map_or(Complex32::new(x, 0.0), |p| p.one(x)),
                 );
-                if let Some(spread) = &mut self.spread {
-                    spread.observe(&self.bank.state[3]);
-                }
             }
             self.bank.previous.copy_from_slice(&self.bank.state[3]);
             self.missing_samples = self.missing_samples.saturating_sub(pcm.len());
@@ -260,7 +255,7 @@ impl ShadowFrontEnd {
     pub(crate) fn process(&mut self, pcm: &[f32], params: &LandscapeParams) -> bool {
         #[cfg(all(feature = "native", feature = "loo-diagnostic"))]
         if let Some(oracle) = &mut self.oracle {
-            assert!(self.pair.is_none() && self.spread.is_none());
+            assert!(self.pair.is_none());
             self.bank
                 .read_boxcar(pcm.iter().map(|&x| Complex32::new(x, 0.0)));
             oracle.subtract(&mut self.bank, pcm.len());
@@ -350,21 +345,6 @@ impl ShadowFrontEnd {
             let mass = deposit.mass;
             self.channel_power[c] = kept;
             self.channel_mass[c] = mass;
-            if let Some(spread) = &self.spread
-                && spread.sigma_hz[c] > 0.0
-                && (kept > 0.0 || mass > 0.0)
-            {
-                spread::gaussian_weights(
-                    &self.reassignment.space,
-                    f64::from(raw_frequency),
-                    spread.sigma_hz[c],
-                    |i, weight| {
-                        self.power_scan[i] += weight * kept / du[i];
-                        self.density_scan[i] += (1.0 - leak) * weight * mass / du[i];
-                    },
-                );
-                continue;
-            }
             let edge = deposit.edge(du.len());
             for (i, weight) in deposit.linear_weights() {
                 self.power_scan[i] += edge * weight * kept / du[i];

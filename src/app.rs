@@ -33,7 +33,6 @@ pub struct App {
     display_clock: DisplayClock,
     start_flag: Arc<AtomicBool>,
     level_history: VecDeque<(crate::clock::Instant, [f32; 2])>,
-    show_raw_nsgt_power: bool,
 }
 
 /// Stream time shown by the scrolling plots. UiFrames arrive in irregular
@@ -172,7 +171,6 @@ impl App {
             display_clock: DisplayClock::default(),
             start_flag: rt.start_flag,
             level_history: VecDeque::with_capacity(256),
-            show_raw_nsgt_power: false,
         }
     }
 
@@ -276,7 +274,6 @@ impl eframe::App for App {
             &self.exiting,
             &self.start_flag,
             Some(&self.end_request),
-            &mut self.show_raw_nsgt_power,
         );
     }
 }
@@ -449,7 +446,6 @@ mod tests {
             display_clock: DisplayClock::default(),
             start_flag: Arc::new(AtomicBool::new(false)),
             level_history: VecDeque::new(),
-            show_raw_nsgt_power: false,
         });
         assert!(failed.load(Ordering::SeqCst));
     }

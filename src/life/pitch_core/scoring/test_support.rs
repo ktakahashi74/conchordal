@@ -55,10 +55,10 @@ pub(in super::super) fn redistribute_loo_density(
         .space
         .assert_scan_len_named(density, "loo_residual_density_scan");
     let space = &landscape.acoustic.space;
-    space.assert_scan_len_named(&landscape.acoustic.nsgt_power, "nsgt_power_scan");
-    let cfg = crate::core::peak_extraction::PeakExtractConfig::nsgt_default();
+    space.assert_scan_len_named(&landscape.acoustic.power_scan, "power_scan");
+    let cfg = crate::core::peak_extraction::PeakExtractConfig::power_default();
     for (i, raw) in cache.raw_density.iter_mut().enumerate() {
-        *raw = (landscape.acoustic.nsgt_power[i] / cache.potentials.du[i].max(1e-12)).max(0.);
+        *raw = (landscape.acoustic.power_scan[i] / cache.potentials.du[i].max(1e-12)).max(0.);
     }
     cache.merge_ranges.clone_from(&cache.suppression_ranges);
     let peaks = crate::core::peak_extraction::extract_peaks_density_with_grid_reuse(

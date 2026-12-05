@@ -1,4 +1,4 @@
-//! Display-only wire contract. Version 2 carries no engine state or audio output API.
+//! Display-only wire contract. Version 4 carries no engine state or audio output API.
 //! A packet is a little-endian u32 header length, a JSON header without float arrays,
 //! then the arrays as little-endian binary in the order of `arrays`. Frequency axes
 //! travel only when they change; `Decoder` restores them from the last packet that had them.
@@ -10,12 +10,6 @@ pub struct WaveFrame {
     pub samples: Arc<[f32]>,
     /// Gain the host applies to these samples before its limiter; displays show the product.
     pub gain: f32,
-}
-
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub struct SpecFrame {
-    pub spec_hz: Vec<f32>,
-    pub amps: Vec<f32>,
 }
 
 #[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -260,7 +254,6 @@ pub struct Landscape {
 pub struct AcousticField {
     pub space: Space,
     pub subjective_intensity: Vec<f32>,
-    pub nsgt_power: Vec<f32>,
     pub consonance_field_score: Vec<f32>,
     pub consonance_field_level: Vec<f32>,
     pub harmonicity01: Vec<f32>,
@@ -337,7 +330,6 @@ pub struct HabitatField {
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct UiFrame {
     pub wave: WaveFrame,
-    pub spec: SpecFrame,
     pub listener: ListenerFrame,
     pub listener_rhythm: Vec<ListenerRhythmHop>,
     pub landscape: Landscape,
@@ -369,16 +361,13 @@ fn arrays(
     visit: &mut dyn FnMut(Array) -> Result<(), String>,
 ) -> Result<(), String> {
     visit(Array::Shared(&mut frame.wave.samples))?;
-    visit(Array::F32(&mut frame.spec.amps))?;
     let l = &mut frame.landscape;
     if axes {
-        visit(Array::F32(&mut frame.spec.spec_hz))?;
         visit(Array::F32(&mut l.acoustic.space.centers_hz))?;
         visit(Array::F32(&mut l.acoustic.space.centers_log2))?;
     }
     for scan in [
         &mut l.acoustic.subjective_intensity,
-        &mut l.acoustic.nsgt_power,
         &mut l.acoustic.consonance_field_score,
         &mut l.acoustic.consonance_field_level,
         &mut l.acoustic.harmonicity01,
@@ -411,7 +400,6 @@ fn arrays(
 
 /// The frequency axes of the last packet that carried them.
 struct Axes {
-    spec_hz: Vec<f32>,
     space: (Vec<f32>, Vec<f32>),
     support: Option<(Vec<f32>, Vec<f32>)>,
 }
@@ -438,8 +426,7 @@ impl Encoder {
             .as_ref()
             .map(|s| &s.geometry.space);
         let unchanged = self.axes.as_ref().is_some_and(|axes| {
-            same_bits(&axes.spec_hz, &frame.spec.spec_hz)
-                && same_bits(&axes.space.0, &frame.landscape.acoustic.space.centers_hz)
+            same_bits(&axes.space.0, &frame.landscape.acoustic.space.centers_hz)
                 && same_bits(&axes.space.1, &frame.landscape.acoustic.space.centers_log2)
                 && support.is_none_or(|space| {
                     axes.support.as_ref().is_some_and(|(hz, log2)| {
@@ -450,7 +437,6 @@ impl Encoder {
         if !unchanged {
             let previous = self.axes.take().and_then(|axes| axes.support);
             self.axes = Some(Axes {
-                spec_hz: frame.spec.spec_hz.clone(),
                 space: space_axes(&frame.landscape.acoustic.space),
                 support: support.map(space_axes).or(previous),
             });
@@ -476,7 +462,6 @@ impl Encoder {
         })
         .expect("encoding visits cannot fail");
         if unchanged {
-            frame.spec.spec_hz.clear();
             frame.landscape.acoustic.space.centers_hz.clear();
             frame.landscape.acoustic.space.centers_log2.clear();
             if let Some(support) = &mut frame.landscape.harmonic.support {
@@ -486,7 +471,7 @@ impl Encoder {
             }
         }
         let header = serde_json::to_vec(&Envelope {
-            version: 3,
+            version: 4,
             axes: !unchanged,
             frame,
         })?;
@@ -528,7 +513,7 @@ impl Decoder {
         let length = u32::from_le_bytes(length.try_into().unwrap()) as usize;
         let header = bytes.get(4..4 + length).ok_or_else(truncated)?;
         let packet: Envelope = serde_json::from_slice(header).map_err(|e| e.to_string())?;
-        if packet.version != 3 {
+        if packet.version != 4 {
             return Err(format!(
                 "Unsupported UI snapshot version {}",
                 packet.version
@@ -555,7 +540,6 @@ impl Decoder {
         if packet.axes {
             let previous = self.axes.take().and_then(|axes| axes.support);
             self.axes = Some(Axes {
-                spec_hz: frame.spec.spec_hz.clone(),
                 space: space_axes(&frame.landscape.acoustic.space),
                 support: support.map(|s| space_axes(&s.geometry.space)).or(previous),
             });
@@ -564,7 +548,6 @@ impl Decoder {
                 .axes
                 .as_ref()
                 .ok_or("UI snapshot refers to frequency axes it never received")?;
-            frame.spec.spec_hz.clone_from(&axes.spec_hz);
             (
                 frame.landscape.acoustic.space.centers_hz,
                 frame.landscape.acoustic.space.centers_log2,
@@ -590,7 +573,7 @@ mod tests {
     #[test]
     fn rejects_unknown_version_missing_axes_and_truncated_packet() {
         let header = serde_json::to_vec(&Envelope {
-            version: 4,
+            version: 5,
             axes: true,
             frame: UiFrame::default(),
         })
@@ -601,7 +584,7 @@ mod tests {
             Decoder::default()
                 .decode(&bytes)
                 .unwrap_err()
-                .contains("version 4")
+                .contains("version 5")
         );
         let mut encoder = Encoder::default();
         let first = encoder.encode(UiFrame::default()).unwrap();

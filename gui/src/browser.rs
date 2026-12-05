@@ -18,7 +18,6 @@ struct State {
     harmony: VecDeque<(f64, Option<egui::Vec2>)>,
     peaks: VecDeque<(f64, [f32; 2])>,
     commands: Vec<&'static str>,
-    raw: bool,
     exit: Arc<AtomicBool>,
     start: Arc<AtomicBool>,
     decode_ms: Vec<f64>,
@@ -229,7 +228,6 @@ impl WebGui {
                         &s.exit,
                         &s.start,
                         None,
-                        &mut s.raw,
                     )
                 },
             );
@@ -330,7 +328,6 @@ impl eframe::App for BrowserApp {
             &s.exit,
             &s.start,
             None,
-            &mut s.raw,
         );
         for (flag, command) in [(&s.exit, "exit"), (&s.start, "start")] {
             if flag.swap(false, Ordering::SeqCst) {

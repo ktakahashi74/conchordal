@@ -2071,7 +2071,6 @@ Per-voice scrambled scaffold pulse. Scene-wide initial condition; the last decla
 | `analysis.nfft` | 該当なし（運転）：出力、再現性、研究用の実行設定（§9.3.56）。 |
 | `analysis.hop_size` | 該当なし（運転）：出力、再現性、研究用の実行設定（§9.3.56）。 |
 | `analysis.tau_ms` | 作者規則：研究用のモデル、比較、正規化、対照。内部学習を作曲者が操作する語ではない（§9.3.55–57）。 |
-| `analysis.kernel_align` | 該当なし（運転）：出力、再現性、研究用の実行設定（§9.3.56）。 |
 | `psychoacoustics.loudness_exp` | 原理：入力となるH/Rの感覚機能。個々の式・定数の原典一致を認定する札ではない（§9.3.56、§9.3.104）。<br>作者規則：採用した感覚実装の尺度。全係数の原典一致の認定でも、層1の感覚を作曲用に開放する札でもない（§9.3.94）。 |
 | `psychoacoustics.roughness_k` | 原理：入力となるH/Rの感覚機能。個々の式・定数の原典一致を認定する札ではない（§9.3.56、§9.3.104）。<br>作者規則：採用した感覚実装の尺度。全係数の原典一致の認定でも、層1の感覚を作曲用に開放する札でもない（§9.3.94）。 |
 | `psychoacoustics.consonance.field.kernel.a` | 作者規則：協和の評価、符号、粗さの好み。H/Rの感覚は変更しない（§9.3.56）。既存の評価の既定値は維持。 |

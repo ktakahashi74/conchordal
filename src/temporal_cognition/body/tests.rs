@@ -1,20 +1,30 @@
 use super::*;
 use crate::core::log2space::Log2Space;
-use crate::core::nsgt_kernel::{NsgtKernelLog2, NsgtLog2Config, PowerMode};
 use crate::life::sound::BodyKind;
 
-fn analyzer() -> RtNsgtKernelLog2 {
-    RtNsgtKernelLog2::new(NsgtKernelLog2::new(
-        NsgtLog2Config {
-            fs: 8000.,
-            overlap: 0.75,
-            nfft_override: Some(256),
-            ..Default::default()
-        },
-        Log2Space::new(100., 2000., 12),
-        None,
-        PowerMode::Coherent,
-    ))
+const RATE: u32 = 8000;
+
+fn analyzer() -> AnalysisGeometry {
+    AnalysisGeometry {
+        space: Log2Space::new(100., 2000., 12),
+        hop: 64,
+        window: 256,
+    }
+}
+
+fn power() -> PowerObserver {
+    let geometry = analyzer();
+    crate::core::auditory_frontend::AuditoryFrontEnd::selected(
+        geometry.space,
+        RATE as f32,
+        geometry.hop,
+        geometry.window,
+    )
+    .power_observer()
+}
+
+fn lane(bus: u8) -> Lane {
+    Lane::new(power(), &analyzer(), RATE, bus, config())
 }
 
 fn config() -> TemporalBodyConfig {
@@ -44,7 +54,7 @@ fn recipe() -> BodySnapshot {
 fn offline_delivery_waits_for_publication_while_live_delivery_stays_nonblocking() {
     use std::time::Duration;
     for deterministic in [true, false] {
-        let mut capture = Capture::spawn(analyzer(), config(), deterministic, None);
+        let mut capture = Capture::spawn(analyzer(), RATE, config(), deterministic, None);
         capture.prepare(std::iter::once((1, 0, recipe())), 0);
         capture.begin(0);
         let snapshot = Arc::clone(&capture.snapshot);
@@ -134,6 +144,7 @@ fn prototype_assignments_follow_worker_generation_and_retirement() {
     };
     let mut capture = Capture::spawn(
         analyzer(),
+        RATE,
         config(),
         true,
         Some(Prototypes::new(&model, config())),
@@ -180,10 +191,10 @@ fn prototype_assignments_follow_worker_generation_and_retirement() {
 
 #[test]
 fn body_window_matches_independent_pcm_and_spectral_integrals() {
-    let nsgt = analyzer();
-    let space = nsgt.space().clone();
-    let mut reference = nsgt.clone();
-    let mut lane = Lane::new(nsgt, 0, config());
+    let space = analyzer().space;
+    let mut reference = power();
+    reference.reset();
+    let mut lane = lane(0);
     let owner = Owner {
         id: 5,
         generation: 3,
@@ -203,13 +214,16 @@ fn body_window_matches_independent_pcm_and_spectral_integrals() {
             })
             .collect();
         let energy = pcm.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / 64.;
-        let power = reference.process_hop(&pcm);
-        let mass: f64 = power.iter().map(|v| f64::from(*v)).sum();
-        let scan: Vec<_> = power
-            .iter()
-            .map(|v| f64::from(*v) / mass * energy)
-            .collect();
-        let shape = start + 64 >= 256;
+        reference.process(&pcm);
+        let shape = reference.power().is_some();
+        assert_eq!(shape, start + 64 >= 256);
+        let scan: Vec<f64> = reference.power().map_or(vec![0.; space.n_bins()], |power| {
+            let mass: f64 = power.iter().map(|v| f64::from(*v)).sum();
+            power
+                .iter()
+                .map(|v| f64::from(*v) / mass * energy)
+                .collect()
+        });
         let center = scan
             .iter()
             .zip(&space.centers_log2)
@@ -291,7 +305,7 @@ fn body_window_matches_independent_pcm_and_spectral_integrals() {
 
 #[test]
 fn young_silent_gapped_and_replaced_bodies_keep_distinct_support() {
-    let mut lane = Lane::new(analyzer(), 1, config());
+    let mut lane = lane(1);
     let mut owner = Owner {
         id: 5,
         generation: 2,
@@ -314,7 +328,7 @@ fn young_silent_gapped_and_replaced_bodies_keep_distinct_support() {
         0b111100,
         "{:?}; nfft={}",
         silent,
-        lane.nsgt.nfft()
+        lane.window
     );
     assert_eq!(silent.raw_values[2], 1e-6_f64.log2());
     assert_eq!(silent.raw_values[5], 0.);
@@ -337,7 +351,7 @@ fn young_silent_gapped_and_replaced_bodies_keep_distinct_support() {
 
 #[test]
 fn capture_generation_pool_exhaustion_and_population_limits_are_explicit() {
-    let mut capture = Capture::spawn(analyzer(), config(), false, None);
+    let mut capture = Capture::spawn(analyzer(), RATE, config(), false, None);
     capture.prepare((0..65).map(|id| (id, 0, recipe())), 0);
     assert_eq!(capture.snapshot().outside_voice_hops, 1);
     let old = capture.token(0, 0).unwrap();
@@ -369,7 +383,7 @@ fn capture_generation_pool_exhaustion_and_population_limits_are_explicit() {
     assert!(capture.snapshot().records.iter().all(|r| !r.active));
     assert!(capture.free.len() == BUFFERS);
 
-    let mut capture = Capture::spawn(analyzer(), config(), false, None);
+    let mut capture = Capture::spawn(analyzer(), RATE, config(), false, None);
     let held: Vec<_> = (0..BUFFERS).map(|_| capture.free.recv().unwrap()).collect();
     capture.begin(0);
     capture.end();
@@ -464,7 +478,7 @@ fn private_capture_matches_isolated_render_for_every_body_and_route() {
             let all = [actor.clone(), other];
             let time = Timebase { fs: 8000., hop: 64 };
             let mut tracked = ScheduleRenderer::new(time);
-            let mut capture = Capture::spawn(analyzer(), config(), true, None);
+            let mut capture = Capture::spawn(analyzer(), RATE, config(), true, None);
             capture.prepare(std::iter::once((5, 2, body)), 0);
             tracked.body_capture =
                 crate::temporal_cognition::capture::BodyCapture::new(Some(capture));
@@ -520,7 +534,7 @@ fn private_capture_matches_isolated_render_for_every_body_and_route() {
 
 #[test]
 fn finish_records_worker_panic_and_poisoned_snapshot_without_panicking() {
-    let mut capture = Capture::spawn(analyzer(), config(), false, None);
+    let mut capture = Capture::spawn(analyzer(), RATE, config(), false, None);
     capture.inject_worker_panic();
     capture.finish();
     assert_eq!(

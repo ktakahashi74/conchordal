@@ -19,7 +19,7 @@ pub(super) struct AnalysisRuntimeCore {
     pub(super) hop: usize,
     pub(super) hop_duration: Duration,
     pub(super) lparams: LandscapeParams,
-    pub(super) nsgt: RtNsgtKernelLog2,
+    pub(super) geometry: AnalysisGeometry,
     pub(super) landscape: Landscape,
     pub(super) dorsal: DorsalStream,
 }
@@ -64,23 +64,9 @@ pub(super) fn build_analysis_runtime_core(
         roughness_ref_mass_split: 0.5,
         roughness_ref_eps: 1e-12,
     };
-    let nfft = config.analysis.nfft;
     let hop = config.analysis.hop_size;
-    let overlap = 1.0 - (hop as f32 / nfft as f32);
-    let nsgt_kernel = NsgtKernelLog2::new(
-        NsgtLog2Config {
-            fs,
-            overlap,
-            nfft_override: Some(nfft),
-            kernel_align: config.analysis.kernel_align,
-        },
-        space,
-        None,
-        PowerMode::Coherent,
-    );
-    let nsgt = RtNsgtKernelLog2::with_config(nsgt_kernel.clone(), RtConfig::default());
     let hop_duration = Duration::from_secs_f32(hop as f32 / fs);
-    let mut landscape = Landscape::new(nsgt.space().clone());
+    let mut landscape = Landscape::new(space.clone());
     landscape.acoustic.consonance_representation = lparams.consonance_representation;
     let dorsal = DorsalStream::new(fs);
 
@@ -89,7 +75,11 @@ pub(super) fn build_analysis_runtime_core(
         hop,
         hop_duration,
         lparams,
-        nsgt,
+        geometry: AnalysisGeometry {
+            space,
+            hop,
+            window: config.analysis.nfft,
+        },
         landscape,
         dorsal,
     }
@@ -434,9 +424,8 @@ pub(super) fn prepare_runtime(
             .iter()
             .flat_map(|event| &event.actions)
             .any(|action| matches!(action, crate::scenario::Action::PlaceFlora { .. }));
-    let display_or_report = ui_tx.is_some() || reporter.is_some();
-    let mut analysis_stream = AnalysisStream::new(core.lparams.clone(), core.nsgt.clone())
-        .with_nsgt_power(display_or_report || habitat_tap || resource_power)
+    let mut analysis_stream = AnalysisStream::new(core.lparams.clone(), core.geometry.clone())
+        .with_power(reporter.is_some() || habitat_tap || resource_power)
         .with_spectral_history(reporter.is_some());
     let harmonic_relations_enabled = scenario.harmonic_relation_sources.is_some()
         || scenario
@@ -465,7 +454,7 @@ pub(super) fn prepare_runtime(
     let support_enabled = gui_support || valued_support;
     let support_geometry = support_enabled.then(|| {
         crate::core::harmonic_support::Geometry::new(
-            core.nsgt.space(),
+            &core.geometry.space,
             &core.lparams.harmonicity_kernel,
         )
     });
@@ -527,9 +516,6 @@ pub(super) fn prepare_runtime(
             );
         }
     }
-    if resource_power {
-        analysis_stream.enable_resource_power();
-    }
     #[cfg(feature = "native")]
     let analysis_handle = start_analysis(
         inline,
@@ -560,10 +546,10 @@ pub(super) fn prepare_runtime(
         listener_analysis_update_tx,
         listener_analysis_handle,
     ) = if listener_analysis_enabled {
-        // The GUI shows only habitat power; the presentation bus's NSGT power feeds
-        // its report history and the listener-side research tap.
-        let mut listener_stream = AnalysisStream::new(core.lparams.clone(), core.nsgt.clone())
-            .with_nsgt_power(reporter.is_some() || presentation_tap)
+        // The presentation bus's power feeds its report history and the listener-side
+        // research tap.
+        let mut listener_stream = AnalysisStream::new(core.lparams.clone(), core.geometry.clone())
+            .with_power(reporter.is_some() || presentation_tap)
             .with_spectral_history(reporter.is_some());
         if let Some(decoder) = &tonal_decoder {
             listener_stream.enable_tonal_context(decoder.clone());
@@ -618,11 +604,11 @@ pub(super) fn prepare_runtime(
 
     let mut pop = Community::new(crate::core::timebase::Timebase { fs, hop });
     if support_enabled {
-        pop.prepare_support(core.nsgt.space().n_bins());
+        pop.prepare_support(core.geometry.space.n_bins());
     }
     pop.body_metabolism = crate::life::body_metabolism::BodyMetabolismPort::from_config(
         config,
-        &core.nsgt,
+        &core.geometry,
         &core.lparams,
     );
     let scenario_max_id = scenario

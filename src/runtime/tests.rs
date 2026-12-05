@@ -67,7 +67,7 @@ fn analysis_runtime_core_uses_config_values() {
     assert_eq!(core.lparams.consonance_density_roughness_gain, 1.5);
     assert_eq!(
         core.landscape.acoustic.space.n_bins(),
-        core.nsgt.space().n_bins()
+        core.geometry.space.n_bins()
     );
 }
 
@@ -888,7 +888,7 @@ wait(0.03);
         })
         .unwrap();
     let core = build_analysis_runtime_core(&config, config.audio.sample_rate);
-    let mut reference = AnalysisStream::new(core.lparams.clone(), core.nsgt);
+    let mut reference = AnalysisStream::new(core.lparams.clone(), core.geometry);
     let mut previous: Option<Landscape> = None;
     let counts = Arc::new(std::sync::Mutex::new([0_usize; 2]));
     let observed = counts.clone();

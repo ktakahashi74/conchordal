@@ -2071,7 +2071,6 @@ These are `config.toml` keys, not Rhai functions. Bus combination (`|`) is routi
 | `analysis.nfft` | Not a mechanism (operation): output, reproducibility or research execution settings (§9.3.56). |
 | `analysis.hop_size` | Not a mechanism (operation): output, reproducibility or research execution settings (§9.3.56). |
 | `analysis.tau_ms` | Author rule: research model, comparison, normalization or control; not a composer control over internal learning (§9.3.55–57). |
-| `analysis.kernel_align` | Not a mechanism (operation): output, reproducibility or research execution settings (§9.3.56). |
 | `psychoacoustics.loudness_exp` | Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).<br>Author rule: adopted sensory implementation scale; the label neither certifies every coefficient nor opens layer-1 sensation to composing (§9.3.94). |
 | `psychoacoustics.roughness_k` | Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).<br>Author rule: adopted sensory implementation scale; the label neither certifies every coefficient nor opens layer-1 sensation to composing (§9.3.94). |
 | `psychoacoustics.consonance.field.kernel.a` | Author rule: consonance evaluation, sign or roughness preference; does not alter H/R sensation (§9.3.56). Existing valuation defaults remain active. |

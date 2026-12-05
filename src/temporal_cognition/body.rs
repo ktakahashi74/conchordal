@@ -14,7 +14,9 @@ use serde::Serialize;
 
 use super::{features, observables, resources, ridge::Handle};
 use crate::config::TemporalBodyConfig;
-use crate::core::nsgt_rt::RtNsgtKernelLog2;
+use crate::core::auditory_frontend::PowerObserver;
+use crate::core::log2space::Log2Space;
+use crate::core::stream::analysis::AnalysisGeometry;
 use crate::life::sound::BodySnapshot;
 
 pub(crate) const VOICES: usize = 64;
@@ -137,21 +139,29 @@ struct Sample {
 struct Lane {
     owner: Option<Owner>,
     bus: u8,
-    nsgt: RtNsgtKernelLog2,
+    power: PowerObserver,
+    space: Log2Space,
+    rate: u32,
+    window: usize,
     features: features::Stream,
     scan: Vec<f64>,
     history: VecDeque<Sample>,
     accents: VecDeque<features::Accent>,
     evicted_accent: Option<u64>,
     next_sample: u64,
-    warmup: usize,
     next_publish: u64,
 }
 
 impl Lane {
-    fn new(nsgt: RtNsgtKernelLog2, bus: u8, cfg: TemporalBodyConfig) -> Self {
-        let bins = nsgt.space().n_bins();
-        let frames = ((2. * nsgt.fs()) as usize).div_ceil(nsgt.hop()) + 4;
+    fn new(
+        power: PowerObserver,
+        geometry: &AnalysisGeometry,
+        rate: u32,
+        bus: u8,
+        cfg: TemporalBodyConfig,
+    ) -> Self {
+        let bins = geometry.space.n_bins();
+        let frames = (2 * rate as usize).div_ceil(geometry.hop) + 4;
         Self {
             owner: None,
             bus,
@@ -170,9 +180,11 @@ impl Lane {
             accents: VecDeque::with_capacity(256),
             evicted_accent: None,
             next_sample: 0,
-            warmup: 0,
             next_publish: 0,
-            nsgt,
+            power,
+            space: geometry.space.clone(),
+            rate,
+            window: geometry.window,
         }
     }
 
@@ -183,7 +195,7 @@ impl Lane {
         pcm: &[f32],
         supported: bool,
     ) -> Result<Option<Record>, &'static str> {
-        let rate = self.nsgt.fs() as u32;
+        let rate = self.rate;
         let end = start + pcm.len() as u64;
         let changed = self.owner != Some(owner);
         if changed {
@@ -194,20 +206,21 @@ impl Lane {
             self.next_publish = owner.changed + u64::from(rate).div_ceil(10);
         }
         if changed || start != self.next_sample || !supported {
-            self.nsgt.reset();
+            self.power.reset();
             self.features.clear();
-            self.warmup = self.nsgt.nfft();
         }
         self.next_sample = end;
         let energy = supported
             .then(|| pcm.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / pcm.len() as f64);
         let mut shape = false;
         if supported {
-            for (target, value) in self.scan.iter_mut().zip(self.nsgt.process_hop(pcm)) {
-                *target = f64::from(*value);
+            self.power.process(pcm);
+            if let Some(power) = self.power.power() {
+                for (target, value) in self.scan.iter_mut().zip(power) {
+                    *target = f64::from(*value);
+                }
+                shape = true;
             }
-            self.warmup = self.warmup.saturating_sub(pcm.len());
-            shape = self.warmup == 0;
             // The same whole-source energy assignment used by the group frontend.
             let mass: f64 = self.scan.iter().sum();
             if mass > 0. {
@@ -224,7 +237,7 @@ impl Lane {
         let update = self
             .features
             .push(
-                self.nsgt.space(),
+                &self.space,
                 features::Input {
                     stamp: features::Stamp {
                         group,
@@ -232,9 +245,7 @@ impl Lane {
                         grid_id: 0,
                         start,
                         end,
-                        source_start: end
-                            .saturating_sub(self.nsgt.nfft() as u64)
-                            .max(owner.changed),
+                        source_start: end.saturating_sub(self.window as u64).max(owner.changed),
                         source_end: end,
                         available_end: end,
                         known_samples: if supported { pcm.len() as u64 } else { 0 },
@@ -311,14 +322,14 @@ impl Lane {
 impl Capture {
     #[cfg(feature = "native")]
     pub(crate) fn spawn(
-        nsgt: RtNsgtKernelLog2,
+        geometry: AnalysisGeometry,
+        sample_rate: u32,
         config: TemporalBodyConfig,
         deterministic: bool,
         prototypes: Option<super::body_model::Prototypes>,
     ) -> Self {
         validate(config).expect("validated body diagnostic configuration");
-        let hop = nsgt.hop();
-        let sample_rate = nsgt.fs() as u32;
+        let hop = geometry.hop;
         let initial = Snapshot {
             state: super::observation::ObservationState::Waiting,
             config,
@@ -367,8 +378,17 @@ impl Capture {
             .name("private-body-analysis".into())
             .spawn(move || {
                 let startup = Instant::now();
+                let power = crate::core::auditory_frontend::AuditoryFrontEnd::selected(
+                    geometry.space.clone(),
+                    sample_rate as f32,
+                    hop,
+                    geometry.window,
+                )
+                .power_observer();
                 let mut lanes: Vec<_> = (0..VOICES * 2)
-                    .map(|i| Lane::new(nsgt.clone(), (i % 2) as u8, config))
+                    .map(|i| {
+                        Lane::new(power.clone(), &geometry, sample_rate, (i % 2) as u8, config)
+                    })
                     .collect();
                 let mut state = initial;
                 let mut meter =

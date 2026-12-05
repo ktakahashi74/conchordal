@@ -80,10 +80,10 @@ fn heard_flora_pcm_oracle_two_sources_routing_mute_fade_and_gap() {
     use crate::core::timebase::Timebase;
     use crate::life::schedule_renderer::{ScheduleRenderer, SourcePcm};
     use crate::scenario::control::Routing;
-    let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-    let fs = nsgt.fs();
-    let hop = nsgt.hop();
-    let mut terrain = Landscape::new(nsgt.space().clone());
+    let (geometry, params) = crate::runtime::body_metabolism_test_core();
+    let fs = params.fs;
+    let hop = geometry.hop;
+    let mut terrain = Landscape::new(geometry.space.clone());
     terrain.acoustic.consonance_field_level.fill(0.7);
     terrain.acoustic.harmonicity01.fill(0.4);
     for (tone, residual) in [
@@ -124,15 +124,15 @@ fn heard_flora_pcm_oracle_two_sources_routing_mute_fade_and_gap() {
                     hop,
                 ),
             ];
-            let mut mixed = AnalysisStream::new(params.clone(), nsgt.clone());
+            let mut mixed = AnalysisStream::new(params.clone(), geometry.clone());
             let request = crate::core::stream::loo::test_support::flora_request();
             let mut observers = [
-                Observer::new(owner::flora(7), request, &mut mixed),
-                Observer::new(owner::flora(8), request, &mut mixed),
+                Observer::new(owner::flora(7), request, &mixed),
+                Observer::new(owner::flora(8), request, &mixed),
             ];
             let mut references = [
-                Observer::new(owner::flora(7), request, &mut mixed),
-                Observer::new(owner::flora(8), request, &mut mixed),
+                Observer::new(owner::flora(7), request, &mixed),
+                Observer::new(owner::flora(8), request, &mixed),
             ];
             let mut renderer = ScheduleRenderer::new(Timebase { fs, hop });
             renderer.loo_pcm = [7, 8]
@@ -147,7 +147,7 @@ fn heard_flora_pcm_oracle_two_sources_routing_mute_fade_and_gap() {
             let zero = vec![0.0; hop];
             let mut external = vec![0.0; hop];
             let mut oracle = vec![0.0; hop];
-            let mut max_l1 = 0.0f32;
+            let (mut max_mass_error, mut max_shift) = (0.0f32, 0.0f32);
             for frame in 0..160 {
                 if frame == 48 {
                     flora[0].apply_patch(&FloraPatch {
@@ -209,17 +209,30 @@ fn heard_flora_pcm_oracle_two_sources_routing_mute_fade_and_gap() {
                     let expected = references[j].snapshot();
                     assert_eq!(got.power_scan.is_some(), expected.power_scan.is_some());
                     if let (Some(got), Some(expected)) = (got.power_scan, expected.power_scan) {
+                        // Power sits at each channel's instantaneous frequency, so rounding-level
+                        // PCM differences move it by a small fraction of a bin; per-bin L1 counts
+                        // that as a full error. Compare total power and its placement instead;
+                        // 1e-2 bin (about 0.1 cent) is far below the bin a Flora partial reads.
                         let mass: f32 = expected.iter().sum();
-                        let error: f32 =
-                            got.iter().zip(&expected).map(|(a, b)| (a - b).abs()).sum();
-                        max_l1 = max_l1.max(error / mass.max(1e-12));
-                        assert!(error / mass.max(1e-12) <= 1e-3, "L-1 finite PCM oracle");
+                        let got_mass: f32 = got.iter().sum();
+                        let mass_error = (got_mass - mass).abs() / mass.max(1e-12);
+                        let (mut carried, mut shift_bins) = (0.0f32, 0.0f32);
+                        for (a, b) in got.iter().zip(&expected) {
+                            carried += a / got_mass.max(1e-12) - b / mass.max(1e-12);
+                            shift_bins += carried.abs();
+                        }
+                        max_mass_error = max_mass_error.max(mass_error);
+                        max_shift = max_shift.max(shift_bins);
+                        assert!(
+                            mass_error <= 1e-3 && shift_bins <= 1e-2,
+                            "L-1 finite PCM oracle"
+                        );
                     }
                 }
                 mixed.process(&full);
             }
             println!(
-                "F10_PCM tone={tone:?} residual={residual} presentation={presentation} habitat={habitat} normalized_l1={max_l1}"
+                "F10_PCM tone={tone:?} residual={residual} presentation={presentation} habitat={habitat} mass_error={max_mass_error} shift_bins={max_shift}"
             );
         }
     }
@@ -255,9 +268,9 @@ fn growth_and_seed_follow_recorded_pcm_reference() {
     use crate::life::schedule_renderer::{ScheduleRenderer, SourcePcm};
     use crate::scenario::control::Routing;
 
-    let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-    let fs = nsgt.fs();
-    let hop = nsgt.hop();
+    let (geometry, params) = crate::runtime::body_metabolism_test_core();
+    let fs = params.fs;
+    let hop = geometry.hop;
     for count in [1, 2] {
         for (residual, habitat, leave_self_out) in [
             (false, true, true),
@@ -267,9 +280,9 @@ fn growth_and_seed_follow_recorded_pcm_reference() {
             (true, true, false),
             (true, false, false),
         ] {
-            let mut mixed = AnalysisStream::new(params.clone(), nsgt.clone());
+            let mut mixed = AnalysisStream::new(params.clone(), geometry.clone());
             let mut references: Vec<_> = (0..count)
-                .map(|_| AnalysisStream::new(params.clone(), nsgt.clone()))
+                .map(|_| AnalysisStream::new(params.clone(), geometry.clone()))
                 .collect();
             let mut external = vec![0.0; hop];
             // Independent streams receive the same real pre-birth history.
@@ -322,7 +335,7 @@ fn growth_and_seed_follow_recorded_pcm_reference() {
                 ..Default::default()
             };
             let mut observers: Vec<_> = (0..count)
-                .map(|i| Observer::new(owner::flora(7 + i as u64), request(i), &mut mixed))
+                .map(|i| Observer::new(owner::flora(7 + i as u64), request(i), &mixed))
                 .collect();
             let mut renderer = ScheduleRenderer::new(Timebase { fs, hop });
             renderer.loo_pcm = (0..count)
@@ -462,13 +475,13 @@ fn growth_and_seed_follow_recorded_pcm_reference() {
 
 #[test]
 fn growth_observation_revalues_holds_and_discards_old_geometry() {
-    let (nsgt, mut params) = crate::runtime::body_metabolism_test_core();
-    let mut mixed = AnalysisStream::new(params.clone(), nsgt);
+    let (geometry, mut params) = crate::runtime::body_metabolism_test_core();
+    let mixed = AnalysisStream::new(params.clone(), geometry);
     let hop = mixed.hop_samples();
     let mut observer = Observer::new(
         owner::flora(7),
         crate::core::stream::loo::test_support::flora_request(),
-        &mut mixed,
+        &mixed,
     );
     let pcm: Vec<_> = (0..hop).map(|i| 0.03 * (i as f32 * 0.17).sin()).collect();
     let zero = vec![0.0; hop];

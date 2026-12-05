@@ -1,6 +1,5 @@
 #[cfg(feature = "research")]
 pub use crate::core::felt_beat::FeltBeatParams;
-use crate::core::nsgt_kernel::KernelAlign;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "native")]
@@ -58,8 +57,9 @@ pub struct AnalysisConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg(feature = "research")]
     pub felt_beat: Option<FeltBeatParams>,
-    /// NSGT window for UI, spectral taps, gap warmup and Flora resource coverage.
-    /// Auditory H/R resolution is fixed independently of this window.
+    /// Analysis window in samples: the warm-up after a gap before power and onset
+    /// history publish, and the source span of temporal taps. Auditory H/R resolution
+    /// is fixed independently of this window.
     #[serde(default = "AnalysisConfig::default_nfft")]
     pub nfft: usize,
     #[serde(default = "AnalysisConfig::default_hop_size")]
@@ -67,9 +67,6 @@ pub struct AnalysisConfig {
     /// S6 subjective-intensity smoothing time constant in milliseconds.
     #[serde(default = "AnalysisConfig::default_tau_ms")]
     pub tau_ms: f32,
-    /// Alignment of the retained NSGT kernels, not the auditory IIR bank.
-    #[serde(default = "AnalysisConfig::default_kernel_align")]
-    pub kernel_align: KernelAlign,
 }
 
 impl AnalysisConfig {
@@ -82,11 +79,6 @@ impl AnalysisConfig {
     fn default_tau_ms() -> f32 {
         10.0
     }
-    fn default_kernel_align() -> KernelAlign {
-        // Match the Default impl: runtime stamps observations at frame end,
-        // which assumes right-aligned kernels.
-        KernelAlign::Right
-    }
 }
 
 impl Default for AnalysisConfig {
@@ -97,7 +89,6 @@ impl Default for AnalysisConfig {
             nfft: Self::default_nfft(),
             hop_size: Self::default_hop_size(),
             tau_ms: Self::default_tau_ms(),
-            kernel_align: KernelAlign::Right,
         }
     }
 }
@@ -631,7 +622,7 @@ impl AppConfig {
         self.validate()
     }
 
-    /// Validate the dimensions shared by the runtime and the NSGT kernel.
+    /// Validate the dimensions shared by the runtime and its analysis streams.
     pub fn validate(&self) -> Result<()> {
         if let Some(room) = self.room {
             ensure!(
@@ -784,17 +775,8 @@ impl AppConfig {
             "audio.latency_ms exceeds the addressable audio buffer size"
         );
         ensure!(
-            (8..=1 << 18).contains(&self.analysis.nfft),
-            "analysis.nfft must be between 8 and 262144 (the NSGT chunk and size limits)"
-        );
-        ensure!(
             self.analysis.hop_size > 0 && self.analysis.hop_size <= self.analysis.nfft,
             "analysis.hop_size must be positive and no greater than analysis.nfft"
-        );
-        let overlap = 1.0 - self.analysis.hop_size as f32 / self.analysis.nfft as f32;
-        ensure!(
-            (0.0..0.99).contains(&overlap),
-            "analysis.hop_size is too small for analysis.nfft: NSGT overlap must be below 0.99"
         );
         ensure!(
             !std::time::Duration::from_secs_f32(
@@ -1289,7 +1271,6 @@ mod tests {
                 nfft: 8192,
                 hop_size: 256,
                 tau_ms: 60.0,
-                kernel_align: KernelAlign::Center,
             },
             psychoacoustics: PsychoAcousticsConfig {
                 loudness_exp: 0.3,
@@ -1485,12 +1466,6 @@ mod tests {
                 "audio.latency_ms",
             ),
             ("zero_fft", "[analysis]\nnfft = 0\n", "analysis.nfft"),
-            ("capped_fft", "[analysis]\nnfft = 262145\n", "analysis.nfft"),
-            (
-                "small_fft",
-                "[analysis]\nnfft = 7\nhop_size = 4\n",
-                "analysis.nfft",
-            ),
             (
                 "zero_hop",
                 "[analysis]\nhop_size = 0\n",
@@ -1499,11 +1474,6 @@ mod tests {
             (
                 "oversized_hop",
                 "[analysis]\nnfft = 256\nhop_size = 257\n",
-                "analysis.hop_size",
-            ),
-            (
-                "excess_overlap",
-                "[analysis]\nnfft = 16384\nhop_size = 163\n",
                 "analysis.hop_size",
             ),
             (
@@ -1634,10 +1604,10 @@ mod tests {
     }
 
     #[test]
-    fn accepts_supported_fft_and_overlap_boundaries() {
+    fn accepts_supported_window_and_hop_boundaries() {
         let mut cfg = AppConfig::default();
         cfg.validate().unwrap();
-        for (nfft, hop_size) in [(16384, 164), (256, 256), (262144, 2622), (100, 2)] {
+        for (nfft, hop_size) in [(16384, 1), (256, 256), (1 << 20, 512), (100, 2)] {
             cfg.analysis.nfft = nfft;
             cfg.analysis.hop_size = hop_size;
             cfg.validate().unwrap();

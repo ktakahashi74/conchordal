@@ -6,39 +6,23 @@ use crate::core::stream::synchronous::SynchronousAnalysis;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
-fn output_dir() -> PathBuf {
-    PathBuf::from(std::env::var("AUD_M1_OUTPUT").expect("explicit acquisition output directory"))
-}
-
 // Keep the historical beta comparisons independent of the production grid.
 pub(super) fn prototype_core(
     habituation: bool,
 ) -> (
     LandscapeParams,
-    crate::core::nsgt_rt::RtNsgtKernelLog2,
-    usize,
+    crate::core::stream::analysis::AnalysisGeometry,
 ) {
     use crate::core::harmonicity_kernel::HarmonicityKernel;
-    use crate::core::nsgt_kernel::{NsgtKernelLog2, NsgtLog2Config};
-    use crate::core::nsgt_rt::RtNsgtKernelLog2;
 
     let mut config = crate::config::AppConfig::default();
     config.psychoacoustics.habituation.enabled = habituation;
-    let (mut params, _, hop) = crate::runtime::analysis_runtime_test_core(&config, 48000);
-    let space = Log2Space::new(55.0, 8000.0, 96);
+    let (mut params, mut geometry) = crate::runtime::analysis_runtime_test_core(&config, 48000);
+    geometry.space = Log2Space::new(55.0, 8000.0, 96);
     // H caches grid coordinates; R geometry and references are built by each caller.
-    params.harmonicity_kernel = HarmonicityKernel::new(&space, params.harmonicity_kernel.params);
-    let kernel = NsgtKernelLog2::new_coherent(
-        NsgtLog2Config {
-            fs: params.fs,
-            overlap: 1.0 - hop as f32 / config.analysis.nfft as f32,
-            nfft_override: Some(config.analysis.nfft),
-            kernel_align: config.analysis.kernel_align,
-        },
-        space,
-        None,
-    );
-    (params, RtNsgtKernelLog2::new(kernel), hop)
+    params.harmonicity_kernel =
+        HarmonicityKernel::new(&geometry.space, params.harmonicity_kernel.params);
+    (params, geometry)
 }
 
 #[test]
@@ -89,19 +73,19 @@ fn filter_response_matches_closed_form() {
 
 #[test]
 fn reset_clone_and_initial_silence() {
-    let (params, nsgt, _) = prototype_core(false);
-    let space = nsgt.space().clone();
+    let (params, geometry) = prototype_core(false);
+    let space = geometry.space.clone();
     for beta in [1.0, 0.5, 1.0 / 3.0, 0.25] {
         for analytic in [false, true] {
             let mut front =
-                ShadowFrontEnd::new(space.clone(), params.fs, beta, analytic, nsgt.nfft());
-            let silence = vec![0.0; nsgt.hop()];
+                ShadowFrontEnd::new(space.clone(), params.fs, beta, analytic, geometry.window);
+            let silence = vec![0.0; geometry.hop];
             assert!(
                 front.process(&silence, &params),
                 "initial silence remains observed"
             );
             assert!(front.density_scan.iter().all(|&v| v == 0.0));
-            let pcm: Vec<_> = (0..nsgt.hop()).map(|i| (i % 17) as f32 / 512.0).collect();
+            let pcm: Vec<_> = (0..geometry.hop).map(|i| (i % 17) as f32 / 512.0).collect();
             front.process(&pcm, &params);
             let mut birth = front.clone();
             let mut standalone = front.clone();
@@ -115,23 +99,13 @@ fn reset_clone_and_initial_silence() {
                 assert_eq!(birth.power_scan, standalone.power_scan);
             }
             front.reset();
-            let hops = front.warmup_samples.div_ceil(nsgt.hop());
+            let hops = front.warmup_samples.div_ceil(geometry.hop);
             for hop in 1..=hops {
                 assert_eq!(front.process(&silence, &params), hop == hops);
                 assert!(front.density_scan.iter().all(|&v| v == 0.0));
             }
         }
     }
-}
-
-fn read_pcm(path: &std::path::Path) -> Vec<f32> {
-    std::fs::read(path)
-        .unwrap()
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|b| f32::from_le_bytes(*b))
-        .collect()
 }
 
 fn deposit(space: &Log2Space, du: &[f32], out: &mut [f32], frequency: f32, mass: f32) {
@@ -223,16 +197,21 @@ fn field_errors(actual: &Landscape, truth: &Landscape) -> Value {
 
 #[test]
 fn skipped_body_hops_preserve_filter_history() {
-    let (params, nsgt, _) = prototype_core(false);
+    let (params, geometry) = prototype_core(false);
     for beta in [1.0, 0.5, 1.0 / 3.0, 0.25] {
         for analytic in [false, true] {
-            let mut every =
-                ShadowFrontEnd::new(nsgt.space().clone(), params.fs, beta, analytic, nsgt.nfft());
+            let mut every = ShadowFrontEnd::new(
+                geometry.space.clone(),
+                params.fs,
+                beta,
+                analytic,
+                geometry.window,
+            );
             let mut sparse = every.clone();
             for frame in 0..32 {
-                let pcm: Vec<_> = (0..nsgt.hop())
+                let pcm: Vec<_> = (0..geometry.hop)
                     .map(|i| {
-                        let t = (frame * nsgt.hop() + i) as f64 / 48000.0;
+                        let t = (frame * geometry.hop + i) as f64 / 48000.0;
                         (0.1 * (std::f64::consts::TAU * (110.0 + frame as f64) * t).sin()) as f32
                     })
                     .collect();
@@ -278,15 +257,16 @@ fn skipped_body_hops_preserve_filter_history() {
 
 #[test]
 fn onset_and_roundoff_floor_use_existing_pcm_gate() {
-    let (params, kernel, hop) = prototype_core(true);
-    let space = kernel.space().clone();
+    let (params, geometry) = prototype_core(true);
+    let hop = geometry.hop;
+    let space = geometry.space.clone();
     let ref_peak = compute_roughness_reference(&params, &space).peak;
     let mut scratch =
         PotentialScratch::new(&space, &params.harmonicity_kernel, &params.roughness_kernel);
     for beta in [1.0, 0.5, 1.0 / 3.0, 0.25] {
         for analytic in [false, true] {
             let template =
-                ShadowFrontEnd::new(space.clone(), params.fs, beta, analytic, kernel.nfft());
+                ShadowFrontEnd::new(space.clone(), params.fs, beta, analytic, geometry.window);
             let c = template
                 .bank
                 .centers
@@ -365,333 +345,16 @@ fn onset_and_roundoff_floor_use_existing_pcm_gate() {
     }
 }
 
-fn make_modal_fixture(root: f32, hop: usize) -> (Value, Vec<f32>) {
-    use crate::synth::{
-        modes::{ModeParams, compile_mode},
-        resonator::ResonatorBank,
-    };
-    let modes = [root, root + 15.0].map(|f| ModeParams {
-        freq_hz: f,
-        t60_s: 4.0,
-        gain: 0.1,
-        in_gain: 1.0,
-    });
-    let mut body = ResonatorBank::new(48000.0, 2).unwrap();
-    body.set_modes(&modes).unwrap();
-    let mut frequencies = Vec::new();
-    let mut amplitudes = Vec::new();
-    let mut phases = Vec::new();
-    for m in &modes {
-        let c = compile_mode(m, 48000.0);
-        let r = f64::from(c.r);
-        let e = f64::from(c.e);
-        // Eigen-angle and impulse amplitude of the actual damped MCF matrix.
-        let theta = (1.0 - r * e * e / 2.0).acos();
-        frequencies.push(theta * 48000.0 / std::f64::consts::TAU);
-        amplitudes.push(f64::from(m.gain) * r * e / theta.sin());
-        phases.push(theta - std::f64::consts::FRAC_PI_2);
-    }
-    let pcm = (0..64 * hop)
-        .map(|n| body.process_sample(if n == 8 * hop { 1.0 } else { 0.0 }))
-        .collect();
-    (
-        json!({"name":format!("modal_{root}_15hz"),"category":"close_mode_body","frequencies":frequencies,
-        "amplitudes":amplitudes,"phases":phases,"phase_origin_sample":8*hop,"onset_hop":8,"onset_sample":8*hop,
-        "length_samples":64*hop,"observation_hops":(56..64).collect::<Vec<_>>(),
-        "nominal_mode_hz":[root,root+15.0],"t60_sec":4.0,"gain":0.1,"in_gain":1.0,
-        "source":"one actual ResonatorBank, two modes; equal damping is a common amplitude factor"}),
-        pcm,
-    )
-}
-
-#[derive(Clone, Copy, Default, serde::Serialize)]
-struct DecisionTotals {
-    pitch: [usize; 2],
-    respawn: [usize; 2],
-    flora: [usize; 2],
-    birth: [[f64; 3]; 2],
-    frames: usize,
-    pitch_targets: usize,
-    respawn_targets: usize,
-    flora_targets: usize,
-    near_margin_1e3: usize,
-    production_ties_1e6: usize,
-}
-
-#[test]
-#[ignore = "AUD-M1 addendum 3 fixed consumer acquisition"]
-fn aud_m1_v2_consumers() {
-    use sha2::Digest;
-    use std::{collections::BTreeMap, io::Write};
-    let dir = output_dir();
-    let reference: Value =
-        serde_json::from_slice(&std::fs::read(dir.join("reference/reference.json")).unwrap())
-            .unwrap();
-    let (params, kernel, hop) = prototype_core(true);
-    let space = kernel.space().clone();
-    let (_, du) = erb_grid(&space);
-    let ref_peak = compute_roughness_reference(&params, &space).peak;
-    let mut scratch =
-        PotentialScratch::new(&space, &params.harmonicity_kernel, &params.roughness_kernel);
-    let templates: Vec<_> = [1.0, 0.5, 1.0 / 3.0, 0.25]
-        .into_iter()
-        .flat_map(|beta| {
-            [false, true]
-                .map(|s1| ShadowFrontEnd::new(space.clone(), params.fs, beta, s1, kernel.nfft()))
-        })
-        .collect();
-    let mut fixtures: Vec<_> = reference["fixtures"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|f| {
-            (
-                f.clone(),
-                read_pcm(&dir.join("reference").join(f["pcm"].as_str().unwrap())),
-            )
-        })
-        .collect();
-    for root in [110.0, 1000.0] {
-        fixtures.push(make_modal_fixture(root, hop));
-    }
-    for (f, pcm) in &mut fixtures {
-        let filename = format!("{}.f32", f["name"].as_str().unwrap());
-        let bytes: Vec<_> = pcm.iter().flat_map(|x| x.to_le_bytes()).collect();
-        std::fs::write(dir.join("reference").join(&filename), &bytes).unwrap();
-        f["pcm"] = json!(filename);
-        f["pcm_sha256"] = json!(
-            sha2::Sha256::digest(&bytes)
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect::<String>()
-        );
-        *pcm = read_pcm(&dir.join("reference").join(&filename));
-        f["length_samples"] = json!(pcm.len());
-        f["observation_hops"] = if f["category"] == "transient" {
-            let onset = f["onset_hop"].as_u64().unwrap() as usize;
-            json!((onset..onset + 8).collect::<Vec<_>>())
-        } else {
-            json!((56..64).collect::<Vec<_>>())
-        };
-    }
-    let manifest = json!({"fs":48000,"hop":hop,"fixtures":fixtures.iter().map(|(f,_)|f).collect::<Vec<_>>(),
-        "variants":templates.iter().enumerate().map(|(i,t)|json!({"variant":i,"beta":t.beta,"s1":i%2==1,"channels":t.bank.centers.len()})).collect::<Vec<_>>(),
-        "reference":"stationary component masses A_w*a^2/2, only transient category receives causal S6",
-        "consumer_state":{"hill_global_count":8,"hill_global_separation_cent":20,"hill_ratio_count":20,
-            "hill_neighbor_step_cent":12.5,"hill_score":"Landscape C score, no move/tessitura/crowding penalty",
-            "hill_rng_seed_per_call":719,"origins_outside_space":"clamp to bounds, then deduplicate","hill_temperature":0,"hill_rank_rule":1e-6,"hill_move_improvement":0.1,
-            "judgment_distance_cent":6.25,"near_ties":"recorded, never excluded","respawn_count":16,
-            "spawn_ranges_hz":[[55,8000],[110,880],[440,3520]],"spawn_occupancy":"empty","tension":0,
-            "flora_biomass_density":[0.02,0.144,1.0],"flora_resource":[0.5,1.0],"habituation":"identity"},
-        "acceptance":"each category and consumer separately; count new<=old, spawn mean L1 new<=old in every range; no-target is not pass"});
-    std::fs::write(
-        dir.join("inputs-manifest.json"),
-        serde_json::to_vec_pretty(&manifest).unwrap(),
-    )
-    .unwrap();
-    let mut counts: BTreeMap<String, [DecisionTotals; 8]> = BTreeMap::new();
-    let mut rows =
-        std::io::BufWriter::new(std::fs::File::create(dir.join("v2-rows.jsonl")).unwrap());
-    let mut row_count = 0;
-    for (fixture, pcm) in fixtures {
-        let frequencies: Vec<_> = fixture["frequencies"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|f| f.as_f64().unwrap() as f32)
-            .collect();
-        let amplitudes: Vec<_> = fixture["amplitudes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|f| f.as_f64().unwrap() as f32)
-            .collect();
-        let transient = fixture["category"] == "transient";
-        let onset = fixture["onset_hop"].as_u64().unwrap() as usize;
-        let observe: Vec<_> = fixture["observation_hops"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_u64().unwrap() as usize)
-            .collect();
-        let mut anchors: Vec<_> = frequencies
-            .iter()
-            .flat_map(|f| [0.5, 2.0 / 3.0, 1.0, 1.5].map(|r| f * r))
-            .map(|f| f.clamp(space.fmin, space.fmax))
-            .map(f32::log2)
-            .collect();
-        anchors.sort_unstable_by(f32::total_cmp);
-        anchors.dedup();
-        let mut fronts = templates.clone();
-        let mut baseline = SynchronousAnalysis::legacy_new(kernel.clone(), &params);
-        let mut stationary = vec![0.0; space.n_bins()];
-        for (&f, &a) in frequencies.iter().zip(&amplitudes) {
-            deposit(
-                &space,
-                &du,
-                &mut stationary,
-                f,
-                (a_weighting_gain_pow(f) * a * a * 0.5 / params.ref_power)
-                    .powf(params.loudness_exp),
-            );
-        }
-        let mut truth_density = if transient {
-            vec![0.0; space.n_bins()]
-        } else {
-            stationary.clone()
-        };
-        let leak = (-(hop as f32) / params.fs / (params.tau_ms * 1e-3)).exp();
-        for (frame, chunk) in pcm.chunks_exact(hop).enumerate() {
-            if transient {
-                for (old, &target) in truth_density.iter_mut().zip(&stationary) {
-                    *old = leak * *old
-                        + if frame >= onset {
-                            (1.0 - leak) * target
-                        } else {
-                            0.0
-                        };
-                }
-            }
-            baseline.process(chunk, &params);
-            for front in &mut fronts {
-                front.process(chunk, &params);
-            }
-            if !observe.contains(&frame) {
-                continue;
-            }
-            let truth = evaluate(&truth_density, &space, &params, &mut scratch, ref_peak);
-            let truth_signs = crate::life::flora::Flora::aud_m1_cell_signs(&truth);
-            let truth_hill: Vec<_> = anchors
-                .iter()
-                .map(|&a| crate::life::voice::pitch_core::aud_m1_hill_choice(&truth, a, &anchors))
-                .collect();
-            let ranges = [(space.fmin, space.fmax), (110.0, 880.0), (440.0, 3520.0)];
-            let truth_spawn =
-                ranges.map(|r| crate::life::community::Community::aud_m1_range_mass(&truth, r));
-            let truth_peaks = crate::life::community::Community::aud_m1_respawn(&truth);
-            let assess = |actual: &Landscape| {
-                let mut pitch_errors = 0;
-                let mut pitch = Vec::new();
-                for (&anchor, &(correct, margin)) in anchors.iter().zip(&truth_hill) {
-                    let (chosen, _) = crate::life::voice::pitch_core::aud_m1_hill_choice(
-                        actual, anchor, &anchors,
-                    );
-                    let distance = 1200.0 * (chosen - correct).abs();
-                    let moved = chosen.to_bits() != anchor.to_bits();
-                    let truth_moved = correct.to_bits() != anchor.to_bits();
-                    let mismatch = distance > 6.25 || moved != truth_moved;
-                    pitch_errors += usize::from(mismatch);
-                    pitch.push(json!({"anchor_hz":anchor.exp2(),"chosen_hz":chosen.exp2(),"truth_hz":correct.exp2(),
-                        "distance_cent":distance,"moved":moved,"truth_moved":truth_moved,"truth_margin":margin,"mismatch":mismatch}));
-                }
-                let spawn: Vec<_> = ranges
-                    .iter()
-                    .zip(&truth_spawn)
-                    .map(|(&r, b)| {
-                        let a = crate::life::community::Community::aud_m1_range_mass(actual, r);
-                        a.iter().zip(b).map(|(x, y)| (x - y).abs()).sum::<f32>()
-                    })
-                    .collect();
-                let signs = crate::life::flora::Flora::aud_m1_cell_signs(actual);
-                let flora_errors = signs
-                    .iter()
-                    .zip(&truth_signs)
-                    .map(|(a, b)| a.iter().zip(b).filter(|(x, y)| x != y).count())
-                    .sum::<usize>();
-                let peaks = crate::life::community::Community::aud_m1_respawn(actual);
-                let respawn_errors = truth_peaks
-                    .iter()
-                    .filter(|&&i| {
-                        !peaks.iter().any(|&j| {
-                            1200.0 * (space.centers_log2[i] - space.centers_log2[j]).abs() <= 6.25
-                        })
-                    })
-                    .count();
-                json!({"pitch_errors":pitch_errors,"hill":pitch,"birth_l1":spawn,"flora_errors":flora_errors,
-                    "respawn_errors":respawn_errors,"respawn_peaks":peaks,"fields":field_errors(actual,&truth)})
-            };
-            let old = assess(&baseline.landscape);
-            for (variant, front) in fronts.iter().enumerate() {
-                let actual = evaluate(&front.density_scan, &space, &params, &mut scratch, ref_peak);
-                let new = assess(&actual);
-                let aggregate = &mut counts
-                    .entry(fixture["category"].as_str().unwrap().to_string())
-                    .or_default()[variant];
-                aggregate.frames += 1;
-                aggregate.pitch_targets += anchors.len();
-                aggregate.respawn_targets += truth_peaks.len();
-                aggregate.flora_targets += truth_signs.iter().map(Vec::len).sum::<usize>();
-                aggregate.near_margin_1e3 += truth_hill.iter().filter(|(_, m)| *m <= 1e-3).count();
-                aggregate.production_ties_1e6 +=
-                    truth_hill.iter().filter(|(_, m)| *m <= 1e-6).count();
-                for (which, data) in [&new, &old].into_iter().enumerate() {
-                    aggregate.pitch[which] += data["pitch_errors"].as_u64().unwrap() as usize;
-                    aggregate.flora[which] += data["flora_errors"].as_u64().unwrap() as usize;
-                    aggregate.respawn[which] += data["respawn_errors"].as_u64().unwrap() as usize;
-                    for j in 0..3 {
-                        aggregate.birth[which][j] += data["birth_l1"][j].as_f64().unwrap();
-                    }
-                }
-                writeln!(rows,"{}",json!({"fixture":fixture["name"],"category":fixture["category"],"frame":frame,
-                    "variant":variant,"beta":front.beta,"analytic":variant%2==1,"new":new,"old":old})).unwrap();
-                row_count += 1;
-                if frame == *observe.last().unwrap() {
-                    std::fs::write(dir.join(format!("witness-{}-{variant}.json",fixture["name"].as_str().unwrap())),serde_json::to_vec(&json!({
-                        "fixture":fixture,"frame":frame,"variant":variant,"beta":front.beta,"truth_density":truth_density,
-                        "new_density":front.density_scan,"old_density":baseline.landscape.acoustic.subjective_intensity,
-                        "new_h01":actual.acoustic.harmonicity01,"new_r01":actual.acoustic.roughness01,"new_c":actual.acoustic.consonance_field_score,
-                        "truth_h01":truth.acoustic.harmonicity01,"truth_r01":truth.acoustic.roughness01,"truth_c":truth.acoustic.consonance_field_score,
-                        "old_h01":baseline.landscape.acoustic.harmonicity01,"old_r01":baseline.landscape.acoustic.roughness01,"old_c":baseline.landscape.acoustic.consonance_field_score,
-                        "new":new,"old":old})).unwrap()).unwrap();
-                }
-            }
-        }
-        println!(
-            "AUD_M1_A3_CASE {}",
-            json!({"fixture":fixture["name"],"category":fixture["category"],"observed":observe})
-        );
-    }
-    rows.flush().unwrap();
-    let eligible: Vec<_> = (0..8)
-        .filter(|&v| {
-            counts.values().all(|c| {
-                let t = &c[v];
-                t.frames > 0
-                    && t.pitch_targets > 0
-                    && t.pitch[0] <= t.pitch[1]
-                    && t.respawn_targets > 0
-                    && t.respawn[0] <= t.respawn[1]
-                    && t.flora_targets > 0
-                    && t.flora[0] <= t.flora[1]
-                    && (0..3).all(|j| t.birth[0][j] <= t.birth[1][j])
-            })
-        })
-        .collect();
-    let selected = eligible.first().copied();
-    let summary = json!({"counts_by_category":counts,"eligible_variants":eligible,"selected_variant":selected,"rows":row_count,
-        "acceptance":"every category and consumer separately; birth means compared in each range; no near-tie exclusions",
-        "rng_seed_per_call":719,"pitch_half_bin_cent":6.25,"unconnected_consumers":"level and H/R/C diagnostics only"});
-    std::fs::write(
-        dir.join("v2-summary.json"),
-        serde_json::to_vec_pretty(&summary).unwrap(),
-    )
-    .unwrap();
-    println!("AUD_M1_A3_SUMMARY {summary}");
-    assert!(
-        selected.is_some(),
-        "V2 stop: no beta satisfies every category and consumer"
-    );
-}
-
 #[test]
 fn complex_onset_uses_existing_pcm_gate() {
-    let (params, kernel, hop) = prototype_core(true);
-    let space = kernel.space().clone();
+    let (params, geometry) = prototype_core(true);
+    let hop = geometry.hop;
+    let space = geometry.space.clone();
     let ref_peak = compute_roughness_reference(&params, &space).peak;
     let mut scratch =
         PotentialScratch::new(&space, &params.harmonicity_kernel, &params.roughness_kernel);
     for beta in [1.0, 0.5, 1.0 / 3.0, 0.25] {
-        let template = ShadowFrontEnd::new(space.clone(), params.fs, beta, false, kernel.nfft());
+        let template = ShadowFrontEnd::new(space.clone(), params.fs, beta, false, geometry.window);
         let mut traces = Vec::new();
         for perturbed in [false, true] {
             let mut front = template.clone();
@@ -745,9 +408,15 @@ fn complex_onset_uses_existing_pcm_gate() {
 
 #[test]
 fn endpoint_fade_preserves_deposited_mass() {
-    let (params, kernel, hop) = prototype_core(true);
-    let mut front =
-        ShadowFrontEnd::new(kernel.space().clone(), params.fs, 1.0, false, kernel.nfft());
+    let (params, geometry) = prototype_core(true);
+    let hop = geometry.hop;
+    let mut front = ShadowFrontEnd::new(
+        geometry.space.clone(),
+        params.fs,
+        1.0,
+        false,
+        geometry.window,
+    );
     let last = (front.reassignment.space.n_bins() - 1) as f32;
     for (position, expected, endpoint) in [
         (-2.0, 0.0, 0),
@@ -807,15 +476,15 @@ mod a8_conformance;
 #[cfg(feature = "profile-alloc")]
 #[test]
 fn selected_frontend_hop_and_body_skip_allocate_nothing() {
-    let (kernel, params) = crate::runtime::body_metabolism_test_core();
+    let (geometry, params) = crate::runtime::body_metabolism_test_core();
     let mut every = ShadowFrontEnd::selected(
-        kernel.space().clone(),
+        geometry.space.clone(),
         params.fs,
-        kernel.hop(),
-        kernel.nfft(),
+        geometry.hop,
+        geometry.window,
     );
     let mut body = every.clone();
-    let audio: Vec<_> = (0..kernel.hop())
+    let audio: Vec<_> = (0..geometry.hop)
         .map(|i| 0.1 * (i as f32 * 0.13).sin())
         .collect();
     every.process(&audio, &params);

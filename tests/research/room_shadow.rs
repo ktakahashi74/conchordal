@@ -26,7 +26,7 @@ struct Reading {
 impl Reading {
     fn new(core: &wiring::AnalysisRuntimeCore) -> Self {
         Self {
-            mix: AnalysisStream::new(core.lparams.clone(), core.nsgt.clone()),
+            mix: AnalysisStream::new(core.lparams.clone(), core.geometry.clone()),
             h: HabituationField::new(
                 &core.lparams.habituation,
                 core.lparams.consonance_representation.theta,

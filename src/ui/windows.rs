@@ -739,7 +739,6 @@ pub fn main_window(
     exit_flag: &Arc<AtomicBool>,
     start_flag: &Arc<AtomicBool>,
     end_request: Option<&Arc<AtomicBool>>,
-    show_raw_nsgt_power: &mut bool,
 ) {
     let ctx = root_ui.ctx().clone();
     Panel::top("top").show(root_ui, |ui| {
@@ -849,47 +848,9 @@ pub fn main_window(
         );
 
         ui.separator();
-        ui.horizontal(|ui| {
-            ui.heading("Subjective Intensity");
-            ui.checkbox(show_raw_nsgt_power, "Show raw NSGT power");
-        });
-
-        let intensity_max = frame
-            .landscape
-            .acoustic.subjective_intensity
-            .iter()
-            .cloned()
-            .fold(0.0f32, f32::max);
+        ui.heading("Subjective Intensity");
         let y_min = 0.0;
         let y_max = 100.0;
-
-        let overlay_vals = if *show_raw_nsgt_power {
-            let raw_max = frame
-                .landscape
-                .acoustic.nsgt_power
-                .iter()
-                .cloned()
-                .fold(0.0f32, f32::max)
-                .max(1e-6);
-            let scale = intensity_max.max(1e-6) / raw_max;
-            Some(
-                frame
-                    .landscape
-                    .acoustic.nsgt_power
-                    .iter()
-                    .map(|&p| p * scale)
-                    .collect::<Vec<f32>>(),
-            )
-        } else {
-            None
-        };
-        let overlay = overlay_vals.as_ref().map(|vals| {
-            (
-                vals.as_slice(),
-                "NSGT power (linear)",
-                Color32::from_rgb(80, 160, 220),
-            )
-        });
 
         log2_plot_hz(
             ui,
@@ -902,7 +863,7 @@ pub fn main_window(
             102.0,
             Some("landscape_population"),
             None,
-            overlay,
+            None,
         );
 
         ui.separator();
@@ -1192,7 +1153,6 @@ mod layout_tests {
             ..Default::default()
         };
         let flag = Arc::new(AtomicBool::new(false));
-        let mut raw = false;
         let ctx = egui::Context::default();
         let mut shapes = Vec::new();
         for _ in 0..2 {
@@ -1208,7 +1168,6 @@ mod layout_tests {
                     &flag,
                     &flag,
                     Some(&flag),
-                    &mut raw,
                 )
             });
             output.textures_delta.clear();

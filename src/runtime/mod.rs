@@ -27,11 +27,10 @@ use crate::core::harmonicity_kernel::HarmonicityKernel;
 use crate::core::landscape::{Landscape, LandscapeParams, LandscapeUpdate};
 use crate::core::log2space::Log2Space;
 use crate::core::meter::MeterNetwork;
-use crate::core::nsgt_kernel::{NsgtKernelLog2, NsgtLog2Config, PowerMode};
-use crate::core::nsgt_rt::{RtConfig, RtNsgtKernelLog2};
 use crate::core::phase::wrap_pm_pi;
 use crate::core::roughness_kernel::{KernelParams, RoughnessKernel};
-use crate::core::stream::{analysis::AnalysisStream, dorsal::DorsalStream};
+use crate::core::stream::analysis::{AnalysisGeometry, AnalysisStream};
+use crate::core::stream::dorsal::DorsalStream;
 use crate::core::temporal_expectation::TemporalObservation;
 use crate::core::timebase::Tick;
 use crate::dcc_coupler::{DccCoupler, ListenerPressure};
@@ -50,7 +49,7 @@ use crate::runtime_profile::{HopProfile, RunProfile, begin_allocations, finish_a
 use crate::scenario::{Action, ScaffoldConfig, Scenario};
 use crate::scripting::ScriptHost;
 use crate::viewdata::{
-    DorsalFrame, ListenerFrame, PlaybackState, PredictionFrame, SimulationMeta, SpecFrame, UiFrame,
+    DorsalFrame, ListenerFrame, PlaybackState, PredictionFrame, SimulationMeta, UiFrame,
     VoiceStateInfo, WaveFrame,
 };
 use crate::{config::AppConfig, core::harmonicity_kernel::HarmonicityParams};
@@ -121,9 +120,9 @@ where
 pub(crate) fn analysis_runtime_test_core(
     config: &AppConfig,
     runtime_sample_rate: u32,
-) -> (LandscapeParams, RtNsgtKernelLog2, usize) {
+) -> (LandscapeParams, AnalysisGeometry) {
     let core = build_analysis_runtime_core(config, runtime_sample_rate);
-    (core.lparams, core.nsgt, core.hop)
+    (core.lparams, core.geometry)
 }
 
 #[cfg(test)]
@@ -146,11 +145,11 @@ type OfflineBodyProbe = Box<dyn FnMut(&mut WorkerState, Tick, usize, [&[f32]; 2]
 mod body_metabolism_assay;
 
 #[cfg(test)]
-pub(crate) fn body_metabolism_test_core() -> (RtNsgtKernelLog2, LandscapeParams) {
+pub(crate) fn body_metabolism_test_core() -> (AnalysisGeometry, LandscapeParams) {
     let mut config = AppConfig::default();
     config.psychoacoustics.habituation.enabled = false;
     let core = build_analysis_runtime_core(&config, 48_000);
-    (core.nsgt, core.lparams)
+    (core.geometry, core.lparams)
 }
 
 #[cfg(test)]

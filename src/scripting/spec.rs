@@ -748,6 +748,7 @@ pub struct PopulationHandle {
 #[derive(Clone, Debug, Default)]
 pub(super) struct FloraSpecHandle {
     pub(super) spec: FloraSpec,
+    pub(super) tone: Option<FloraTone>,
     pub(super) pitch_change: Option<FloraPitchChange>,
 }
 

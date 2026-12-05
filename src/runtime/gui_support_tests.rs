@@ -37,7 +37,7 @@ fn gui_support_preserves_zero_weight_pcm_events_rng_and_clocks() {
 seed(735);
 place(sine().amp(0.02).sustain().leave_self_out(true), consonance(220, 880).count(2));
 place(harmonic().amp(0.02).flow().cycles(3), at(330));
-place(flora().amp(0.02).fade(0).tone("sine"), consonance(220, 880));
+place(flora().amp(0.02).fade(0).sine(), consonance(220, 880));
 wait(0.5);
 set_support_focus_preference(0); set_support_conflict_preference(0); set_related_novelty_preference(0);
 follow_harmonic_relations(0); follow_harmonic_continuation(0);

@@ -35,7 +35,7 @@ population while the piece runs.
 A `Population` is one handle for all of its voices. A placement with
 `.count(6)` creates six founder voices under that handle; if voices later die
 and respawn, the `Population` stays the same while its members and generations
-turn over. See [Population — A Persistent Unit of Voices](../concepts/voice_life.md).
+turn over. See [Population — Voices with Identity](../concepts/voice_life.md).
 
 ```rhai
 let population_spec = harmonic()
@@ -140,15 +140,21 @@ same-axis choices stop evaluation with an error.
   diagnostics in your editor.
 - [Performance](observing.md) — running with or without the GUI, replaying with
   `--seed`, inspecting JSONL reports, and comparing variants.
-- [Population — A Persistent Unit of Voices](../concepts/voice_life.md) — how
-  specs become living populations.
+- [Habitat and Inhabitants — Sound-Coupled Ecology](../concepts/inhabitants.md)
+  — what defines an inhabitant and how the three built-in inhabitants differ in
+  what persists with identity:
+  - [Population — Voices with Identity](../concepts/voice_life.md) — discrete
+    living Voices with pitch, energy, and generations.
+  - [Flora — Growth over a Band](../concepts/flora.md) — continuous spectral
+    density growing across a frequency extent.
+  - [Rain — Impacts and What They Strike](../concepts/rain.md) — stochastic
+    modal impacts and the resonant objects they strike.
 - [Voice and Landscape — Sound–Environment Feedback](../concepts/ecological_loop.md)
   — the audio-to-terrain feedback loop.
 - [Consonance Field — A Terrain for Evaluating Pitch](../concepts/consonance.md)
   — field placement, pitch movement, and modal timbre.
 - [Rhythm — Opportunities, Actions, and Rest](../concepts/rhythm.md) — timing
   intentions, articulation, rest, and the shared acoustic meter.
-- [Flora and Rain](../concepts/flora.md) — spectral growth and impact textures.
 - [Musical Memory and Form](../concepts/memory_and_form.md) — sequence memory,
   tonal context, harmonic rhythm, expressive endings, and listener profiles.
 - [Routing and the Listener Twin](../concepts/routing.md) — habitat vs

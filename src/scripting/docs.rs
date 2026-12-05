@@ -69,7 +69,7 @@ const EXPERIMENTAL_FNS: &[&str] = &[
     "flora",
     "fade",
     "respond_to_onsets",
-    "tone",
+    "resonant",
     "residual",
     "rain",
     "rate",

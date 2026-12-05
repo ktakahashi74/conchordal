@@ -4,13 +4,15 @@
 
 Conchordal is a psychoacoustic instrument for generative composition. Rhai is
 its scenario language: it directs the instrument without reducing a piece to a
-fixed note schedule. You shape a perceptual consonance field and a shared
-rhythmic terrain, then let populations of living voices, spectral growth, and
-impact textures move, survive, and reorganize inside them.
+fixed note schedule. You shape a shared acoustic **Habitat** — its perceptual
+consonance terrain and shared meter — and place inhabitants inside it whose
+behavior is determined solely by the sound they radiate and hear.
 
-A scenario script builds **PopulationSpecs** (and optional **FloraSpecs** or
-**RainSpecs**), places each one into the field as a stable **Population**, and
-guides the terrain its **Voices** inhabit. Together those inhabitants form the
+The engine's psychoacoustic core does not fix a closed set of inhabitant kinds:
+any resident shares the same `place()`, routing, live-update, and `release()`
+contract. The current release provides **Populations** of living **Voices** as
+the instrument's Core foundation, alongside **Flora** and **Rain** as
+Experimental authored inhabitants. Together all placed residents form the
 runtime **Community**. Harmony emerges from psychoacoustic roughness and
 harmonicity; rhythm emerges from a single shared meter driven solely by the
 sound the Community radiates. The script is a director, not a sequencer.
@@ -26,13 +28,15 @@ terms rather than hidden behind conventional DAW vocabulary.
   [Quick Start](tutorial/quick_start.md),
   [Editor Setup (LSP)](tutorial/editor_setup.md), and
   [Performance](tutorial/observing.md).
-- **Concepts** builds the instrument from a single Population to the full
-  ecological and temporal model:
-  [Population — A Persistent Unit of Voices](concepts/voice_life.md),
+- **Concepts** defines the shared **Habitat** and the inhabitants currently
+  built on it, then develops the ecological, perceptual, and structural model:
+  [Habitat and Inhabitants — Sound-Coupled Ecology](concepts/inhabitants.md)
+  ([Population — Voices with Identity](concepts/voice_life.md),
+  [Flora — Growth over a Band](concepts/flora.md),
+  [Rain — Impacts and What They Strike](concepts/rain.md)),
   [Voice and Landscape — Sound–Environment Feedback](concepts/ecological_loop.md),
   [Consonance Field — A Terrain for Evaluating Pitch](concepts/consonance.md),
   [Rhythm — Opportunities, Actions, and Rest](concepts/rhythm.md),
-  [Flora and Rain](concepts/flora.md),
   [Musical Memory and Form](concepts/memory_and_form.md),
   [Routing and the Listener Twin](concepts/routing.md),
   [Timeline and Structure](concepts/timeline.md), and

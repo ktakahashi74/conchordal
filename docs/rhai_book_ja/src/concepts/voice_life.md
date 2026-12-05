@@ -1,4 +1,4 @@
-# Population — Voiceをまとめる持続単位
+# Population — 同一性を持つVoice群
 
 Conchordal の基本像は、音符が一つずつ順番に並ぶ構造ではない。再利用可能な設計から、生きている Voice の持続単位が生まれる構造である。
 
@@ -10,7 +10,7 @@ PopulationSpec + Placement --place()--> Population --> Voice(s)
 Community = 実行時の地形を共有するすべての Population・Flora・Rain
 ```
 
-**PopulationSpec** は、初代として生成される Voice の特性と、生存過程・生存可能性・再生成といった Population 全体の方針をまとめた配置前の設計である。**Placement** は初代 Voice が周波数空間のどこにいくつ入るかを定める。`place()` が両者を結びつけ、配置済み対象を束ねる単一の安定した参照 **Population** を返す。実行時に Landscape を共有するすべての Population、Flora、Rain を合わせた全体が **Community** である。
+`harmonic()`・`sine()`・`modal()` のような発音体ビルダーは、その発音体を持つ Voice 群の設計（**PopulationSpec**）を作り、生存過程・生存可能性・再生成といった Population 全体の方針をまとめる。**Placement** は初代として生成される Voice が周波数空間のどこにいくつ入るかを定める。`place()` が両者を結びつけ、配置済み対象を束ねる単一の安定した参照 **Population** を返す。実行時に Landscape を共有するすべての Population、Flora、Rain を合わせた全体が **Community** である。
 
 ```rhai
 let population_spec = harmonic()
@@ -94,4 +94,4 @@ wait(8.0);
 
 `release(population)` はスクリプトからの終端指示である。以後の更新は無視され、稼働中の Voice はリリース包絡線へ入って Population は閉じる。一方、生態学的な死亡は実行時の結果であり、個々の Voice のエネルギーがゼロになって消えたあと、再生成方策が設定されていれば新しい世代の Voice が交代で生まれる。`section()` や `play()` の区間を抜けると、その内部で配置された対象は自動的に解放される。
 
-次章は [VoiceとLandscape — 音と環境のフィードバック](ecological_loop.md) である。
+次章は [Flora — 帯域上の成長](flora.md) である（住人ごとの持続する状態の比較は [Habitatと住人たち](inhabitants.md) を参照）。

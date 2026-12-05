@@ -7,7 +7,7 @@ meter_stability(0.55);
 
 let moss = flora().amp(0.035).fade(6.0)
     .reattack().rest_on_habituation(0.25).respond_to_onsets(8);
-let lichen = flora().tone("resonant").amp(0.025).fade(8.0)
+let lichen = flora().resonant().amp(0.025).fade(8.0)
     .reattack().rest_on_habituation(0.25);
 let rainfall = rain().amp(0.012).sway(2).objects(4).fade(4)
     .leave_drops_out().objects_follow_drops().ring(2)

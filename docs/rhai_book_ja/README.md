@@ -12,6 +12,7 @@
 - Population
 - Voice
 - Community
+- Habitat
 - Placement
 - Consonance Field
 - Landscape

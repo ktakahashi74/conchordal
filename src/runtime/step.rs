@@ -972,7 +972,7 @@ mod strict_room_readers {
     #[test]
     fn flora_resource_and_growth_receive_external_power_and_fields() {
         let mut step = StepEngine::new(
-            "place(flora().tone(\"sine\").amp(0.2).leave_self_out(true),random(220,880)); wait(4);",
+            "place(flora().sine().amp(0.2).leave_self_out(true),random(220,880)); wait(4);",
             CONFIG,
             Some(21),
             48000,

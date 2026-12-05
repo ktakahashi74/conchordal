@@ -1,4 +1,4 @@
-# Population — A Persistent Unit of Voices
+# Population — Voices with Identity
 
 The shortest mental model of Conchordal is not one note following another. It
 is a reusable specification becoming a persistent population of living voices:
@@ -11,8 +11,9 @@ PopulationSpec + Placement --place()--> Population --> Voice(s)
 Community = every Population, Flora, and Rain sharing the runtime terrain
 ```
 
-A **PopulationSpec** defines founder Voice traits together with population-level
-policy such as lifecycle, viability, and respawn. A **Placement** says where
+A body constructor such as `harmonic()`, `sine()`, or `modal()` creates a
+**PopulationSpec** of Voices with that body, together with population-level
+policy such as lifecycle, viability, and respawn. A **Placement** chooses where
 and how many founder Voices enter. `place()` combines them and returns a
 **Population**: one stable handle for the placed group, not one handle per
 Voice. The runtime **Community** is the set of all Populations, Flora, and Rain
@@ -130,4 +131,4 @@ depletes its energy and fades out, after which the Population's respawn policy
 may replace it. Leaving a `section()` or `play()` scope automatically releases
 every inhabitant placed inside that scope.
 
-Next: [Voice and Landscape — Sound–Environment Feedback](ecological_loop.md).
+Next: [Flora — Growth over a Band](flora.md) (see [Habitat and Inhabitants](inhabitants.md) for how Population, Flora, and Rain differ in what persists with identity).

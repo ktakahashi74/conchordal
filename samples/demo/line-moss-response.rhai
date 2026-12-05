@@ -12,7 +12,7 @@ let line = harmonic().seek_consonance()
     .reattack_above(0).leave_self_out().adsr(0.02, 0.5, 0.8, 2.0);
 let moss = flora().amp(0.035).fade(6.0)
     .reattack().rest_on_habituation(0.25).respond_to_onsets(16);
-let lichen = flora().tone("resonant").amp(0.025).fade(8.0)
+let lichen = flora().resonant().amp(0.025).fade(8.0)
     .reattack().rest_on_habituation(0.25);
 
 let field = place(moss, random(98.0, 1568.0));

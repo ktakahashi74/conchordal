@@ -56,6 +56,7 @@ const ALLOWED_BARE_ASCII_WORDS: &[&str] = &[
     "Population",
     "Voice",
     "Community",
+    "Habitat",
     "Placement",
     "Consonance",
     "Field",

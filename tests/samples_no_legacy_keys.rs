@@ -77,6 +77,7 @@ fn samples_have_no_legacy_keys() {
         ".energy(".to_string(),
         ".mode(".to_string(),
         ".pitch_apply(".to_string(),
+        ".tone(".to_string(),
         ".voices(".to_string(),
         "sine(\"".to_string(),
         "harmonic(\"".to_string(),

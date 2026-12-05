@@ -13055,7 +13055,7 @@ No play had an underrun. In all three versions each play had one hop over the 10
 
 **Size.** Without `wasm-opt`, the engine is 6,686,650 → 6,057,648 → 6,025,710 bytes raw and 1,830,742 → 1,742,707 → 1,730,813 gzip; the GUI is 4,747,846 → 4,336,149 → 4,322,700 raw and 1,693,129 → 1,624,785 → 1,619,062 gzip.
 
-**Audition.** Before and after WAVs of 17_flora, Line and Rain (seed 21, Part 1 baseline against Part 2B) are kept with the unit for the author's listening; Part 2C renders bit-identically to 2B. Not heard yet.
+**Audition.** Before and after WAVs of 17_flora, Line and Rain (seed 21, Part 1 baseline against Part 2B) are kept with the unit; Part 2C renders bit-identically to 2B. The author heard them on 2026-12-05: the flow of the pieces changes, but not for the worse. A change of flow is expected, since Flora reads a different power measure and its decisions carry the difference forward.
 
 **Open.**
 - `wasm-opt` has not run: binaryen is not installed on blanche or in CI.

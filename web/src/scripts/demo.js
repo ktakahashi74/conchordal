@@ -21,9 +21,17 @@ const STOP_FADE_SEC = 0.08;
 const METRICS_URL = '/demo/metrics';
 const STORE = 'conchordal-demo-metrics';
 let stored = null;
-try { stored = localStorage.getItem(STORE); } catch {}
-byId('send').checked = stored ? stored === 'on' : !navigator.globalPrivacyControl;
-byId('send').onchange = () => { try { localStorage.setItem(STORE, byId('send').checked ? 'on' : 'off'); } catch {} };
+try {
+  stored = localStorage.getItem(STORE);
+  if (stored === 'on') localStorage.removeItem(STORE);
+} catch {}
+byId('send').checked = stored !== 'off' && !navigator.globalPrivacyControl;
+byId('send').onchange = () => {
+  try {
+    if (byId('send').checked) localStorage.removeItem(STORE);
+    else localStorage.setItem(STORE, 'off');
+  } catch {}
+};
 const WINDOW_SEC = 5;
 let run = null, pending = null, lastShown = 0;
 const round = (value, digits = 2) => value === null || value === undefined || !Number.isFinite(value) ? null : Number(value.toFixed(digits));
@@ -90,6 +98,9 @@ function record(result) {
 }
 // Indented JSON with each number array on one line, for the live display.
 const pretty = (value) => JSON.stringify(value, null, 2).replace(/\[\s+([-\d.,\snul]*?)\s+\]/g, (_, inner) => `[${inner.replace(/\s+/g, ' ')}]`);
+function showMetrics(body) {
+  byId('metrics').textContent = pretty(body);
+}
 function send(body) {
   if (!byId('send').checked) return;
   try { navigator.sendBeacon(METRICS_URL, new Blob([JSON.stringify(body)], { type: 'application/json' })); } catch {}
@@ -119,6 +130,7 @@ async function finishRun(result, end) {
   if (!run) return;
   run.end ??= end ?? 'natural';
   const body = record(result);
+  showMetrics(body);
   run = null;
   flushPending();
   if (!byId('send').checked) return;
@@ -128,7 +140,13 @@ async function finishRun(result, end) {
     if (pending !== body) return;
     byId('hardware-values').textContent = JSON.stringify(details, null, 2);
     byId('hardware').hidden = false;
-    byId('hardware-yes').onclick = () => { if (pending === body) { pending = { ...body, hardware: details }; flushPending(); } };
+    byId('hardware-yes').onclick = () => {
+      if (pending === body) {
+        pending = { ...body, hardware: details };
+        showMetrics(pending);
+        flushPending();
+      }
+    };
     byId('hardware-no').onclick = () => { if (pending === body) flushPending(); };
   } else send(body);
 }
@@ -141,28 +159,9 @@ document.addEventListener('visibilitychange', () => {
 // The details link opens the folded counters section before jumping to it.
 document.querySelector('a[href="#demo-sent"]').onclick = () => { byId('sent').open = true; };
 
-// ---- Room ----
-// The toggle edits the shown scores, so the score on the page stays the score performed.
-// Presentation is the default room; turning it off replaces the score's room line or adds one below the title comment.
-const ROOM_LINE = 'room("off");\n';
-const ROOM_CALL = /^room\([^)]*\);\n/m;
-function applyRoom() {
-  for (const code of document.querySelectorAll('.piece-score pre.score code')) {
-    code.dataset.plain ??= code.textContent;
-    const plain = code.dataset.plain;
-    const head = plain.match(/^(?:\/\/[^\n]*\n)*\n?/)[0];
-    code.textContent = byId('room').checked ? plain
-      : ROOM_CALL.test(plain) ? plain.replace(ROOM_CALL, ROOM_LINE)
-      : head + ROOM_LINE + plain.slice(head.length);
-  }
-}
-byId('room').onchange = applyRoom;
-applyRoom();
-
 // ---- Playback ----
 function controls() {
   byId('start').disabled = busy || !player || !!player.session;
-  byId('room').disabled = busy || !!player?.session;
   byId('stop').disabled = !player || (!busy && !player.session && player.result.state === 'idle');
 }
 function failure(error) {
@@ -186,10 +185,9 @@ function update(result) {
   // The live record is rebuilt only while its panel is open: GUI timing arrays are large.
   if (run && byId('metrics').closest('details').open && performance.now() - lastShown > 1000) {
     lastShown = performance.now();
-    byId('metrics').textContent = pretty(record(result));
+    showMetrics(record(result));
   }
   if (result.state === 'ended' || result.state === 'error') {
-    if (run) byId('metrics').textContent = pretty(record(result));
     void finishRun(result, result.state === 'error' ? 'error' : undefined);
   }
   controls();

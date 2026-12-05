@@ -68,9 +68,12 @@ function withoutNames(bytes) {
 // Third-party notices for every crate linked into either wasm module.
 function licenseNotices() {
   const packages = new Map();
-  for (const manifest of ['crates/conchordal-web/Cargo.toml', 'gui/Cargo.toml']) {
+  for (const { manifest, args } of [
+    { manifest: 'crates/conchordal-web/Cargo.toml', args: [] },
+    { manifest: 'gui/Cargo.toml', args: ['--features', 'browser'] },
+  ]) {
     const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--format-version', '1', '--locked',
-      '--filter-platform', 'wasm32-unknown-unknown', '--manifest-path', join(root, manifest)],
+      '--filter-platform', 'wasm32-unknown-unknown', '--manifest-path', join(root, manifest), ...args],
     { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }));
     const byId = new Map(metadata.packages.map(p => [p.id, p]));
     const nodes = new Map(metadata.resolve.nodes.map(n => [n.id, n]));

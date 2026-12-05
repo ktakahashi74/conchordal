@@ -8,7 +8,8 @@
   burst. The burst follows strike strength and decays independently of the ADSR.
   The demo piece Line uses it on its line at -12 dB.
 
-- Add an acoustic room, off by default. `room("off" | "presentation" | "both")` in a
+- Add an acoustic room, defaulting to `presentation` at 48 kHz and dry at other sample
+  rates; `room("off")` disables it. `room("off" | "presentation" | "both")` in a
   score, or `[room] mode` in the config, selects dry mono, stereo reflections heard
   only at the audience, or reflections heard by the ecology as well (`both` needs a
   finite score). The reflected field is synthesized from published York Minster
@@ -71,7 +72,8 @@
   explicit `metric()` Voices, which skips or displaces onsets where the beat is
   already certain. Grouping above the beat is not implemented (ledger §9.3.141).
 
-- Add the live demo page (`/demo/` on conchordal.org, in English). It performs the
+- Add the live demo page (`/demo/` and `/ja/demo/` on conchordal.org, in English and
+  Japanese). It performs the
   pieces in `samples/demo/` in the visitor's browser, shows the whole score being
   played, and keeps no recording. Publishing a release builds the demo from its tag
   and attaches it to the release; `web/src/data/demo-release.json` chooses the

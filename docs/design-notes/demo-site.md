@@ -90,7 +90,7 @@ conchordal.org の `/demo/` と `/ja/demo/` に置き、各言語の home と na
 ### 4.2 品質
 
 - **N1 音切れ 0。** 宣言した機械（N2）で、載せる各曲の全長を、GUI を見せた前面の tab で鳴らす。underrun 0、欠けた frame 0、生成と消費の frame 数の一致を確かめる（§9.3.130 の受入、WP-6 の手順）。
-- **N2 宣言する機械と browser。** blanche（Linux の Chrome、Firefox）と、作者の M5 MacBook Air（Chrome、Safari、Firefox）。
+- **N2 宣言する機械と browser。** 作者の部屋の Chrome か Firefox と、作者の M5 MacBook Air（Chrome、Safari、Firefox）。blanche の前面の Chrome は GPU 障害後の受入に使わない（§6）。
   - 消費者：作者は「M5 はかなり新しいので、もうちょっと余裕があったほうがいい」と述べた（OP-1）。
   - 余裕は N3 の先行量で受ける。見込みでは、M5 の約 2.9 倍遅い機械まで、M5 で見た遅れに耐える。
   - Windows は測る機械が無いので、宣言に入れない。
@@ -146,7 +146,7 @@ WP-5／WP-5R の `web/src/pages/demo.astro`、`web/src/components/DemoPage.astro
 画面は上から次の順に並べる。2026-11-20 に作者の「デモページをもっと簡素に」「ページのレイアウト洗練させて」で整えた構成を英日両言語で共有し、題は Demo とする。
 
 1. 題（Demo）と版。その下に曲目のリスト（一行に一曲、曲名と長さ、選んだ曲に印）。曲が増えたら行を足す（2026-11-20、作者「Line, Rain が曲名のようにみえない。これから増やしてゆくので、リスト形式がいいかな？」）。
-2. 演奏の panel を一つ。上の一列に、Start と Stop、状態と経過時間、右に Repeat、Room、Display、Full screen。音量の注意は準備完了の状態の表示に含める。
+2. 演奏の panel を一つ。上の一列に、Start と Stop、状態と経過時間、右に Repeat、Display、Full screen。最初の公開では Room の切り替えを置かず、commit 済みの台本を改変せずに演奏・download させる（作者採択、2026-12-05）。音量の注意は準備完了の状態の表示に含める。
 3. GUI の canvas。既定で表示する。1200×900 の基準 layout を区画に収める縮尺は、WP-5 の `gui/src/browser.rs` の変更を移す。panel の下端に、性能の数値を送る切り替え（Send performance counters）と「No sound is sent」、詳細への link（F13）、対象の browser と読み込みの量を一行で置く。
 4. その下に二段：左に台本（読み取り専用、折りたたまない、Download と GitHub の link。F7、§5.10）。台本の題の下に「Every Start is a new performance of the same score.」を添え、自然に終わった時の状態の表示は「Ended. Start again for a new performance.」にする（2026-11-20、作者「演奏するたびに違うということをさりげなく強調したい」。seed は Start ごとに新しく引く）。右に曲の題と、人が書いた和声がある時の警告、作曲者が書いたもの／生態が生むもの。台本と、それが何を決め何を生態に任せたかを並べて読める。幅の狭い画面では一段。
 5. 性能カウンターの詳細（送る項目、送らないもの、止め方、保持の期間、いまの演奏の記録）を折りたたんで置く。版と commit、license は page の末尾。到達点の表は外した（technote §9.1 が正本）。
@@ -205,10 +205,10 @@ WP-5／WP-5R の `web/src/pages/demo.astro`、`web/src/components/DemoPage.astro
 
 文書の約束だけでなく、browser と server の設定で閉じる。
 
-- **page の CSP（`<meta http-equiv>`）。** 演奏の場の page に次を置く。GitHub Pages は header を設定できないので、まず meta で掛ける。
-  - `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'`
+- **page の CSP（`<meta http-equiv>`）。** 演奏の場の page（`web/src/components/DemoPage.astro`）に次を置く。GitHub Pages は header を設定できないので、まず meta で掛ける（inline の script と style を許す理由は §12）。
+  - `default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; worker-src 'self'; img-src 'self' data:; font-src 'self'; media-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'`
   - meta の CSP は document にだけ効き、Worker の script の中の通信は縛らない。また `frame-ancestors` と Permissions-Policy は meta では掛からない。
-- **Cloudflare の Transform Rule（作者の一度だけの作業）。** `/demo/*`、`/demo-assets/*` の response に、同じ CSP と `frame-ancestors 'none'`、`Permissions-Policy: microphone=(), camera=(), geolocation=()`、`Referrer-Policy: no-referrer` を足す。これで Worker と AudioWorklet の script も同じ方針で縛られる。
+- **Cloudflare の Transform Rule（作者の一度だけの作業）。** `/demo/*`、`/ja/demo/*`、`/demo-assets/*` の response に、上記と同じ CSP へ `frame-ancestors 'none'` を足したものと、`Permissions-Policy: microphone=(), camera=(), geolocation=()`、`Referrer-Policy: no-referrer` を設定する。これで Worker と AudioWorklet の script も同じ方針で縛られる（`'unsafe-inline'` を落とすと `DemoPage.astro` の inline `<style>` と navigation script が遮断されるため、必ず `DemoPage.astro` の値と一致させる）。
 - **server。** GitHub Pages は静的な file だけを返す。POST を受けるのは、§5.6.1 の数値の受け口だけである。
 - **検査（§6）。** wasm の import の一覧（WP-5 の方法）、一曲の全長の間の network の記録（同じ origin の GET と、数値の受け口への明示した項目の POST だけであること）、CSP の違反 0。
 - **説明。** Cloudflare と GitHub は IP などを配信と security のために扱う。privacy の説明にそう書く。訪問の数は Cloudflare の server 側の集計で見て、client の解析 script は置かない。
@@ -264,7 +264,7 @@ WP-5／WP-5R の `web/src/pages/demo.astro`、`web/src/components/DemoPage.astro
 **org の配備での取り込み（`web_deploy.yml` を改める）。**
 - 演奏の場の版は main の `web/src/data/demo-release.json`（`{"tag": "v…"}`）で固定する。版を替えるのはこの一行の commit で、何が配られているかが履歴に残る。
 - Astro の build の前に、その tag の Release から `conchordal-demo-<tag>.tar.gz` を `gh release download` で取り、`web/static/demo-assets/` に展開する。
-- asset がまだ無い時（tag を打った直後など）は、演奏の場の page を作らず、navigation にも出さない。文書の配備は止めない。
+- `tag: null` の時だけ、演奏の場の page と navigation の link を作らずに配備する。非 `null` の固定した tag の asset を取得できない時は配備を止め、前回公開した site を保つ。
 - 曲の題と説明は、展開した目録から build の時に読む（静的な HTML になる）。
 - WP-5 が `web_deploy.yml` に入れた wasm の build は採らない。
 
@@ -304,12 +304,12 @@ WP-5／WP-5R の `web/src/pages/demo.astro`、`web/src/components/DemoPage.astro
 - engine や GUI の Rust を変えた時は、root の fmt、clippy、test。page と player だけの変更では、JS の構文と動作の検査、org の build に留める。
 - smoke：載せる各曲を headless Chrome で 20 秒、音を出さずに鳴らす。例外 0、underrun 0、台本の受理を確かめる。
 - Air-Gap：§5.6 の三つの検査。
-- 配備の経路：asset の無い状態と有る状態で、org の build が通り、page の有無が切り替わること。
+- 配備の経路：`tag: null` では page 無し、固定した tag の asset を取得できた時は page 有りで org の build が通り、非 `null` の tag の取得に失敗した時は配備が止まること。
 - 数値の送信：送る body が allowlist の項目だけであること、「送る中身」の表示と送る body が一致すること、止めた時と Global Privacy Control の時に POST が 0 であること、受け口が allowlist の外の項目を捨てること。
 - 操作：開始、止める、繰り返し、曲の切り替え、全画面、GUI の表示の切り替え、背景の tab、両言語。1200×900 と 1440×900 の画面で、R/H と GUI の Exit が見えること（既存の GUI の要件）。
 
 **実機の受入**（N1、N2）：
-- blanche の Chrome と Firefox で、各曲の全長を、GUI を見せた前面の tab で鳴らす。
+- 作者の部屋の Chrome か Firefox で、各曲の全長を、GUI を見せた前面の tab と実際の音の出力で鳴らす。blanche の前面の Chrome は 2026-11-17 に表示の GPU を落とした経路なので受入に使わない（`docs/roadmap/next-session.md`「作者を待つもの」）。
 - 作者の M5 MacBook Air の Chrome、Safari、Firefox で同じことを行う（作者の手元で）。あわせて Chrome で一度、背景の tab のまま全長を鳴らす。
 - 記録する項目は WP-6 と同じ（先行の最小、hop の平均・p99・最大、GUI の時間、browser、負荷）。
 
@@ -320,7 +320,7 @@ WP-5／WP-5R の `web/src/pages/demo.astro`、`web/src/components/DemoPage.astro
   - 一 hop の平均は Line 4.02〜4.24 ms、Rain 4.20〜4.37 ms、最も重い 30 秒の窓の平均は 4.7〜5.2 ms だった。Rain の5回目は、外の job で load average が 37 に上がった間で、平均 6.5 ms だった。
   - 窓ごとの中央値に対する seed の間の幅は、Line で中央値 11 %、Rain で負荷の上がった回を除いて 7 %だった。速さの比は読める（§10 の項目は閉じた）。窓ごとの中央値は同じ記録の `baseline.json` にある。
   - §4.2 の N3 の見込みは、TD-4 の台本の 2.25 ms から出したもので、いまの二曲には合わない。最も重い窓の 5.0 ms に改善前の M5 との比 1.14 を掛けると、M5 で約 5.7 ms（m ≈ 0.53）になる。M5 で見た遅れ（s = 1.7、T = 10 秒）には 2 秒の先行で耐えるが、M5 より遅い機械への余裕は約 2.9 倍ではなく約 1.3 倍になる（7.5/5.7）。M5 の実測で確かめる。
-- 宣言した受入（blanche の Chrome と Firefox の前面の tab で実際の音の出力、M5 の三つの browser）は、まだ行っていない。headless の結果はその前の確かめである。
+- 実際の音の出力での受入（作者の部屋の Chrome か Firefox と、M5 の三つの browser）は、まだ行っていない。blanche の前面の Chrome は GPU 障害後の受入に使わず、headless の結果は実機の受入の前の確かめである。
 
 **2026-11-29 の記録（三曲、Colony を足した研究 branch の木）**。記録は `.orchestration/units/CFR-1/`。
 - asset の組み立て（三曲）、org の build、smoke（三曲、20 秒、音切れ 0）が通った。root の fmt、clippy（既定と research）、`cargo test`（1,665 件通過）、web の check、検査の 21 曲の bit 一致（既定と research）も通った。

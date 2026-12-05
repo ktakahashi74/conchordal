@@ -30,7 +30,6 @@ const copy = ja ? {
   stop: '停止',
   loading: 'Conchordal を読み込んでいます…',
   repeat: '繰り返し',
-  room: 'ルーム',
   display: '画面表示',
   fullscreen: '全画面',
   dropoutAria: '音切れの報告',
@@ -71,7 +70,6 @@ const copy = ja ? {
   stop: 'Stop',
   loading: 'Loading Conchordal…',
   repeat: 'Repeat',
-  room: 'Room',
   display: 'Display',
   fullscreen: 'Full screen',
   dropoutAria: 'Dropout report',
@@ -135,7 +133,6 @@ const csp = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-
           <p class="status"><span id="demo-state" role="status" aria-live="polite">{copy.loading}</span><span id="demo-time"></span></p>
           <div class="options">
             <label><input id="demo-repeat" type="checkbox" /> {copy.repeat}</label>
-            <label><input id="demo-room" type="checkbox" checked /> {copy.room}</label>
             <button id="demo-view" aria-pressed="true">{copy.display}</button>
             <button id="demo-fullscreen">{copy.fullscreen}</button>
           </div>

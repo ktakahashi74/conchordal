@@ -25,7 +25,7 @@ function pick(value, spec) {
 }
 export function sanitize(body) {
   const record = pick(body, shape);
-  if (!record || record.v !== 1 || !record.piece) return null;
+  if (!record || record.v !== 1 || !record.piece || !record.hop || !record.buffer) return null;
   if (!body.hardware) delete record.hardware;
   return record;
 }

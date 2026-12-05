@@ -159,7 +159,7 @@ const csp = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-
           <p class="caption">{copy.scoreCaption}</p>
           {pieces.map((piece, n) => (
             <div class="piece-score" data-piece={piece.id} hidden={n > 0}>
-              <pre class="score"><code>{piece.scoreText}</code></pre>
+              <pre class="score"><code>{(piece.scoreText.match(/[^\n]*\n|[^\n]+/g) ?? []).map((line) => <span class="score-line">{line}</span>)}</code></pre>
               {piece.configText && <details><summary>{copy.configSummary(piece.config!)}</summary><pre class="config"><code>{piece.configText}</code></pre></details>}
               <p class="score-links">
                 <a href={`${base}pieces/${piece.score}`} download={piece.score}>{copy.download}</a>
@@ -254,7 +254,9 @@ const csp = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-
   .score-column h2 { margin-bottom:.25rem; }
   .caption { margin:0 0 1rem; font-size:.9375rem; color:var(--muted); }
   pre.score, pre.config { background:var(--bg2); border:1px solid var(--line); border-radius:6px; overflow:auto; tab-size:4; font-size:.8125rem; line-height:1.55; padding:1.25rem; }
-  pre.score { max-height:70svh; }
+  pre.score { max-height:70svh; counter-reset:score-line; }
+  .score-line { display:block; min-height:1.55em; padding-left:3.5ch; position:relative; counter-increment:score-line; }
+  .score-line::before { content:counter(score-line); position:absolute; left:0; width:2.5ch; text-align:right; color:var(--muted); user-select:none; }
   pre code { font-size:inherit; }
   .score-links { display:flex; gap:1.5rem; margin:.75rem 0 0; font-size:.9375rem; }
   .notes { font-size:.9375rem; line-height:1.65; color:var(--text2); }

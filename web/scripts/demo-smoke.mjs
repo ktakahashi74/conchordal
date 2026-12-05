@@ -110,6 +110,13 @@ try {
     if (!await evaluate("document.getElementById('demo-room') === null")) failures.push(`${locale || 'en'}: Room toggle remains`);
     await evaluate("document.querySelector('#demo-sent details').open = true");
     const pieces = await evaluate("[...document.querySelectorAll('.piece-score[data-piece]')].map((e) => e.dataset.piece)");
+    const scoreChecks = await evaluate(`Promise.all([...document.querySelectorAll('.piece-score[data-piece]')].map(async (block) => {
+      const response = await fetch(block.querySelector('.score-links a[download]').href);
+      return { piece: block.dataset.piece, ok: response.ok && block.querySelector('pre.score').textContent === await response.text() };
+    }))`);
+    for (const check of scoreChecks) {
+      if (!check.ok) failures.push(`${locale || 'en'} ${check.piece}: score text differs from served Rhai`);
+    }
     for (const piece of locale ? pieces.slice(0, 1) : pieces) {
       const before = posts.length;
       if (pieces.length > 1) await evaluate(`document.querySelector('button.piece[data-piece="${piece}"]').click()`);

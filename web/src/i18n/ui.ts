@@ -30,7 +30,7 @@ export const ui: Record<Locale, UiStrings> = {
     language: '日本語', menu: 'Menu', quickStart: 'Quick Start →', toc: 'Table of Contents',
     backToContents: 'Back to contents', provenance: 'Provenance and page details',
     mathRegion: 'Scrollable equation', tableRegion: 'Scrollable table', skip: 'Skip to main content',
-    screenshotAlt: 'Conchordal instrument interface showing audio meters, auditory attention and neural activity traces, four agents across a frequency axis, and intensity, consonance, roughness and harmonicity plots.',
+    screenshotAlt: 'Conchordal interface during a performance: level meters and waveform, a harmony circle, the modeled listener\'s auditory salience, meter circle, beat grid and tempo traces, the Habitat panel showing Voices and Flora as points on the consonance field across a frequency axis, and subjective intensity, roughness and harmonicity plots.',
     edit: 'Edit this page', sourceBefore: 'Source code available on ', sourceAfter: '.',
   },
   ja: {
@@ -40,7 +40,7 @@ export const ui: Record<Locale, UiStrings> = {
     language: 'EN', menu: 'Menu', quickStart: 'クイックスタート →', toc: '目次',
     backToContents: '目次に戻る', provenance: '出典・ページ情報',
     mathRegion: '横スクロールできる数式', tableRegion: '横スクロールできる表', skip: '本文へ移動',
-    screenshotAlt: 'Conchordalの楽器画面。音量メーター、聴覚的注意と神経活動の時系列、周波数軸上の4つのエージェント、音の強度・協和・粗さ・調波性のグラフを表示している。',
+    screenshotAlt: 'Conchordalの演奏中の画面。レベルメーターと波形、和声の円表示、聴き手モデルの聴覚的顕著性、拍節の円表示・拍の格子・テンポの推移、周波数軸上の協和の場にVoiceとFloraを点で示すHabitatパネル、主観的な強さ・粗さ・調波性のグラフを表示している。',
     edit: 'このページを編集', sourceBefore: 'ソースコードは ', sourceAfter: ' で公開されています。',
   },
 };

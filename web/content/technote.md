@@ -5,7 +5,7 @@ template = "page.html"
 [extra]
 author = "Koichi Takahashi"
 last_updated = "2026-12-05"
-source_version = "0.5.0"
+source_version = "0.6.0"
 revision_scope = "Unified acoustic-flux meter, direct MeterState, VoiceLife/TonePool/VoiceActuator architecture, Rain and Room acoustics, filterbank power in place of NSGT, partitioned room convolution, and present-tense mathematical synthesis"
 +++
 
@@ -472,7 +472,7 @@ The bundled `samples/` directory demonstrates how simple local rules produce con
 
 Conchordal replaces symbolic musical abstractions with continuous physiological models: `Log2Space` and ERB critical bands, causal filterbank roughness and Sibling Projection harmonicity, a single acoustic-flux emergent meter, and living populations of Voices, Flora, and Rain coupled solely through sound. Controlled experiments reported in *"Conchordal: Emergent Harmony via Direct Cognitive Coupling in a Psychoacoustic Landscape"* (arXiv:2603.25637) established self-organization, selection, synchronization, and hereditary accumulation on this terrain.
 
-The current v0.5.0 architecture unifies the temporal axis onto one acoustic-flux `MeterNetwork` and direct `MeterState`, consolidates voice execution into `VoiceLife`, `VoiceActuator`, recycled `TonePool`, and block-major rendering, adds stochastic `Rain` and measured room acoustics alongside `Flora`, and exposes composer-level cognitive memory and form controls with transparent evidentiary boundaries.
+The current v0.6.0 architecture unifies the temporal axis onto one acoustic-flux `MeterNetwork` and direct `MeterState`, consolidates voice execution into `VoiceLife`, `VoiceActuator`, recycled `TonePool`, and block-major rendering, adds stochastic `Rain` and measured room acoustics alongside `Flora`, and exposes composer-level cognitive memory and form controls with transparent evidentiary boundaries.
 
 # 9. Manifesto Correspondence and Open Problems
 

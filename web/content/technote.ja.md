@@ -5,7 +5,7 @@ template = "page.html"
 [extra]
 author = "Koichi Takahashi"
 last_updated = "2026-12-05"
-source_version = "0.5.0"
+source_version = "0.6.0"
 revision_scope = "単一音響フラックス拍節推定器、直接 MeterState、VoiceLife・TonePool・VoiceActuator 構成、Rain および音響空間モデル、NSGT に代わるフィルタバンクのパワー、分割畳み込みの部屋への同期と現在形記述への再構成"
 +++
 
@@ -472,7 +472,7 @@ Conductor は [Rhai](https://rhai.rs/) を組み込み、作曲者がマクロ�
 
 Conchordal は音符や拍格子といった記号的抽象を、連続的な生理モデル——`Log2Space` と ERB 臨界帯域、因果フィルタバンク粗さと兄弟投影調波性、単一音響フラックスによる創発的拍節、そして放射音のみで結ばれた Voice・Flora・Rain の生態系——へ置き換える。論文 *"Conchordal: Emergent Harmony via Direct Cognitive Coupling in a Psychoacoustic Landscape"*（arXiv:2603.25637）の統制実験は、この知覚地形上での自己組織化、淘汰、同期、および遺伝的蓄積を実証した。
 
-現在の v0.5.0 構成は、時間軸を単一音響フラックス `MeterNetwork` と直接 `MeterState` へ統一し、Voice 実行を `VoiceLife`・`VoiceActuator`・再利用 `TonePool`・ブロック合成へ整理したうえで、確率的 `Rain`・実測音響空間・根拠区分を明示した任意認知記憶層を統合している。
+現在の v0.6.0 構成は、時間軸を単一音響フラックス `MeterNetwork` と直接 `MeterState` へ統一し、Voice 実行を `VoiceLife`・`VoiceActuator`・再利用 `TonePool`・ブロック合成へ整理したうえで、確率的 `Rain`・実測音響空間・根拠区分を明示した任意認知記憶層を統合している。
 
 # 9. Manifesto との対応および未解決課題
 

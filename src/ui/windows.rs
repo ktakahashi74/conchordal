@@ -476,7 +476,7 @@ fn draw_system_diagnostics(ui: &mut egui::Ui, frame: &UiFrame) {
 /// collective's order parameter as text.
 /// Fixed so the dashboard does not move when data arrives. At 1200x900 it fills the
 /// height freed by folding the score plot and keeps the R/H plot bottom at 895.
-const HABITAT_PLOT_HEIGHT: f32 = 178.0;
+const HABITAT_PLOT_HEIGHT: f32 = 184.0;
 
 fn draw_habitat_heading(ui: &mut egui::Ui, frame: &UiFrame) {
     let habitat = &frame.habitat;
@@ -519,7 +519,9 @@ fn draw_listener_dashboard(
     let dashboard_height = 300.0;
     let audio_height = 60.0;
     let plot_height = 82.0;
-    let strobe_height = 128.0;
+    // Matches the three 30 s plots (38 + 32 + 52); with the Harmony circle's rect
+    // ending under its lowest label, both columns end together.
+    let strobe_height = 122.0;
     // Reserve the audio heading and separator; the circle title sits inside its
     // corner. The Roughness/Harmonicity layout test bounds this height.
     let harmony_side = (dashboard_height - audio_height - 40.0_f32).min(left_width);

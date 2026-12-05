@@ -197,7 +197,7 @@ pub fn time_plot(
 // Divisible by 2, 3 and 4; at the dashboard width each bin remains visible.
 const STROBE_BINS: usize = 96;
 const STROBE_ROW_HEIGHT: f32 = 6.0;
-const STROBE_AXIS_HEIGHT: f32 = 20.0;
+const STROBE_AXIS_HEIGHT: f32 = 14.0;
 // Reuse the existing meter readout's confidence floor for supported display.
 pub(super) const METER_DISPLAY_CONFIDENCE_MIN: f32 = 0.08;
 
@@ -439,9 +439,9 @@ pub(crate) fn rhythm_slow_plots(
     let yellow = Color32::from_rgb(255, 215, 60);
     let red = Color32::from_rgb(255, 110, 90);
     for (panel, (id, axis, height, upper)) in [
-        ("rhythm_tempo", "Tempo", 40.0, 240.0),
-        ("rhythm_ratio", "Subdivision", 34.0, 4.0),
-        ("rhythm_confidence", "Confidence", 54.0, 1.0),
+        ("rhythm_tempo", "Tempo", 38.0, 240.0),
+        ("rhythm_ratio", "Subdivision", 32.0, 4.0),
+        ("rhythm_confidence", "Confidence", 52.0, 1.0),
     ]
     .into_iter()
     .enumerate()
@@ -1130,7 +1130,11 @@ pub(crate) fn draw_harmony_circle(
     history: &VecDeque<(f64, Option<Vec2>)>,
     side: f32,
 ) {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), egui::Sense::hover());
+    let radius = side * 0.35;
+    // The square's lower margin under the "½" label would only leave a gap below the
+    // circle; stop the rect one label half-height under it.
+    let height = (side * 0.5 + radius * 1.25 + 7.0).min(side);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(side, height), egui::Sense::hover());
     let painter = ui.painter_at(rect);
     painter.text(
         rect.left_top(),
@@ -1139,8 +1143,7 @@ pub(crate) fn draw_harmony_circle(
         egui::FontId::proportional(10.0),
         ui.visuals().text_color(),
     );
-    let center = rect.center();
-    let radius = side * 0.35;
+    let center = rect.left_top() + Vec2::splat(side * 0.5);
     let gray = ui.visuals().weak_text_color();
     let blue = Color32::from_rgb(90, 180, 230);
     let gold = Color32::from_rgb(235, 200, 75);

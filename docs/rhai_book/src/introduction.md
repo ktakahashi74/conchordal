@@ -15,7 +15,7 @@ runtime **Community**. Harmony emerges from psychoacoustic roughness and
 harmonicity; rhythm emerges from a single shared meter driven solely by the
 sound the Community radiates. The script is a director, not a sequencer.
 
-Conchordal v0.5.0 is an alpha release for composers, researchers, and
+Conchordal v0.6.0 is an alpha release for composers, researchers, and
 developers exploring this model directly. The model is described in its own
 terms rather than hidden behind conventional DAW vocabulary.
 

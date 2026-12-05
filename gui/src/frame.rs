@@ -281,6 +281,59 @@ pub struct VoiceStateInfo {
     pub support_template: Option<Arc<[(isize, f32)]>>,
     pub support_scans: Option<[Vec<f64>; 3]>,
 }
+/// What lives in the habitat, as display primitives: points, bands and a legend.
+/// The GUI draws it without knowing which kind of inhabitant produced it.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct HabitatFrame {
+    /// Log2Space-aligned consonance level after habituation, in [0, 1].
+    pub consonance_field_level_eff: Vec<f32>,
+    pub groups: Vec<HabitatGroup>,
+    pub points: Vec<HabitatPoint>,
+    pub fields: Vec<HabitatField>,
+    pub births_total: u64,
+    pub deaths_total: u64,
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct HabitatGroup {
+    pub namespace: u8,
+    pub id: u64,
+    pub label: String,
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct HabitatPoint {
+    /// Index into `HabitatFrame::groups`.
+    pub group: u32,
+    pub id: u64,
+    pub generation: u32,
+    pub freq_hz: f32,
+    pub target_freq_hz: f32,
+    pub level: f32,
+    /// Vitality or activity in [0, 1].
+    pub weight: f32,
+    pub sounding: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum FieldAnchor {
+    /// Rises from the bottom of the plot.
+    #[default]
+    Ground,
+    /// Hangs from the top of the plot.
+    Canopy,
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct HabitatField {
+    /// Index into `HabitatFrame::groups`.
+    pub group: u32,
+    pub anchor: FieldAnchor,
+    pub first_bin: u32,
+    /// The placement's bins from `first_bin`, normalized to [0, 1] by the producer.
+    pub values: Vec<f32>,
+}
+
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct UiFrame {
     pub wave: WaveFrame,
@@ -291,6 +344,7 @@ pub struct UiFrame {
     pub meta: SimulationMeta,
     pub prediction: PredictionFrame,
     pub voices: Vec<VoiceStateInfo>,
+    pub habitat: HabitatFrame,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -347,6 +401,10 @@ fn arrays(
         for scan in voice.support_scans.iter_mut().flatten() {
             visit(Array::F64(scan))?;
         }
+    }
+    visit(Array::F32(&mut frame.habitat.consonance_field_level_eff))?;
+    for field in &mut frame.habitat.fields {
+        visit(Array::F32(&mut field.values))?;
     }
     Ok(())
 }
@@ -428,7 +486,7 @@ impl Encoder {
             }
         }
         let header = serde_json::to_vec(&Envelope {
-            version: 2,
+            version: 3,
             axes: !unchanged,
             frame,
         })?;
@@ -470,7 +528,7 @@ impl Decoder {
         let length = u32::from_le_bytes(length.try_into().unwrap()) as usize;
         let header = bytes.get(4..4 + length).ok_or_else(truncated)?;
         let packet: Envelope = serde_json::from_slice(header).map_err(|e| e.to_string())?;
-        if packet.version != 2 {
+        if packet.version != 3 {
             return Err(format!(
                 "Unsupported UI snapshot version {}",
                 packet.version
@@ -532,7 +590,7 @@ mod tests {
     #[test]
     fn rejects_unknown_version_missing_axes_and_truncated_packet() {
         let header = serde_json::to_vec(&Envelope {
-            version: 3,
+            version: 4,
             axes: true,
             frame: UiFrame::default(),
         })
@@ -543,7 +601,7 @@ mod tests {
             Decoder::default()
                 .decode(&bytes)
                 .unwrap_err()
-                .contains("version 3")
+                .contains("version 4")
         );
         let mut encoder = Encoder::default();
         let first = encoder.encode(UiFrame::default()).unwrap();

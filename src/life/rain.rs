@@ -393,6 +393,62 @@ impl Rain {
         self.spec.leave_drops_out && self.spec.routing.to_habitat
     }
 
+    /// Display projection: the impact distribution over the extent as a canopy band,
+    /// the resonant objects as points weighted by how much of their ring remains.
+    pub(crate) fn collect_habitat(
+        &self,
+        landscape: &Landscape,
+        out: &mut crate::viewdata::HabitatFrame,
+    ) {
+        use crate::core::float::finite_or;
+        use crate::viewdata::{FieldAnchor, HabitatField, HabitatGroup, HabitatPoint};
+        let group = out.groups.len() as u32;
+        out.groups.push(HabitatGroup {
+            namespace: crate::life::owner::RAIN,
+            id: self.id,
+            label: format!("Rain {}", self.id),
+        });
+        if !self.cdf.is_empty() {
+            let mass = |k: usize| self.cdf[k] - if k == 0 { 0.0 } else { self.cdf[k - 1] };
+            let peak = (0..self.cdf.len())
+                .map(mass)
+                .filter(|x| x.is_finite())
+                .fold(0.0_f32, f32::max);
+            out.fields.push(HabitatField {
+                group,
+                anchor: FieldAnchor::Canopy,
+                first_bin: landscape.acoustic.space.nearest_index(self.extent_hz.0) as u32,
+                values: (0..self.cdf.len())
+                    .map(|k| {
+                        if peak > 0.0 {
+                            sanitize01(mass(k) / peak)
+                        } else {
+                            0.0
+                        }
+                    })
+                    .collect(),
+            });
+        }
+        for k in 0..self.objects.len() {
+            let freq_hz = finite_or(self.object_log2[k].exp2(), 0.0);
+            let ring = self.object_struck_at[k].map_or(0.0, |struck| {
+                let after = self.object_silent_after[k].max(1) as f32;
+                1.0 - self.sample_clock.saturating_sub(struck) as f32 / after
+            });
+            let weight = sanitize01(ring);
+            out.points.push(HabitatPoint {
+                group,
+                id: k as u64,
+                generation: 0,
+                freq_hz,
+                target_freq_hz: finite_or(self.object_target_log2[k].exp2(), freq_hz),
+                level: sanitize01(landscape.evaluate_pitch_level(freq_hz)),
+                weight,
+                sounding: weight > 0.0,
+            });
+        }
+    }
+
     pub(crate) fn drops_habitat_pcm(&self) -> &[f32] {
         &self.drops_habitat_pcm
     }

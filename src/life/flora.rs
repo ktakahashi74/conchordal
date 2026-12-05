@@ -526,6 +526,68 @@ impl Flora {
         }
     }
 
+    /// Display projection: biomass over the extent as a ground band, live lanes as points.
+    pub(crate) fn collect_habitat(
+        &self,
+        landscape: &Landscape,
+        out: &mut crate::viewdata::HabitatFrame,
+    ) {
+        use crate::core::float::{finite_or, sanitize01};
+        use crate::viewdata::{FieldAnchor, HabitatField, HabitatGroup, HabitatPoint};
+        let group = out.groups.len() as u32;
+        out.groups.push(HabitatGroup {
+            namespace: crate::life::owner::FLORA,
+            id: self.id,
+            label: format!("Flora {}", self.id),
+        });
+        if let Some(biomass) = self.biomass_mass_scan.get(self.range.clone()) {
+            let peak = biomass
+                .iter()
+                .copied()
+                .filter(|x| x.is_finite())
+                .fold(0.0_f32, f32::max);
+            out.fields.push(HabitatField {
+                group,
+                anchor: FieldAnchor::Ground,
+                first_bin: self.range.start as u32,
+                values: biomass
+                    .iter()
+                    .map(|&x| {
+                        if peak > 0.0 {
+                            sanitize01(x / peak)
+                        } else {
+                            0.0
+                        }
+                    })
+                    .collect(),
+            });
+        }
+        let live = || {
+            self.lanes
+                .iter()
+                .enumerate()
+                .filter(|(_, lane)| lane.mode != Mode::Free)
+        };
+        let loudest = live().map(|(_, lane)| lane.target).fold(0.0_f32, f32::max);
+        for (slot, lane) in live() {
+            let freq_hz = finite_or(lane.position.exp2(), 0.0);
+            out.points.push(HabitatPoint {
+                group,
+                id: slot as u64,
+                generation: lane.generation.min(u64::from(u32::MAX)) as u32,
+                freq_hz,
+                target_freq_hz: finite_or(lane.target_position.exp2(), freq_hz),
+                level: sanitize01(landscape.evaluate_pitch_level(freq_hz)),
+                weight: if loudest > 0.0 {
+                    sanitize01(lane.target / loudest)
+                } else {
+                    0.0
+                },
+                sounding: lane.power_sum > 0.0,
+            });
+        }
+    }
+
     pub(crate) fn needs_hr_observer(&self) -> bool {
         self.spec.routing.to_habitat && self.spec.leave_self_out
     }

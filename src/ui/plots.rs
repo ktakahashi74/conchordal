@@ -1,7 +1,7 @@
-use crate::viewdata::VoiceStateInfo;
+use crate::viewdata::{FieldAnchor, HabitatFrame};
 use egui::{Color32, Id, Stroke, Vec2, Vec2b};
 use egui_plot::{
-    Bar, BarChart, Line, LineStyle, Plot, PlotPoints, Points, Polygon, log_grid_spacer,
+    FilledArea, HoverPosition, Line, LineStyle, Plot, PlotPoints, Points, Polygon, log_grid_spacer,
 };
 use std::collections::VecDeque;
 
@@ -11,18 +11,6 @@ const LOG2_HZ_MAX: f64 = 20_000.0;
 #[inline]
 fn log2_plot_x_bounds() -> (f64, f64) {
     (LOG2_HZ_MIN.log2(), LOG2_HZ_MAX.log2())
-}
-
-#[inline]
-fn log2_bar_center_width(f_left_hz: f32, f_hz: f32, f_right_hz: f32) -> (f64, f64) {
-    let f_left = f_left_hz.max(1.0);
-    let f = f_hz.max(1.0);
-    let f_right = f_right_hz.max(1.0);
-    let center = f.log2();
-    let left = (f_left.log2() + center) * 0.5;
-    let right = (f_right.log2() + center) * 0.5;
-    let width = (right - left).abs().max(0.001);
-    (center as f64, width as f64)
 }
 
 /// Generic log2-frequency plot.
@@ -539,68 +527,168 @@ pub(crate) fn rhythm_slow_plots(
 }
 
 /// Show current vs target frequency for each voice with target arrows.
-pub fn plot_population_dynamics(
+/// Group colors for the Habitat panel, indexed by `HabitatGroup` position.
+pub fn habitat_color(group: usize) -> Color32 {
+    const PALETTE: [Color32; 8] = [
+        Color32::from_rgb(90, 160, 255),
+        Color32::from_rgb(120, 200, 110),
+        Color32::from_rgb(170, 140, 230),
+        Color32::from_rgb(240, 170, 80),
+        Color32::from_rgb(90, 205, 205),
+        Color32::from_rgb(235, 110, 150),
+        Color32::from_rgb(200, 200, 110),
+        Color32::from_rgb(180, 180, 180),
+    ];
+    PALETTE[group % PALETTE.len()]
+}
+
+/// Bands use these fractions of the unit y range.
+const CANOPY_DEPTH: f64 = 0.18;
+const GROUND_HEIGHT: f64 = 0.25;
+/// Point radius by weight. One plot item per group, step and fill keeps items bounded.
+const HABITAT_RADII: [f32; 4] = [2.5, 4.0, 5.5, 7.0];
+
+/// The habitat now: bands hanging from the canopy and rising from the ground, the
+/// consonance level before and after habituation, and every inhabitant point at the
+/// level where it stands.
+pub fn plot_habitat(
     ui: &mut egui::Ui,
-    voices: &[VoiceStateInfo],
-    spec_hz: &[f32],
-    spec_amps: &[f32],
+    habitat: &HabitatFrame,
+    centers_hz: &[f32],
+    consonance_field_level: &[f32],
     height: f32,
 ) {
     let (x_min, x_max) = log2_plot_x_bounds();
-    let plot = Plot::new("population_dynamics")
+    let x_of = |hz: f32| f64::from(hz.max(1.0).log2());
+    let plot = Plot::new("habitat")
         .height(height)
         .allow_scroll(false)
         .allow_drag(false)
         .allow_zoom(false)
         .allow_double_click_reset(false)
-        .include_y(-1.0)
-        .include_y(1.1)
+        .include_y(0.0)
+        .include_y(1.0)
         .include_x(x_min)
         .include_x(x_max)
         .default_x_bounds(x_min, x_max)
         .x_axis_formatter(|mark, _| format!("{:.0} Hz", 2f64.powf(mark.value)))
         .y_axis_formatter(|mark, _| format!("{:.2}", mark.value))
+        .label_formatter(|hover| {
+            let (name, position) = match hover {
+                HoverPosition::NearDataPoint {
+                    plot_name,
+                    position,
+                    ..
+                } => (*plot_name, position),
+                HoverPosition::Elsewhere { position } => ("", position),
+            };
+            let at = format!("{:.1} Hz · {:.2}", position.x.exp2(), position.y);
+            Some(if name.is_empty() {
+                at
+            } else {
+                format!("{name}\n{at}")
+            })
+        })
         .link_axis(Id::unique("landscape_population"), Vec2b::new(true, false));
 
     plot.show(ui, |plot_ui| {
         plot_ui.set_plot_bounds_x(x_min..=x_max);
-        if spec_hz.len() > 1 && spec_amps.len() > 1 {
-            let mut bars: Vec<Bar> = Vec::with_capacity(spec_hz.len().saturating_sub(1));
-            for i in 1..spec_hz.len().min(spec_amps.len()) {
-                let f = spec_hz[i];
-                let f_left = if i > 1 { spec_hz[i - 1] } else { f };
-                let f_right = if i + 1 < spec_hz.len() {
-                    spec_hz[i + 1]
-                } else {
-                    f
+        plot_ui.set_plot_bounds_y(0.0..=1.0);
+        for anchor in [FieldAnchor::Canopy, FieldAnchor::Ground] {
+            for field in habitat.fields.iter().filter(|f| f.anchor == anchor) {
+                let start = field.first_bin as usize;
+                let Some(hz) = centers_hz.get(start..start + field.values.len()) else {
+                    continue;
                 };
-                let (center, width) = log2_bar_center_width(f_left, f, f_right);
-                bars.push(Bar::new(center, spec_amps[i] as f64).width(width));
+                let xs: Vec<f64> = hz.iter().map(|&f| x_of(f)).collect();
+                let v = field.values.iter().map(|&v| f64::from(v.clamp(0.0, 1.0)));
+                let color = habitat_color(field.group as usize);
+                let (lo, hi): (Vec<f64>, Vec<f64>) = match anchor {
+                    FieldAnchor::Canopy => v.map(|v| (1.0 - CANOPY_DEPTH * v, 1.0)).unzip(),
+                    FieldAnchor::Ground => v.map(|v| (0.0, GROUND_HEIGHT * v)).unzip(),
+                };
+                let area = FilledArea::new("", &xs, &lo, &hi).fill_color(color.gamma_multiply(0.2));
+                plot_ui.add(match anchor {
+                    FieldAnchor::Canopy => area,
+                    FieldAnchor::Ground => area.stroke(Stroke::new(1.0, color.gamma_multiply(0.7))),
+                });
             }
-            plot_ui.bar_chart(BarChart::new("Sound bodies", bars));
         }
 
-        for voice in voices {
-            let y = voice.consonance as f64;
-            let x = voice.freq_hz.max(1.0).log2() as f64;
-            let xt = voice.target_freq.max(1.0).log2() as f64;
-            if (x - xt).abs() > f64::EPSILON {
+        let n = centers_hz.len();
+        let eff = &habitat.consonance_field_level_eff;
+        if n > 0 && consonance_field_level.len() == n {
+            let xs: Vec<f64> = centers_hz.iter().map(|&f| x_of(f)).collect();
+            let unit = |y: &f32| f64::from(y.clamp(0.0, 1.0));
+            let raw: Vec<f64> = consonance_field_level.iter().map(unit).collect();
+            let eroded: Option<Vec<f64>> = (eff.len() == n).then(|| eff.iter().map(unit).collect());
+            if let Some(eroded) = &eroded {
+                let (lo, hi): (Vec<f64>, Vec<f64>) = raw
+                    .iter()
+                    .zip(eroded)
+                    .map(|(&a, &b)| (a.min(b), a.max(b)))
+                    .unzip();
+                plot_ui.add(
+                    FilledArea::new("habituation", &xs, &lo, &hi)
+                        .fill_color(Color32::from_gray(170).gamma_multiply(0.22)),
+                );
+            }
+            let curve = |ys: &[f64]| -> PlotPoints<'static> {
+                xs.iter().zip(ys).map(|(&x, &y)| [x, y]).collect()
+            };
+            plot_ui.line(
+                Line::new("level before habituation", curve(&raw))
+                    .color(Color32::from_gray(140))
+                    .width(1.0)
+                    .style(LineStyle::Dashed { length: 4.0 }),
+            );
+            if let Some(eroded) = &eroded {
                 plot_ui.line(
-                    Line::new(format!("target-{}", voice.id), vec![[x, y], [xt, y]])
-                        .color(Color32::from_rgb(80, 140, 255))
+                    Line::new("level", curve(eroded))
+                        .color(Color32::from_gray(225))
+                        .width(1.5),
+                );
+            }
+        }
+
+        for point in &habitat.points {
+            let (x, xt) = (x_of(point.freq_hz), x_of(point.target_freq_hz));
+            if (x - xt).abs() > 1e-6 {
+                let y = f64::from(point.level);
+                plot_ui.line(
+                    Line::new("", vec![[x, y], [xt, y]])
+                        .color(habitat_color(point.group as usize).gamma_multiply(0.7))
                         .style(LineStyle::Dashed { length: 4.0 }),
                 );
             }
-            let t = voice.consonance.clamp(0.0, 1.0);
-            let r = (60.0 + 180.0 * (1.0 - t)) as u8;
-            let g = (80.0 + 140.0 * t) as u8;
-            let b = (180.0 - 80.0 * t) as u8;
-            // Use log2(window) so point size varies smoothly on a log-frequency x-axis.
-            let radius = (voice.integration_window.max(1.0).log2() * 4.0).clamp(3.0, 20.0);
+        }
+
+        let steps = HABITAT_RADII.len();
+        let mut buckets = vec![Vec::new(); habitat.groups.len() * steps * 2];
+        for point in &habitat.points {
+            let group = point.group as usize;
+            if group >= habitat.groups.len() {
+                continue;
+            }
+            let step = (point.weight.clamp(0.0, 1.0) * (steps - 1) as f32).round() as usize;
+            let slot = (group * steps + step) * 2 + usize::from(point.sounding);
+            buckets[slot].push([x_of(point.freq_hz), f64::from(point.level)]);
+        }
+        for (slot, points) in buckets.into_iter().enumerate() {
+            if points.is_empty() {
+                continue;
+            }
+            let (group, sounding) = (slot / 2 / steps, slot % 2 == 1);
+            let color = habitat_color(group);
             plot_ui.points(
-                Points::new(format!("voice-{}", voice.id), vec![[x, y]])
-                    .radius(radius)
-                    .color(Color32::from_rgb(r, g, b)),
+                Points::new(habitat.groups[group].label.as_str(), points)
+                    .radius(HABITAT_RADII[slot / 2 % steps])
+                    .filled(sounding)
+                    .color(if sounding {
+                        color
+                    } else {
+                        color.gamma_multiply(0.6)
+                    }),
             );
         }
     });

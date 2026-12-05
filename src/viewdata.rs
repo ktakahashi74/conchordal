@@ -67,6 +67,10 @@ pub struct SimulationMeta {
 
 pub use conchordal_web_ui::frame::PredictionFrame;
 
+pub use conchordal_web_ui::frame::{
+    FieldAnchor, HabitatField, HabitatFrame, HabitatGroup, HabitatPoint,
+};
+
 #[derive(Clone, Debug, Default)]
 pub struct UiFrame {
     pub(crate) observation: crate::temporal_cognition::ui_observation::TemporalUi,
@@ -78,6 +82,7 @@ pub struct UiFrame {
     pub meta: SimulationMeta,
     pub prediction: PredictionFrame,
     pub voices: Vec<VoiceStateInfo>,
+    pub habitat: HabitatFrame,
 }
 
 #[path = "viewdata_web.rs"]

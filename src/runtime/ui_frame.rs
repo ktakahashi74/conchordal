@@ -1,10 +1,12 @@
 use super::*;
+use crate::viewdata::{HabitatFrame, HabitatGroup, HabitatPoint};
 
 pub(super) struct RuntimeUiFrameInput<'a> {
     pub(super) observation: &'a super::temporal_ports::TemporalObservation,
     pub(super) scenario_name: &'a str,
     pub(super) conductor: &'a Conductor,
     pub(super) pop: &'a Community,
+    pub(super) schedule_renderer: &'a crate::life::schedule_renderer::ScheduleRenderer,
     pub(super) generator_model: &'a crate::life::generator_model::GeneratorModel,
     pub(super) current_landscape: &'a Landscape,
     pub(super) log_space: &'a Log2Space,
@@ -73,12 +75,73 @@ pub(super) fn build_initial_ui_frame(
         },
         prediction: PredictionFrame::default(),
         voices: Vec::new(),
+        habitat: HabitatFrame::default(),
     }
+}
+
+/// Voices by Population, then each placed source, as display primitives. Header floats
+/// are made finite: JSON would turn NaN into null and the decoder would reject it.
+fn habitat_frame(input: &RuntimeUiFrameInput<'_>) -> HabitatFrame {
+    use crate::core::float::{finite_or, sanitize01};
+    let (births_total, deaths_total) = input.pop.lifecycle_totals();
+    let level_eff = &input.current_landscape.acoustic.consonance_field_level_eff;
+    input
+        .current_landscape
+        .acoustic
+        .space
+        .assert_scan_len_named(level_eff, "consonance_field_level_eff");
+    let mut habitat = HabitatFrame {
+        consonance_field_level_eff: level_eff.iter().map(|&x| sanitize01(x)).collect(),
+        births_total,
+        deaths_total,
+        ..Default::default()
+    };
+    for voice in &input.pop.voices {
+        let population = voice.metadata.population_id;
+        let group = habitat
+            .groups
+            .iter()
+            .position(|g| g.namespace == crate::life::owner::VOICE && g.id == population)
+            .unwrap_or_else(|| {
+                habitat.groups.push(HabitatGroup {
+                    namespace: crate::life::owner::VOICE,
+                    id: population,
+                    label: format!("Population {population}"),
+                });
+                habitat.groups.len() - 1
+            }) as u32;
+        let freq_hz = finite_or(voice.body.base_freq_hz(), 0.0);
+        habitat.points.push(HabitatPoint {
+            group,
+            id: voice.id(),
+            generation: voice.metadata.generation,
+            freq_hz,
+            target_freq_hz: finite_or(voice.target_pitch_log2().exp2(), freq_hz),
+            level: sanitize01(
+                input
+                    .current_landscape
+                    .at_site(voice.effective_control.body.site_id)
+                    .evaluate_pitch_level(freq_hz),
+            ),
+            weight: sanitize01(voice.energy()),
+            sounding: input
+                .schedule_renderer
+                .is_source_sounding(voice.id(), voice.metadata.generation),
+        });
+    }
+    for source in input.pop.placed() {
+        source.collect_habitat(
+            input.current_landscape.at_site(source.site_id()),
+            &mut habitat,
+        );
+    }
+    habitat
 }
 
 pub(super) fn build_runtime_ui_frame(input: RuntimeUiFrameInput<'_>) -> UiFrame {
     #[cfg(test)]
     UI_FRAME_BUILDS.with(|count| count.set(count.get() + 1));
+    let habitat = habitat_frame(&input);
     let wave = WaveFrame {
         fs: input.fs,
         samples: input.presentation_chunk,
@@ -200,6 +263,7 @@ pub(super) fn build_runtime_ui_frame(input: RuntimeUiFrameInput<'_>) -> UiFrame 
             phonation_onsets_in_hop: input.pop.last_phonation_onsets_in_hop(),
         },
         voices,
+        habitat,
     }
 }
 
@@ -289,6 +353,7 @@ pub(super) fn send_runtime_ui_frame(
         scenario_name: &cfg.scenario_name,
         conductor: &state.conductor,
         pop: &state.pop,
+        schedule_renderer: &state.schedule_renderer,
         generator_model: &state.generator_model,
         current_landscape: &state.current_landscape,
         log_space: &state.log_space,

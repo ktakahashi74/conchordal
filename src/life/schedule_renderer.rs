@@ -1434,6 +1434,15 @@ impl ScheduleRenderer {
         self.tones.values().all(|rt| rt.tone.is_done(end))
     }
 
+    /// A tone of this Voice lineage is live in the renderer (finished tones are
+    /// reclaimed at the start of the next hop).
+    pub(crate) fn is_source_sounding(&self, source_id: u64, generation: u32) -> bool {
+        self.tones
+            .active
+            .iter()
+            .any(|(key, _)| key.source_id == source_id && key.generation == generation)
+    }
+
     pub(crate) fn active_tone_count(&self) -> usize {
         self.tones.len()
     }

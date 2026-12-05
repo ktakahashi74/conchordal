@@ -2,8 +2,10 @@
 //! concrete; only the repeated runtime loops go through this trait, always Flora first.
 use super::flora::Flora;
 use super::rain::Rain;
+use crate::core::landscape::Landscape;
 use crate::core::stream::loo::{ObservationRequest, OwnerKey};
 use crate::core::timebase::Tick;
+use crate::viewdata::HabitatFrame;
 
 pub(crate) trait PlacedSource {
     fn owner(&self) -> OwnerKey;
@@ -20,6 +22,8 @@ pub(crate) trait PlacedSource {
     fn needs_onset_history(&self) -> bool {
         false
     }
+    /// Append the source's display primitives; `landscape` is the source's site.
+    fn collect_habitat(&self, landscape: &Landscape, out: &mut HabitatFrame);
 }
 
 /// Flora before Rain: the order fixes the f32 habitat sum.
@@ -76,6 +80,10 @@ impl PlacedSource for Flora {
     fn needs_onset_history(&self) -> bool {
         Flora::needs_onset_history(self)
     }
+
+    fn collect_habitat(&self, landscape: &Landscape, out: &mut HabitatFrame) {
+        Flora::collect_habitat(self, landscape, out);
+    }
 }
 
 impl PlacedSource for Rain {
@@ -114,5 +122,9 @@ impl PlacedSource for Rain {
 
     fn is_finished(&self) -> bool {
         Rain::is_finished(self)
+    }
+
+    fn collect_habitat(&self, landscape: &Landscape, out: &mut HabitatFrame) {
+        Rain::collect_habitat(self, landscape, out);
     }
 }

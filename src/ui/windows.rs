@@ -1,7 +1,7 @@
 use super::model::amp_to_db;
 use crate::ui::plots::{
     METER_DISPLAY_CONFIDENCE_MIN, beat_strobe_legend, beat_strobe_plot, draw_harmony_circle,
-    draw_meter_circle, draw_roughness_harmonicity, log2_plot_hz, plot_population_dynamics,
+    draw_meter_circle, draw_roughness_harmonicity, habitat_color, log2_plot_hz, plot_habitat,
     rhythm_slow_plots, spectrum_time_freq_axes, time_plot,
 };
 use crate::viewdata::{PlaybackState, UiFrame};
@@ -472,17 +472,37 @@ fn draw_system_diagnostics(ui: &mut egui::Ui, frame: &UiFrame) {
     });
 }
 
-fn draw_kuramoto_order(ui: &mut egui::Ui, frame: &UiFrame) {
-    if let Some(r) = frame.meta.kuramoto_order_r {
-        let r = r.clamp(0.0, 1.0);
+/// One fixed heading row: group legend with counts, lifecycle totals and the
+/// collective's order parameter as text.
+/// Fixed so the dashboard does not move when data arrives. At 1200x900 it fills the
+/// height freed by folding the score plot and keeps the R/H plot bottom at 895.
+const HABITAT_PLOT_HEIGHT: f32 = 178.0;
+
+fn draw_habitat_heading(ui: &mut egui::Ui, frame: &UiFrame) {
+    let habitat = &frame.habitat;
+    ui.horizontal(|ui| {
+        ui.heading("Habitat");
         ui.separator();
-        ui.label("Kuramoto R");
-        ui.add(
-            egui::ProgressBar::new(r)
-                .desired_width(110.0)
-                .text(format!("{r:.2}  N={}", frame.meta.kuramoto_active_count)),
-        );
-    }
+        let mut voices = format!("Voices {}", frame.meta.voice_count);
+        if let Some(r) = frame.meta.kuramoto_order_r {
+            voices.push_str(&format!(" · R {:.2}", r.clamp(0.0, 1.0)));
+        }
+        ui.label(voices);
+        ui.separator();
+        ui.label(format!(
+            "births {} · deaths {}",
+            habitat.births_total, habitat.deaths_total
+        ));
+        for (index, group) in habitat.groups.iter().enumerate() {
+            let count = habitat
+                .points
+                .iter()
+                .filter(|p| p.group as usize == index)
+                .count();
+            ui.separator();
+            ui.colored_label(habitat_color(index), format!("{} {count}", group.label));
+        }
+    });
 }
 
 fn draw_listener_dashboard(
@@ -819,18 +839,13 @@ pub fn main_window(
         );
 
         ui.separator();
-        ui.horizontal(|ui| {
-            ui.heading("Population Dynamics");
-            ui.separator();
-            ui.label(format!("Voices: {}", frame.meta.voice_count));
-            draw_kuramoto_order(ui, frame);
-        });
-        plot_population_dynamics(
+        draw_habitat_heading(ui, frame);
+        plot_habitat(
             ui,
-            &frame.voices,
-            &frame.spec.spec_hz,
-            &frame.spec.amps,
-            72.0,
+            &frame.habitat,
+            &frame.landscape.acoustic.space.centers_hz,
+            &frame.landscape.acoustic.consonance_field_level,
+            HABITAT_PLOT_HEIGHT,
         );
 
         ui.separator();
@@ -898,21 +913,24 @@ pub fn main_window(
         ui.columns(1, |cols| {
             let ui = &mut cols[0];
 
-            ui.heading("Consonance Landscape");
-            // Combined Consonance Score C
-            log2_plot_hz(
-                ui,
-                "Consonance Field Score",
-                &frame.landscape.acoustic.space.centers_hz,
-                consonance_field_score,
-                "C_field_score",
-                y_min,
-                y_max,
-                102.0,
-                Some("landscape_population"),
-                None,
-                None,
-            );
+            // The Habitat plot shows the consonance level; the raw score stays one click away.
+            egui::CollapsingHeader::new("Consonance Field Score")
+                .default_open(false)
+                .show(ui, |ui| {
+                    log2_plot_hz(
+                        ui,
+                        "Consonance Field Score",
+                        &frame.landscape.acoustic.space.centers_hz,
+                        consonance_field_score,
+                        "C_field_score",
+                        y_min,
+                        y_max,
+                        102.0,
+                        Some("landscape_population"),
+                        None,
+                        None,
+                    );
+                });
 
             ui.heading("Roughness / Harmonicity");
             draw_roughness_harmonicity(
@@ -1256,7 +1274,7 @@ mod layout_tests {
             "Meter",
             "Harmony · habitat",
             "Adapted stability",
-            "Population Dynamics",
+            "Habitat",
             "Roughness / Harmonicity",
         ] {
             let (before, after) = (find(&before, label), find(&after, label));

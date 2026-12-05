@@ -86,6 +86,7 @@ impl crate::viewdata::UiFrame {
                     support_scans: support_scans(v, a.space.n_bins()),
                 })
                 .collect(),
+            habitat: self.habitat.clone(),
             meta: wire::SimulationMeta {
                 script: self.meta.script.as_ref().map(|s| wire::ScriptStatus {
                     evaluated_through: s.evaluated_through,
@@ -140,6 +141,32 @@ mod tests {
             time_sec: 1.25,
             ..Default::default()
         });
+        source.habitat = crate::viewdata::HabitatFrame {
+            consonance_field_level_eff: vec![0.25; source.landscape.acoustic.space.n_bins()],
+            groups: vec![crate::viewdata::HabitatGroup {
+                namespace: 1,
+                id: 3,
+                label: "group".into(),
+            }],
+            points: vec![crate::viewdata::HabitatPoint {
+                group: 0,
+                id: 3,
+                generation: 2,
+                freq_hz: 440.0,
+                target_freq_hz: 445.0,
+                level: 0.5,
+                weight: 0.75,
+                sounding: true,
+            }],
+            fields: vec![crate::viewdata::HabitatField {
+                group: 0,
+                anchor: crate::viewdata::FieldAnchor::Canopy,
+                first_bin: 4,
+                values: vec![0.0, 0.5, 1.0],
+            }],
+            births_total: 9,
+            deaths_total: 7,
+        };
         let mut decoder = wire::Decoder::default();
         let mut encoder = wire::Encoder::default();
         let first = encoder.encode(source.web_snapshot()).unwrap();
@@ -185,5 +212,23 @@ mod tests {
             decoded.landscape.acoustic.roughness01,
             source.landscape.acoustic.roughness01
         );
+        // Habitat bands and the effective level travel in the binary part.
+        let (h, d) = (&source.habitat, &decoded.habitat);
+        assert_eq!(d.consonance_field_level_eff, h.consonance_field_level_eff);
+        assert_eq!(d.fields[0].values, h.fields[0].values);
+        assert_eq!(
+            (d.fields[0].anchor, d.fields[0].first_bin),
+            (h.fields[0].anchor, h.fields[0].first_bin)
+        );
+        assert_eq!(d.groups[0].label, h.groups[0].label);
+        assert_eq!(
+            (
+                d.points[0].generation,
+                d.points[0].weight,
+                d.points[0].sounding
+            ),
+            (2, 0.75, true)
+        );
+        assert_eq!((d.births_total, d.deaths_total), (9, 7));
     }
 }

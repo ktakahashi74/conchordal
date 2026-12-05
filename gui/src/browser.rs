@@ -205,30 +205,36 @@ impl WebGui {
     pub fn layout_check(&self) -> String {
         let mut s = self.state.borrow_mut();
         let s = &mut *s;
-        let mut output = egui::Context::default().run_ui(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1200., 900.),
-                )),
-                ..Default::default()
-            },
-            |root| {
-                ui::windows::main_window(
-                    root,
-                    &s.frame,
-                    &s.rhythm,
-                    &s.attention,
-                    &s.harmony,
-                    s.frame.meta.time_sec,
-                    None,
-                    &s.exit,
-                    &s.start,
-                    None,
-                    &mut s.raw,
-                )
-            },
-        );
+        // Right-to-left rows are placed on the second pass, as in the native layout tests.
+        let ctx = egui::Context::default();
+        let mut output = Default::default();
+        for _ in 0..2 {
+            output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1200., 900.),
+                    )),
+                    ..Default::default()
+                },
+                |root| {
+                    ui::windows::main_window(
+                        root,
+                        &s.frame,
+                        &s.rhythm,
+                        &s.attention,
+                        &s.harmony,
+                        s.frame.meta.time_sec,
+                        None,
+                        &s.exit,
+                        &s.start,
+                        None,
+                        &mut s.raw,
+                    )
+                },
+            );
+        }
+        let mut output: egui::FullOutput = output;
         output.textures_delta.clear();
         let mut bottom = None;
         let mut right = None;

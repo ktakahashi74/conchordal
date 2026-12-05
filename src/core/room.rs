@@ -1,5 +1,7 @@
 //! Finite room responses at 48 kHz. See docs/room-generation.md.
 
+use fearless_simd::{Level, Simd, dispatch, f32x8, prelude::*};
+use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
 use rustfft::{FftNum, num_complex::Complex};
 use serde::{Deserialize, Serialize};
 
@@ -240,15 +242,45 @@ fn synthesize(room: &Measured, right: bool) -> Vec<f32> {
     ir
 }
 
-/// Immutable partition plan. The FIR is supplied independently of the hop size.
+/// Stage k transforms blocks of `STAGE_RATIO^k` hops. Stage 0 covers the first
+/// `STAGE_RATIO` hops of the response, each later stage the next `STAGE_RATIO - 1` of
+/// its blocks, and the last stage the rest (non-uniform partitions, Gardner 1995).
+const STAGES: usize = 4;
+const STAGE_RATIO: usize = 4;
+const LANES: usize = 8;
+
+/// Immutable non-uniform partition plan. The FIR is supplied independently of the hop size.
 pub struct RoomKernel(Arc<RoomPlan>);
 
 struct RoomPlan {
-    blocks: Vec<Complex<f32>>,
-    fft: Radix2<f32>,
+    stages: Vec<Stage>,
     hop: usize,
     length: usize,
     direct: f32,
+    fft_len: usize,
+    scratch_len: usize,
+    stride: usize,
+}
+
+/// One block length. Partition `p` holds the `p`-th block-long segment of the stage's
+/// part of the response, in split complex form scaled by the inverse transform length.
+/// Stage 0 starts at lag 0 and serves the hop that completes its block; a later stage
+/// starts one block in, so a completed block's output begins with the next hop (zero
+/// latency).
+struct Stage {
+    block: usize,
+    bins: usize,
+    stride: usize,
+    re: Vec<f32>,
+    im: Vec<f32>,
+    forward: Arc<dyn RealToComplex<f32>>,
+    inverse: Arc<dyn ComplexToReal<f32>>,
+}
+
+impl Stage {
+    fn parts(&self) -> usize {
+        self.re.len() / self.stride
+    }
 }
 
 impl RoomKernel {
@@ -259,39 +291,89 @@ impl RoomKernel {
 
     pub(crate) fn with_direct(response: &[f32], hop: usize, direct: f32) -> Self {
         assert!(hop > 0 && !response.is_empty());
-        let m = (2 * hop).next_power_of_two();
-        let bins = m / 2 + 1;
-        let fft = Radix2::new(m);
-        let mut scratch = vec![Complex::default(); m];
-        let mut blocks = Vec::with_capacity(response.len().div_ceil(hop) * bins);
-        for (i, part) in response.chunks(hop).enumerate() {
-            scratch.fill(Complex::default());
-            for (z, &x) in scratch.iter_mut().zip(part) {
-                z.re = x;
+        let length = response.len();
+        let mut planner = RealFftPlanner::<f32>::new();
+        let mut stages = Vec::with_capacity(STAGES);
+        let (mut start, mut block) = (0, hop);
+        while start < length {
+            let end = if stages.len() + 1 == STAGES {
+                length
+            } else {
+                (STAGE_RATIO * block).min(length)
+            };
+            let m = (2 * block).next_power_of_two();
+            let forward = planner.plan_fft_forward(m);
+            let inverse = planner.plan_fft_inverse(m);
+            let bins = m / 2 + 1;
+            let stride = bins.next_multiple_of(LANES);
+            let parts = (end - start).div_ceil(block);
+            let mut re = vec![0.; parts * stride];
+            let mut im = vec![0.; parts * stride];
+            let mut time = forward.make_input_vec();
+            let mut spectrum = forward.make_output_vec();
+            let scale = 1. / m as f32;
+            for p in 0..parts {
+                let segment = start + p * block..(start + (p + 1) * block).min(end);
+                time.fill(0.);
+                time[..segment.len()].copy_from_slice(&response[segment.clone()]);
+                if segment.start == 0 {
+                    time[0] = 0.;
+                }
+                forward.process(&mut time, &mut spectrum).unwrap();
+                for ((r, i), z) in re[p * stride..]
+                    .iter_mut()
+                    .zip(&mut im[p * stride..])
+                    .zip(&spectrum)
+                {
+                    *r = z.re * scale;
+                    *i = z.im * scale;
+                }
             }
-            if i == 0 {
-                scratch[0].re = 0.;
-            }
-            fft.transform(&mut scratch, false);
-            blocks.extend_from_slice(&scratch[..bins]);
+            stages.push(Stage {
+                block,
+                bins,
+                stride,
+                re,
+                im,
+                forward,
+                inverse,
+            });
+            start = end;
+            block *= STAGE_RATIO;
         }
+        let fft_len = stages.iter().map(|s| s.forward.len()).max().unwrap();
+        let scratch_len = stages
+            .iter()
+            .map(|s| s.forward.get_scratch_len().max(s.inverse.get_scratch_len()))
+            .max()
+            .unwrap();
+        let stride = stages.iter().map(|s| s.stride).max().unwrap();
         Self(Arc::new(RoomPlan {
-            blocks,
-            fft,
+            stages,
             hop,
-            length: response.len(),
+            length,
             direct,
+            fft_len,
+            scratch_len,
+            stride,
         }))
     }
 
     /// Bytes of fixed storage in one source history (including its slot).
     pub(crate) fn stream_bytes(&self) -> usize {
         let plan = &self.0;
-        let fft_len = plan.fft.reverse.len();
+        let stages = plan
+            .stages
+            .iter()
+            .map(|s| {
+                size_of::<History>() + (2 * s.re.len() + 2 * s.block) * size_of::<f32>() + s.parts()
+            })
+            .sum::<usize>();
+        let floats = plan.stages.last().unwrap().block + plan.hop + plan.fft_len + 2 * plan.stride;
         size_of::<RoomStream>()
-            + (plan.blocks.len() + fft_len) * size_of::<Complex<f32>>()
-            + plan.blocks.len() / (fft_len / 2 + 1)
-            + plan.hop * size_of::<f32>()
+            + stages
+            + floats * size_of::<f32>()
+            + (plan.fft_len / 2 + 1 + plan.scratch_len) * size_of::<Complex<f32>>()
     }
 
     /// Reserve independently addressable slots for all simultaneous generations.
@@ -316,13 +398,38 @@ impl RoomKernel {
 /// History for one continuous input. Slots share the same immutable plan.
 pub struct RoomStream {
     kernel: Arc<RoomPlan>,
-    history: Vec<Complex<f32>>,
+    stages: Vec<History>,
+    /// The current block of the longest stage; shorter blocks are its aligned tails.
+    input: Vec<f32>,
+    fill: usize,
+    /// This hop's reflected sum.
+    mix: Vec<f32>,
+    work: Work,
+    remaining: usize,
+}
+
+/// Input spectra of one stage, newest at `head`, and its overlap-added output: the first
+/// block is due over the current block period, the second after it.
+struct History {
+    re: Vec<f32>,
+    im: Vec<f32>,
     nonzero: Vec<bool>,
-    scratch: Vec<Complex<f32>>,
-    overlap: Vec<f32>,
     head: usize,
     valid: usize,
-    remaining: usize,
+    /// The block being filled has a nonzero sample.
+    live: bool,
+    output: Vec<f32>,
+    /// `output` holds a completed block.
+    pending: bool,
+}
+
+/// Transform buffers shared by the stages of one stream.
+struct Work {
+    time: Vec<f32>,
+    spectrum: Vec<Complex<f32>>,
+    scratch: Vec<Complex<f32>>,
+    acc_re: Vec<f32>,
+    acc_im: Vec<f32>,
 }
 
 impl RoomStream {
@@ -334,15 +441,35 @@ impl RoomStream {
             v.resize(len, T::default());
             Ok(v)
         }
-        let m = kernel.fft.reverse.len();
+        let mut stages = Vec::new();
+        stages
+            .try_reserve_exact(kernel.stages.len())
+            .map_err(|_| "room history allocation failed")?;
+        for s in &kernel.stages {
+            stages.push(History {
+                re: zeroed(s.re.len())?,
+                im: zeroed(s.re.len())?,
+                nonzero: zeroed(s.parts())?,
+                head: 0,
+                valid: 0,
+                live: false,
+                output: zeroed(2 * s.block)?,
+                pending: false,
+            });
+        }
         Ok(Self {
             kernel: Arc::clone(kernel),
-            history: zeroed(kernel.blocks.len())?,
-            nonzero: zeroed(kernel.blocks.len() / (m / 2 + 1))?,
-            scratch: zeroed(m)?,
-            overlap: zeroed(kernel.hop)?,
-            head: 0,
-            valid: 0,
+            stages,
+            input: zeroed(kernel.stages.last().unwrap().block)?,
+            fill: 0,
+            mix: zeroed(kernel.hop)?,
+            work: Work {
+                time: zeroed(kernel.fft_len)?,
+                spectrum: zeroed(kernel.fft_len / 2 + 1)?,
+                scratch: zeroed(kernel.scratch_len)?,
+                acc_re: zeroed(kernel.stride)?,
+                acc_im: zeroed(kernel.stride)?,
+            },
             remaining: 0,
         })
     }
@@ -352,11 +479,16 @@ impl RoomStream {
         self.remaining == 0
     }
 
-    /// Reuse a retired slot for an unrelated input.
+    /// Reuse a retired slot for an unrelated input. Stale spectra and outputs stay
+    /// masked by `valid` and `pending`, so the slot matches a fresh one bit for bit.
     pub fn reset(&mut self) {
-        self.valid = 0;
         self.remaining = 0;
-        self.overlap.fill(0.);
+        self.fill = 0;
+        for h in &mut self.stages {
+            h.valid = 0;
+            h.live = false;
+            h.pending = false;
+        }
     }
 
     pub fn process(&mut self, input: &[f32], output: &mut [f32]) {
@@ -385,63 +517,178 @@ impl RoomStream {
         self.render_part(start, &input[start..], &mut output[start..]);
     }
 
+    /// Convolve one hop whose input is `input` at `offset` and zero elsewhere.
     fn render_part(&mut self, offset: usize, input: &[f32], output: &mut [f32]) {
-        let k = &self.kernel;
         let live = input.iter().any(|&x| x != 0.);
         if !live && self.remaining == 0 {
             output.fill(0.);
             return;
         }
-        let m = self.scratch.len();
-        let bins = m / 2 + 1;
-        let slots = self.nonzero.len();
-        self.nonzero[self.head] = live;
-        if live {
-            self.scratch.fill(Complex::default());
-            for (z, &x) in self.scratch[offset..].iter_mut().zip(input) {
-                z.re = x;
-            }
-            k.fft.transform(&mut self.scratch, false);
-            self.history[self.head * bins..(self.head + 1) * bins]
-                .copy_from_slice(&self.scratch[..bins]);
-        }
-        self.scratch.fill(Complex::default());
-        self.valid = (self.valid + 1).min(slots);
-        let mut slot = self.head;
-        for filter in k.blocks.chunks_exact(bins).take(self.valid) {
-            if self.nonzero[slot] {
-                let history = &self.history[slot * bins..(slot + 1) * bins];
-                for ((sum, x), h) in self.scratch[..bins].iter_mut().zip(history).zip(filter) {
-                    *sum += *x * *h;
-                }
-            }
-            slot = if slot == 0 { slots - 1 } else { slot - 1 };
-        }
-        self.head = (self.head + 1) % slots;
-        for j in 1..m / 2 {
-            self.scratch[m - j] = self.scratch[j].conj();
-        }
-        k.fft.transform(&mut self.scratch, true);
+        let hop = self.kernel.hop;
+        let block = &mut self.input[self.fill..self.fill + hop];
+        block[..offset].fill(0.);
+        block[offset..offset + input.len()].copy_from_slice(input);
+        block[offset + input.len()..].fill(0.);
+        self.convolve(live);
+        let k = &self.kernel;
         for (i, (&x, y)) in input.iter().zip(output).enumerate() {
             if x != 0. {
                 self.remaining = k.length;
             }
             *y = if self.remaining > 0 {
                 self.remaining -= 1;
-                x * k.direct + (self.scratch[offset + i].re + self.overlap[offset + i])
+                x * k.direct + self.mix[offset + i]
             } else {
                 0.
             };
         }
-        for (dst, z) in self.overlap[..k.hop - 1]
-            .iter_mut()
-            .zip(&self.scratch[k.hop..])
-        {
-            *dst = z.re;
-        }
         if self.remaining == 0 {
             self.reset();
         }
+    }
+
+    /// Take the hop at `fill` into every stage and sum this hop's reflections into `mix`.
+    fn convolve(&mut self, live: bool) {
+        let level = Level::new();
+        let Self {
+            kernel,
+            stages,
+            input,
+            fill,
+            mix,
+            work,
+            ..
+        } = self;
+        let hop = kernel.hop;
+        let end = *fill + hop;
+        for (k, (stage, history)) in kernel.stages.iter().zip(stages.iter_mut()).enumerate() {
+            history.live |= live;
+            if k == 0 {
+                history.complete(stage, &input[*fill..end], work, level);
+                if history.pending {
+                    mix.copy_from_slice(&history.output[..hop]);
+                } else {
+                    mix.fill(0.);
+                }
+                continue;
+            }
+            if history.pending {
+                let at = *fill % stage.block;
+                for (m, &y) in mix.iter_mut().zip(&history.output[at..at + hop]) {
+                    *m += y;
+                }
+            }
+            if end % stage.block == 0 {
+                history.complete(stage, &input[end - stage.block..end], work, level);
+            }
+        }
+        *fill = end % input.len();
+    }
+}
+
+impl History {
+    /// Transform a completed block and overlap-add its convolution with every partition.
+    fn complete(&mut self, stage: &Stage, block: &[f32], work: &mut Work, level: Level) {
+        let m = stage.forward.len();
+        let slots = self.nonzero.len();
+        let stride = stage.stride;
+        self.nonzero[self.head] = self.live;
+        if self.live {
+            let time = &mut work.time[..m];
+            time[..block.len()].copy_from_slice(block);
+            time[block.len()..].fill(0.);
+            let spectrum = &mut work.spectrum[..stage.bins];
+            stage
+                .forward
+                .process_with_scratch(time, spectrum, &mut work.scratch)
+                .unwrap();
+            let row = self.head * stride..(self.head + 1) * stride;
+            for ((r, i), z) in self.re[row.clone()]
+                .iter_mut()
+                .zip(&mut self.im[row])
+                .zip(spectrum.iter())
+            {
+                *r = z.re;
+                *i = z.im;
+            }
+        }
+        self.live = false;
+        self.valid = (self.valid + 1).min(slots);
+        let acc_re = &mut work.acc_re[..stride];
+        let acc_im = &mut work.acc_im[..stride];
+        acc_re.fill(0.);
+        acc_im.fill(0.);
+        let mut any = false;
+        let mut slot = self.head;
+        for p in 0..self.valid {
+            if self.nonzero[slot] {
+                let x = slot * stride..(slot + 1) * stride;
+                let h = p * stride..(p + 1) * stride;
+                dispatch!(level, simd => complex_mac(
+                    simd,
+                    [&mut *acc_re, &mut *acc_im],
+                    [&self.re[x.clone()], &self.im[x]],
+                    [&stage.re[h.clone()], &stage.im[h]],
+                ));
+                any = true;
+            }
+            slot = if slot == 0 { slots - 1 } else { slot - 1 };
+        }
+        self.head = (self.head + 1) % slots;
+        let b = stage.block;
+        if any {
+            let spectrum = &mut work.spectrum[..stage.bins];
+            for ((z, &re), &im) in spectrum.iter_mut().zip(&*acc_re).zip(&*acc_im) {
+                *z = Complex::new(re, im);
+            }
+            // Real inputs leave both edge bins real; drop their rounding residue.
+            spectrum[0].im = 0.;
+            spectrum[stage.bins - 1].im = 0.;
+            let time = &mut work.time[..m];
+            stage
+                .inverse
+                .process_with_scratch(spectrum, time, &mut work.scratch)
+                .unwrap();
+            let (now, later) = self.output.split_at_mut(b);
+            if self.pending {
+                for ((y, &tail), &t) in now.iter_mut().zip(&*later).zip(&time[..b]) {
+                    *y = tail + t;
+                }
+            } else {
+                now.copy_from_slice(&time[..b]);
+            }
+            later.copy_from_slice(&time[b..2 * b]);
+            self.pending = true;
+        } else if self.pending {
+            self.output.copy_within(b.., 0);
+            self.output[b..].fill(0.);
+        }
+    }
+}
+
+/// `acc += x * h` over split complex rows whose length is a multiple of `LANES`.
+/// Without `mul_add`, every level performs the scalar operations in the same order.
+#[inline(always)]
+fn complex_mac<S: Simd>(simd: S, acc: [&mut [f32]; 2], x: [&[f32]; 2], h: [&[f32]; 2]) {
+    let [acc_re, acc_im] = acc;
+    for (((((ar, ai), xr), xi), hr), hi) in acc_re
+        .as_chunks_mut::<LANES>()
+        .0
+        .iter_mut()
+        .zip(acc_im.as_chunks_mut::<LANES>().0)
+        .zip(x[0].as_chunks::<LANES>().0)
+        .zip(x[1].as_chunks::<LANES>().0)
+        .zip(h[0].as_chunks::<LANES>().0)
+        .zip(h[1].as_chunks::<LANES>().0)
+    {
+        let xr = f32x8::load_array(simd, *xr);
+        let xi = f32x8::load_array(simd, *xi);
+        let hr = f32x8::load_array(simd, *hr);
+        let hi = f32x8::load_array(simd, *hi);
+        let re = f32x8::load_array(simd, *ar) + (xr * hr - xi * hi);
+        let im = f32x8::load_array(simd, *ai) + (xr * hi + xi * hr);
+        *ar = re.to_array();
+        *ai = im.to_array();
     }
 }
 

@@ -205,10 +205,10 @@ WP-5／WP-5R の `web/src/pages/demo.astro`、`web/src/components/DemoPage.astro
 
 文書の約束だけでなく、browser と server の設定で閉じる。
 
-- **page の CSP（`<meta http-equiv>`）。** 演奏の場の page に次を置く。GitHub Pages は header を設定できないので、まず meta で掛ける。
-  - `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'`
+- **page の CSP（`<meta http-equiv>`）。** 演奏の場の page（`web/src/components/DemoPage.astro`）に次を置く。GitHub Pages は header を設定できないので、まず meta で掛ける（inline の script と style を許す理由は §12）。
+  - `default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; worker-src 'self'; img-src 'self' data:; font-src 'self'; media-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'`
   - meta の CSP は document にだけ効き、Worker の script の中の通信は縛らない。また `frame-ancestors` と Permissions-Policy は meta では掛からない。
-- **Cloudflare の Transform Rule（作者の一度だけの作業）。** `/demo/*`、`/ja/demo/*`、`/demo-assets/*` の response に、同じ CSP と `frame-ancestors 'none'`、`Permissions-Policy: microphone=(), camera=(), geolocation=()`、`Referrer-Policy: no-referrer` を足す。これで Worker と AudioWorklet の script も同じ方針で縛られる。
+- **Cloudflare の Transform Rule（作者の一度だけの作業）。** `/demo/*`、`/ja/demo/*`、`/demo-assets/*` の response に、上記と同じ CSP へ `frame-ancestors 'none'` を足したものと、`Permissions-Policy: microphone=(), camera=(), geolocation=()`、`Referrer-Policy: no-referrer` を設定する。これで Worker と AudioWorklet の script も同じ方針で縛られる（`'unsafe-inline'` を落とすと `DemoPage.astro` の inline `<style>` と navigation script が遮断されるため、必ず `DemoPage.astro` の値と一致させる）。
 - **server。** GitHub Pages は静的な file だけを返す。POST を受けるのは、§5.6.1 の数値の受け口だけである。
 - **検査（§6）。** wasm の import の一覧（WP-5 の方法）、一曲の全長の間の network の記録（同じ origin の GET と、数値の受け口への明示した項目の POST だけであること）、CSP の違反 0。
 - **説明。** Cloudflare と GitHub は IP などを配信と security のために扱う。privacy の説明にそう書く。訪問の数は Cloudflare の server 側の集計で見て、client の解析 script は置かない。

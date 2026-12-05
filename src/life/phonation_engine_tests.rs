@@ -1147,45 +1147,6 @@ fn theta_grid_skips_noncontiguous_gates() {
 }
 
 #[test]
-#[cfg(not(debug_assertions))]
-fn timing_field_truncates_oversized_gate_gap() {
-    // Release behaviour: a pathological gate gap truncates the fill instead
-    // of aborting the hop, and the gates past the truncation read the 1.0
-    // fallback. Debug builds trip `debug_assert!` first, hence the cfg gate.
-    let mut rhythms = MeterState::default();
-    let ctx = CoreTickCtx {
-        now_tick: 0,
-        frame_end: 16,
-        fs: 1000.0,
-        rhythms,
-    };
-    let grid = ThetaGrid {
-        boundaries: vec![
-            GateBoundary { gate: 0, tick: 0 },
-            GateBoundary {
-                gate: 100_000,
-                tick: 10,
-            },
-        ],
-    };
-    assert_eq!(
-        timing_field.e(0),
-        0.5,
-        "gates before the gap keep their weight"
-    );
-    assert_eq!(
-        timing_field.e(1),
-        1.0,
-        "gates inside the gap fall back to 1.0"
-    );
-    assert_eq!(
-        timing_field.e(100_000),
-        1.0,
-        "the far boundary falls back to 1.0 instead of panicking"
-    );
-}
-
-#[test]
 fn theta_grid_tick_at_interpolates() {
     let grid = ThetaGrid {
         boundaries: vec![

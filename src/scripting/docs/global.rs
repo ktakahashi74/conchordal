@@ -325,7 +325,7 @@ branch end.",
         patch: Patch::Na,
         usage: &["output_gain(db)"],
         summary: "Set scene-wide playback gain in dB (default 0).",
-        details: "Scene-wide initial setting: the last declaration applies for the whole piece and adds to `[audio].output_gain_db` immediately before the output limiter. Auditory analysis, the ListenerTwin, reports, and bus meters read pre-gain audio.",
+        details: "Scene-wide initial setting: the last declaration applies for the whole piece and adds to `[audio].output_gain_db` immediately before the output limiter. Auditory analysis, the ListenerTwin, reports and JSONL bus records read pre-gain audio; GUI peaks, level meters and the waveform include the gain.",
     },
     FnDoc {
         name: "seed",

@@ -966,11 +966,11 @@ fn observe_tonal_context();
 fn odd_modes() -> ModePattern;
 
 /// Set scene-wide playback gain in dB (default 0).
-/// Scene-wide initial setting: the last declaration applies for the whole piece and adds to `[audio].output_gain_db` immediately before the output limiter. Auditory analysis, the ListenerTwin, reports, and bus meters read pre-gain audio.
+/// Scene-wide initial setting: the last declaration applies for the whole piece and adds to `[audio].output_gain_db` immediately before the output limiter. Auditory analysis, the ListenerTwin, reports and JSONL bus records read pre-gain audio; GUI peaks, level meters and the waveform include the gain.
 /// Evidence: Not a mechanism (operation): output, reproducibility or research execution settings (§9.3.56).
 fn output_gain(db: f64);
 /// Set scene-wide playback gain in dB (default 0).
-/// Scene-wide initial setting: the last declaration applies for the whole piece and adds to `[audio].output_gain_db` immediately before the output limiter. Auditory analysis, the ListenerTwin, reports, and bus meters read pre-gain audio.
+/// Scene-wide initial setting: the last declaration applies for the whole piece and adds to `[audio].output_gain_db` immediately before the output limiter. Auditory analysis, the ListenerTwin, reports and JSONL bus records read pre-gain audio; GUI peaks, level meters and the waveform include the gain.
 /// Evidence: Not a mechanism (operation): output, reproducibility or research execution settings (§9.3.56).
 fn output_gain(db: i64);
 

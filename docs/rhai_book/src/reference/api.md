@@ -636,7 +636,7 @@ Select the acoustic room for the whole piece. Use off for dry mono, presentation
 output_gain(db)
 ```
 
-Set scene-wide playback gain in dB (default 0). Scene-wide initial setting: the last declaration applies for the whole piece and adds to `[audio].output_gain_db` immediately before the output limiter. Auditory analysis, the ListenerTwin, reports, and bus meters read pre-gain audio.
+Set scene-wide playback gain in dB (default 0). Scene-wide initial setting: the last declaration applies for the whole piece and adds to `[audio].output_gain_db` immediately before the output limiter. Auditory analysis, the ListenerTwin, reports and JSONL bus records read pre-gain audio; GUI peaks, level meters and the waveform include the gain.
 
 **Evidence:** Not a mechanism (operation): output, reproducibility or research execution settings (§9.3.56).
 

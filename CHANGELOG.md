@@ -2,6 +2,117 @@
 
 ## Unreleased
 
+- Add the demo piece Colony: sixteen sustained harmonic Voices start at 237 Hz,
+  one every 0.4 s, and are replaced under selection across 68–824 Hz. The score
+  uses the body's default sustained phonation with `endurance()`, `recovery()`
+  and `consonance_viability()` for continuous energy drain, recharge and death.
+  `respawn_spacing(cents)`, neutral at zero, keeps `respawn_consonance()`
+  replacements apart from living Voices; Colony uses 10 cents. Under
+  `harmonic_rhythm(N)`, replacements enter one per shared opportunity, after
+  hearing the previous replacement; departures are not delayed
+  (ledger §9.3.144, §9.3.148, §9.3.149).
+
+- Make `respawn_consonance()` draw peaks within the `respawn_settle()` range
+  instead of the founders' placement range. A founder at one fixed frequency
+  previously sent replacements across the whole Voice range. Random and
+  hereditary candidate rules are unchanged (ledger §9.3.148).
+
+- Show the GUI's peak level, level meters and waveform, and the engine's peak
+  warnings, after the output gain. Previously they read the mix before the gain,
+  so a piece with a negative `output_gain()` appeared clipped while its output
+  was not.
+
+- Keep the meter's established beat period. A recurring lag replaces the beat
+  only when it matches at least three more onsets of the 4.06-second history than
+  the beat does (one more for a refinement inside the beat's window) and exceeds
+  chance coverage at the heard onset rate; otherwise only phase is corrected.
+  The shared production meter, Flora, Rain and the listener's tempo display all
+  use the repaired estimator (ledger §9.3.145, §9.3.149).
+
+- Unify Voice timing, Flora, Rain, felt-beat observation and T2 on one meter driven
+  only by acoustic flux, replacing commanded onset drive and a separate Flora
+  meter. Remove the script words `brain`, `rhythm_freq`, `rhythm_reward`,
+  `rhythm_coupling_vitality`, `pulse`, `pulse_lock`, `adaptive_duration`, `social`,
+  `once`, `repeat` and `steady`. Choose one of `metric()`, `entrained()` and
+  `flow()`, or leave timing unspecified for continuous sustained sound
+  (ledger §9.3.149).
+
+- Resolve Population builders by independent axes at placement, rejecting
+  conflicting choices on one axis. Replace the removed `pitch_apply_mode()` and
+  `rearticulate_above()` with `glide()` / `glide(tau)`, `gate_snap()` and
+  `reattack_above(cents)` on Populations, and `glide()` / `reattack()` on Flora.
+  Timing, `sustain()`, `cycles()` and `rest()` resolve independently of builder
+  order (ledger §9.3.149).
+
+- Add stepped live parameter curves with `ramp(from, to, over)`, `.linear()`,
+  `.exp()` and `.step(seconds)`, and array release with `release(handles)`.
+  A later patch on the same parameter, release or scope exit cancels pending
+  curve steps. Add argument-free enabling forms of `leave_self_out()`,
+  `leave_drops_out()`, `objects_follow_drops()` and `residual()`
+  (ledger §9.3.149).
+
+- Add `conchordal-atelier` for multi-seed trials, blind auditioning and bit-exact
+  WAV identity checks across revisions. Rewrite the English and Japanese Rhai
+  guides around the current composing surface, with rhythm, memory and form,
+  Flora and Rain examples; keep API references generated from the documentation
+  registry. Rewrite the public technical notes around the implemented engine
+  (ledger §9.3.149).
+
+- Replace the GUI's Sound bodies bars with a Habitat panel showing Populations,
+  Flora and Rain as points and ground/canopy bands over the habituated field.
+  Fold the score plot by default and show roughness as text instead of a progress
+  bar. Runtime telemetry includes Rain counts and keeps interval births/deaths
+  separate from the GUI's lifecycle totals (ledger §9.3.150).
+
+- Use one sample-counted linear gain ramp for Flora and Rain. Flora retains its
+  existing ramp; Rain now uses a duration rounded up to a whole sample and a
+  closed-form value instead of accumulated increments. Rain pieces can change
+  as small rounding differences feed back through habitat sound
+  (ledger §9.3.150).
+
+- Replace uniform-partition room convolution with four-stage non-uniform
+  partitioning, real FFTs and SIMD. Synthesize Flora in 64-sample segments over
+  active lanes, retaining its per-sample sum order. Without sites in `room("both")`,
+  share the presentation room's result while both dry buses match bit for bit;
+  the first difference copies its state and starts independent habitat convolution.
+  Room rounding changes can alter pieces whose ecology hears the reflections
+  (ledger §9.3.151).
+
+- Remove the NSGT. Flora and site resource power, spectral history and temporal
+  observation taps now read linear power projected from the auditory filterbank.
+  Remove the GUI's raw NSGT power view and the `analysis.kernel_align` setting;
+  `[analysis].nfft` remains the analysis warm-up and temporal-tap window.
+  The display wire becomes version 4. Flora pieces can change because their
+  resource measure changes (ledger §9.3.151).
+
+- Share stream analysis with self-exclusion observers whose input has matched
+  the stream since birth, while it supplies everything they request. Before the
+  first differing hop or a gap/reset, copy the state and continue independently.
+  This avoids separate analysis for sources that have not sounded yet
+  (ledger §9.3.151).
+
+- Build browser engine and GUI WASM with one codegen unit and abort-on-panic.
+  The browser build script runs an optional `wasm-opt -O3` pass when installed;
+  release-asset CI installs Binaryen and checks SIMD support (ledger §9.3.151).
+
+- Perform the committed demo scores unchanged and remove the Room toggle. Line
+  and Rain now declare `room("both")`; Colony uses the presentation default.
+  Honor Global Privacy Control on entry, remove old stored opt-ins and store only
+  an opt-out. Show the exact counter record that is sent, including the ending
+  and any separately approved hardware report. Reject malformed counter records
+  and bodies above 16 KiB of UTF-8 bytes. Include browser-GUI dependencies in the
+  generated third-party notices (ledger §9.3.148; demo-site design §5.6–§5.7, §8).
+
+- Check the WASM engine wrapper in CI and add web script syntax and counter
+  endpoint checks. Site deployment builds without a demo only when no tag is
+  pinned; failure to fetch or unpack a pinned release archive fails the job and
+  leaves the published site intact (demo-site design §5.7).
+
+- Replace inhabitant-kind branches in core observation and placed-source runtime
+  loops with explicit requests, opaque owner keys and a common lifecycle contract.
+  Reuse timing primitives, Voice lifecycle/execution state and a recycled tone pool
+  (ledger §9.3.149, §9.3.150).
+
 - Harmonic pitch fluctuation now preserves partial and unison ratios across
   restrikes and overlapping releases of a Voice generation. Add the optional
   placement method `harmonic().attack_noise(db)` for a seeded 15 ms attack
@@ -12,20 +123,25 @@
   rates; `room("off")` disables it. `room("off" | "presentation" | "both")` in a
   score, or `[room] mode` in the config, selects dry mono, stereo reflections heard
   only at the audience, or reflections heard by the ecology as well (`both` needs a
-  finite score). The reflected field is synthesized from published York Minster
-  measurements (band T30, direct-to-reflected ratio, onset and length); no recording
-  is distributed. The right channel is a second random field matched to diffuse-field
-  binaural coherence. `site(x, y)` gives a placement fixed coordinates in metres in a
-  finite offline score; without sites, `presentation` places every source 12 m from
-  the audience. Wet modes require 48 kHz, and sites require a finite offline render
-  with `conchordal-render`. With the room off, ecology, listener and output before
-  gain are unchanged bit for bit.
+  finite score). The default reflected field is synthesized from published York
+  Minster measurements (band T30, direct-to-reflected ratio, onset and length); no
+  recording is distributed. `room(mode, kind)` or `[room].kind` chooses `york_minster`
+  (default), `maes_howe`, `st_andrews_lyddington` or `r1_reactor_hall`. The right
+  channel is a second random field matched to diffuse-field binaural coherence.
+  `site(x, y)` gives a placement fixed coordinates in metres in a finite offline
+  score; without sites, `presentation` places sources 12 m from the audience or
+  at the measured distance if shorter. Wet modes require 48 kHz, and sites require
+  a finite offline render with `conchordal-render`. With the room off, ecology,
+  listener and output before gain are unchanged bit for bit
+  (ledger §9.3.146, §9.3.147).
 
 - Make the default output gain follow the room. Off is now +4.0 dB (was +4.5 dB,
-  recalibrated on the current samples), `presentation` and `both` with sites use
-  -5.0 dB, and `both` without sites uses -10.5 dB. An explicit
-  `[audio].output_gain_db` still wins, and the scene's `output_gain()` adds in dB.
-  Dry pieces play 0.5 dB quieter.
+  recalibrated on the current samples). York Minster uses -5.0 dB for
+  `presentation` and `both` with sites, and -10.5 dB for `both` without sites.
+  The other rooms use their presentation calibration for both wet modes:
+  Maes Howe -0.5 dB, St Andrew's Lyddington -6.5 dB and R1 Reactor Hall -11.0 dB.
+  An explicit `[audio].output_gain_db` still wins, and the scene's `output_gain()`
+  adds in dB. Dry pieces play 0.5 dB quieter (ledger §9.3.146, §9.3.147).
 
 - Change the default habituation drive to `channel_p`: the modeled listener now tires
   only where sound was actually heard. The former default, `root_projection`, also
@@ -77,7 +193,8 @@
   pieces in `samples/demo/` in the visitor's browser, shows the whole score being
   played, and keeps no recording. Publishing a release builds the demo from its tag
   and attaches it to the release; `web/src/data/demo-release.json` chooses the
-  release the site serves, and without it the site has no demo page. The page
+  release the site serves; `tag: null` builds the site without a demo page. A
+  pinned archive that cannot be fetched or unpacked fails deployment. The page
   sends one playback-counter record per performance to a Cloudflare Worker, with
   a notice and an off switch; sound and anything made from sound are never sent.
   The browser player now starts with 2 s of lookahead and doubles it after a
@@ -160,8 +277,9 @@
 - Add `expressive_section(name, arch, ritard, callback)` for a known final interval.
   Candidate Todd intensity and Friberg–Sundberg timing curves are separated from
   authored gain and clock rules. Zero keeps the original path; unsupported scenes
-  warn and ignore the effect. Initial support covers Once without free rearticulation
-  and non-sustained synchronized metric Voices, excluding Flora and participation.
+  warn and ignore the effect. Support covers immediate sustained Voices without
+  timing or free reattacks, and finite `metric()` Voices, excluding Flora and
+  participation (ledger §9.3.149).
   Gate durations follow the common score map; auditory and body time stay physical.
 
 - Add initial-only `follow_own_sequence(w)` for stepwise sustained Voices, default
@@ -192,11 +310,12 @@
   recovery, then permits births at a crossing. Reports identify Flora span/gap
   transitions; zero weight preserves the previous audio and report.
 
-- Flora adds initial/live `pitch_apply_mode("glide" | "rearticulate")`.
-  Glide remains the default. Rearticulate holds each tonal lane's pitch through
-  retirement and replaces it when its peak moves beyond the 50-cent claim radius,
-  using existing beat opportunities and tails. Live changes preserve sounding lanes.
-  Unsupported values, including Voice's `gate_snap`, warn and retain the mode.
+- Flora adds initial/live `glide()` and `reattack()` (replacing the removed
+  `pitch_apply_mode()`). Glide remains the default. Reattack holds each tonal
+  lane's pitch through retirement and replaces it when its peak moves beyond the
+  50-cent claim radius, using existing beat opportunities and tails. Live changes
+  preserve sounding lanes. Combining both modes on a spec is an error
+  (ledger §9.3.149).
 
 - Flora adds initial and live `pace(k)`, default 1, to scale ecological time relative
   to its private beat clock. Growth, spread, seeding, recovery, consumption and
@@ -225,8 +344,9 @@
   not a model of tonal stability or motive formation.
 
 - Initial-only `rest_on_habituation(w)` adds probabilistic spans and tail-aware
-  pauses to explicit sustained metric/entrained/steady/flow Voices. Habitat PCM
-  supplies shared attack habituation; executed private attacks govern return.
+  pauses to explicit sustained `metric()` / `entrained()` / `flow()` Voices.
+  Habitat PCM supplies shared attack habituation; executed private attacks govern
+  return.
   Existing opportunities and vetoes remain in force. Default zero allocates no
   observer or private random stream. Reports include state transitions and the
   shared scan. Recovery excludes front-end restart transients using the existing
@@ -244,10 +364,11 @@
   tests while removing completed one-shot acquisitions. V3 onset and V4 history
   checks now run as ordinary tests without writing acquisition artifacts.
 
-- Runtime wiring now skips NSGT power and spectral history when no GUI, report,
-  temporal observation tap or Flora resource consumer needs them. Listener streams
-  also skip this work without a GUI, report or listener-side temporal tap.
-  Auditory H/R/C, behavior and gap recovery retain their existing rules.
+- Runtime wiring computes filterbank power only for reports, temporal observation
+  taps and resource consumers, and spectral history only for reports. The GUI no
+  longer requests power. Listener streams skip it without a report or listener-side
+  temporal tap.
+  Auditory H/R/C and gap recovery retain their existing rules (ledger §9.3.151).
 
 - Listener stability and resolvability now aggregate components defined by local
   mass maxima. Adjacent bins representing one component no longer offer an
@@ -258,58 +379,55 @@
 
 - H/R perception now uses a causal complex auditory filterbank (bandwidth factor
   1/4), channel-dependent hop boxcars, reassigned power and critical-band
-  loudness compression. Voice self-exclusion skips NSGT; mixed/listener streams
-  retain spectral power, and Flora resource analysis keeps its existing law.
+  loudness compression. Self-exclusion uses the same auditory front end; resource
+  consumers and spectral history use its linear power projection.
   Full-hop boundaries and sample-rate validation apply before analysis. Reported
   loudness and roughness values follow the new density; configuration adds no keys.
 
-- All Flora now derives ecological pace from temporal DCC: T0 keeps the
-  tempo-basin center (2 Hz by default); metric T1 follows confirmed heard beats
-  and falls back to the center. All retiring lanes use a finite metabolic tail,
-  bounded by macro fade; explicit fade(0) remains immediate. Independent `rate`
+- All Flora derives ecological pace from the shared heard meter, falling back to
+  the tempo-basin center (2 Hz by default) without a confirmed beat.
+  All retiring lanes use a finite metabolic tail, bounded by macro fade;
+  explicit `fade(0)` remains immediate. Independent `rate`
   and `renewal` methods are removed. Research assays use tempo priors, changing
   former growth-only comparisons into whole-ecology pace comparisons. Sample 17
-  uses T0 with the 2–4 Hz basin for its sustained scene.
+  uses the 2–4 Hz basin for its sustained scene.
 
 - Flora lowers its fixed Allee half-saturation density from 0.576 to 0.144 mass
   per octave, reducing the growth barrier for small biomass. Seed rain, rate,
-  renewal and metric lane scheduling retain their existing rules.
-
-- Flora now supports opt-in `metric()` lane opportunities (T1), using a shared
-  habitat audio-only meter and private CouplingClocks. Births and replacements
-  apply at sample crossings; pending windows reserve current excess once, while
-  unsupported tones, separation conflicts and release retire immediately.
-  Unknown beat observations use continuous allocation. Default T0, biomass,
-  resources, seed and Allee dynamics remain unchanged.
+  ecological pace and beat opportunities retain their existing rules.
 
 - Flora resources now consume other habitat sound as well as their own latent
   biomass. Each instance subtracts its actual habitat PCM before power analysis;
-  base C/H still include self-sound. Power uses a fixed nominal sine reference
-  of 0.03, with Parseval-normalized NSGT support weights and existing band
-  integration. Unknown windows retain resource state or timestamped consumption.
+  growth C/H are also self-excluded by default. Power uses a fixed nominal sine
+  reference of 0.03, with the auditory filterbank's linear power projection and
+  existing band integration. Unknown windows retain resource state or timestamped
+  consumption.
   Resource and lane telemetry expose depletion and lifecycle changes. Temporal
-  participation defaults to uncoupled T0; no seed or Allee constants change.
+  opportunities follow the shared habitat meter; no seed or Allee constants change
+  (ledger §9.3.151).
 
 - Bundled samples set per-scene playback gain with `output_gain(...)`, measured
-  across seeds 21–23 at the default +4.5 dB config gain. Values move average
+  across seeds 21–23 at the then-default +4.5 dB config gain. Values move average
   integrated loudness toward -23 LUFS within the existing 0.98 sample-peak
   ceiling, rounded toward zero in 0.5 dB steps; the samples retain fresh seeds.
 
 - Rhai `output_gain(db)` sets scene-wide playback gain (default 0 dB; last
   declaration wins). It adds to `[audio].output_gain_db` immediately before the
-  instrument/WAV output limiter. Analysis, listener, ecology, reports and UI bus
-  meters keep their original levels. Invalid or unrepresentable gains report the
-  declaration position.
+  instrument/WAV output limiter. Analysis, listener, ecology and JSONL bus records
+  keep their original levels; GUI peaks, meters and waveform include the gain.
+  Invalid or unrepresentable gains report the declaration position.
 
 - `[audio].output_gain_db` applies fixed playback gain immediately before the
-  output limiter in both the instrument and offline renderer. Ecology, listener,
-  reports and UI meters retain the original bus levels. The +4.5 dB default is calibrated
+  output limiter in both the instrument and offline renderer. Ecology, listener
+  and JSONL bus records retain the original bus levels; GUI peaks, meters and
+  waveform include the gain. The original +4.5 dB default was calibrated
   from the peaks of all 17 bundled studies across three seeds, below the 0.98
-  peak-limiter ceiling; set it to `0.0` for the original output level.
+  peak-limiter ceiling; current defaults follow the room. Set it to `0.0` for no
+  config gain.
   With +4.5 dB and seed 21, research runs `hereditary_adaptation_heredity_selection` / `temporal_scaffolding_shared` recorded maximum limiter reductions of 1.832700 / 3.741124 dB, respectively.
 
 - Voice self-exclusion now subtracts each Voice's actual habitat PCM before the
-  shared NSGT, smoothing and H/R/C pipeline. Pitch movement and environment
+  shared auditory filterbank and H/R/C pipeline. Pitch movement and environment
   viability reuse the same frame and the usual habituation. Observers retain the
   complete mixed history before birth, then follow Voice identity and generation.
   All registered Flora cases, including nearby residual sound, are assertions.

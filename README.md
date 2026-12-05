@@ -120,8 +120,8 @@ This allows for the creation of structured "works" where the overall form is del
 * A multi-threaded runtime isolates the audio callback with an SPSC ring buffer
   and uses channels for rendering, analysis, UI, and reporting handoffs.
 * **Causal auditory filterbank** with hop statistics, frequency reassignment and
-  critical-band loudness compression; NSGT power remains for spectral displays,
-  history and Flora resources.
+  critical-band loudness compression; its linear power projection supplies
+  spectral history and resource power for Flora and sites.
 * **ALife engine** with configurable energy metabolism, lifecycle, respawn,
   local pitch search, and phase synchronization to a shared beat estimator driven
   by radiated sound. Onset clocks blend intrinsic and heard rates according to
@@ -224,13 +224,14 @@ Common operations:
 * Keep the window open after playback: `--wait-user-exit`
 * Exit when the scenario ends: `--wait-user-exit=false`
 
-Meter input configuration is documented in the [rhythm guide](docs/rhai_book/src/concepts/rhythm.md#continuous-audio-recurrence).
+Meter input configuration is documented in the [rhythm guide](docs/rhai_book/src/concepts/rhythm.md#research-controls).
 
 `[audio].output_gain_db` sets playback and offline WAV gain. An explicit value
 overrides the room-mode default. The engine adds the scene's `output_gain()` in
 dB and applies the combined gain immediately before the output limiter, including
-when `limiter = "none"`. The ecology, modeled listener, JSONL bus records and UI
-meters receive the original bus levels.
+when `limiter = "none"`. The ecology, modeled listener and JSONL bus records
+receive the original bus levels. GUI peaks, level meters and the waveform include
+the output gain.
 
 Without a room declaration, a 48 kHz performance uses `presentation` (other
 rates play dry). With the room off or dry, the default is **+4.0 dB**. At 0 dB, 54 full dry
@@ -238,8 +239,8 @@ renders of the 18 top-level samples with seeds 21, 22 and 23 gave a maximum
 limiter input peak of 0.6136277318000793 (`14_stone_and_wire.rhai`, seed 22),
 giving 4.066421943023734 dB before rounding.
 
-In `presentation`, a score without sites places every source 12 m from the
-audience. The default output gain is **-5.0 dB** for `presentation` and for
+In York Minster's `presentation`, a score without sites places every source 12 m
+from the audience. The default output gain is **-5.0 dB** for `presentation` and for
 `both` with sites. At 0 dB, 54 full presentation renders of the 18 top-level
 samples with seeds 21, 22 and 23 gave a maximum limiter input peak of
 1.679440975189209 across both channels (`17_flora.rhai`, seed 22).

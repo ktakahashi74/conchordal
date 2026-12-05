@@ -274,8 +274,8 @@ Both histories
 reset on gaps. Processing uses reused scratch; publication owns per-Voice H/R and
 score scans and therefore allocates. Each habitat-routed Flora with
 `leave_self_out(true)` (the default) also evaluates H/R through an auditory observer cloned from the mixed pre-birth history.
-Its resource observer copies raw/power history and shares sparse power weights.
-Both paths reuse the same subtracted PCM; only the resource path evaluates FFT.
+The same observer projects its resource power from its own filterbank, so H/R and
+resources read the same subtracted PCM and no separate resource analysis runs.
 Presentation-only Flora and `leave_self_out(false)` Flora use mixed C/H and
 keep only their power observer; the latter still excludes own PCM from resources.
 Observer storage is allocated at birth, processing reuses scratch, and publication

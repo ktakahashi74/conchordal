@@ -1,5 +1,6 @@
 //! Per-instance field dynamics and cell-based stochastic additive synthesis.
 
+use crate::life::time::ramp::LinearRamp;
 use std::f32::consts::PI;
 use std::ops::Range;
 
@@ -111,48 +112,6 @@ const DEAD_MASS: f32 = 0.001;
 fn ecological_pace(multiplier: f32, beat_pace: f32, opportunity_ratio: u8) -> f32 {
     // One renewal per opportunity; beat_pace is the private beat frequency / 2 Hz.
     beat_pace * multiplier.min(2.0 * RENEWAL_SEC * f32::from(opportunity_ratio))
-}
-
-#[derive(Clone, Debug)]
-struct Ramp {
-    value: f32,
-    target: f32,
-    step: f32,
-    left: usize,
-}
-
-impl Ramp {
-    fn new(value: f32) -> Self {
-        Self {
-            value,
-            target: value,
-            step: 0.0,
-            left: 0,
-        }
-    }
-
-    fn to(&mut self, target: f32, seconds: f32, fs: f32) {
-        self.target = target;
-        self.left = (seconds * fs).ceil() as usize;
-        if self.left == 0 {
-            self.value = target;
-            self.step = 0.0;
-        } else {
-            self.step = (target - self.value) / self.left as f32;
-        }
-    }
-
-    fn tick(&mut self) -> f32 {
-        if self.left > 0 {
-            self.left -= 1;
-            self.value = if self.left == 0 {
-                self.target
-            } else {
-                self.target - self.step * self.left as f32
-            };
-        }
-        self.value
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -291,8 +250,8 @@ pub(crate) struct Flora {
     order: Vec<usize>,
     noise: Vec<f32>,
     noisy_len: usize,
-    amp: Ramp,
-    gain: Ramp,
+    amp: LinearRamp,
+    gain: LinearRamp,
     releasing: bool,
     births: u64,
     retirements: u64,
@@ -463,8 +422,8 @@ impl Flora {
             order: Vec::new(),
             noise: Vec::new(),
             noisy_len: 0,
-            amp: Ramp::new(spec.amp),
-            gain: Ramp::new(0.0),
+            amp: LinearRamp::new(spec.amp),
+            gain: LinearRamp::new(0.0),
             releasing: false,
             births: 0,
             retirements: 0,

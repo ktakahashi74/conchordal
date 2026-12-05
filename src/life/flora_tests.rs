@@ -2077,7 +2077,7 @@ fn reconfiguration_dormancy_requires_an_actual_bin_and_resumes_uniformly() {
 
 #[test]
 fn release_uses_current_gain_and_scenario_end_keeps_existing_release() {
-    let mut linear = Ramp::new(0.0);
+    let mut linear = crate::life::time::ramp::LinearRamp::new(0.0);
     linear.to(1.0, 2.0, 48000.0);
     for t in 1..=96000 {
         let value = linear.tick();

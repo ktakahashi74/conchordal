@@ -3,6 +3,7 @@
 
 pub(crate) mod beat_clock;
 pub(crate) mod onset_response;
+pub(crate) mod ramp;
 pub(crate) mod span;
 pub(crate) mod sway;
 

@@ -7,6 +7,7 @@ use crate::core::habituation::{erode_mass, erode_score};
 use crate::core::landscape::Landscape;
 use crate::life::community::{field_density_mass, field_target_mass};
 use crate::life::time::MeterObservation;
+use crate::life::time::ramp::LinearRamp;
 use crate::scenario::{FieldTarget, RainPatch, RainSpec};
 use crate::synth::modes::ModeParams;
 use crate::synth::resonator::ResonatorBank;
@@ -159,48 +160,6 @@ pub(crate) struct FieldTrace {
     pub(crate) mass: Vec<f32>,
 }
 
-#[derive(Clone, Debug)]
-struct Ramp {
-    value: f32,
-    target: f32,
-    step: f32,
-    left: usize,
-}
-
-impl Ramp {
-    fn new(value: f32) -> Self {
-        Self {
-            value,
-            target: value,
-            step: 0.0,
-            left: 0,
-        }
-    }
-
-    fn to(&mut self, target: f32, seconds: f32, fs: f32) {
-        self.target = target;
-        self.left = (seconds.max(0.0) * fs).round() as usize;
-        if self.left == 0 {
-            self.value = target;
-            self.step = 0.0;
-        } else {
-            self.step = (target - self.value) / self.left as f32;
-        }
-    }
-
-    fn tick(&mut self) -> f32 {
-        if self.left > 0 {
-            self.left -= 1;
-            self.value = if self.left == 0 {
-                self.target
-            } else {
-                self.value + self.step
-            };
-        }
-        self.value
-    }
-}
-
 #[derive(Debug)]
 pub(crate) struct Rain {
     id: u64,
@@ -253,8 +212,8 @@ pub(crate) struct Rain {
     /// Per-object drive scale that makes a strike's onset peak match its impact's level.
     object_gain: Vec<f32>,
     drive: Vec<f32>,
-    amp: Ramp,
-    gain: Ramp,
+    amp: LinearRamp,
+    gain: LinearRamp,
     releasing: bool,
     /// Eroded score scan built from the Rain's own observation (full Log2Space length).
     own_score_eff_scan: Vec<f32>,
@@ -413,8 +372,8 @@ impl Rain {
             ],
             impact_ratios,
             impact_norm,
-            amp: Ramp::new(spec.amp),
-            gain: Ramp::new(0.0),
+            amp: LinearRamp::new(spec.amp),
+            gain: LinearRamp::new(0.0),
             releasing: false,
             spec,
         };

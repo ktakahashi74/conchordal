@@ -11,6 +11,10 @@ General repository contribution rules remain in [AGENTS.md](../../AGENTS.md).
   and report under `.orchestration/units/<unit>/` (machine-local, untracked). Nothing that
   is the only copy of a record goes under `target/`: `cargo clean` removes it, as it did on
   2026-10-07 with the earlier decision records and the old orchestration board.
+- Cross-session designs, reviews, implementation briefs, baseline data and reports belong
+  in `.orchestration/units/<UNIT-ID>/`; permanent tracked specifications may instead live
+  in `docs/design-notes/`. Do not store these artifacts in tool-specific session directories
+  such as `~/.gemini/antigravity-cli/brain/<uuid>/`, or under `target/`.
 - Roles (author instruction, 2026-10-07): the orchestrator is a Claude Opus session. The
   workers are `gpt-6.1-sol` at reasoning effort `xhigh`, each an agent-shell buffer on the
   KEIO account, started and addressed through `scripts/worker-shell.el`

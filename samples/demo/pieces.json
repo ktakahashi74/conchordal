@@ -8,8 +8,8 @@
       "ja": "Colony"
     },
     "authored": {
-      "en": "The orchestration lead wrote the body (six harmonic partials), the range (68–824 Hz), the colony size (16), the 2–3 Hz tempo prior, a listener that minds roughness strongly, and the entry of one Voice every 0.4 seconds, all on 237 Hz. The survival economy and the 10-cent spacing of newborns follow the simulation of the ALIFE 2026 paper.",
-      "ja": "発音体（6つの倍音）、音域（68–824 Hz）、群体の個体数（16）、2–3 Hz のテンポの事前範囲、粗さを強く嫌う聴き手、そして 0.4 秒ごとに 1 体ずつすべて 237 Hz から入る開始は編成担当が書いた。生存の収支と新生個体の 10 セント間隔は ALIFE 2026 論文のシミュレーションに倣っている。"
+      "en": "The score specifies the body (six harmonic partials), the range (68–824 Hz), the colony size (16), the 2–3 Hz tempo prior, a listener that minds roughness strongly, and the entry of one Voice every 0.4 seconds, all on 237 Hz. The survival economy and the 10-cent spacing of newborns follow the simulation of the ALIFE 2026 paper.",
+      "ja": "スコアでは発音体（6つの倍音）、音域（68–824 Hz）、群体の個体数（16）、2–3 Hz のテンポの事前範囲、粗さを強く嫌う聴き手、そして 0.4 秒ごとに 1 体ずつすべて 237 Hz から入る開始を指定している。生存の収支と新生個体の 10 セント間隔は ALIFE 2026 論文のシミュレーションに倣っている。"
     },
     "generated": {
       "en": "Each Voice spends energy steadily and regains it by the consonance where it stands; one that runs out leaves. Its replacement is born on a consonance peak in the range at least 10 cents from every living Voice and enters on the shared beat, one per beat. Only the opening unison is written; the chord it opens into is not.",
@@ -26,8 +26,8 @@
       "ja": "Line"
     },
     "authored": {
-      "en": "The orchestration lead wrote the line's body (eight harmonic partials in three layered copies, with a struck attack), how it searches for pitch (greedily, with a small cost for moving), its range, the moss's response to onsets, the line's two 12-second absences, the four sections and that the Voices hear the room as the audience does.",
-      "ja": "線（line）の発音体（打撃の立ち上がりを持つ 8 倍音の 3 声重ね）、音高探索のやり方（わずかな移動コストで最も協和する位置を選ぶ）、音域、発音に対する苔（moss）の応答、線が抜ける 12 秒間の空白 2 回、4 つのセクション、そして Voice も聴衆と同じ部屋を聴く設定は編成担当が書いた。"
+      "en": "The score specifies the line's body (eight harmonic partials in three layered copies, with a struck attack), how it searches for pitch (greedily, with a small cost for moving), its range, the moss's response to onsets, the line's two 12-second absences, the four sections and that the Voices hear the room as the audience does.",
+      "ja": "スコアでは線（line）の発音体（打撃の立ち上がりを持つ 8 倍音の 3 声重ね）、音高探索のやり方（わずかな移動コストで最も協和する位置を選ぶ）、音域、発音に対する苔（moss）の応答、線が抜ける 12 秒間の空白 2 回、4 つのセクション、そして Voice も聴衆と同じ部屋を聴く設定を指定している。"
     },
     "generated": {
       "en": "The line chooses each new pitch from the consonance field it hears without itself. The moss's ecological time runs faster while it hears new onsets in its range; while the line is away, the moss slows and quiets. No pitch or onset time is written.",
@@ -44,8 +44,8 @@
       "ja": "Rain"
     },
     "authored": {
-      "en": "The orchestration lead wrote the ranges and levels, the sections, the rain's entry (from 0.5 to 6 impacts per second over the first 46 seconds), its 1/f sway, how strongly it follows the beat and that the Voices hear the room as the audience does.",
-      "ja": "音域と音量、セクション構成、雨（rain）の入り方（最初の 46 秒で毎秒 0.5 回から 6 回へ上がる）、1/f の揺らぎ、拍に従う強さ、そして住人たちも聴衆と同じ部屋を聴く設定は編成担当が書いた。"
+      "en": "The score specifies the ranges and levels, the sections, the rain's entry (from 0.5 to 6 impacts per second over the first 46 seconds), its 1/f sway, how strongly it follows the beat and that the Voices hear the room as the audience does.",
+      "ja": "スコアでは音域と音量、セクション構成、雨（rain）の入り方（最初の 46 秒で毎秒 0.5 回から 6 回へ上がる）、1/f の揺らぎ、拍に従う強さ、そして住人たちも聴衆と同じ部屋を聴く設定を指定している。"
     },
     "generated": {
       "en": "The rain hears the beat in the habitat, its own drops included, and leans its drops toward where the beat is expected; gathered drops strengthen that beat, and when the rain thins it loosens. The moss and the lichen are born only on beats they hear, at places the field offers. No beat or drop time is written.",

@@ -1,0 +1,45 @@
+name: Web checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/metrics-worker/**'
+      - 'web/scripts/**'
+      - 'web/src/scripts/**'
+      - '.github/workflows/web_checks.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'web/metrics-worker/**'
+      - 'web/scripts/**'
+      - 'web/src/scripts/**'
+      - '.github/workflows/web_checks.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+
+      - name: Check script syntax
+        run: |
+          node --check web/src/scripts/demo.js
+          node --check web/scripts/build-demo.mjs
+          node --check web/scripts/demo-smoke.mjs
+
+      - name: Check the counter endpoint
+        run: node web/metrics-worker/test.mjs

@@ -51,7 +51,6 @@ The Landscape represents auditory structure in frequency and time:
   relationship to heard timing:
     * **Metric:** strong attraction to the shared beat.
     * **Entrained:** participation adapts to heard recurrence.
-    * **Steady:** private regular opportunities; acoustic context chooses sound or skip.
     * **Flow:** weakly coupled, clustered renewal timing without a beat grid.
 
   The Director shapes where a pulse can form through soft priors such as
@@ -64,6 +63,11 @@ aggregates every placed **Population** that shares the Landscape, handling the
 density, diversity, and collective spectral footprint that feeds back into the
 environment. A Population keeps its identity while its living members and
 generations change.
+
+Alongside Populations, **Flora** grows, consumes resources and dies across the
+spectral terrain, synthesizing tonal lanes and residual bands. **Rain** produces
+Poisson impacts with 1/f fluctuations and excites resonant objects. All three
+interact through habitat sound and the shared auditory model.
 
 ### 3. The Voice (The Agent)
 
@@ -81,6 +85,11 @@ Every Voice can feed two independent buses. The **habitat bus** drives auditory
 analysis and the Landscape; the **presentation bus** is what the audience,
 offline renderer, and ListenerTwin receive. Both are enabled by default, while
 scripts may route a Voice to either side deliberately.
+
+An **acoustic room** can add stereo reflections to the presentation bus alone
+(`presentation`, the default at 48 kHz) or also to the habitat bus, so the ecology
+hears the room too (`both`).
+Other sample rates default to dry sound; `room("off")` explicitly disables the room.
 
 The **ListenerTwin** estimates stability, resolvability, tension, attention,
 and meter from the presented sound only. Optional Direct Cognitive Coupling
@@ -114,7 +123,9 @@ This allows for the creation of structured "works" where the overall form is del
   critical-band loudness compression; NSGT power remains for spectral displays,
   history and Flora resources.
 * **ALife engine** with configurable energy metabolism, lifecycle, respawn,
-  local pitch search, and Kuramoto-style entrainment.
+  local pitch search, and phase synchronization to a shared beat estimator driven
+  by radiated sound. Onset clocks blend intrinsic and heard rates according to
+  beat confidence and correct their wrapped phase error.
 * Scenario scripting via an embedded **Rhai** interpreter for dynamic control.
 * Real-time psychoacoustic and ListenerTwin visualization via `egui`.
 

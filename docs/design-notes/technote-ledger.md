@@ -13004,3 +13004,61 @@ In headless Chrome, `layout_check` passed idle and while playing, with the R/H b
 
 **Out of scope.** `Box<dyn>` storage, the browser round trip for `support_scans`, the 30-second time-frequency history under the panel, and passive resonance.
 
+
+<a id="wasm-opt-nsgt-20261205"></a>
+### 9.3.151 2026-12-05: Faster rooms and Flora for the browser; the NSGT removed (WASM-OPT-NSGT)
+
+**Request.** After Line and Rain moved to `room("both")` (§9.3.148), their mean hop in blanche's headless Chrome was 4.59 and 4.54 ms, and the M5 Air margin was expected to fall to about 1.1 to 1.2 times. The author adopted one unit (2026-12-05) with five parts:
+- faster room convolution;
+- block-wise Flora synthesis;
+- a smaller WASM build;
+- skipping the analysis of silent self-exclusion observers;
+- removing the NSGT.
+
+The NSGT's display-only uses go with their display. Its replacements in analysis need no bit identity with the NSGT; they are accepted by physical units, finiteness, convergence and listening.
+
+**Room convolution (Part 1A).** The uniform 512-sample partition of York Minster (687 partitions, a hand-written scalar FFT) became a zero-latency non-uniform partition. Four stages have blocks of 1, 4, 16 and 64 hops. Stage 0 covers delays up to 4 hops, stage k covers [B_k, 4B_k), and the last stage takes the rest. Each stage uses a real FFT (`realfft`) of length `(2·block).next_power_of_two()` and a SoA complex multiply-accumulate in `fearless_simd` without `mul_add`, bit-identical to scalar on AVX-512, AVX2, SSE4.2 and SSE2. `synthesize()` and the response hashes are unchanged. Output stays exactly zero outside the finite support, and a reset slot matches a fresh one bit for bit. Against direct convolution the largest error over the four rooms at hops 512 and 480 is 3.2e-8 (tolerance 1e-5). One York stream runs 8.9 times faster on average; six phase-aligned streams, 19 times.
+
+The rounding changes output: presentation-only pieces by at most 3.05e-5 (one 16-bit step); in `room("both")` the habitat reflection enters the ecology, so Line diverges from 11.5 s and Rain from 4.2 s (seed 21).
+
+**Flora synthesis (Part 1B).** Flora renders in 64-sample segments over the lanes active in each segment, eight lanes at a time with the oscillator state in registers (`Level::baseline()`). Each sample sums lanes in index order, so the output is bit-identical to the per-sample scalar sum; all four pieces render bit-identically. A segment with more than 128 active lanes falls back to the per-sample path. The worker stage gained 0.05 to 0.11 ms per hop, small next to the room's gain.
+
+**WASM build (Part 1C).** The engine and the GUI build with one codegen unit and `panic = "abort"`. The engine shrank by 9.0% raw and 5.5% gzip, the GUI by 12.6% and 5.7%. `build.sh` runs `wasm-opt -O3` when binaryen is present; neither blanche nor CI has it, so this pass has not run yet.
+
+**Shared room in `both` (Part 2A).** Without sites, both dry buses pass the same kernel. Until the habitat bus first differs from the presentation bus by a bit, the habitat reflection is the presentation's, and its convolution is skipped. The first differing hop copies the shared state into the habitat stream without allocating, and it runs alone from then on; a clock reset makes it follow again. All four pieces render bit-identically.
+
+**The NSGT removed (Part 2B).** `AuditoryFrontEnd::linear_power_scan` places each bank channel's hop energy at the channel's instantaneous frequency, splits it linearly between the two nearest bins and divides by the bank's summed squared response there. A sine of amplitude A sums to A²/2 within 3e-4, and broadband noise matches FFT band power within 2%. Flora and site resource power, spectral history, temporal taps and the research temporal body and proposals read this scan.
+- A source that requests power but no H/R gets a `PowerObserver`: a copy of the bank and the projection, without H/R statistics. An H/R observer that also needs power projects it from its own bank.
+- The GUI loses the raw NSGT overlay and no longer requests power. The display wire drops `SpecFrame` and `nsgt_power` and becomes version 4.
+- Deleted with it: `nsgt_kernel`, `nsgt_rt`, `landscape_spectral`, `fft`, `auditory_spread`, `analysis.kernel_align`, the NSGT window and overlap limits and the legacy AUD-M1 acquisitions. `[analysis].nfft` remains the analysis window: the warm-up before power and onset history publish, and the span of temporal taps.
+
+Pieces without Flora render bit-identically (Colony), and the `flora_invariance` hashes of the group run are unchanged. Flora pieces change. The Flora self-exclusion oracle now compares the mass error (at most 1e-3) and the shift of the power distribution (normalized W1, at most 1e-2 bin, about 0.1 cent): rounding-level PCM differences move the instantaneous frequency by a fraction of a bin, which a per-bin L1 counts as a large error although no Flora partial reads that finely. A recurrence research test now accepts that a retired slot keeps its last ledger unread.
+
+**Silent observers share (Part 2C).** While a self-exclusion observer's input has equalled its stream's input bit for bit since birth (its own PCM silent so far) and the stream computes every part the observer requests, the observer keeps no bank, H or R and reads the stream's results, with the support, attack history and power its own analysis would publish. On the first differing hop, before the stream processes it, the observer clones the stream's state and continues alone; it never shares again. Gaps, a site dropping attack history, display-only support and missing stream power split it first. An observer without attack history now publishes onset end 0 instead of its stream's end at birth; that field is read only with known attack history. A unit test compares every field of every observation with self-analyzing observers across a split, an update and a gap, and all four pieces render bit-identically to Part 2B.
+
+**Timing, native.** StepEngine (`web` features, seed 21, 48 kHz, hop 512, budget 10.67 ms), one thread on blanche, run pre, Part 1, final, final, Part 1, pre for each piece (load average about 1). Means of the two runs, ms per hop:
+
+- Colony: mean 0.951 → 0.792 → 0.730, p99 2.05 → 1.51 → 1.38.
+- Line: mean 1.489 → 0.915 → 0.772, p99 3.33 → 1.97 → 1.50.
+- Rain: mean 1.646 → 1.022 → 0.875, p99 3.44 → 2.08 → 1.65.
+- 17_flora: mean 0.827 → 0.658 → 0.562, p99 1.66 → 1.26 → 1.07.
+
+Part 1 lowered the worker stage (room and synthesis): Line 0.99 → 0.46 ms. Part 2 lowered the ecology stage (analysis and decisions): Line 0.45 → 0.33 ms, Colony 0.16 → 0.11 ms. StepEngine produces display frames, so before Part 2 the NSGT ran for the display in every piece; the ecology gain combines its removal with 2C.
+
+**Timing, browser.** The built demo page in headless Chrome on blanche (`web/scripts/demo-smoke.mjs`, 30 s per piece, Chrome's fake audio output), run pre, Part 1, final, final, Part 1, pre. Means over the runs, ms per hop:
+
+- Colony: mean 2.67 → 2.08 → 1.99, p99 3.54 → 3.15 → 3.02.
+- Line: mean 3.81 → 2.40 → 2.01, p99 4.85 → 3.74 → 3.29.
+- Rain: mean 3.80 → 2.36 → 2.01, p99 5.21 → 4.10 → 3.19.
+
+No play had an underrun. In all three versions each play had one hop over the 10.67 ms budget (17.7 to 23.8 ms), which the two-second buffer absorbed (its minimum stayed above 1.97 s). Line and Rain are below the design's target of 2.5 to 3.0 ms. §9.3.148 expected the M5 Air margin to fall to about 1.1 to 1.2 times; scaled by this run's ratio of Line means (3.81 / 2.01), it becomes about 2.1 to 2.3 times. This is an estimate and must be checked on the device.
+
+**Size.** Without `wasm-opt`, the engine is 6,686,650 → 6,057,648 → 6,025,710 bytes raw and 1,830,742 → 1,742,707 → 1,730,813 gzip; the GUI is 4,747,846 → 4,336,149 → 4,322,700 raw and 1,693,129 → 1,624,785 → 1,619,062 gzip.
+
+**Audition.** Before and after WAVs of 17_flora, Line and Rain (seed 21, Part 1 baseline against Part 2B) are kept with the unit for the author's listening; Part 2C renders bit-identically to 2B. Not heard yet.
+
+**Open.**
+- `wasm-opt` has not run: binaryen is not installed on blanche or in CI.
+- Other FFT users (harmonic support, the listener twin's contour) have not been checked across native SIMD levels.
+- The `flora_invariance` group with fused multiply-add was not run.
+- Found, not fixed: `tests/render_binary.rs` `footprint_only_renders_repeat_exactly_without_observe_or_body_analysis` fails with `research` already at the Part 1 baseline (no `footprint_source == "body"` record).

@@ -36,15 +36,15 @@ Rhai 台本 (finite: 一括評価 / endless: 逐次スレッド)
        位相再割当て, 臨界帯域圧縮, S6 密度)              │ (dcc.coupling_strength > 0 時のみ
               │                                          │  static_pull_level を温度へ還流)
               ▼                                          ▼
-     Landscape (R, H, C, Habituation, Meter,   UiFrame (viewdata / viewdata_web, wire v3) ─▶ GUI
+     Landscape (R, H, C, Habituation, Meter,   UiFrame (viewdata / viewdata_web, wire v4) ─▶ GUI
        OwnerKey ごとの LOO 観測/Tonal/Support)
               │
               └─▶ 次 hop の Community へ還流
 ```
 
-- **解析空間**：既定 48 kHz・hop 512 標本（10.667 ms）・約 20.015 Hz〜12.5 kHz（892 bin / 198 チャンネル）。NSGT は GUI・report・Flora 資源など実利用者がいる時だけ走らせる。
-- **自己音除外（LOO）**：観測を要求した音源（Voice・Flora・Rain）の実 habitat PCM を捕捉し、混合 habitat PCM から引いて聴覚前段へ通す（`src/core/stream/loo.rs`）。音源は不透明な `OwnerKey`（名前空間・id・世代）と `ObservationRequest`（H/R、オンセット履歴、資源パワー、密度質量、水準、調性文脈）を渡す。`core` は住人の種別を知らない。名前空間の値は `src/life/owner.rs` が決める。
-- **部屋（`[room]`）**：`off`（D/D・モノラル）、`presentation`（D/W・ステレオ 2ch、Jeub 2011 両耳コヒーレンス、48 kHz での既定。ほかのレートの既定は off）、`both`（W/W・研究用、個体別 strict 自己除去）。`site` により音源距離（12 m 聴衆基準）を設定可能。
+- **解析空間**：既定 48 kHz・hop 512 標本（10.667 ms）・約 20.015 Hz〜12.5 kHz（892 bin / 198 チャンネル）。物理パワーの scan（Flora の資源、report、spectral history、研究の tap）は、聴覚前段のバンクの各チャンネルのエネルギーを瞬時周波数の位置に置き、その位置のバンクの二乗応答の和で割って作る（`AuditoryFrontEnd::linear_power_scan`）。振幅 A の正弦は合計 A²/2 になる。読む者がいる時だけ作る。NSGT は 2026-12-05 に撤去した。
+- **自己音除外（LOO）**：観測を要求した音源（Voice・Flora・Rain）の実 habitat PCM を捕捉し、混合 habitat PCM から引いて聴覚前段へ通す（`src/core/stream/loo.rs`）。誕生から自分の PCM が無音の間は、混合の stream と同じ入力を聞いているので、混合の stream が要求をすべて計算していれば、自分の解析を持たずに混合の結果を読む。最初に入力が食い違う hop、または間隙・リセットの前に、混合の処理前の状態を複製して独立し、共有には戻らない。音源は不透明な `OwnerKey`（名前空間・id・世代）と `ObservationRequest`（H/R、オンセット履歴、資源パワー、密度質量、水準、調性文脈）を渡す。`core` は住人の種別を知らない。名前空間の値は `src/life/owner.rs` が決める。
+- **部屋（`[room]`）**：`off`（D/D・モノラル）、`presentation`（D/W・ステレオ 2ch、Jeub 2011 両耳コヒーレンス、48 kHz での既定。ほかのレートの既定は off）、`both`（W/W・研究用、個体別 strict 自己除去）。`site` により音源距離（12 m 聴衆基準）を設定可能。部屋の畳み込みは、段ごとに区間の長さを変える分割の FFT 畳み込み（NUPC、`realfft`）である。`both` で地点が無い時は、habitat の乾音が presentation とビットで初めて食い違うまで、habitat の部屋を計算せずに presentation の結果を使う（時計のリセットの後は、また共有から始める）。
 
 ---
 
@@ -58,7 +58,7 @@ Rhai 台本 (finite: 一括評価 / endless: 逐次スレッド)
 
 Flora と Rain は、実行時の共通契約 `PlacedSource`（`src/life/placed.rs`）を実装する。観測の要求、自分の habitat PCM、描画、終わりの解放、余韻、終了の判定、Habitat パネルへの投影を共通のループで扱う。保存は具体の型（`Community::flora` と `Community::rain`）のままで、共通ループは常に Flora、Rain の順に回る。この順が habitat の f32 加算の順を決める。両者の増減のランプは `time/ramp.rs` の `LinearRamp`（`ceil(秒 × fs)` 標本、閉形式）を共有する。拍の観測は `time::MeterObservation` を共有する。
 
-GUI の Habitat パネルは、住人の種別で分岐しない。`UiFrame` の `HabitatFrame`（wire v3）が運ぶのは次の三つで、パネルはそれを描くだけである。
+GUI の Habitat パネルは、住人の種別で分岐しない。`UiFrame` の `HabitatFrame`（wire v4）が運ぶのは次の三つで、パネルはそれを描くだけである。
 - 地面または天蓋に付く正規化した帯
 - 点（水準、重み、鳴っているか、目標）
 - 凡例
@@ -76,7 +76,7 @@ Voice の身体は `SoundBodyFactory` が構築し、`SoundBody` が自己モデ
 | モジュール | 総行数 | 責務 | 現在の主な課題 |
 |---|---:|---|---|
 | `src/life/` | 71,938 | Voice・Flora・Rain・Community・発音・共有時間プリミティブ（`time/`）・レンダラ | `community.rs` と `schedule_renderer.rs` の規模。`TonePool`・`VoiceActuator`・`VoiceLife`・`ExecutionLog` へ整理済み |
-| `src/core/` | 35,605 | 聴覚前段・R/H/C・NSGT・慣れ・単一音響フラックス拍（`MeterNetwork`/`MeterState`）・LOO・部屋 | `NeuralRhythms` は廃止済み。`Landscape` は音響場・観測・和声拡張の3束を持つ |
+| `src/core/` | 32,232 | 聴覚前段・R/H/C・物理パワー・慣れ・単一音響フラックス拍（`MeterNetwork`/`MeterState`）・LOO・部屋 | `NeuralRhythms` は廃止済み。`Landscape` は音響場・観測・和声拡張の3束を持つ |
 | `src/temporal_cognition/` | 23,543 | 筋・群・身体観測・到着・和声時間関係・opt-in T2 | 研究専用16サブモジュール（43ファイル）を `research` feature へ隔離済み（既定は `harmonic_relations` のみ） |
 | `src/scripting/` | 19,316 | Rhai エンジン・軸別型付き IR・文書登録表・型定義/API 自動生成 | `PopulationSpec` を軸別型付き IR へ整理済み（`glide`/`reattack_above`/`gate_snap`、Flora `glide`/`reattack`） |
 | `src/runtime/` | 14,524 | スレッド配線・worker loop・`StepEngine`・単一拍観測・予約・監視 | Voice・Flora・Rain・felt・T2 が単一の音響フラックス `MeterNetwork` を共有 |

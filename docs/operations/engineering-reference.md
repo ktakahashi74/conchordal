@@ -11,12 +11,12 @@ corresponding subsystem.
   - `core/` (Psychoacoustic DSP primitives):
     - `log2space.rs`: Log-frequency coordinate system (octave-based).
     - `auditory_frontend.rs` / `auditory_statistics.rs`: Causal complex filterbank,
-      hop boxcars, reassigned power, critical-band compression and S6 density.
-    - `nsgt_rt.rs` / `nsgt_kernel.rs`: Non-Stationary Gabor Transform (streaming RT
-      variant and offline kernel variant), both on one real-input FFT (`realfft`).
-      Kernel phases are computed in f64, so the 1e-6 sparsity threshold keeps each
-      kernel's true support (DC to about 19.3 kHz at 48 kHz and nfft 16384); resource
-      power outside every support is excluded. An older FFT variant is retired to `attic/`.
+      hop boxcars, reassigned power, critical-band compression and S6 density. The
+      physical power scan (`linear_power_scan`) places each channel's hop energy at its
+      instantaneous frequency, split linearly between the two nearest bins, and divides
+      by the bank's coverage at that frequency, so a sine of amplitude A sums to A²/2.
+      It serves Flora resources, reports, temporal taps and spectral history. The NSGT
+      that used to provide this scan was removed on 2026-12-05.
     - `harmonicity_kernel.rs`: Virtual pitch/root detection via harmonic templates.
     - `roughness_kernel.rs`: Sensory dissonance calculation via interference kernels.
     - `phase.rs`: Phase wrap/diff utilities (shared across rhythm + kernels).
@@ -237,12 +237,12 @@ outside the renderer contract.
 
 ### Analysis and Self-Exclusion
 
-NSGT power is enabled once at wiring: on the mixed bus for GUI, reports, its
+The power scan is enabled once at wiring: on the mixed bus for reports, its
 temporal observation tap or mixed-bus Flora resources; on the presentation bus
-only for reports or its tap (the GUI shows habitat power alone). Spectral
-history exists only for reports, its sole reader. Without a consumer the NSGT
-state does not advance; gap publication still waits the same sample-counted
-window. Voice observers continue to skip it.
+only for reports or its tap. The GUI no longer requests it. Spectral history
+exists only for reports, its sole reader. Without a consumer the projection is
+skipped; gap publication still waits the same sample-counted window
+(`[analysis].nfft`). Voice observers skip it.
 
 The analysis worker (`src/core/analysis_worker.rs`) is a separate thread. Streaming
 and synchronous analysis share front-end/potential scratch; `AnalysisStream::process`
@@ -295,15 +295,16 @@ start for any positive placement or patch; each detected level's confidence give
 `exp(sum kappa (cos phi - 1))`, normalised to mean 1 over the slowest level's
 cycle, so impacts move in time but are not added. Zero leaves the rate and every
 impact bit-identical; the weight is allocation-free and draws no random numbers. `OwnerKey`
-namespaces separate Voice, Flora and Rain identities. Voice observer clones skip NSGT and disable the mixed stream's
-resource tracker because they consume only H/R. The auditory filterbank, hop
+namespaces separate Voice, Flora and Rain identities. Voice observer clones skip the power projection and disable the
+mixed stream's resource tracker because they consume only H/R. The auditory filterbank, hop
 boxcars and ERB-context scratch allocate at construction and reuse storage.
 Body skip advances filters and hop statistics; selected updates apply S4–S6 once.
 Flora power publication requires full-window coverage; gaps hold timestamped
 consumption and geometry changes discard it. Allocation
-census with `profile-alloc` (NSGT/history enabled, 48 kHz, hop 512, window 16384, 690 bins, Ordered,
-one hop per batch) measured 19 allocations / 50192 bytes without LOO and
-23 / 58808 with one Voice LOO observer. Its first packet used 79 / 586496,
+census with `profile-alloc` (`L1_ANALYSIS_ALLOC=1`, power and history enabled, 48 kHz, hop 512,
+window 16384, 892 bins, Ordered, one hop per batch) measured 19 allocations / 64928 bytes
+without LOO and 23 / 75840 with one Voice LOO observer, the same before and after the
+NSGT removal (2026-12-05). Its first packet used 78 / 358200 (88 / 711584 before),
 including observer construction and test-only assay storage. A separate
 64-hop test measured zero allocations / zero bytes for the selected auditory
 front end, including body skip and intermittent updates.
@@ -316,8 +317,10 @@ output; cost estimates must include retiring Voice and Flora observers.
 Habitat-routed Flora adds one H/R evaluation per hop to its existing power cost
 only with `leave_self_out(true)`; `false` has no H/R observer cost.
 Voice and Flora H/R observers already use the same `voice_observer()` factory:
-NSGT is disabled and the resource tracker is removed from that clone. Only the
-separate Flora power observer advances its FFT. H/R processing borrows the
+the power projection is disabled and the resource tracker is removed from that clone.
+A Flora H/R observer that also needs resource power projects it from its own bank;
+a Flora power-only observer (`PowerObserver`) runs a copy of the bank and the
+projection without H/R statistics. H/R processing borrows the
 Landscape; snapshots own scans, and Flora level revaluation runs on the worker.
 Whole-analysis elapsed time includes the mixed stream, other observers,
 publication and scheduler delays; differences between scenarios or revisions
@@ -327,6 +330,15 @@ actual single-Flora habitat PCM and replay identical subtraction and pre-birth
 history through both observers, with stage timings and H/R equality checks.
 The shared density-normalization floor applies to general analysis as well as LOO,
 independently of Flora placement or self-exclusion consumers.
+
+While an observer's input has equalled the stream's input bit for bit since birth
+(its own PCM silent so far) and the stream computes every part the observer requests,
+the observer keeps no bank, H or R and reads the stream's analysis. Before the first
+hop that differs, and before a gap, a reset or the stream dropping attack history the
+observer still needs, it clones the stream's state and continues alone; it never
+shares again. Its publication is bit-identical to a self-analyzing observer
+(`silent_observers_share_the_stream_bit_for_bit`).
+
 Use `--features profile-alloc` when measuring or asserting allocations; without it,
 allocation counts are unavailable. Runtime measurements live in `runtime_profile.rs`.
 
@@ -339,8 +351,10 @@ allocation counts are unavailable. Runtime measurements live in `runtime_profile
   cross-lane reduction uses a fixed logical width and order. The browser (wasm) build
   runs the same source but need not match native bit for bit: its RNG type and math
   rounding differ (author decision 2026-11-06, ledger §9.3.130). Known native
-  exception: rustfft (also inside realfft) picks AVX, SSE or scalar per CPU, and
-  NSGT and Flora resource power differ in their low bits between them; this is open. Test each level a kernel runs on
+  exception: rustfft (also inside realfft) picks AVX, SSE or scalar per CPU, and FFT
+  results can differ in their low bits between them. Flora resource power, which
+  differed this way through the NSGT, no longer uses an FFT (2026-12-05); other FFT
+  users have not been checked across levels, and this is open. Test each level a kernel runs on
   against a scalar reference (`core::roughness_kernel` row sums,
   `core::auditory_frontend` lanes, which run on AVX2/AVX-512, NEON and wasm SIMD128
   and are also tested at x86's 128-bit levels). A kernel may run only on the levels
@@ -404,7 +418,7 @@ We use two orthogonal axes. Do not mix them.
 
 #### Axis A: WorldModel layer (origin)
 - **predictive** (`pred_*`): hypothesis derived from NoteBoard / internal model (zero-latency).
-- **perceptual** (`perc_*`): evidence derived from actual audio analysis (NSGT/filterbank; delayed).
+- **perceptual** (`perc_*`): evidence derived from actual audio analysis (auditory filterbank; delayed).
 
 `perceptual` is reserved for this axis only.
 
@@ -701,11 +715,13 @@ We represent frequency-direction terrains as **Log2Space-aligned scans**.
   changes and convergence remain readable through rests and other vetoes.
   Cost includes the shared observer, positive Voice decisions and conditional
   reports; FB-3 records declared-load StepEngine ABBA and profile-alloc checks.
-- `[analysis].nfft`: retained NSGT window for spectrum/UI, reports, spectral history,
-  research taps, gap publication warmup and Flora resource coverage. H/R use the
-  auditory filterbank independently of this window. `kernel_align` applies to NSGT.
+- `[analysis].nfft`: analysis window in samples: the warm-up after birth or a gap before
+  power and onset history publish (Flora resource coverage), and the source span of
+  temporal taps. H/R resolution and the power scan's frequency resolution are fixed by
+  the auditory filterbank independently of this window. `kernel_align` was removed with
+  the NSGT.
 - `[analysis].tau_ms`: S6 density smoothing (default 10 ms).
-- Retained NSGT power uses coherent accumulation. H/R density comes from the auditory filterbank.
+- Power and H/R density both come from the auditory filterbank.
 - The provisional auditory grid starts at approximately 20.015 Hz and extends to
   approximately 12.5 kHz at 32/44.1/48 kHz. Lower rates select the largest grid
   whose margin channels all lie below Nyquist; integer rates below 16351 Hz are

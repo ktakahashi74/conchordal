@@ -63,17 +63,21 @@ fn loo_observation_delivery_steady_state_allocates_nothing() {
     for voice in &community.voices {
         landscape
             .ecology
-            .loo
+            .observations
             .push(crate::core::stream::loo::Observation {
-                support: None,
-                id: voice.id(),
-                generation: voice.metadata.generation,
-                h_scan: vec![0.; landscape.acoustic.space.n_bins()],
-                r_scan: vec![0.; landscape.acoustic.space.n_bins()],
-                score_scan: vec![0.; landscape.acoustic.space.n_bins()].into(),
-                onset_habituation_state_scan: None,
-                onset_habituation_end: 0,
-                onset_habituation_known: false,
+                owner: crate::life::owner::voice(voice.id(), voice.metadata.generation),
+                perception: Some(crate::core::stream::loo::Perception {
+                    support: None,
+                    h_scan: vec![0.; landscape.acoustic.space.n_bins()],
+                    r_scan: vec![0.; landscape.acoustic.space.n_bins()],
+                    score_scan: vec![0.; landscape.acoustic.space.n_bins()].into(),
+                    onset_habituation_state_scan: None,
+                    onset_habituation_end: 0,
+                    onset_habituation_known: false,
+                }),
+                power_scan: None,
+                mass_scan: None,
+                level_scan: None,
             });
     }
     community.update_loo_ownership(&landscape);

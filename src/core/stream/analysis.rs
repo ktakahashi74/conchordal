@@ -251,7 +251,7 @@ impl AnalysisStream {
 
     pub(crate) fn site_observer(&self, f: &super::loo::SitePcm) -> Self {
         let mut stream = self.voice_observer(f.onset);
-        if f.flora {
+        if f.resource_power {
             stream.enable_resource_power();
             stream.analysis.nsgt_enabled = true;
         }
@@ -264,7 +264,7 @@ impl AnalysisStream {
     }
 
     pub(crate) fn retain_site_components(&mut self, plan: &super::loo::SitePcm) {
-        if !plan.flora && self.analysis.nsgt_enabled {
+        if !plan.resource_power && self.analysis.nsgt_enabled {
             self.analysis.nsgt_enabled = false;
             self.analysis.nsgt.disable_resource_power();
         }
@@ -481,8 +481,8 @@ mod tests {
         stream.enable_pitch_set(1.);
         let site = stream.site_observer(&super::super::loo::SitePcm {
             id: 1,
-            voice: true,
-            flora: true,
+            site_energy_and_metabolism: true,
+            resource_power: true,
             onset: true,
             tonal: true,
             samples: vec![0.; 512],
@@ -662,7 +662,11 @@ mod tests {
             original.process(&audio);
         }
         let mut updated = original.clone();
-        let mut observer = Observer::new(7, 0, &original, false);
+        let mut observer = Observer::new(
+            crate::core::stream::loo::test_support::voice(7, 0),
+            crate::core::stream::loo::test_support::voice_request(false),
+            &mut original,
+        );
         let update = LandscapeUpdate {
             harmonicity_preference: Some(0.0),
             ..Default::default()
@@ -677,7 +681,7 @@ mod tests {
             reference.recompute_consonance(&params);
             actual.recompute_consonance(&changed_params);
             observer.process(&audio, &vec![0.0; audio.len()]);
-            let excluded = observer.snapshot();
+            let excluded = observer.perception();
             assert_eq!(actual.acoustic.consonance_kernel.a, 0.0);
             assert_eq!(
                 actual.acoustic.consonance_kernel.b.to_bits(),

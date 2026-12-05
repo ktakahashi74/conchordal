@@ -229,20 +229,25 @@ fn roughness_view_follows_eligible_off_on_actions() {
         v.effective_control.pitch.leave_self_out = true;
         v.effective_control.pitch.tail_roughness_aversion = 1.0;
         let n = land.acoustic.space.n_bins();
+        let score_scan: std::sync::Arc<[f32]> = vec![0.; n].into();
         land.ecology
-            .loo
+            .observations
             .push(crate::core::stream::loo::Observation {
-                support: None,
-                id: v.id,
-                generation: v.metadata.generation,
-                h_scan: vec![0.; n],
-                r_scan: vec![0.; n],
-                score_scan: vec![0.; n].into(),
-                onset_habituation_state_scan: None,
-                onset_habituation_end: 0,
-                onset_habituation_known: false,
+                owner: crate::life::owner::voice(v.id, v.metadata.generation),
+                perception: Some(crate::core::stream::loo::Perception {
+                    support: None,
+                    h_scan: vec![0.; n],
+                    r_scan: vec![0.; n],
+                    score_scan: score_scan.clone(),
+                    onset_habituation_state_scan: None,
+                    onset_habituation_end: 0,
+                    onset_habituation_known: false,
+                }),
+                power_scan: None,
+                mass_scan: None,
+                level_scan: None,
             });
-        v.pitch_ctl.loo_input_mut().exact_score = Some(land.ecology.loo[0].score_scan.clone());
+        v.pitch_ctl.loo_input_mut().exact_score = Some(score_scan);
         if case != "no_tone" {
             emit(&mut v, &tb, &r, 0, &mut out);
         }

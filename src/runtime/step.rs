@@ -541,15 +541,25 @@ mod tests {
             let landscape = &engine.runtime.state.current_landscape;
             // Placement is at hop 47; hop 45 still holds the field of silence.
             if hop == 45 {
-                assert!(landscape.ecology.rain_observations.is_empty());
+                assert!(
+                    !landscape
+                        .ecology
+                        .observations
+                        .iter()
+                        .any(|o| o.owner.namespace == crate::life::owner::RAIN)
+                );
                 silent = Some((
                     landscape.acoustic.harmonicity01.clone(),
                     landscape.acoustic.roughness01.clone(),
                 ));
             }
-            if let (Some((h, r)), Some(observation)) =
-                (&silent, landscape.ecology.rain_observations.first())
-            {
+            let rain = landscape
+                .ecology
+                .observations
+                .iter()
+                .find(|o| o.owner.namespace == crate::life::owner::RAIN)
+                .map(|o| o.perception.as_ref().unwrap());
+            if let (Some((h, r)), Some(observation)) = (&silent, rain) {
                 assert_eq!(
                     (&observation.h_scan, &observation.r_scan),
                     (h, r),
@@ -700,7 +710,10 @@ mod strict_room_readers {
                         rise=serde_json::to_value(probe.report(0.,local)).unwrap()["respond"]["rise_sum"].as_f64().unwrap();
                     }
                     assert!(local.ecology.site_end.is_some_and(|end| end <= n * 512));
-                    if let Some(owner) = local.ecology.flora_observations.first() {
+                    if let Some(owner) = local
+                        .ecology
+                        .observation(crate::life::owner::flora(flora.id))
+                    {
                         if let Some(scan) = &owner.power_scan {
                             power += scan.iter().sum::<f32>();
                         }
@@ -750,7 +763,7 @@ mod strict_room_readers {
             let state = &step.runtime.state;
             let f = &state.pop.flora[0];
             let local = state.current_landscape.at_site(f.site_id());
-            if let Some(o) = local.ecology.flora_observations.first() {
+            if let Some(o) = local.ecology.observation(crate::life::owner::flora(f.id)) {
                 let p = o.perception.as_ref().unwrap();
                 assert!(
                     p.onset_habituation_state_scan
@@ -974,7 +987,10 @@ mod strict_room_readers {
         let state = &mut step.runtime.state;
         let field = &state.current_landscape;
         assert!(heard && field.acoustic.harmonicity.iter().any(|&x| x > 0.));
-        let observation = &field.ecology.flora_observations[0];
+        let observation = field
+            .ecology
+            .observation(crate::life::owner::flora(state.pop.flora[0].id))
+            .unwrap();
         assert!(
             observation
                 .power_scan
@@ -1005,7 +1021,7 @@ mod strict_room_readers {
         }
         assert_eq!(
             report["growth_level_scan"],
-            serde_json::to_value(&observation.level_scan).unwrap()
+            serde_json::to_value(observation.level_scan.as_ref().unwrap()).unwrap()
         );
         state.pop.flora[0].observe_external(field, None);
         let missing = serde_json::to_value(state.pop.flora[0].report(1.6, field)).unwrap();

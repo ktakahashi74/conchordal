@@ -351,21 +351,26 @@ fn rearticulation_candidate_view_preserves_holds_and_glides() {
 fn rearticulation_view_reuses_proposal_storage() {
     let mut land = Landscape::new(Log2Space::new(55., 8000., 96));
     let n = land.acoustic.space.n_bins();
+    let score_scan: Arc<[f32]> = vec![0.2; n].into();
     land.ecology
-        .loo
+        .observations
         .push(crate::core::stream::loo::Observation {
-            support: None,
-            id: 1,
-            generation: 0,
-            h_scan: vec![0.3; n],
-            r_scan: vec![0.1; n],
-            score_scan: vec![0.2; n].into(),
-            onset_habituation_state_scan: None,
-            onset_habituation_end: 0,
-            onset_habituation_known: false,
+            owner: crate::life::owner::voice(1, 0),
+            perception: Some(crate::core::stream::loo::Perception {
+                support: None,
+                h_scan: vec![0.3; n],
+                r_scan: vec![0.1; n],
+                score_scan: score_scan.clone(),
+                onset_habituation_state_scan: None,
+                onset_habituation_end: 0,
+                onset_habituation_known: false,
+            }),
+            power_scan: None,
+            mass_scan: None,
+            level_scan: None,
         });
     let mut input = LooInput {
-        exact_score: Some(land.ecology.loo[0].score_scan.clone()),
+        exact_score: Some(score_scan),
         rearticulation: Some(RearticulationView {
             weight: 1.0,
             id: 1,
@@ -403,17 +408,21 @@ fn harmonic_opportunity_uses_the_same_separate_pitch_view() {
         land.acoustic.roughness01.fill(0.2);
         let external: Arc<[f32]> = vec![0.; n].into();
         land.ecology
-            .loo
+            .observations
             .push(crate::core::stream::loo::Observation {
-                support: None,
-                id: 1,
-                generation: 0,
-                h_scan: vec![1.; n],
-                r_scan: vec![0.; n],
-                score_scan: external.clone(),
-                onset_habituation_state_scan: None,
-                onset_habituation_end: 0,
-                onset_habituation_known: false,
+                owner: crate::life::owner::voice(1, 0),
+                perception: Some(crate::core::stream::loo::Perception {
+                    support: None,
+                    h_scan: vec![1.; n],
+                    r_scan: vec![0.; n],
+                    score_scan: external.clone(),
+                    onset_habituation_state_scan: None,
+                    onset_habituation_end: 0,
+                    onset_habituation_known: false,
+                }),
+                power_scan: None,
+                mass_scan: None,
+                level_scan: None,
             });
         let mut c = VoiceControl::default();
         c.pitch.mode = PitchMode::Free;
@@ -453,7 +462,12 @@ fn harmonic_opportunity_uses_the_same_separate_pitch_view() {
         let input = voice.pitch_ctl.loo_input_mut();
         assert_eq!(!input.rearticulation_score.is_empty(), opportunity);
         assert_eq!(input.exact_score.as_ref().unwrap(), &external);
-        assert_eq!(land.ecology.loo[0].score_scan, external);
+        let observation = land
+            .ecology
+            .observation(crate::life::owner::voice(1, 0))
+            .and_then(|o| o.perception.as_ref())
+            .unwrap();
+        assert_eq!(observation.score_scan, external);
         assert_eq!(
             batch
                 .cmds
@@ -489,18 +503,29 @@ fn tail_roughness_aversion_interpolates_r_without_changing_h_or_shared_observati
             ConsonanceKernel::default(),
         ] {
             land.acoustic.consonance_kernel = kernel;
-            land.ecology.loo = vec![crate::core::stream::loo::Observation {
-                support: None,
-                id: 1,
-                generation: 0,
-                h_scan: vec![0.3; n],
-                r_scan: vec![external; n],
-                score_scan: vec![kernel.score(0.3, external); n].into(),
-                onset_habituation_state_scan: None,
-                onset_habituation_end: 0,
-                onset_habituation_known: false,
+            let owner = crate::life::owner::voice(1, 0);
+            land.ecology.observations = vec![crate::core::stream::loo::Observation {
+                owner,
+                perception: Some(crate::core::stream::loo::Perception {
+                    support: None,
+                    h_scan: vec![0.3; n],
+                    r_scan: vec![external; n],
+                    score_scan: vec![kernel.score(0.3, external); n].into(),
+                    onset_habituation_state_scan: None,
+                    onset_habituation_end: 0,
+                    onset_habituation_known: false,
+                }),
+                power_scan: None,
+                mass_scan: None,
+                level_scan: None,
             }];
-            let original = land.ecology.loo[0].score_scan.clone();
+            let shared = |land: &Landscape| {
+                land.ecology
+                    .observation(owner)
+                    .and_then(|o| o.perception.clone())
+                    .unwrap()
+            };
+            let original = shared(&land).score_scan;
             let mut input = LooInput {
                 exact_score: Some(original.clone()),
                 ..Default::default()
@@ -536,8 +561,9 @@ fn tail_roughness_aversion_interpolates_r_without_changing_h_or_shared_observati
                 if weight == 0. {
                     assert!(input.rearticulation_score.is_empty());
                 }
-                assert_eq!(&*land.ecology.loo[0].score_scan, &*original);
-                assert!(land.ecology.loo[0].h_scan.iter().all(|&h| h == 0.3));
+                let observation = shared(&land);
+                assert_eq!(&*observation.score_scan, &*original);
+                assert!(observation.h_scan.iter().all(|&h| h == 0.3));
             }
         }
     }

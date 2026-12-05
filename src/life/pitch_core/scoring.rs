@@ -380,9 +380,8 @@ pub(super) fn loo_score_scan(landscape: &Landscape, input: &mut LooInput) -> Opt
         && action.weight > 0.0
         && let Some(observation) = landscape
             .ecology
-            .loo
-            .iter()
-            .find(|s| s.id == action.id && s.generation == action.generation)
+            .observation(crate::life::owner::voice(action.id, action.generation))
+            .and_then(|s| s.perception.as_ref())
     {
         landscape
             .acoustic

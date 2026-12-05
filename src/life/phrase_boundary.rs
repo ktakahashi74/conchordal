@@ -241,7 +241,7 @@ impl PhraseBoundary {
                     recorder.record(Record {
                         sample: now,
                         source: Some(Source {
-                            kind: 0,
+                            kind: crate::life::owner::VOICE,
                             id: self.voice,
                             generation: u64::from(self.generation),
                         }),

@@ -13,7 +13,7 @@ pub(crate) struct Errors {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Observer {
     Mixed,
-    Excluded { kind: u8, id: u64, generation: u64 },
+    Excluded(crate::core::stream::loo::OwnerKey),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -182,11 +182,7 @@ mod tests {
         density[x] = 0.25;
         base.observe_projection(&density, None, 1e-6, 512);
         let mut out = Preview::new(&base);
-        let observer = Observer::Excluded {
-            kind: 0,
-            id: 9,
-            generation: 3,
-        };
+        let observer = Observer::Excluded(crate::core::stream::loo::test_support::voice(9, 3));
         base.preview(observer, space.centers_log2[y], &[(0, 2.)], &mut out);
         let mut exact = Snapshot::new(geometry.clone());
         density[y] = 2.;

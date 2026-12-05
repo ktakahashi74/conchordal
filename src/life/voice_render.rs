@@ -85,9 +85,8 @@ impl Voice {
         }
         let Some(snapshot) = landscape
             .ecology
-            .loo
-            .iter()
-            .find(|s| s.id == self.id && s.generation == self.metadata.generation)
+            .observation(crate::life::owner::voice(self.id, self.metadata.generation))
+            .and_then(|s| s.perception.as_ref())
             .and_then(|s| s.support.clone())
         else {
             return;

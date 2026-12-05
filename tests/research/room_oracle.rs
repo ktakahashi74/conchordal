@@ -1,7 +1,8 @@
 //! Native research only. Runs are isolated processes, one mode per process.
 use super::*;
 use crate::core::room::{RoomKernel, RoomStream, york_response};
-use crate::core::stream::loo::{SourceKind, SourcePcm};
+use crate::core::stream::loo::SourcePcm;
+use crate::life::owner;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::{Mutex, OnceLock};
@@ -58,15 +59,12 @@ impl Fixed {
     fn advance(&mut self, now: Tick, mix: &[f32], sources: &[SourcePcm]) {
         assert_eq!(self.end, now);
         self.end += mix.len() as u64;
-        self.observers.retain(|&(id, g), _| {
-            sources
-                .iter()
-                .any(|s| s.kind == SourceKind::Voice && (s.id, s.generation) == (id, g))
-        });
-        for s in sources.iter().filter(|s| s.kind == SourceKind::Voice) {
+        self.observers
+            .retain(|&(id, g), _| sources.iter().any(|s| s.owner == owner::voice(id, g)));
+        for s in sources.iter().filter(|s| s.owner.namespace == owner::VOICE) {
             let stream = self
                 .observers
-                .entry((s.id, s.generation))
+                .entry((s.owner.id, s.owner.generation))
                 .or_insert_with(|| self.mixed.voice_observer(false));
             stream.oracle_own(&s.habitat, true);
             stream.process(mix);
@@ -111,9 +109,9 @@ pub(super) fn fields(id: u64, g: u32, land: &Landscape) -> Option<Vec<room_shado
         let fixed = slot.as_ref()?;
         let native = land
             .ecology
-            .loo
-            .iter()
-            .find(|s| (s.id, s.generation) == (id, g))?;
+            .observation(owner::voice(id, g))?
+            .perception
+            .as_ref()?;
         assert_eq!(fixed.end, land.harmonic.now_sample);
         let frame = fixed.observers[&(id, g)].last();
         let score = frame
@@ -283,7 +281,8 @@ fn isolated_tones() {
                     obs.process(&wet)
                 };
                 response[idx].oracle_step(frame, hop as f32 / 48000.);
-                response_control_active |= idx == 0 && other > 0. && response[idx].extra_sec > 0.;
+                response_control_active |=
+                    idx == 0 && other > 0. && response[idx].core.extra_sec > 0.;
                 let hz = &frame.acoustic.space.centers_hz;
                 for (name, scan) in [
                     ("S6", &*frame.acoustic.subjective_intensity),
@@ -312,8 +311,8 @@ fn isolated_tones() {
                         pitch(1),
                         pitch(2),
                         scan[frame.acoustic.space.nearest_index(440.)],
-                        response[idx].rise_sum,
-                        response[idx].extra_sec
+                        response[idx].core.rise_sum,
+                        response[idx].core.extra_sec
                     )
                     .unwrap();
                 }

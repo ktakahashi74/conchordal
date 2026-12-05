@@ -49,8 +49,10 @@ fn n3_offline_body_equivalence() {
             .write_all(&(source_pcm.len() as u64).to_le_bytes())
             .unwrap();
         for source in source_pcm {
-            sources.write_all(&source.id.to_le_bytes()).unwrap();
-            sources.write_all(&source.generation.to_le_bytes()).unwrap();
+            sources.write_all(&source.owner.id.to_le_bytes()).unwrap();
+            sources
+                .write_all(&source.owner.generation.to_le_bytes())
+                .unwrap();
             sources
                 .write_all(&(source.habitat.len() as u64).to_le_bytes())
                 .unwrap();

@@ -264,7 +264,7 @@ impl Voice {
                 .ecology
                 .tonal_observations
                 .iter()
-                .find(|s| s.id == self.id && s.generation == self.metadata.generation)
+                .find(|s| s.owner == crate::life::owner::voice(self.id, self.metadata.generation))
                 .map(|s| {
                     if s.excluded != excluded {
                         None

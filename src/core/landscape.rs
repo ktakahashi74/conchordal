@@ -10,7 +10,7 @@ use crate::core::log2space::{Log2Space, sample_scan_linear_log2};
 use crate::core::meter::MeterState;
 use crate::core::psycho_state::sanitize01;
 use crate::core::spectral_history::SpectralHistorySnapshot;
-use crate::core::stream::loo::{self, FloraObservation, RainObservation, TonalObservation};
+use crate::core::stream::loo::{self, TonalObservation};
 use crate::core::tonal_context::{self, pitch_set};
 use crate::temporal_cognition::harmonic_relations;
 use std::sync::Arc;
@@ -164,14 +164,19 @@ pub(crate) struct EcologyViews {
     /// Exclusive render sample of this local observation.
     pub(crate) site_end: Option<u64>,
     pub(crate) site_resource_power: Option<Arc<[f32]>>,
-    pub(crate) flora_observations: Vec<FloraObservation>,
-    pub(crate) rain_observations: Vec<RainObservation>,
     pub(crate) tonal_observations: Vec<TonalObservation>,
     pub(crate) tonal_context: Option<Arc<tonal_context::Snapshot>>,
     pub(crate) pitch_set_weight: f64,
     pub(crate) pitch_set: Option<Arc<pitch_set::Snapshot>>,
-    pub(crate) loo: Vec<loo::Observation>,
+    /// Self-excluded observations of every source that requested one.
+    pub(crate) observations: Vec<loo::Observation>,
     pub(crate) spectral_history: Option<Arc<SpectralHistorySnapshot>>,
+}
+
+impl EcologyViews {
+    pub(crate) fn observation(&self, owner: loo::OwnerKey) -> Option<&loo::Observation> {
+        self.observations.iter().find(|o| o.owner == owner)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -447,11 +452,9 @@ impl Landscape {
         acoustic.onset_habituation_end = 0;
         acoustic.onset_habituation_known = false;
         self.ecology.spectral_history = None;
-        self.ecology.loo.clear();
+        self.ecology.observations.clear();
         self.ecology.tonal_context = None;
         self.ecology.tonal_observations.clear();
-        self.ecology.flora_observations.clear();
-        self.ecology.rain_observations.clear();
         let n = space.n_bins();
         acoustic.space = space;
         acoustic.roughness.resize(n, 0.0);
@@ -577,13 +580,7 @@ impl Landscape {
         }
         self.harmonic.support_ref_power = params.ref_power;
         self.harmonic.support_loudness_exp = params.loudness_exp.max(0.01);
-        for observation in &mut self.ecology.loo {
-            observation.revalue(&self.acoustic.space, params);
-        }
-        for observation in &mut self.ecology.flora_observations {
-            observation.revalue(&self.acoustic.space, params);
-        }
-        for observation in &mut self.ecology.rain_observations {
+        for observation in &mut self.ecology.observations {
             observation.revalue(&self.acoustic.space, params);
         }
         self.assert_scan_lengths();

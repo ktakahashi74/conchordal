@@ -172,7 +172,11 @@ fn aud_m1_v4_state() {
             .collect();
         mixed.process(&pcm);
     }
-    let mut observer = crate::core::stream::loo::Observer::new(2, 0, &mixed, false);
+    let mut observer = crate::core::stream::loo::Observer::new(
+        crate::core::stream::loo::test_support::voice(2, 0),
+        crate::core::stream::loo::test_support::voice_request(false),
+        &mut mixed,
+    );
     let mut oracle = mixed.clone();
     let mut maximum_clone_error = 0.0_f32;
     let mut maximum_clone_density_l1 = 0.0_f32;

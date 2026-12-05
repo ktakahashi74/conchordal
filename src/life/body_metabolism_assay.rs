@@ -45,7 +45,10 @@ pub(crate) fn slot_snapshot(runtime: &BodyMetabolism) -> Value {
         .iter()
         .zip(&runtime.pcm)
         .map(|(source, pcm)| {
-            assert_eq!((source.id, source.generation), (pcm.id, pcm.generation));
+            assert_eq!(
+                crate::life::owner::voice(source.id, source.generation),
+                pcm.owner
+            );
             if source.last_evaluated.is_none() {
                 assert_eq!(source.evaluations, 0);
                 assert!(source.held.is_none());
@@ -341,8 +344,8 @@ fn site_metabolism_matches_a_local_mixture_without_the_owner() {
     let mut buses = SiteBuses::prepare(&[crate::scenario::Site::DEFAULT], 512).unwrap();
     buses.full.push(SitePcm {
         id: 0,
-        voice: true,
-        flora: false,
+        site_energy_and_metabolism: true,
+        resource_power: false,
         onset: false,
         tonal: false,
         samples: vec![0.; 512],
@@ -469,7 +472,10 @@ fn numbered_slots_match_the_registered_cursor_for_eighteen_voices() {
             );
         }
         for (source, pcm) in runtime.sources.iter().zip(&runtime.pcm) {
-            assert_eq!((source.id, source.generation), (pcm.id, pcm.generation));
+            assert_eq!(
+                crate::life::owner::voice(source.id, source.generation),
+                pcm.owner
+            );
         }
     }
 }
@@ -758,7 +764,12 @@ fn strict_room_advances_own_sound_between_selected_metabolism_hops() {
             .unwrap();
         assert_eq!(
             frame.habitat,
-            runtime.pcm.iter().find(|s| s.id == 1).unwrap().habitat
+            runtime
+                .pcm
+                .iter()
+                .find(|s| s.owner.id == 1)
+                .unwrap()
+                .habitat
         );
         runtime.observe(now, frame.habitat, &params);
         for s in &runtime.sources {

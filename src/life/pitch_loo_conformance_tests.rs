@@ -254,16 +254,20 @@ fn environment_viability_consumes_pcm_observation_without_pitch_self_exclusion()
             is_active: true,
             ..Default::default()
         };
-        landscape.ecology.loo = vec![crate::core::stream::loo::Observation {
-            support: None,
-            id: voice.id(),
-            generation: voice.metadata.generation,
-            h_scan: vec![0.; landscape.acoustic.space.n_bins()],
-            r_scan: vec![0.; landscape.acoustic.space.n_bins()],
-            score_scan: vec![0.; landscape.acoustic.space.n_bins()].into(),
-            onset_habituation_state_scan: None,
-            onset_habituation_end: 0,
-            onset_habituation_known: false,
+        landscape.ecology.observations = vec![crate::core::stream::loo::Observation {
+            owner: crate::life::owner::voice(voice.id(), voice.metadata.generation),
+            perception: Some(crate::core::stream::loo::Perception {
+                support: None,
+                h_scan: vec![0.; landscape.acoustic.space.n_bins()],
+                r_scan: vec![0.; landscape.acoustic.space.n_bins()],
+                score_scan: vec![0.; landscape.acoustic.space.n_bins()].into(),
+                onset_habituation_state_scan: None,
+                onset_habituation_end: 0,
+                onset_habituation_known: false,
+            }),
+            power_scan: None,
+            mass_scan: None,
+            level_scan: None,
         }];
         let mut community = crate::life::community::Community::new(Timebase { fs: FS, hop: 512 });
         community.add_voice(voice);
@@ -282,7 +286,7 @@ fn rendered_loo_conformance() {
     let mut config = AppConfig::default();
     config.psychoacoustics.habituation.enabled = false;
     let (params, kernel, hop) = crate::runtime::analysis_runtime_test_core(&config, FS as u32);
-    let template = AnalysisStream::new(params.clone(), kernel.clone());
+    let mut template = AnalysisStream::new(params.clone(), kernel.clone());
     let space = template.last().acoustic.space.clone();
     let (_, du) = erb_grid(&space);
     let repr = params.consonance_representation;
@@ -359,7 +363,11 @@ fn rendered_loo_conformance() {
                 all.extend(others.iter().cloned());
                 let mut mixed_renderer = ScheduleRenderer::new(timebase);
                 let mut own_renderer = ScheduleRenderer::new(timebase);
-                let mut candidate = crate::core::stream::loo::Observer::new(2, 0, &template, false);
+                let mut candidate = crate::core::stream::loo::Observer::new(
+                    crate::life::owner::voice(2, 0),
+                    crate::core::stream::loo::test_support::voice_request(false),
+                    &mut template,
+                );
                 let mut mixed_stream = template.clone();
                 let mut removed_stream = template.clone();
                 let mut oracle_stream = template.clone();
@@ -507,7 +515,7 @@ fn rendered_loo_conformance() {
                     support_single_density: 0.,
                     support_warned: false,
                     tonal_context: None,
-                    exact_score: Some(candidate.snapshot().score_scan),
+                    exact_score: Some(candidate.perception().score_scan),
                     own_power_scan: own_power,
                     other_power_scan: other_power,
                     computed_score: None,
@@ -957,7 +965,7 @@ fn flora_ownership_cases(supported: bool, active_timing: bool) {
     let mut config = AppConfig::default();
     config.psychoacoustics.habituation.enabled = false;
     let (params, kernel, hop) = crate::runtime::analysis_runtime_test_core(&config, FS as u32);
-    let template = AnalysisStream::new(params.clone(), kernel.clone());
+    let mut template = AnalysisStream::new(params.clone(), kernel.clone());
     let timebase = Timebase { fs: FS, hop };
     let mut failed_cases = Vec::new();
     let mut records = Vec::new();
@@ -1020,18 +1028,25 @@ fn flora_ownership_cases(supported: bool, active_timing: bool) {
         let own_batch = [batch(2, &own_recipe)];
         let mut mixed_renderer = ScheduleRenderer::new(timebase);
         let mut own_renderer = ScheduleRenderer::new(timebase);
-        let mut candidate = crate::core::stream::loo::Observer::new(2, 0, &template, false);
+        let mut candidate = crate::core::stream::loo::Observer::new(
+            crate::life::owner::voice(2, 0),
+            crate::core::stream::loo::test_support::voice_request(false),
+            &mut template,
+        );
         let mut mixed_stream = template.clone();
         let mut removed_stream = template.clone();
         let mut reference_stream = template.clone();
         let mut sources = [crate::life::schedule_renderer::SourcePcm {
+            owner: crate::core::stream::loo::OwnerKey {
+                namespace: crate::life::owner::VOICE,
+                id: 2,
+                generation: 0,
+            },
+            request: crate::core::stream::loo::ObservationRequest {
+                hr: true,
+                ..Default::default()
+            },
             site_id: 0,
-            kind: crate::core::stream::loo::SourceKind::Voice,
-            analyze_hr: true,
-            onset_history: false,
-            tonal_context: None,
-            id: 2,
-            generation: 0,
             habitat: vec![0.; hop],
         }];
         let mut solo_p = vec![0.; hop];
@@ -1193,9 +1208,9 @@ fn flora_ownership_cases(supported: bool, active_timing: bool) {
                 };
                 let own_power = voice.project_loo_power(&mix.acoustic.space).to_vec();
                 let mut observation = candidate.snapshot();
-                observation.id = voice.id();
-                observation.generation = voice.metadata.generation;
-                mix.ecology.loo = vec![observation];
+                observation.owner =
+                    crate::life::owner::voice(voice.id(), voice.metadata.generation);
+                mix.ecology.observations = vec![observation];
                 let mut pop = Community::new(timebase);
                 pop.voices.push(voice);
                 pop.flora.push(flora[0].clone());
@@ -1468,13 +1483,18 @@ fn rearticulation_mixed_roughness_matches_independent_pcm() {
     let mut config = AppConfig::default();
     config.psychoacoustics.habituation.enabled = false;
     let (params, kernel, hop) = crate::runtime::analysis_runtime_test_core(&config, FS as u32);
-    let template = AnalysisStream::new(params.clone(), kernel);
+    let mut template = AnalysisStream::new(params.clone(), kernel);
     let tb = Timebase { fs: FS, hop };
     let mut rows = Vec::new();
     for tails in [0, 2] {
         for habitat in [true, false] {
             let mut streams = [template.clone(), template.clone(), template.clone()];
-            let mut observer = crate::core::stream::loo::Observer::new(2, 7, &template, false);
+            let owner = crate::life::owner::voice(2, 7);
+            let mut observer = crate::core::stream::loo::Observer::new(
+                owner,
+                crate::core::stream::loo::test_support::voice_request(false),
+                &mut template,
+            );
             let mut renderers: [_; 5] = std::array::from_fn(|_| ScheduleRenderer::new(tb));
             let mut batches: Vec<_> = [660., 440., 392., 466., 452.]
                 .into_iter()
@@ -1543,8 +1563,8 @@ fn rearticulation_mixed_roughness_matches_independent_pcm() {
                     tail.recompute_consonance(&params);
                     let mut obs = observer.snapshot();
                     obs.revalue(&land.acoustic.space, &params);
-                    let untouched = obs.score_scan.clone();
-                    land.ecology.loo.push(obs);
+                    let untouched = obs.perception.as_ref().unwrap().score_scan.clone();
+                    land.ecology.observations.push(obs);
                     let mut input = LooInput {
                         exact_score: Some(untouched.clone()),
                         rearticulation: Some(RearticulationView {
@@ -1572,7 +1592,14 @@ fn rearticulation_mixed_roughness_matches_independent_pcm() {
                         &params.consonance_representation,
                     );
                     assert_eq!(gate["registered_movement_gate_pass"], true, "{gate}");
-                    assert_eq!(land.ecology.loo[0].score_scan, untouched);
+                    assert_eq!(
+                        land.ecology
+                            .observation(owner)
+                            .and_then(|o| o.perception.as_ref())
+                            .unwrap()
+                            .score_scan,
+                        untouched
+                    );
                     assert_eq!(excluded, untouched);
                     let difference = land
                         .acoustic
@@ -1665,8 +1692,14 @@ fn rearticulation_mixed_roughness_matches_independent_pcm() {
                         native.loo_input = input.clone();
                         let mut oracle = native.clone();
                         let mut reference_land = land.clone();
-                        reference_land.ecology.loo[0].h_scan =
-                            external.acoustic.harmonicity01.clone();
+                        reference_land
+                            .ecology
+                            .observations
+                            .iter_mut()
+                            .find(|o| o.owner == owner)
+                            .and_then(|o| o.perception.as_mut())
+                            .unwrap()
+                            .h_scan = external.acoustic.harmonicity01.clone();
                         oracle.loo_input.exact_score =
                             Some(external.acoustic.consonance_field_score.clone().into());
                         let mut tails_land = reference_land.clone();
@@ -1718,15 +1751,22 @@ fn rearticulation_mixed_roughness_matches_independent_pcm() {
                     input.rearticulation.as_mut().unwrap().generation = 8;
                     loo_score_scan(&land, &mut input);
                     assert!(input.rearticulation_score.is_empty());
-                    land.ecology.loo.clear();
+                    land.ecology.observations.clear();
                     loo_score_scan(&land, &mut input);
                     assert!(input.rearticulation_score.is_empty());
                     observer.reset();
                     let zeros = vec![0.; hop];
                     observer.process(&zeros, &zeros);
-                    let mut fresh = crate::core::stream::loo::Observer::new(2, 7, &template, false);
+                    let mut fresh = crate::core::stream::loo::Observer::new(
+                        owner,
+                        crate::core::stream::loo::test_support::voice_request(false),
+                        &mut template,
+                    );
                     fresh.process(&zeros, &zeros);
-                    assert_eq!(observer.snapshot().score_scan, fresh.snapshot().score_scan);
+                    assert_eq!(
+                        observer.perception().score_scan,
+                        fresh.perception().score_scan
+                    );
                     input.exact_score = None;
                     land.resize_to_space(Log2Space::new(110., 1760., 48));
                     assert!(loo_score_scan(&land, &mut input).is_none());

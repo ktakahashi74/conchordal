@@ -2,7 +2,8 @@
 use super::*;
 use crate::core::habituation::HabituationField;
 use crate::core::room::{RoomKernel, RoomStream, york_response};
-use crate::core::stream::loo::{Observer, SourceKind, SourcePcm};
+use crate::core::stream::loo::{ObservationRequest, Observer, SourcePcm};
+use crate::life::owner;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -116,15 +117,15 @@ impl Shadow {
         assert_eq!(tick, self.next);
         self.next += mix.len() as u64;
         self.bus.process(mix, &mut self.wet_mix);
-        let voices = || sources.iter().filter(|s| s.kind == SourceKind::Voice);
-        let live = |k: &Key| voices().any(|s| (s.id, s.generation) == *k);
+        let voices = || sources.iter().filter(|s| s.owner.namespace == owner::VOICE);
+        let live = |&(id, g): &Key| voices().any(|s| s.owner == owner::voice(id, g));
         self.own.retain(|k, _| live(k));
         self.last.retain(|k, _| live(k));
         for reading in &mut self.readings {
             reading.observers.retain(|k, _| live(k));
         }
         for s in voices() {
-            let key = (s.id, s.generation);
+            let key = (s.owner.id, s.owner.generation);
             self.own
                 .entry(key)
                 .or_insert_with(|| self.kernel.stream_pool(1, 1).unwrap().pop().unwrap())
@@ -138,7 +139,17 @@ impl Shadow {
                 reading
                     .observers
                     .entry(key)
-                    .or_insert_with(|| Observer::new(s.id, s.generation, &reading.mix, false))
+                    .or_insert_with(|| {
+                        Observer::new(
+                            s.owner,
+                            ObservationRequest {
+                                hr: true,
+                                diagnostic: true,
+                                ..Default::default()
+                            },
+                            &mut reading.mix,
+                        )
+                    })
                     .process(bus, own);
             }
         }
@@ -168,16 +179,15 @@ impl Shadow {
         // A lookahead decision can schedule an onset in a later audio hop.
         assert_eq!(land.harmonic.now_sample, self.next);
         let now: [Scans; 2] = std::array::from_fn(|i| {
-            let obs = self.readings[i].observers[&key].snapshot();
+            let obs = self.readings[i].observers[&key].perception();
             [obs.h_scan, obs.r_scan]
         });
         let live = &self.readings[self.wet_live];
         assert_eq!(live.h.state(), land.acoustic.perc_habituation_state_scan);
         let native = land
             .ecology
-            .loo
-            .iter()
-            .find(|o| (o.id, o.generation) == key)
+            .observation(owner::voice(key.0, key.1))
+            .and_then(|o| o.perception.as_ref())
             .unwrap();
         assert_eq!(now[self.wet_live][0], native.h_scan);
         assert_eq!(now[self.wet_live][1], native.r_scan);

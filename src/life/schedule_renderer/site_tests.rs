@@ -84,12 +84,12 @@ fn routed_sources_keep_placement_through_release_on_both_render_orders() {
     for phrase in [false, true] {
         let mut renderer = ScheduleRenderer::new(TIME);
         renderer.sites = SiteBuses::prepare(&geography, HOP);
-        use crate::core::stream::loo::{SitePcm, SourceKind};
+        use crate::core::stream::loo::{ObservationRequest, SitePcm};
         renderer.sites.as_mut().unwrap().full = (0..geography.len())
             .map(|id| SitePcm {
                 id: id as u32,
-                voice: false,
-                flora: false,
+                site_energy_and_metabolism: false,
+                resource_power: false,
                 onset: false,
                 tonal: false,
                 samples: vec![0.; HOP],
@@ -103,22 +103,41 @@ fn routed_sources_keep_placement_through_release_on_both_render_orders() {
             true,
         )
         .unwrap();
-        let captured = |kind, id, site_id| SourcePcm {
-            kind,
-            id,
+        let captured = |owner, request, site_id| SourcePcm {
+            owner,
+            request,
             site_id,
-            generation: 0,
-            analyze_hr: true,
-            onset_history: false,
-            tonal_context: None,
             habitat: vec![0.; HOP],
         };
         renderer.loo_pcm = vec![
-            captured(SourceKind::Voice, 2, 2),
-            captured(SourceKind::Flora, 21, 4),
-            captured(SourceKind::Rain, 22, 3),
+            captured(
+                crate::life::owner::voice(2, 7),
+                ObservationRequest {
+                    hr: true,
+                    ..Default::default()
+                },
+                2,
+            ),
+            captured(
+                crate::life::owner::flora(21),
+                ObservationRequest {
+                    hr: true,
+                    resource_power: true,
+                    level: true,
+                    ..Default::default()
+                },
+                4,
+            ),
+            captured(
+                crate::life::owner::rain(22),
+                ObservationRequest {
+                    hr: true,
+                    density_mass: true,
+                    ..Default::default()
+                },
+                3,
+            ),
         ];
-        renderer.loo_pcm[0].generation = 7;
         let mut batches: Vec<_> = [0, 1, 2, 3, 4, 5, 2]
             .into_iter()
             .enumerate()

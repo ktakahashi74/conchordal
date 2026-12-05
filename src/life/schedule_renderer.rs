@@ -299,7 +299,7 @@ impl RoutedTone {
         use crate::temporal_cognition::harmonic_relations::{Source, Trajectory, Value};
         let state = self.tone.harmonic_relation_state(sample);
         let source = Source {
-            kind: 0,
+            kind: crate::life::owner::VOICE,
             id: key.source_id,
             generation: u64::from(key.generation),
         };
@@ -770,8 +770,7 @@ impl ScheduleRenderer {
             assert!(
                 !sources[..index]
                     .iter()
-                    .any(|previous| (previous.id, previous.generation)
-                        == (source.id, source.generation)),
+                    .any(|previous| previous.owner == source.owner),
                 "duplicate source PCM identity"
             );
         }
@@ -892,16 +891,9 @@ impl ScheduleRenderer {
             self.apply_phonation_batches(&[cue], now);
         }
         for (key, tone) in &mut self.tones {
-            tone.source_pcm_slot = sources.iter().position(|source| {
-                source.kind == crate::core::stream::loo::SourceKind::Voice
-                    && source.id == key.source_id
-                    && source.generation == key.generation
-            });
-            tone.loo_slot = self.loo_pcm.iter().position(|source| {
-                source.kind == crate::core::stream::loo::SourceKind::Voice
-                    && source.id == key.source_id
-                    && source.generation == key.generation
-            });
+            let owner = crate::life::owner::voice(key.source_id, key.generation);
+            tone.source_pcm_slot = sources.iter().position(|source| source.owner == owner);
+            tone.loo_slot = self.loo_pcm.iter().position(|source| source.owner == owner);
         }
         let commands_us = profile_lap(&mut checkpoint);
         // Reserve before synthesis from the accepted commands and live tones.
@@ -945,7 +937,7 @@ impl ScheduleRenderer {
             if let Some(source) = self
                 .loo_pcm
                 .iter_mut()
-                .find(|s| s.kind == crate::core::stream::loo::SourceKind::Flora && s.id == flora.id)
+                .find(|s| s.owner == crate::life::owner::flora(flora.id))
             {
                 source.habitat.copy_from_slice(&flora.habitat_pcm);
             }
@@ -961,7 +953,7 @@ impl ScheduleRenderer {
             if let Some(source) = self
                 .loo_pcm
                 .iter_mut()
-                .find(|s| s.kind == crate::core::stream::loo::SourceKind::Rain && s.id == rain.id())
+                .find(|s| s.owner == crate::life::owner::rain(rain.id()))
             {
                 source.habitat.copy_from_slice(rain.drops_habitat_pcm());
             }
@@ -991,7 +983,7 @@ impl ScheduleRenderer {
         }
         #[cfg(all(test, feature = "native", feature = "loo-diagnostic"))]
         if crate::runtime::room_performance::oracle::active() {
-            assert!(use_blocks && self.room.as_ref().unwrap().habitat.is_some());
+            assert!(!use_oracle && self.room.as_ref().unwrap().habitat.is_some());
             crate::runtime::room_performance::oracle::wet(now, &self.buf_habitat, &self.loo_pcm);
             if crate::runtime::room_performance::oracle::waveform() {
                 for own in self.self_sound.iter_mut().flatten() {
@@ -1001,9 +993,9 @@ impl ScheduleRenderer {
                     );
                 }
                 for own in self.loo_pcm.iter_mut().chain(sources.iter_mut()) {
-                    if own.kind == crate::core::stream::loo::SourceKind::Voice {
+                    if own.request.diagnostic {
                         crate::runtime::room_performance::oracle::copy(
-                            (own.id, own.generation),
+                            (own.owner.id, own.owner.generation),
                             &mut own.habitat,
                         );
                     }
@@ -1853,23 +1845,22 @@ mod tests {
             actual.sample_major_oracle = oracle;
             let mut baseline = ScheduleRenderer::new(time);
             let mut source = [SourcePcm {
+                owner: crate::core::stream::loo::OwnerKey {
+                    namespace: crate::life::owner::VOICE,
+                    id: 2,
+                    generation: 7,
+                },
+                request: crate::core::stream::loo::ObservationRequest {
+                    hr: true,
+                    ..Default::default()
+                },
                 site_id: 0,
-                kind: crate::core::stream::loo::SourceKind::Voice,
-                analyze_hr: true,
-                onset_history: false,
-                tonal_context: None,
-                id: 2,
-                generation: 7,
                 habitat: vec![0.0; 64],
             }];
             actual.loo_pcm = vec![SourcePcm {
+                owner: crate::life::owner::voice(2, 7),
+                request: source[0].request,
                 site_id: 0,
-                kind: source[0].kind,
-                analyze_hr: true,
-                onset_history: false,
-                tonal_context: None,
-                id: 2,
-                generation: 7,
                 habitat: vec![0.0; 64],
             }];
             let observer = AcousticTemporalExpectation::new(8000).unwrap();
@@ -1991,26 +1982,24 @@ mod tests {
                     .into_iter()
                     .enumerate()
                     .map(|(index, id)| SourcePcm {
+                        owner: crate::life::owner::voice(id, if index == 1 { 8 } else { 7 }),
+                        request: crate::core::stream::loo::ObservationRequest {
+                            hr: true,
+                            ..Default::default()
+                        },
                         site_id: 0,
-                        kind: crate::core::stream::loo::SourceKind::Voice,
-                        analyze_hr: true,
-                        onset_history: false,
-                        tonal_context: None,
-                        id,
-                        generation: if index == 1 { 8 } else { 7 },
                         habitat: vec![0.; time.hop],
                     })
                     .collect::<Vec<_>>();
                 let mut expected_sources = sources
                     .iter()
                     .map(|s| SourcePcm {
+                        owner: s.owner,
+                        request: crate::core::stream::loo::ObservationRequest {
+                            hr: true,
+                            ..Default::default()
+                        },
                         site_id: 0,
-                        kind: crate::core::stream::loo::SourceKind::Voice,
-                        analyze_hr: true,
-                        onset_history: false,
-                        tonal_context: None,
-                        id: s.id,
-                        generation: s.generation,
                         habitat: s.habitat.clone(),
                     })
                     .collect::<Vec<_>>();
@@ -3035,13 +3024,16 @@ mod tests {
                 batch.tones[0].render_modulator = RenderModulatorSpec::Unmodulated;
                 let rhythms = MeterState::default();
                 let mut sources = [SourcePcm {
+                    owner: crate::core::stream::loo::OwnerKey {
+                        namespace: crate::life::owner::VOICE,
+                        id: 2,
+                        generation: 7,
+                    },
+                    request: crate::core::stream::loo::ObservationRequest {
+                        hr: true,
+                        ..Default::default()
+                    },
                     site_id: 0,
-                    kind: crate::core::stream::loo::SourceKind::Voice,
-                    analyze_hr: true,
-                    onset_history: false,
-                    tonal_context: None,
-                    id: 2,
-                    generation: 7,
                     habitat: vec![0.; time.hop],
                 }];
                 for hop in 0..20 {
@@ -3116,46 +3108,54 @@ mod tests {
             let mut own_reference = ScheduleRenderer::new(time);
             let mut scratch = [
                 SourcePcm {
+                    owner: crate::core::stream::loo::OwnerKey {
+                        namespace: crate::life::owner::VOICE,
+                        id: 2,
+                        generation: 7,
+                    },
+                    request: crate::core::stream::loo::ObservationRequest {
+                        hr: true,
+                        ..Default::default()
+                    },
                     site_id: 0,
-                    kind: crate::core::stream::loo::SourceKind::Voice,
-                    analyze_hr: true,
-                    onset_history: false,
-                    tonal_context: None,
-                    id: 2,
-                    generation: 7,
                     habitat: vec![0.; time.hop],
                 },
                 SourcePcm {
+                    owner: crate::core::stream::loo::OwnerKey {
+                        namespace: crate::life::owner::VOICE,
+                        id: 2,
+                        generation: 8,
+                    },
+                    request: crate::core::stream::loo::ObservationRequest {
+                        hr: true,
+                        ..Default::default()
+                    },
                     site_id: 0,
-                    kind: crate::core::stream::loo::SourceKind::Voice,
-                    analyze_hr: true,
-                    onset_history: false,
-                    tonal_context: None,
-                    id: 2,
-                    generation: 8,
                     habitat: vec![0.; time.hop],
                 },
                 SourcePcm {
+                    owner: crate::core::stream::loo::OwnerKey {
+                        namespace: crate::life::owner::VOICE,
+                        id: 999,
+                        generation: 0,
+                    },
+                    request: crate::core::stream::loo::ObservationRequest {
+                        hr: true,
+                        ..Default::default()
+                    },
                     site_id: 0,
-                    kind: crate::core::stream::loo::SourceKind::Voice,
-                    analyze_hr: true,
-                    onset_history: false,
-                    tonal_context: None,
-                    id: 999,
-                    generation: 0,
                     habitat: vec![0.; time.hop],
                 },
             ];
             captured.loo_pcm = scratch
                 .iter()
                 .map(|s| SourcePcm {
+                    owner: s.owner,
+                    request: crate::core::stream::loo::ObservationRequest {
+                        hr: true,
+                        ..Default::default()
+                    },
                     site_id: 0,
-                    kind: crate::core::stream::loo::SourceKind::Voice,
-                    analyze_hr: true,
-                    onset_history: false,
-                    tonal_context: None,
-                    id: s.id,
-                    generation: s.generation,
                     habitat: vec![0.; time.hop],
                 })
                 .collect();
@@ -3722,23 +3722,29 @@ mod tests {
                 third.tones[0].hold_ticks = Some(120);
                 let mut sources = [
                     SourcePcm {
+                        owner: crate::core::stream::loo::OwnerKey {
+                            namespace: crate::life::owner::VOICE,
+                            id: 2,
+                            generation: 7,
+                        },
+                        request: crate::core::stream::loo::ObservationRequest {
+                            hr: true,
+                            ..Default::default()
+                        },
                         site_id: 0,
-                        kind: crate::core::stream::loo::SourceKind::Voice,
-                        analyze_hr: true,
-                        onset_history: false,
-                        tonal_context: None,
-                        id: 2,
-                        generation: 7,
                         habitat: vec![0.; 64],
                     },
                     SourcePcm {
+                        owner: crate::core::stream::loo::OwnerKey {
+                            namespace: crate::life::owner::VOICE,
+                            id: 2,
+                            generation: 8,
+                        },
+                        request: crate::core::stream::loo::ObservationRequest {
+                            hr: true,
+                            ..Default::default()
+                        },
                         site_id: 0,
-                        kind: crate::core::stream::loo::SourceKind::Voice,
-                        analyze_hr: true,
-                        onset_history: false,
-                        tonal_context: None,
-                        id: 2,
-                        generation: 8,
                         habitat: vec![0.; 64],
                     },
                 ];
@@ -3826,13 +3832,16 @@ mod tests {
         let renderer = renderer.with_prototype(true);
         let mut renderer = renderer;
         renderer.loo_pcm.push(SourcePcm {
+            owner: crate::core::stream::loo::OwnerKey {
+                namespace: crate::life::owner::VOICE,
+                id: 2,
+                generation: 7,
+            },
+            request: crate::core::stream::loo::ObservationRequest {
+                hr: true,
+                ..Default::default()
+            },
             site_id: 0,
-            kind: crate::core::stream::loo::SourceKind::Voice,
-            analyze_hr: true,
-            onset_history: false,
-            tonal_context: None,
-            id: 2,
-            generation: 7,
             habitat: vec![0.; tb.hop],
         });
         renderer.prepare_rest_sources([(2, 7)].into_iter());
@@ -3881,13 +3890,18 @@ mod tests {
             )];
             let mut renderer = ScheduleRenderer::new(time);
             renderer.loo_pcm.push(SourcePcm {
+                owner: crate::core::stream::loo::OwnerKey {
+                    namespace: crate::life::owner::FLORA,
+                    id: 7,
+                    generation: 0,
+                },
+                request: crate::core::stream::loo::ObservationRequest {
+                    hr: true,
+                    resource_power: true,
+                    level: true,
+                    ..Default::default()
+                },
                 site_id: 0,
-                kind: crate::core::stream::loo::SourceKind::Flora,
-                analyze_hr: true,
-                onset_history: false,
-                tonal_context: None,
-                id: 7,
-                generation: 0,
                 habitat: vec![0.0; time.hop],
             });
             flora[0].advance(&landscape);

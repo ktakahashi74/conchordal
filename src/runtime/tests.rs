@@ -908,7 +908,7 @@ wait(0.03);
             .loo_pcm
             .iter()
             .find(|source| {
-                source.id == voice.id() && source.generation == voice.metadata.generation
+                source.owner == crate::life::owner::voice(voice.id(), voice.metadata.generation)
             })
             .expect("a future self-exclusion consumer must be captured from birth");
         if let Some(expected) = &previous {
@@ -916,12 +916,13 @@ wait(0.03);
                 state.listener.last_analysis_frame,
                 Some(state.frame_idx - 1)
             );
-            assert_eq!(state.current_landscape.ecology.loo.len(), 1);
-            let actual = &state.current_landscape.ecology.loo[0];
-            assert_eq!(
-                (actual.id, actual.generation),
-                (source.id, source.generation)
-            );
+            assert_eq!(state.current_landscape.ecology.observations.len(), 1);
+            let actual = state
+                .current_landscape
+                .ecology
+                .observation(source.owner)
+                .and_then(|o| o.perception.as_ref())
+                .expect("the observation belongs to the captured source");
             assert_eq!(actual.h_scan, expected.acoustic.harmonicity01);
             assert_eq!(actual.r_scan, expected.acoustic.roughness01);
             assert_eq!(

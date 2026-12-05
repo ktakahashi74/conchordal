@@ -13,6 +13,7 @@ pub(crate) mod metabolism_policy;
 pub(crate) mod modal;
 #[cfg(any(test, feature = "research"))]
 pub(crate) mod onset_footprint;
+pub(crate) mod owner;
 pub mod phonation_engine;
 pub(crate) mod rain;
 pub(crate) mod report;

@@ -262,47 +262,19 @@ impl AnalysisState {
         sources: impl Iterator<Item = &'a crate::core::stream::loo::SourcePcm> + Clone,
         spatial: bool,
     ) {
-        loo_streams.retain(|s| {
-            sources
-                .clone()
-                .any(|pcm| pcm.kind == s.kind && pcm.id == s.id && pcm.generation == s.generation)
-        });
+        loo_streams.retain(|s| sources.clone().any(|pcm| pcm.owner == s.owner));
         for source in sources {
-            let birth = !loo_streams.iter().any(|s| {
-                s.kind == source.kind && s.id == source.id && s.generation == source.generation
+            let existing = loo_streams.iter().position(|s| s.owner == source.owner);
+            let birth = existing.is_none();
+            let index = existing.unwrap_or_else(|| {
+                loo_streams.push(crate::core::stream::loo::Observer::new(
+                    source.owner,
+                    source.request,
+                    stream,
+                ));
+                loo_streams.len() - 1
             });
-            let index = loo_streams
-                .iter()
-                .position(|s| {
-                    s.kind == source.kind && s.id == source.id && s.generation == source.generation
-                })
-                .unwrap_or_else(|| {
-                    let observer = match source.kind {
-                        crate::core::stream::loo::SourceKind::Voice => {
-                            crate::core::stream::loo::Observer::new(
-                                source.id,
-                                source.generation,
-                                stream,
-                                source.onset_history,
-                            )
-                        }
-                        crate::core::stream::loo::SourceKind::Flora => {
-                            crate::core::stream::loo::Observer::flora(
-                                source.id,
-                                source.generation,
-                                stream,
-                                source.analyze_hr,
-                                source.onset_history,
-                            )
-                        }
-                        crate::core::stream::loo::SourceKind::Rain => {
-                            crate::core::stream::loo::Observer::rain(source.id, stream)
-                        }
-                    };
-                    loo_streams.push(observer);
-                    loo_streams.len() - 1
-                });
-            loo_streams[index].configure_tonal(stream, source.tonal_context, birth);
+            loo_streams[index].configure_tonal(stream, source.request.tonal_context, birth);
             if spatial {
                 loo_streams[index].process_external(hop, &source.habitat);
             } else {
@@ -337,21 +309,7 @@ impl AnalysisState {
             .iter()
             .filter_map(|s| s.tonal_snapshot())
             .collect();
-        frame.ecology.loo = loo_streams
-            .iter()
-            .filter(|s| s.kind == crate::core::stream::loo::SourceKind::Voice)
-            .map(|s| s.snapshot())
-            .collect();
-        frame.ecology.flora_observations = loo_streams
-            .iter()
-            .filter(|s| s.kind == crate::core::stream::loo::SourceKind::Flora)
-            .map(|s| s.resource_snapshot())
-            .collect();
-        frame.ecology.rain_observations = loo_streams
-            .iter()
-            .filter(|s| s.kind == crate::core::stream::loo::SourceKind::Rain)
-            .map(|s| s.rain_snapshot())
-            .collect();
+        frame.ecology.observations = loo_streams.iter().map(|s| s.snapshot()).collect();
         frame
     }
 }
@@ -460,6 +418,7 @@ mod tests {
     use crate::core::nsgt_kernel::{NsgtKernelLog2, NsgtLog2Config, PowerMode};
     use crate::core::nsgt_rt::RtNsgtKernelLog2;
     use crate::core::roughness_kernel::{KernelParams, RoughnessKernel};
+    use crate::core::stream::loo::test_support::{flora, voice};
     use std::f32::consts::PI;
     use std::sync::Arc;
     use std::thread;
@@ -925,7 +884,10 @@ mod tests {
                 let frame = frame.unwrap();
                 assert!(frame.acoustic.nsgt_power.iter().all(|power| *power == 0.0));
                 assert!(
-                    frame.ecology.loo[0]
+                    frame.ecology.observations[0]
+                        .perception
+                        .as_ref()
+                        .unwrap()
                         .h_scan
                         .iter()
                         .all(|power| *power == 0.0)
@@ -1019,13 +981,12 @@ mod tests {
         crate::core::stream::loo::PcmPacket {
             sites: Vec::new(),
             sources: vec![crate::core::stream::loo::SourcePcm {
+                owner: voice(id, generation),
+                request: crate::core::stream::loo::ObservationRequest {
+                    hr: true,
+                    ..Default::default()
+                },
                 site_id: 0,
-                kind: crate::core::stream::loo::SourceKind::Voice,
-                analyze_hr: true,
-                onset_history: false,
-                tonal_context: None,
-                id,
-                generation,
                 habitat: own.to_vec(),
             }],
             recycle,
@@ -1034,19 +995,18 @@ mod tests {
 
     #[test]
     fn site_observations_recover_together_after_missing_pcm_and_clock_jumps() {
-        use crate::core::stream::loo::{SitePcm, SourceKind};
+        use crate::core::stream::loo::SitePcm;
         let (kernel, params) = crate::runtime::body_metabolism_test_core();
         let mut stream = AnalysisStream::new(params, kernel);
         stream.enable_onset_habituation(0.5);
         let mut analysis = AnalysisState::new(stream, Default::default());
         let mut packet = packet(7, 0, &[0.; 512]);
-        packet.sources[0].kind = SourceKind::Voice;
-        packet.sources[0].onset_history = true;
+        packet.sources[0].request.onset_history = true;
         packet.sources[0].site_id = 1;
         packet.sites.push(SitePcm {
             id: 1,
-            voice: true,
-            flora: false,
+            site_energy_and_metabolism: true,
+            resource_power: false,
             onset: true,
             tonal: false,
             samples: vec![0.; 512],
@@ -1063,9 +1023,13 @@ mod tests {
                 let snapshot = analysis.snapshot();
                 let f = snapshot.at_site(1);
                 assert_eq!(f.ecology.site_end, Some((id + 1) * 512));
-                assert_eq!(f.ecology.loo.len(), 1);
+                assert_eq!(f.ecology.observations.len(), 1);
                 assert_eq!(
-                    f.ecology.loo[0].onset_habituation_end,
+                    f.ecology.observations[0]
+                        .perception
+                        .as_ref()
+                        .unwrap()
+                        .onset_habituation_end,
                     f.acoustic.onset_habituation_end
                 );
                 restored |= id > 46;
@@ -1081,7 +1045,7 @@ mod tests {
 
     #[test]
     fn flora_and_voice_share_numeric_id_without_sharing_history() {
-        use crate::core::stream::loo::{PcmPacket, SourceKind, SourcePcm};
+        use crate::core::stream::loo::{PcmPacket, SourcePcm};
         let (nsgt, params) = crate::runtime::body_metabolism_test_core();
         let mut stream = AnalysisStream::new(params, nsgt);
         stream.enable_resource_power();
@@ -1094,23 +1058,31 @@ mod tests {
             let mix: Arc<[f32]> = vec![0.03; hop].into();
             let sources = vec![
                 SourcePcm {
+                    owner: crate::core::stream::loo::OwnerKey {
+                        namespace: 0,
+                        id: 7,
+                        generation: 0,
+                    },
+                    request: crate::core::stream::loo::ObservationRequest {
+                        hr: true,
+                        ..Default::default()
+                    },
                     site_id: 0,
-                    kind: SourceKind::Voice,
-                    analyze_hr: true,
-                    onset_history: false,
-                    tonal_context: None,
-                    id: 7,
-                    generation: 0,
                     habitat: mix.to_vec(),
                 },
                 SourcePcm {
+                    owner: crate::core::stream::loo::OwnerKey {
+                        namespace: 1,
+                        id: 7,
+                        generation: u32::from(frame >= 36),
+                    },
+                    request: crate::core::stream::loo::ObservationRequest {
+                        hr: true,
+                        resource_power: true,
+                        level: true,
+                        ..Default::default()
+                    },
                     site_id: 0,
-                    kind: SourceKind::Flora,
-                    analyze_hr: true,
-                    onset_history: false,
-                    tonal_context: None,
-                    id: 7,
-                    generation: u32::from(frame >= 36),
                     habitat: vec![0.0; hop],
                 },
             ];
@@ -1136,14 +1108,15 @@ mod tests {
         );
         for (id, frame) in result_rx.try_iter() {
             let frame = frame.unwrap();
-            assert_eq!(frame.ecology.loo.len(), 1);
-            assert_eq!(frame.ecology.flora_observations.len(), 1);
-            assert!(frame.ecology.loo[0].h_scan.iter().all(|&x| x == 0.0));
-            let observation = &frame.ecology.flora_observations[0];
-            assert_eq!(
-                (observation.id, observation.generation),
-                (7, u32::from(id >= 36))
-            );
+            assert_eq!(frame.ecology.observations.len(), 2);
+            let voice = frame.ecology.observation(voice(7, 0)).unwrap();
+            let voice = voice.perception.as_ref().unwrap();
+            assert!(voice.h_scan.iter().all(|&x| x == 0.0));
+            let flora_owner = crate::core::stream::loo::OwnerKey {
+                generation: u32::from(id >= 36),
+                ..flora(7)
+            };
+            let observation = frame.ecology.observation(flora_owner).unwrap();
             if id >= 32 {
                 assert!(
                     observation
@@ -1205,14 +1178,14 @@ mod tests {
             for (id, frame) in frames {
                 let frame = frame.unwrap();
                 if let Some(expected) = &expected[id as usize] {
-                    assert_eq!(frame.ecology.loo.len(), 1);
+                    assert_eq!(frame.ecology.observations.len(), 1);
+                    let observation = frame.ecology.observation(voice(7, 2)).unwrap();
                     assert_eq!(
-                        (frame.ecology.loo[0].id, frame.ecology.loo[0].generation),
-                        (7, 2)
+                        &*observation.perception.as_ref().unwrap().score_scan,
+                        expected
                     );
-                    assert_eq!(&*frame.ecology.loo[0].score_scan, expected);
                 } else {
-                    assert!(frame.ecology.loo.is_empty());
+                    assert!(frame.ecology.observations.is_empty());
                 }
             }
         }
@@ -1257,12 +1230,15 @@ mod tests {
         assert_eq!(*id, 39);
         let frame = frame.as_ref().unwrap();
         assert_eq!(
-            frame.ecology.loo.len(),
+            frame.ecology.observations.len(),
             1,
             "Latest must publish the final active observer"
         );
-        let observation = &frame.ecology.loo[0];
-        assert_eq!((observation.id, observation.generation), (7, 2));
+        let observation = frame
+            .ecology
+            .observation(voice(7, 2))
+            .and_then(|o| o.perception.as_ref())
+            .unwrap();
         let mut expected = reference.last().clone();
         expected.recompute_consonance(&params);
         assert!(expected.acoustic.harmonicity01.iter().any(|h| *h > 0.));
@@ -1369,14 +1345,15 @@ mod tests {
         for (id, frame) in frames {
             let frame = frame.unwrap();
             if let Some((generation, score)) = &expected[id as usize] {
-                assert_eq!(frame.ecology.loo.len(), 1);
+                assert_eq!(frame.ecology.observations.len(), 1);
+                let observation = frame.ecology.observation(voice(7, *generation)).unwrap();
                 assert_eq!(
-                    (frame.ecology.loo[0].id, frame.ecology.loo[0].generation),
-                    (7, *generation)
+                    &*observation.perception.as_ref().unwrap().score_scan,
+                    score,
+                    "frame {id}"
                 );
-                assert_eq!(&*frame.ecology.loo[0].score_scan, score, "frame {id}");
             } else {
-                assert!(frame.ecology.loo.is_empty());
+                assert!(frame.ecology.observations.is_empty());
             }
         }
     }
@@ -1398,7 +1375,7 @@ mod tests {
                         .unwrap();
                     let (actual_id, frame) = result_rx.recv().unwrap();
                     assert_eq!(actual_id, id);
-                    assert_eq!(!frame.unwrap().ecology.loo.is_empty(), active);
+                    assert_eq!(!frame.unwrap().ecology.observations.is_empty(), active);
                 }
             });
             run(

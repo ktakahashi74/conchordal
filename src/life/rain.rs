@@ -269,6 +269,13 @@ pub(crate) struct Rain {
     pub(crate) field_trace: FieldTrace,
 }
 
+/// The Rain's own observed field: the habitat without its impacts.
+#[derive(Clone, Copy)]
+struct RainField<'a> {
+    score_scan: &'a [f32],
+    mass_scan: &'a [f32],
+}
+
 impl Rain {
     pub(crate) fn site_id(&self) -> u32 {
         self.spec.site_id
@@ -553,9 +560,13 @@ impl Rain {
         let observation = if self.needs_observer() && self.rendered {
             let Some(observation) = landscape
                 .ecology
-                .rain_observations
-                .iter()
-                .find(|observation| observation.id == self.id)
+                .observation(crate::life::owner::rain(self.id))
+                .and_then(|o| {
+                    Some(RainField {
+                        score_scan: &o.perception.as_ref()?.score_scan,
+                        mass_scan: o.mass_scan.as_deref()?,
+                    })
+                })
             else {
                 // A gap or analysis restart: keep the previous tables rather than fall
                 // back to the mixed field, as Flora does.
@@ -569,8 +580,8 @@ impl Rain {
         let space = &landscape.acoustic.space;
         let mut own_scores = std::mem::take(&mut self.own_score_eff_scan);
         if let Some(observation) = observation {
-            space.assert_scan_len_named(&observation.score_scan, "rain_score_scan");
-            space.assert_scan_len_named(&observation.mass_scan, "rain_mass_scan");
+            space.assert_scan_len_named(observation.score_scan, "rain_score_scan");
+            space.assert_scan_len_named(observation.mass_scan, "rain_mass_scan");
             space.assert_scan_len_named(
                 &landscape.acoustic.perc_habituation_state_scan,
                 "perc_habituation_state_scan",
@@ -1746,13 +1757,21 @@ mod tests {
             own.push(peak(own_hz, x));
         }
         l.ecology
-            .rain_observations
-            .push(crate::core::stream::loo::RainObservation {
-                id: 1,
-                h_scan: vec![0.0; n],
-                r_scan: vec![0.0; n],
-                mass_scan: own.iter().map(|s| s - 0.1).collect(),
-                score_scan: own,
+            .observations
+            .push(crate::core::stream::loo::Observation {
+                owner: crate::life::owner::rain(1),
+                mass_scan: Some(own.iter().map(|s| s - 0.1).collect()),
+                perception: Some(crate::core::stream::loo::Perception {
+                    support: None,
+                    h_scan: vec![0.0; n],
+                    r_scan: vec![0.0; n],
+                    score_scan: own.into(),
+                    onset_habituation_state_scan: None,
+                    onset_habituation_end: 0,
+                    onset_habituation_known: false,
+                }),
+                power_scan: None,
+                level_scan: None,
             });
         l
     }
@@ -1949,7 +1968,7 @@ mod tests {
             rain.object_target_log2.clone(),
         );
         let mut gap = l.clone();
-        gap.ecology.rain_observations.clear();
+        gap.ecology.observations.clear();
         gap.acoustic.consonance_field_score_eff.fill(0.5);
         gap.acoustic.consonance_density_mass_eff.fill(1.0);
         for _ in 0..5 {

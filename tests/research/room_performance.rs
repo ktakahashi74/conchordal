@@ -157,9 +157,9 @@ fn acquire() {
                     .map(|(a, b)| (a - b).abs())
                     .fold(0., f32::max);
                 (
-                    format!("{:?}", src.kind),
-                    src.id,
-                    src.generation,
+                    src.owner.namespace,
+                    src.owner.id,
+                    src.owner.generation,
                     peak_ext,
                     fixed.then(|| hash_samples(&src.habitat)),
                 )

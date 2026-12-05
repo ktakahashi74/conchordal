@@ -1,6 +1,6 @@
 //! Upper bound for the union of strict room readers, before starting any DSP.
-use crate::core::stream::loo::SourceKind;
 use crate::core::timebase::{Tick, Timebase};
+use crate::life::owner;
 use crate::scenario::{
     Action, DurationSpec, PhonationTiming, RespawnPolicy, RhythmRelation, Scenario, VoiceSpec,
 };
@@ -22,9 +22,9 @@ fn overflow() -> String {
 // larger than one ulp, every step reduces it by at least half the increment.
 // For longer fades we conservatively keep the slot. Allow dispatch/cleanup
 // on either side of rendering, including the last self-sound reader.
-fn release_end(kind: SourceKind, at: u64, fade: f32, time: Timebase) -> u64 {
+fn release_end(is_voice: bool, at: u64, fade: f32, time: Timebase) -> u64 {
     let samples = f64::from(fade.max(0.0001)) * f64::from(time.fs);
-    let samples = if kind == SourceKind::Voice {
+    let samples = if is_voice {
         if samples * f64::from(f32::EPSILON) >= 0.5 {
             return u64::MAX;
         }
@@ -141,13 +141,13 @@ pub(super) fn source_bound(
                         .retiring_cohorts
                         .zip(retiring_cohorts(spec, scenario, time, normal_meter))
                         .map(|(a, b)| a.max(b));
-                    Some(((SourceKind::Voice, *population_id), ids.len()))
+                    Some(((owner::VOICE, *population_id), ids.len()))
                 }
-                Action::PlaceFlora { flora_id, .. } => Some(((SourceKind::Flora, *flora_id), 1)),
+                Action::PlaceFlora { flora_id, .. } => Some(((owner::FLORA, *flora_id), 1)),
                 Action::PlaceRain { rain_id, spec, .. }
                     if spec.leave_drops_out && spec.routing.to_habitat =>
                 {
-                    Some(((SourceKind::Rain, *rain_id), 1))
+                    Some(((owner::RAIN, *rain_id), 1))
                 }
                 Action::SetRespawnPolicy {
                     population_id,
@@ -165,22 +165,22 @@ pub(super) fn source_bound(
                     fade_sec,
                 } => {
                     release.insert(
-                        (SourceKind::Voice, *population_id),
-                        release_end(SourceKind::Voice, at, *fade_sec, time),
+                        (owner::VOICE, *population_id),
+                        release_end(true, at, *fade_sec, time),
                     );
                     None
                 }
                 Action::ReleaseFlora { flora_id, fade_sec } => {
                     release.insert(
-                        (SourceKind::Flora, *flora_id),
-                        release_end(SourceKind::Flora, at, *fade_sec, time),
+                        (owner::FLORA, *flora_id),
+                        release_end(false, at, *fade_sec, time),
                     );
                     None
                 }
                 Action::ReleaseRain { rain_id, fade_sec } => {
                     release.insert(
-                        (SourceKind::Rain, *rain_id),
-                        release_end(SourceKind::Rain, at, *fade_sec, time),
+                        (owner::RAIN, *rain_id),
+                        release_end(false, at, *fade_sec, time),
                     );
                     None
                 }

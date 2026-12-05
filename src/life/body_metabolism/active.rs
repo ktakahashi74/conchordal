@@ -276,7 +276,7 @@ impl BodyMetabolism {
     pub(crate) fn prepare_sites(&mut self, sites: &[crate::core::stream::loo::SitePcm]) {
         self.sites = sites
             .iter()
-            .filter(|s| s.voice)
+            .filter(|s| s.site_energy_and_metabolism)
             .map(|s| (s.id, self.shared.clone()))
             .collect();
     }
@@ -380,13 +380,14 @@ impl BodyMetabolism {
                         density_recipe_changes: 0,
                     });
                     self.pcm.push(SourcePcm {
+                        owner: crate::life::owner::voice(voice.id(), voice.metadata.generation),
+                        request: crate::core::stream::loo::ObservationRequest {
+                            hr: true,
+                            #[cfg(feature = "loo-diagnostic")]
+                            diagnostic: true,
+                            ..Default::default()
+                        },
                         site_id: voice.effective_control.body.site_id,
-                        kind: crate::core::stream::loo::SourceKind::Voice,
-                        analyze_hr: true,
-                        onset_history: false,
-                        tonal_context: None,
-                        id: voice.id(),
-                        generation: voice.metadata.generation,
                         habitat: vec![0.; self.time.hop],
                     });
                     self.sources.len() - 1
@@ -509,7 +510,10 @@ impl BodyMetabolism {
         }
         self.select_next(now, end);
         for (source, pcm) in self.sources.iter_mut().zip(&self.pcm) {
-            assert_eq!((source.id, source.generation), (pcm.id, pcm.generation));
+            assert_eq!(
+                crate::life::owner::voice(source.id, source.generation),
+                pcm.owner
+            );
             assert!(source.birth_sample <= now, "source before birth");
             let external = if sites.is_some() {
                 pcm.habitat.as_slice()
@@ -542,7 +546,11 @@ impl BodyMetabolism {
         if self.valid {
             if let Some(sites) = sites {
                 self.sites.retain_mut(|(id, history)| {
-                    if let Some(full) = sites.full.iter().find(|s| s.id == *id && s.voice) {
+                    if let Some(full) = sites
+                        .full
+                        .iter()
+                        .find(|s| s.id == *id && s.site_energy_and_metabolism)
+                    {
                         history.density(&full.samples, params);
                         true
                     } else {

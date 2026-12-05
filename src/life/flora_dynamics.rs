@@ -191,9 +191,7 @@ impl Flora {
         };
         let Some(power) = landscape
             .ecology
-            .flora_observations
-            .iter()
-            .find(|s| s.id == self.id && s.generation == 0)
+            .observation(crate::life::owner::flora(self.id))
             .and_then(|s| s.power_scan.as_deref())
             .or_else(|| {
                 (self.rendered_samples == 0)
@@ -238,9 +236,7 @@ impl Flora {
             let snapshot = if excluded {
                 landscape
                     .ecology
-                    .flora_observations
-                    .iter()
-                    .find(|s| s.id == self.id && s.generation == 0)
+                    .observation(crate::life::owner::flora(self.id))
                     .and_then(|s| s.perception.as_ref())
                     .and_then(|s| s.support.clone())
             } else {
@@ -256,11 +252,7 @@ impl Flora {
                 landscape,
                 None,
                 if excluded {
-                    Observer::Excluded {
-                        kind: 1,
-                        id: self.id,
-                        generation: 0,
-                    }
+                    Observer::Excluded(crate::life::owner::flora(self.id))
                 } else {
                     Observer::Mixed
                 },
@@ -300,9 +292,7 @@ impl Flora {
             } else {
                 landscape
                     .ecology
-                    .flora_observations
-                    .iter()
-                    .find(|s| s.id == self.id && s.generation == 0)
+                    .observation(crate::life::owner::flora(self.id))
                     .and_then(|s| s.perception.as_ref())
                     .and_then(|s| s.support.as_ref())
             };
@@ -353,12 +343,11 @@ impl Flora {
             ))
         } else if let Some(observation) = landscape
             .ecology
-            .flora_observations
-            .iter()
-            .find(|s| s.id == self.id && s.generation == 0)
+            .observation(crate::life::owner::flora(self.id))
             && let Some(perception) = &observation.perception
+            && let Some(level_scan) = &observation.level_scan
         {
-            Some((&observation.level_scan, &perception.h_scan))
+            Some((level_scan, &perception.h_scan))
         } else {
             // Runtime stops on invalidated analysis; direct callers retain the last fields.
             None

@@ -289,7 +289,7 @@ impl Flora {
                     recorder.record(Record {
                         sample: tick,
                         source: Some(Source {
-                            kind: 1,
+                            kind: crate::life::owner::FLORA,
                             id: self.id,
                             generation: lane.generation,
                         }),

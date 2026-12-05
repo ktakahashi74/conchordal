@@ -225,7 +225,7 @@ impl Flora {
                 if let Some(use_relations) = self.harmonic.consumer.as_mut() {
                     use_relations.set_source(Some(
                         crate::temporal_cognition::harmonic_relations::Source {
-                            kind: 1,
+                            kind: crate::life::owner::FLORA,
                             id: self.id,
                             generation: lane.generation,
                         },
@@ -393,7 +393,7 @@ impl Flora {
             {
                 use_relations.set_source(Some(
                     crate::temporal_cognition::harmonic_relations::Source {
-                        kind: 1,
+                        kind: crate::life::owner::FLORA,
                         id: self.id,
                         generation: lane.generation,
                     },
@@ -516,7 +516,7 @@ impl Flora {
                                     .position,
                             ),
                             Some(crate::temporal_cognition::harmonic_relations::Source {
-                                kind: 1,
+                                kind: crate::life::owner::FLORA,
                                 id: self.id,
                                 generation: lane.generation,
                             }),

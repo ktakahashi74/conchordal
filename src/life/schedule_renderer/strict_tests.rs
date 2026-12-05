@@ -1,7 +1,8 @@
 use super::*;
 use crate::config::RoomMode;
 use crate::core::room::york_response;
-use crate::core::stream::loo::SourceKind;
+use crate::core::stream::loo::{ObservationRequest, OwnerKey};
+use crate::life::owner;
 use crate::life::sound::{BodyKind, ToneAdsr};
 
 const TIME: Timebase = Timebase {
@@ -28,15 +29,22 @@ fn voice(generation: u32, at: u64, tone_id: u64, routing: Routing) -> PhonationB
     batch
 }
 
-fn source(kind: SourceKind, generation: u32) -> SourcePcm {
+/// Source id 2 with the runtime's H/R request for its namespace.
+fn source(namespace: u8, generation: u32) -> SourcePcm {
     SourcePcm {
+        owner: OwnerKey {
+            namespace,
+            id: 2,
+            generation,
+        },
+        request: ObservationRequest {
+            hr: true,
+            resource_power: namespace == owner::FLORA,
+            level: namespace == owner::FLORA,
+            density_mass: namespace == owner::RAIN,
+            ..Default::default()
+        },
         site_id: 0,
-        kind,
-        id: 2,
-        generation,
-        analyze_hr: true,
-        onset_history: false,
-        tonal_context: None,
         habitat: vec![0.; TIME.hop],
     }
 }
@@ -144,11 +152,11 @@ fn rebirth_in_release_shares_one_wet_stem_across_all_three_readers() {
         new_stem.extend_from_slice(other.render(&new, now, &rhythms).unwrap().habitat);
         old.extend(new);
         r.loo_pcm.clear();
-        r.loo_pcm.push(source(SourceKind::Voice, generation));
+        r.loo_pcm.push(source(owner::VOICE, generation));
         if hop == 1 {
-            r.loo_pcm.push(source(SourceKind::Voice, 7));
+            r.loo_pcm.push(source(owner::VOICE, 7));
         }
-        let mut metabolism = [source(SourceKind::Voice, generation)];
+        let mut metabolism = [source(owner::VOICE, generation)];
         let frame = r
             .render_with_source_pcm(
                 &old,
@@ -207,7 +215,7 @@ fn analysis_delivery_gap_keeps_room_tail_and_render_jump_resets_all_buses() {
     let mut r = wet(1);
     let observer = AcousticTemporalExpectation::new(48000).unwrap();
     r.prepare_self_sound(std::iter::once((2, 7, 0)), 0, &observer);
-    let mut sources = [source(SourceKind::Voice, 7)];
+    let mut sources = [source(owner::VOICE, 7)];
     let input = [voice(7, 3, 1, Routing::default())];
     for hop in 0..6 {
         // The continuous local reader advances the room even without a packet.
@@ -215,7 +223,7 @@ fn analysis_delivery_gap_keeps_room_tail_and_render_jump_resets_all_buses() {
             r.loo_pcm.clear();
         }
         if hop == 1 || hop == 4 {
-            r.loo_pcm.push(source(SourceKind::Voice, 7));
+            r.loo_pcm.push(source(owner::VOICE, 7));
         }
         let frame = r
             .render_with_source_pcm(
@@ -268,7 +276,7 @@ fn opposite_phase_inputs_cancel_on_bus_and_route_off_keeps_the_own_tail() {
     )
     .unwrap()
     .unwrap();
-    let mut inputs = [source(SourceKind::Voice, 7), source(SourceKind::Flora, 0)];
+    let mut inputs = [source(owner::VOICE, 7), source(owner::FLORA, 0)];
     let ir = york_response();
     let mut mixture = [0.0; 512];
     let mut wet_mix = [0.0; 512];
@@ -336,7 +344,7 @@ fn rain_removes_drops_and_preserves_the_ringing_objects() {
     let mut rain = [make()];
     let mut dry = make();
     let mut renderer = wet(1);
-    renderer.loo_pcm.push(source(SourceKind::Rain, 0));
+    renderer.loo_pcm.push(source(owner::RAIN, 0));
     let ir = york_response();
     let mut objects = Vec::new();
     let mut drops_heard = false;
@@ -384,11 +392,11 @@ fn onset_tonal_and_hr_consume_the_same_wet_packet_on_the_render_frame() {
     let mut silent_reference = AnalysisState::new(stream.clone(), Default::default());
     let mut analysis = AnalysisState::new(stream, Default::default());
     let mut r = wet(2);
-    let mut a = source(SourceKind::Voice, 7);
-    a.onset_history = true;
-    a.tonal_context = Some(true);
-    let mut b = source(SourceKind::Voice, 8);
-    b.tonal_context = Some(false);
+    let mut a = source(owner::VOICE, 7);
+    a.request.onset_history = true;
+    a.request.tonal_context = Some(true);
+    let mut b = source(owner::VOICE, 8);
+    b.request.tonal_context = Some(false);
     r.loo_pcm = vec![a, b];
     let (tx, rx) = crate::handoff::unbounded();
     let mut heard = [false; 3];
@@ -438,7 +446,14 @@ fn onset_tonal_and_hr_consume_the_same_wet_packet_on_the_render_frame() {
             warmed = true;
         }
         let field = analysis.snapshot();
-        let external = &field.ecology.loo[0];
+        let perception = |generation| {
+            field
+                .ecology
+                .observation(owner::voice(2, generation))
+                .and_then(|o| o.perception.as_ref())
+                .unwrap()
+        };
+        let external = perception(7);
         assert!(
             external
                 .h_scan
@@ -454,8 +469,8 @@ fn onset_tonal_and_hr_consume_the_same_wet_packet_on_the_render_frame() {
                 .iter()
                 .all(|&x| x == 0.)
         );
-        assert!(field.ecology.loo[1].onset_habituation_state_scan.is_none());
-        heard[0] |= field.ecology.loo[1].h_scan.iter().any(|&x| x > 0.);
+        assert!(perception(8).onset_habituation_state_scan.is_none());
+        heard[0] |= perception(8).h_scan.iter().any(|&x| x > 0.);
         heard[1] |= field
             .acoustic
             .onset_habituation_state_scan
@@ -492,13 +507,13 @@ fn strict_room_pool_birth_replacement_and_reader_fanout_allocate_nothing() {
     )
     .unwrap()
     .unwrap();
-    let mut a = [source(SourceKind::Voice, 0), source(SourceKind::Voice, 1)];
-    let mut b = [source(SourceKind::Voice, 0)];
+    let mut a = [source(owner::VOICE, 0), source(owner::VOICE, 1)];
+    let mut b = [source(owner::VOICE, 0)];
     crate::runtime_profile::begin_allocations();
     for generation in 0..12 {
-        a[0].generation = generation;
-        a[1].generation = generation + 1;
-        b[0].generation = generation;
+        a[0].owner.generation = generation;
+        a[1].owner.generation = generation + 1;
+        b[0].owner.generation = generation;
         for s in a.iter_mut().chain(&mut b) {
             s.habitat.fill(0.);
             s.habitat[511] = 0.125;
@@ -536,7 +551,7 @@ fn site_capture_and_reflections_reuse_storage() {
         r.sites.as_mut().unwrap().plan(&score, TIME);
         r.room = RoomBuses::prepare(mode, crate::core::room::RoomKind::YorkMinster, 512, 1, true)
             .unwrap();
-        let mut captured = source(SourceKind::Voice, 7);
+        let mut captured = source(owner::VOICE, 7);
         captured.site_id = 1;
         r.loo_pcm.push(captured);
         let mut batch = voice(7, 0, 0, Routing::default());

@@ -67,7 +67,7 @@ fn tc1b_capture() {
             .schedule_renderer
             .loo_pcm
             .iter()
-            .filter(|s| s.kind == crate::core::stream::loo::SourceKind::Voice)
+            .filter(|s| s.owner.namespace == crate::life::owner::VOICE)
             .collect();
         pcm_file
             .write_all(&(sources.len() as u32).to_le_bytes())
@@ -76,9 +76,9 @@ fn tc1b_capture() {
             pcm_file.write_all(&x.to_le_bytes()).unwrap();
         }
         for source in sources {
-            pcm_file.write_all(&source.id.to_le_bytes()).unwrap();
+            pcm_file.write_all(&source.owner.id.to_le_bytes()).unwrap();
             pcm_file
-                .write_all(&source.generation.to_le_bytes())
+                .write_all(&source.owner.generation.to_le_bytes())
                 .unwrap();
             for x in &source.habitat {
                 pcm_file.write_all(&x.to_le_bytes()).unwrap();
@@ -161,7 +161,7 @@ fn flora_observer_pcm_acquisition() {
             .schedule_renderer
             .loo_pcm
             .iter()
-            .filter(|s| s.kind == crate::core::stream::loo::SourceKind::Flora);
+            .filter(|s| s.owner.namespace == crate::life::owner::FLORA);
         let source = sources.next();
         assert!(sources.next().is_none(), "single Flora capture");
         output
@@ -203,7 +203,7 @@ fn flora_closed_loop_acquisition() {
         assert!(pcm.into_iter().flatten().all(|x| x.is_finite()));
         let mut flora_pcm = [0.0_f32; 512];
         for source in &state.schedule_renderer.loo_pcm {
-            if source.kind == crate::core::stream::loo::SourceKind::Flora {
+            if source.owner.namespace == crate::life::owner::FLORA {
                 for (sum, value) in flora_pcm.iter_mut().zip(&source.habitat) {
                     *sum += value;
                 }
@@ -1127,7 +1127,7 @@ fn ph1_offline_acquisition() {
                 })
                 .collect();
             let sources:Vec<_>=state.schedule_renderer.loo_pcm.iter().map(|source|serde_json::json!({
-            "id":source.id,"generation":source.generation,"kind":format!("{:?}",source.kind),
+            "id":source.owner.id,"generation":source.owner.generation,"namespace":source.owner.namespace,
             "nonzero_samples":source.habitat.iter().filter(|&&x|x!=0.0).count(),
         })).collect();
             writeln!(
@@ -1366,7 +1366,12 @@ fn voice_respond_to_onsets_reserves_history_at_run_start_and_reports_only_when_p
                     observed.lock().unwrap().0 = true;
                 }
                 if tick > 96000
-                    && let Some(own) = frame.ecology.loo.first()
+                    && let Some(own) = frame
+                        .ecology
+                        .observations
+                        .iter()
+                        .find(|o| o.owner.namespace == crate::life::owner::VOICE)
+                        .and_then(|o| o.perception.as_ref())
                 {
                     assert_eq!(own.onset_habituation_state_scan.is_some(), weight > 0.0);
                     assert_eq!(own.onset_habituation_known, weight > 0.0);
@@ -1992,9 +1997,8 @@ fn endless_harmonic_history_starts_before_future_consumers() {
 #[cfg(feature = "profile-alloc")]
 #[ignore = "HV-INT observer cost acquisition requires the timing lock and HVINT_COST_OUTPUT"]
 fn harmonic_observer_reservation_cost() {
-    use crate::core::stream::loo::SourceKind;
     use std::collections::BTreeMap;
-    type SourceKey = (u8, u64, u32);
+    type SourceKey = crate::core::stream::loo::OwnerKey;
     type Input = (Vec<f32>, Vec<(SourceKey, Vec<f32>)>);
     let inputs = Arc::new(std::sync::Mutex::new(Vec::<Input>::new()));
     let captured = inputs.clone();
@@ -2004,17 +2008,8 @@ fn harmonic_observer_reservation_cost() {
             .schedule_renderer
             .loo_pcm
             .iter()
-            .filter(|s| s.analyze_hr)
-            .map(|s| {
-                (
-                    (
-                        if s.kind == SourceKind::Voice { 0 } else { 1 },
-                        s.id,
-                        s.generation,
-                    ),
-                    s.habitat.clone(),
-                )
-            })
+            .filter(|s| s.request.hr)
+            .map(|s| (s.owner, s.habitat.clone()))
             .collect();
         captured.lock().unwrap().push((pcm[0].to_vec(), own));
     }));

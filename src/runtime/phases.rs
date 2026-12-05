@@ -7,6 +7,8 @@ mod felt_reports;
 mod felt_reports;
 
 use super::*;
+use crate::core::stream::loo::{ObservationRequest, SourcePcm};
+use crate::life::owner;
 
 /// Dispatch scenario events, collect phonation batches, and step the ecology.
 /// Returns the number of valid batches in `state.phonation_batches_buf`.
@@ -706,85 +708,78 @@ pub(super) fn render_and_route_audio(
             }
         };
         let sources = &mut state.schedule_renderer.loo_pcm;
-        sources.retain(|source| match source.kind {
-            crate::core::stream::loo::SourceKind::Voice => state
-                .pop
-                .voices
-                .iter()
-                .any(|v| v.id() == source.id && v.metadata.generation == source.generation),
-            crate::core::stream::loo::SourceKind::Flora => {
-                state.pop.flora.iter().any(|f| f.id == source.id)
-            }
-            crate::core::stream::loo::SourceKind::Rain => {
-                state.pop.rain.iter().any(|r| r.id() == source.id)
-            }
+        sources.retain(|source| match source.owner.namespace {
+            owner::VOICE => state.pop.voices.iter().any(|v| {
+                v.id() == source.owner.id && v.metadata.generation == source.owner.generation
+            }),
+            owner::FLORA => state.pop.flora.iter().any(|f| f.id == source.owner.id),
+            owner::RAIN => state.pop.rain.iter().any(|r| r.id() == source.owner.id),
+            _ => false,
         });
         for voice in &state.pop.voices {
+            let key = owner::voice(voice.id(), voice.metadata.generation);
             if state
                 .loo_populations
                 .contains(&voice.metadata.population_id)
-                && !sources.iter().any(|s| {
-                    s.kind == crate::core::stream::loo::SourceKind::Voice
-                        && s.id == voice.id()
-                        && s.generation == voice.metadata.generation
-                })
+                && !sources.iter().any(|s| s.owner == key)
             {
                 let pitch = &voice.effective_control.pitch;
-                sources.push(crate::core::stream::loo::SourcePcm {
+                sources.push(SourcePcm {
+                    owner: key,
+                    request: ObservationRequest {
+                        hr: true,
+                        onset_history: pitch.respond_to_onsets > 0.0 && pitch.leave_self_out,
+                        #[cfg(feature = "loo-diagnostic")]
+                        diagnostic: true,
+                        ..Default::default()
+                    },
                     site_id: voice.effective_control.body.site_id,
-                    kind: crate::core::stream::loo::SourceKind::Voice,
-                    analyze_hr: true,
-                    onset_history: pitch.respond_to_onsets > 0.0 && pitch.leave_self_out,
-                    tonal_context: None,
-                    id: voice.id(),
-                    generation: voice.metadata.generation,
                     habitat: vec![0.; cfg.hop],
                 });
             }
         }
         for source in sources
             .iter_mut()
-            .filter(|s| s.kind == crate::core::stream::loo::SourceKind::Voice)
+            .filter(|s| s.owner.namespace == owner::VOICE)
         {
-            source.tonal_context = state
+            source.request.tonal_context = state
                 .pop
                 .voices
                 .iter()
-                .find(|v| v.id() == source.id && v.metadata.generation == source.generation)
+                .find(|v| owner::voice(v.id(), v.metadata.generation) == source.owner)
                 .filter(|v| v.effective_control.pitch.follow_tonal_context > 0.)
                 .map(|v| v.effective_control.pitch.leave_self_out);
         }
         for flora in &state.pop.flora {
-            if !sources
-                .iter()
-                .any(|s| s.kind == crate::core::stream::loo::SourceKind::Flora && s.id == flora.id)
-            {
-                sources.push(crate::core::stream::loo::SourcePcm {
+            let key = owner::flora(flora.id);
+            if !sources.iter().any(|s| s.owner == key) {
+                let hr = flora.needs_hr_observer();
+                sources.push(SourcePcm {
+                    owner: key,
+                    request: ObservationRequest {
+                        hr,
+                        onset_history: state.schedule_renderer.sites.is_some()
+                            && flora.needs_external_onsets(),
+                        resource_power: true,
+                        level: hr,
+                        ..Default::default()
+                    },
                     site_id: flora.site_id(),
-                    kind: crate::core::stream::loo::SourceKind::Flora,
-                    analyze_hr: flora.needs_hr_observer(),
-                    onset_history: state.schedule_renderer.sites.is_some()
-                        && flora.needs_external_onsets(),
-                    tonal_context: None,
-                    id: flora.id,
-                    generation: 0,
                     habitat: vec![0.0; cfg.hop],
                 });
             }
         }
         for rain in state.pop.rain.iter().filter(|rain| rain.needs_observer()) {
-            if !sources
-                .iter()
-                .any(|s| s.kind == crate::core::stream::loo::SourceKind::Rain && s.id == rain.id())
-            {
-                sources.push(crate::core::stream::loo::SourcePcm {
+            let key = owner::rain(rain.id());
+            if !sources.iter().any(|s| s.owner == key) {
+                sources.push(SourcePcm {
+                    owner: key,
+                    request: ObservationRequest {
+                        hr: true,
+                        density_mass: true,
+                        ..Default::default()
+                    },
                     site_id: rain.site_id(),
-                    kind: crate::core::stream::loo::SourceKind::Rain,
-                    analyze_hr: true,
-                    onset_history: false,
-                    tonal_context: None,
-                    id: rain.id(),
-                    generation: 0,
                     habitat: vec![0.0; cfg.hop],
                 });
             }

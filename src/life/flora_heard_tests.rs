@@ -1,8 +1,9 @@
 use super::*;
 use crate::core::stream::{
     analysis::AnalysisStream,
-    loo::{FloraObservation, Observer, SourceKind},
+    loo::{Observation, ObservationRequest, Observer, OwnerKey},
 };
+use crate::life::owner;
 use std::f32::consts::TAU;
 
 #[test]
@@ -21,16 +22,19 @@ fn heard_resource_unknown_hold_geometry_and_fixed_reference() {
     let initial = flora.resource_state_scan.clone();
     flora.advance(&terrain);
     assert_eq!(initial, flora.resource_state_scan);
-    terrain.ecology.flora_observations.push(FloraObservation {
-        id: 7,
-        generation: 1,
+    terrain.ecology.observations.push(Observation {
+        owner: OwnerKey {
+            generation: 1,
+            ..owner::flora(7)
+        },
         perception: None,
-        level_scan: Vec::new(),
         power_scan: Some(vec![0.00045; terrain.acoustic.space.n_bins()]),
+        mass_scan: None,
+        level_scan: None,
     });
     flora.observe_external(&terrain, Some(8));
     assert!(flora.external_observed_frame.is_none());
-    terrain.ecology.flora_observations[0].generation = 0;
+    terrain.ecology.observations[0].owner.generation = 0;
     flora.observe_external(&terrain, Some(9));
     let expected = terrain.acoustic.space.bins_per_oct as f32 / REFERENCE_DENSITY;
     for &ce in &flora.external_consumption_scan {
@@ -50,7 +54,7 @@ fn heard_resource_unknown_hold_geometry_and_fixed_reference() {
             .iter()
             .all(|&u| (0.0..1.0).contains(&u))
     );
-    terrain.ecology.flora_observations.clear();
+    terrain.ecology.observations.clear();
     flora.observe_external(&terrain, None);
     assert_eq!(flora.external_observed_frame, Some(10));
     assert!(!flora.external_current);
@@ -121,25 +125,22 @@ fn heard_flora_pcm_oracle_two_sources_routing_mute_fade_and_gap() {
                 ),
             ];
             let mut mixed = AnalysisStream::new(params.clone(), nsgt.clone());
+            let request = crate::core::stream::loo::test_support::flora_request();
             let mut observers = [
-                Observer::flora(7, 0, &mut mixed, true, false),
-                Observer::flora(8, 0, &mut mixed, true, false),
+                Observer::new(owner::flora(7), request, &mut mixed),
+                Observer::new(owner::flora(8), request, &mut mixed),
             ];
             let mut references = [
-                Observer::flora(7, 0, &mut mixed, true, false),
-                Observer::flora(8, 0, &mut mixed, true, false),
+                Observer::new(owner::flora(7), request, &mut mixed),
+                Observer::new(owner::flora(8), request, &mut mixed),
             ];
             let mut renderer = ScheduleRenderer::new(Timebase { fs, hop });
             renderer.loo_pcm = [7, 8]
                 .into_iter()
                 .map(|id| SourcePcm {
+                    owner: owner::flora(id),
+                    request,
                     site_id: 0,
-                    kind: SourceKind::Flora,
-                    analyze_hr: true,
-                    onset_history: false,
-                    tonal_context: None,
-                    id,
-                    generation: 0,
                     habitat: vec![0.0; hop],
                 })
                 .collect();
@@ -203,8 +204,8 @@ fn heard_flora_pcm_oracle_two_sources_routing_mute_fade_and_gap() {
                     }
                     observers[j].process(&full, &renderer.loo_pcm[j].habitat);
                     references[j].process(&oracle, &zero);
-                    let got = observers[j].resource_snapshot();
-                    let expected = references[j].resource_snapshot();
+                    let got = observers[j].snapshot();
+                    let expected = references[j].snapshot();
                     assert_eq!(got.power_scan.is_some(), expected.power_scan.is_some());
                     if let (Some(got), Some(expected)) = (got.power_scan, expected.power_scan) {
                         let mass: f32 = expected.iter().sum();
@@ -237,12 +238,12 @@ fn heard_power_boundary_checks_geometry() {
         48000.0,
         512,
     );
-    terrain.ecology.flora_observations.push(FloraObservation {
-        id: 7,
-        generation: 0,
+    terrain.ecology.observations.push(Observation {
+        owner: owner::flora(7),
         perception: None,
-        level_scan: Vec::new(),
         power_scan: Some(vec![0.0; 1]),
+        mass_scan: None,
+        level_scan: None,
     });
     flora.observe_external(&terrain, Some(1));
 }
@@ -313,27 +314,21 @@ fn growth_and_seed_follow_recorded_pcm_reference() {
                     f
                 })
                 .collect();
+            let request = |i: usize| ObservationRequest {
+                hr: flora[i].needs_hr_observer(),
+                resource_power: true,
+                level: flora[i].needs_hr_observer(),
+                ..Default::default()
+            };
             let mut observers: Vec<_> = (0..count)
-                .map(|i| {
-                    Observer::flora(
-                        7 + i as u64,
-                        0,
-                        &mut mixed,
-                        flora[i].needs_hr_observer(),
-                        false,
-                    )
-                })
+                .map(|i| Observer::new(owner::flora(7 + i as u64), request(i), &mut mixed))
                 .collect();
             let mut renderer = ScheduleRenderer::new(Timebase { fs, hop });
             renderer.loo_pcm = (0..count)
                 .map(|i| SourcePcm {
+                    owner: owner::flora(7 + i as u64),
+                    request: request(i),
                     site_id: 0,
-                    kind: SourceKind::Flora,
-                    analyze_hr: flora[i].needs_hr_observer(),
-                    onset_history: false,
-                    tonal_context: None,
-                    id: 7 + i as u64,
-                    generation: 0,
                     habitat: vec![0.0; hop],
                 })
                 .collect();
@@ -426,7 +421,7 @@ fn growth_and_seed_follow_recorded_pcm_reference() {
                             }
                         }
                     }
-                    let mut observation = observers[i].resource_snapshot();
+                    let mut observation = observers[i].snapshot();
                     observation.revalue(&terrain.acoustic.space, &params);
                     assert_eq!(observation.perception.is_some(), habitat && leave_self_out);
                     if (40..80).contains(&frame) {
@@ -437,7 +432,7 @@ fn growth_and_seed_follow_recorded_pcm_reference() {
                             (&perception.h_scan, &expected.acoustic.harmonicity01),
                             (&perception.r_scan, &expected.acoustic.roughness01),
                             (
-                                &observation.level_scan,
+                                observation.level_scan.as_ref().unwrap(),
                                 &expected.acoustic.consonance_field_level,
                             ),
                         ] {
@@ -447,7 +442,7 @@ fn growth_and_seed_follow_recorded_pcm_reference() {
                             }
                         }
                     }
-                    terrain.ecology.flora_observations.push(observation);
+                    terrain.ecology.observations.push(observation);
                 }
                 terrain.recompute_consonance(&params);
             }
@@ -468,17 +463,18 @@ fn growth_observation_revalues_holds_and_discards_old_geometry() {
     let (nsgt, mut params) = crate::runtime::body_metabolism_test_core();
     let mut mixed = AnalysisStream::new(params.clone(), nsgt);
     let hop = mixed.hop_samples();
-    let mut observer = Observer::flora(7, 0, &mut mixed, true, false);
+    let mut observer = Observer::new(
+        owner::flora(7),
+        crate::core::stream::loo::test_support::flora_request(),
+        &mut mixed,
+    );
     let pcm: Vec<_> = (0..hop).map(|i| 0.03 * (i as f32 * 0.17).sin()).collect();
     let zero = vec![0.0; hop];
     for _ in 0..40 {
         observer.process(&pcm, &zero);
     }
     let mut terrain = mixed.last().clone();
-    terrain
-        .ecology
-        .flora_observations
-        .push(observer.resource_snapshot());
+    terrain.ecology.observations.push(observer.snapshot());
     params.set_roughness_aversion(2.1);
     params.consonance_representation.beta = 3.0;
     params.consonance_representation.theta = 0.2;
@@ -495,7 +491,7 @@ fn growth_observation_revalues_holds_and_discards_old_geometry() {
     );
     flora.rendered_samples = hop as u64;
     flora.advance(&terrain);
-    let observation = &terrain.ecology.flora_observations[0];
+    let observation = terrain.ecology.observation(owner::flora(7)).unwrap();
     let perception = observation.perception.as_ref().unwrap();
     for (i, &level) in flora.growth_level_scan.iter().enumerate() {
         assert_eq!(
@@ -509,7 +505,7 @@ fn growth_observation_revalues_holds_and_discards_old_geometry() {
     }
     let held_growth = flora.growth_level_scan.clone();
     let held_seeds = flora.harmonicity_state_scan.clone();
-    terrain.ecology.flora_observations.clear();
+    terrain.ecology.observations.clear();
     terrain.acoustic.consonance_field_level.fill(1.0);
     terrain.acoustic.harmonicity01.fill(1.0);
     flora.advance(&terrain);

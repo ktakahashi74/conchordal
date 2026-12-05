@@ -105,9 +105,11 @@ pub(super) fn build_runtime_ui_frame(input: RuntimeUiFrameInput<'_>) -> UiFrame 
                 support: input
                     .current_landscape
                     .ecology
-                    .loo
-                    .iter()
-                    .find(|s| s.id == agent.id && s.generation == agent.metadata.generation)
+                    .observation(crate::life::owner::voice(
+                        agent.id,
+                        agent.metadata.generation,
+                    ))
+                    .and_then(|s| s.perception.as_ref())
                     .and_then(|s| s.support.clone()),
                 support_single_density: input
                     .current_landscape

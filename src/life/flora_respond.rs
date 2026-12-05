@@ -72,9 +72,7 @@ impl Flora {
         let (scan, end, known) = if excluded {
             landscape
                 .ecology
-                .flora_observations
-                .iter()
-                .find(|s| s.id == self.id && s.generation == 0)
+                .observation(crate::life::owner::flora(self.id))
                 .and_then(|s| s.perception.as_ref())
                 .and_then(|s| {
                     Some((

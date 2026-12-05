@@ -5,30 +5,47 @@ use crate::core::landscape::LandscapeParams;
 use crate::handoff::Sender;
 use std::sync::Arc;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum SourceKind {
-    Voice,
-    Flora,
-    /// Rain impacts only; the Rain's resonant objects stay in the observed field.
-    Rain,
+/// Opaque identity of one observing source. `core` compares it whole and never
+/// interprets the namespace.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct OwnerKey {
+    pub namespace: u8,
+    pub id: u64,
+    pub generation: u32,
+}
+
+/// What one source's self-excluded observer computes. Everything except the tonal
+/// context is read once, when the observer is born.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ObservationRequest {
+    /// Self-excluded H/R stream.
+    pub hr: bool,
+    /// Attack history without own PCM; requires `hr`.
+    pub onset_history: bool,
+    /// Self-excluded NSGT resource power.
+    pub resource_power: bool,
+    /// Publish the consonance density mass; requires `hr`.
+    pub density_mass: bool,
+    /// Publish a consonance level scan; requires `hr`.
+    pub level: bool,
+    pub tonal_context: Option<bool>,
+    #[cfg(feature = "loo-diagnostic")]
+    pub diagnostic: bool,
 }
 
 pub(crate) struct SourcePcm {
-    pub kind: SourceKind,
+    pub owner: OwnerKey,
+    pub request: ObservationRequest,
     pub site_id: u32,
-    pub analyze_hr: bool,
-    /// The Voice observer also owns an attack detector (`respond_to_onsets`).
-    pub onset_history: bool,
-    pub tonal_context: Option<bool>,
-    pub id: u64,
-    pub generation: u32,
     pub habitat: Vec<f32>,
 }
 
 pub(crate) struct SitePcm {
     pub id: u32,
-    pub flora: bool,
-    pub voice: bool,
+    /// The site's NSGT resource power is observed.
+    pub resource_power: bool,
+    /// The site keeps an energy history and feeds body metabolism.
+    pub site_energy_and_metabolism: bool,
     pub onset: bool,
     pub tonal: bool,
     pub samples: Vec<f32>,
@@ -53,11 +70,10 @@ impl Drop for PcmPacket {
     }
 }
 
+/// Self-excluded H/R perception of one source.
 #[derive(Clone, Debug)]
-pub(crate) struct Observation {
+pub(crate) struct Perception {
     pub(crate) support: Option<Arc<crate::core::harmonic_support::Snapshot>>,
-    pub id: u64,
-    pub generation: u32,
     pub h_scan: Vec<f32>,
     pub r_scan: Vec<f32>,
     pub score_scan: Arc<[f32]>,
@@ -67,7 +83,7 @@ pub(crate) struct Observation {
     pub onset_habituation_known: bool,
 }
 
-impl Observation {
+impl Perception {
     pub(crate) fn revalue(
         &mut self,
         space: &crate::core::log2space::Log2Space,
@@ -87,84 +103,61 @@ impl Observation {
     }
 }
 
+/// One source's observation; each part is present only when requested.
+#[derive(Clone, Debug)]
+pub(crate) struct Observation {
+    pub owner: OwnerKey,
+    /// `ObservationRequest::hr`.
+    pub perception: Option<Perception>,
+    /// `ObservationRequest::resource_power`.
+    pub power_scan: Option<Vec<f32>>,
+    /// `ObservationRequest::density_mass`.
+    pub mass_scan: Option<Vec<f32>>,
+    /// `ObservationRequest::level`.
+    pub level_scan: Option<Vec<f32>>,
+}
+
+impl Observation {
+    pub(crate) fn revalue(
+        &mut self,
+        space: &crate::core::log2space::Log2Space,
+        params: &LandscapeParams,
+    ) {
+        let Some(perception) = &mut self.perception else {
+            return;
+        };
+        perception.revalue(space, params);
+        if let Some(level_scan) = &mut self.level_scan {
+            space.assert_scan_len_named(level_scan, "loo_level_scan");
+            for (level, &score) in level_scan.iter_mut().zip(perception.score_scan.iter()) {
+                *level = params.consonance_representation.level(score);
+            }
+        }
+        if let Some(mass_scan) = &mut self.mass_scan {
+            space.assert_scan_len_named(mass_scan, "loo_mass_scan");
+            crate::core::landscape::consonance_density_mass_scan(
+                space,
+                params.consonance_density_kernel(),
+                params.harmonicity_preference,
+                &perception.h_scan,
+                &perception.r_scan,
+                mass_scan,
+            );
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct TonalObservation {
-    pub id: u64,
-    pub generation: u32,
+    pub owner: OwnerKey,
     pub shared: bool,
     pub excluded: bool,
     pub snapshot: Option<Arc<crate::core::tonal_context::Snapshot>>,
 }
 
-#[derive(Clone, Debug)]
-pub(crate) struct FloraObservation {
-    pub id: u64,
-    pub generation: u32,
-    pub power_scan: Option<Vec<f32>>,
-    pub perception: Option<Observation>,
-    pub level_scan: Vec<f32>,
-}
-
-impl FloraObservation {
-    pub(crate) fn revalue(
-        &mut self,
-        space: &crate::core::log2space::Log2Space,
-        params: &LandscapeParams,
-    ) {
-        if let Some(perception) = &mut self.perception {
-            perception.revalue(space, params);
-            space.assert_scan_len_named(&self.level_scan, "flora_level_scan");
-            for (level, &score) in self.level_scan.iter_mut().zip(perception.score_scan.iter()) {
-                *level = params.consonance_representation.level(score);
-            }
-        }
-    }
-}
-
-/// H/R of the habitat without one Rain's impacts, with its score and density mass.
-#[derive(Clone, Debug)]
-pub(crate) struct RainObservation {
-    pub id: u64,
-    pub h_scan: Vec<f32>,
-    pub r_scan: Vec<f32>,
-    pub score_scan: Vec<f32>,
-    pub mass_scan: Vec<f32>,
-}
-
-impl RainObservation {
-    pub(crate) fn revalue(
-        &mut self,
-        space: &crate::core::log2space::Log2Space,
-        params: &LandscapeParams,
-    ) {
-        space.assert_scan_len_named(&self.h_scan, "rain_h_scan");
-        space.assert_scan_len_named(&self.r_scan, "rain_r_scan");
-        space.assert_scan_len_named(&self.score_scan, "rain_score_scan");
-        space.assert_scan_len_named(&self.mass_scan, "rain_mass_scan");
-        let kernel = params.consonance_field_kernel();
-        for ((out, &h), &r) in self
-            .score_scan
-            .iter_mut()
-            .zip(&self.h_scan)
-            .zip(&self.r_scan)
-        {
-            *out = kernel.score(h, r);
-        }
-        crate::core::landscape::consonance_density_mass_scan(
-            space,
-            params.consonance_density_kernel(),
-            params.harmonicity_preference,
-            &self.h_scan,
-            &self.r_scan,
-            &mut self.mass_scan,
-        );
-    }
-}
-
 pub(crate) struct Observer {
-    pub kind: SourceKind,
-    pub id: u64,
-    pub generation: u32,
+    pub owner: OwnerKey,
+    request: ObservationRequest,
     stream: Option<AnalysisStream>,
     power: Option<crate::core::nsgt_rt::RtNsgtKernelLog2>,
     pcm: Vec<f32>,
@@ -174,50 +167,29 @@ pub(crate) struct Observer {
 }
 
 impl Observer {
+    /// Resource power is enabled on `before_birth` before the H/R copy is taken,
+    /// which disables it on the copy.
     pub(crate) fn new(
-        id: u64,
-        generation: u32,
-        before_birth: &AnalysisStream,
-        onset_history: bool,
-    ) -> Self {
-        Self {
-            id,
-            generation,
-            kind: SourceKind::Voice,
-            tonal: None,
-            tonal_ownership: None,
-            tonal_shared: false,
-            stream: Some(before_birth.voice_observer(onset_history)),
-            power: None,
-            pcm: vec![0.; before_birth.hop_samples()],
-        }
-    }
-
-    pub(crate) fn flora(
-        id: u64,
-        generation: u32,
+        owner: OwnerKey,
+        request: ObservationRequest,
         before_birth: &mut AnalysisStream,
-        analyze_hr: bool,
-        onset_history: bool,
     ) -> Self {
+        let pcm = vec![0.0; before_birth.hop_samples()];
+        let power = request
+            .resource_power
+            .then(|| before_birth.resource_observer());
+        let stream = request
+            .hr
+            .then(|| before_birth.voice_observer(request.onset_history));
         Self {
-            id,
-            generation,
-            kind: SourceKind::Flora,
+            owner,
+            request,
+            stream,
+            power,
+            pcm,
             tonal: None,
             tonal_ownership: None,
             tonal_shared: false,
-            pcm: vec![0.0; before_birth.hop_samples()],
-            power: Some(before_birth.resource_observer()),
-            stream: analyze_hr.then(|| before_birth.voice_observer(onset_history)),
-        }
-    }
-
-    /// H/R observer of one Rain's impacts, built like a Voice observer.
-    pub(crate) fn rain(id: u64, before_birth: &AnalysisStream) -> Self {
-        Self {
-            kind: SourceKind::Rain,
-            ..Self::new(id, 0, before_birth, false)
         }
     }
 
@@ -241,8 +213,7 @@ impl Observer {
 
     pub(crate) fn tonal_snapshot(&self) -> Option<TonalObservation> {
         self.tonal_ownership.map(|excluded| TonalObservation {
-            id: self.id,
-            generation: self.generation,
+            owner: self.owner,
             shared: self.tonal_shared,
             excluded,
             snapshot: self.tonal.as_ref().and_then(|s| s.snapshot()),
@@ -275,7 +246,7 @@ impl Observer {
         }
         if let Some(stream) = &mut self.stream {
             #[cfg(all(test, feature = "native", feature = "loo-diagnostic"))]
-            if self.kind == SourceKind::Voice
+            if self.request.diagnostic
                 && crate::runtime::room_performance::oracle::mode() == "power"
             {
                 stream.oracle_own(own, true);
@@ -323,43 +294,25 @@ impl Observer {
         }
     }
 
-    pub(crate) fn resource_snapshot(&self) -> FloraObservation {
-        let power = self.power.as_ref().expect("Flora power observer");
-        FloraObservation {
-            id: self.id,
-            generation: self.generation,
-            power_scan: power.resource_power().map(<[f32]>::to_vec),
-            perception: self.stream.as_ref().map(|_| self.snapshot()),
-            level_scan: self.stream.as_ref().map_or_else(Vec::new, |stream| {
-                vec![0.0; stream.last().acoustic.space.n_bins()]
-            }),
-        }
-    }
-
-    pub(crate) fn rain_snapshot(&self) -> RainObservation {
-        let Observation {
-            h_scan,
-            r_scan,
-            score_scan,
-            ..
-        } = self.snapshot();
-        RainObservation {
-            id: self.id,
-            h_scan,
-            r_scan,
-            score_scan: score_scan.to_vec(),
-            mass_scan: self
-                .stream
-                .as_ref()
-                .unwrap()
-                .last()
-                .acoustic
-                .consonance_density_mass
-                .clone(),
-        }
-    }
-
     pub(crate) fn snapshot(&self) -> Observation {
+        let frame = self.stream.as_ref().map(AnalysisStream::last);
+        Observation {
+            owner: self.owner,
+            perception: self.stream.as_ref().map(|_| self.perception()),
+            power_scan: self
+                .power
+                .as_ref()
+                .and_then(|power| power.resource_power().map(<[f32]>::to_vec)),
+            mass_scan: frame
+                .filter(|_| self.request.density_mass)
+                .map(|frame| frame.acoustic.consonance_density_mass.clone()),
+            level_scan: frame
+                .filter(|_| self.request.level)
+                .map(|frame| vec![0.0; frame.acoustic.space.n_bins()]),
+        }
+    }
+
+    pub(crate) fn perception(&self) -> Perception {
         let frame = self.stream.as_ref().unwrap().last();
         let h_scan: Vec<_> = frame
             .acoustic
@@ -373,10 +326,8 @@ impl Observer {
             .zip(&r_scan)
             .map(|(&h, &r)| frame.acoustic.consonance_kernel.score(h, r))
             .collect();
-        Observation {
+        Perception {
             support: frame.harmonic.support.clone(),
-            id: self.id,
-            generation: self.generation,
             h_scan,
             r_scan,
             score_scan,
@@ -388,8 +339,48 @@ impl Observer {
     }
 }
 
+/// Test identities with the namespace values the runtime uses for Voice and Flora.
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::{ObservationRequest, OwnerKey};
+
+    pub(crate) fn voice(id: u64, generation: u32) -> OwnerKey {
+        OwnerKey {
+            namespace: 0,
+            id,
+            generation,
+        }
+    }
+
+    pub(crate) fn voice_request(onset_history: bool) -> ObservationRequest {
+        ObservationRequest {
+            hr: true,
+            onset_history,
+            ..Default::default()
+        }
+    }
+
+    pub(crate) fn flora(id: u64) -> OwnerKey {
+        OwnerKey {
+            namespace: 1,
+            id,
+            generation: 0,
+        }
+    }
+
+    pub(crate) fn flora_request() -> ObservationRequest {
+        ObservationRequest {
+            hr: true,
+            resource_power: true,
+            level: true,
+            ..Default::default()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::test_support::{flora, flora_request, voice, voice_request};
     use super::*;
 
     #[test]
@@ -403,7 +394,7 @@ mod tests {
             mixed.process(&pcm);
         }
         let before = mixed.tonal_snapshot().unwrap();
-        let mut observer = Observer::new(7, 2, &mixed, false);
+        let mut observer = Observer::new(voice(7, 2), voice_request(false), &mut mixed);
         observer.configure_tonal(&mixed, Some(true), true);
         observer.process(&pcm, &own);
         let born = observer.tonal_snapshot().unwrap();
@@ -447,8 +438,8 @@ mod tests {
         for _ in 0..64 {
             mixed.process(&mix);
         }
-        let mut voice = Observer::new(1, 0, &mixed, false);
-        let mut flora = Observer::flora(2, 0, &mut mixed, true, false);
+        let mut voice = Observer::new(voice(1, 0), voice_request(false), &mut mixed);
+        let mut flora = Observer::new(flora(2), flora_request(), &mut mixed);
         let input = std::env::var("F19B_INPUT").unwrap_or_else(|_| "repeated".into());
         let capture = std::env::var("F19B_PCM")
             .ok()
@@ -479,8 +470,13 @@ mod tests {
                     continue;
                 }
                 if !active {
-                    voice = Observer::new(1, 0, &mixed, false);
-                    flora = Observer::flora(2, 0, &mut mixed, true, false);
+                    voice = Observer::new(
+                        super::test_support::voice(1, 0),
+                        voice_request(false),
+                        &mut mixed,
+                    );
+                    flora =
+                        Observer::new(super::test_support::flora(2), flora_request(), &mut mixed);
                     active = true;
                 }
             } else if input != "repeated" {
@@ -514,7 +510,7 @@ mod tests {
             let mut v = voice.snapshot();
             elapsed[4] = start.elapsed().as_secs_f64();
             let start = Instant::now();
-            let mut f = flora.resource_snapshot();
+            let mut f = flora.snapshot();
             elapsed[5] = start.elapsed().as_secs_f64();
             let start = Instant::now();
             v.revalue(&mixed.last().acoustic.space, &params);
@@ -569,8 +565,8 @@ mod tests {
     #[cfg(feature = "profile-alloc")]
     fn pcm_loo_steady_state_allocates_nothing() {
         let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-        let template = AnalysisStream::new(params, nsgt);
-        let mut observer = Observer::new(7, 2, &template, false);
+        let mut template = AnalysisStream::new(params, nsgt);
+        let mut observer = Observer::new(voice(7, 2), voice_request(false), &mut template);
         let mix: Vec<_> = (0..template.hop_samples())
             .map(|i| 0.2 * (i as f32 * 0.13).sin())
             .collect();
@@ -604,7 +600,7 @@ mod tests {
     fn flora_pcm_hr_and_power_steady_state_allocate_nothing() {
         let (nsgt, params) = crate::runtime::body_metabolism_test_core();
         let mut mixed = AnalysisStream::new(params, nsgt);
-        let mut observer = Observer::flora(7, 0, &mut mixed, true, false);
+        let mut observer = Observer::new(flora(7), flora_request(), &mut mixed);
         let mix: Vec<_> = (0..mixed.hop_samples())
             .map(|i| 0.03 * (i as f32 * 0.17).sin())
             .collect();
@@ -626,7 +622,7 @@ mod tests {
                 .iter()
                 .any(|&x| x > 0.0)
         );
-        assert!(observer.resource_snapshot().power_scan.is_some());
+        assert!(observer.snapshot().power_scan.is_some());
         println!("F19_OBSERVER_ALLOC {counts:?}");
     }
 
@@ -679,9 +675,9 @@ mod tests {
             ("same pitch", Some((440.0, 0.5))),
         ] {
             let mut mixed = template.clone();
-            let mut observer = Observer::new(7, 2, &mixed, true);
+            let mut observer = Observer::new(voice(7, 2), voice_request(true), &mut mixed);
             // The observer starts from the mixed pre-birth history.
-            let born = observer.snapshot();
+            let born = observer.perception();
             assert_eq!(
                 born.onset_habituation_state_scan.as_deref(),
                 Some(&*mixed.last().acoustic.onset_habituation_state_scan)
@@ -699,7 +695,7 @@ mod tests {
                 }
                 observer.process(&mix, &own);
                 mixed.process(&mix);
-                let heard = observer.snapshot();
+                let heard = observer.perception();
                 assert_eq!(heard.onset_habituation_end, start + hop as u64);
                 let scan = heard.onset_habituation_state_scan.unwrap();
                 let region = if name == "other pitch" {
@@ -748,10 +744,10 @@ mod tests {
                 .any(|&x| x > 0.0)
         );
         let silence = vec![0.0; hop];
-        let mut observer = Observer::new(7, 2, &template, true);
+        let mut observer = Observer::new(voice(7, 2), voice_request(true), &mut template);
         observer.process(&silence, &silence);
         observer.reset();
-        let reset = observer.snapshot();
+        let reset = observer.perception();
         // Reset follows the mixed detector: unknown, with the history cleared.
         assert!(!reset.onset_habituation_known);
         assert!(
@@ -760,14 +756,14 @@ mod tests {
                 .is_none_or(|scan| scan.iter().all(|&x| x == 0.0))
         );
         let mut frames = 0;
-        while !observer.snapshot().onset_habituation_known {
+        while !observer.perception().onset_habituation_known {
             observer.process(&silence, &silence);
             frames += 1;
             assert!(frames < 2000);
         }
         // Observers that did not request the detector are unchanged.
-        let mut plain = Observer::new(7, 2, &template, false);
-        let mut flora = Observer::flora(8, 0, &mut template, true, false);
+        let mut plain = Observer::new(voice(7, 2), voice_request(false), &mut template);
+        let mut flora = Observer::new(flora(8), flora_request(), &mut template);
         for observer in [&mut plain, &mut flora] {
             observer.process(&pcm, &silence);
             assert!(
@@ -778,15 +774,15 @@ mod tests {
                     .is_empty()
             );
             assert!(!observer.last().acoustic.onset_habituation_known);
-            assert!(observer.snapshot().onset_habituation_state_scan.is_none());
+            assert!(observer.perception().onset_habituation_state_scan.is_none());
         }
     }
 
     #[test]
     #[cfg(feature = "profile-alloc")]
     fn onset_history_observer_steady_state_allocates_nothing() {
-        let template = onset_mixed();
-        let mut observer = Observer::new(7, 2, &template, true);
+        let mut template = onset_mixed();
+        let mut observer = Observer::new(voice(7, 2), voice_request(true), &mut template);
         let mix: Vec<_> = (0..template.hop_samples())
             .map(|i| 0.2 * (i as f32 * 0.13).sin())
             .collect();
@@ -808,8 +804,9 @@ mod tests {
     #[should_panic(expected = "loo_score_scan")]
     fn score_geometry_boundary_is_checked() {
         let (nsgt, params) = crate::runtime::body_metabolism_test_core();
-        let template = AnalysisStream::new(params.clone(), nsgt);
-        let mut observation = Observer::new(7, 0, &template, false).snapshot();
+        let mut template = AnalysisStream::new(params.clone(), nsgt);
+        let mut observation =
+            Observer::new(voice(7, 0), voice_request(false), &mut template).perception();
         observation.score_scan = vec![0.].into();
         observation.revalue(&template.last().acoustic.space, &params);
     }

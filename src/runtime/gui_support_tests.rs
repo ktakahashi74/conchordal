@@ -61,8 +61,10 @@ wait(0.5);
                     state
                         .current_landscape
                         .ecology
-                        .loo
+                        .observations
                         .iter()
+                        .filter(|s| s.owner.namespace == crate::life::owner::VOICE)
+                        .filter_map(|s| s.perception.as_ref())
                         .all(|s| s.support.is_none())
                 );
             }

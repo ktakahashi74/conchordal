@@ -38,9 +38,7 @@ pub(super) fn merge_latest_analysis_results(
                 current_landscape.harmonic.support = None;
                 for (_, site) in &mut current_landscape.ecology.sites {
                     let site = Arc::make_mut(site);
-                    site.ecology.loo.clear();
-                    site.ecology.flora_observations.clear();
-                    site.ecology.rain_observations.clear();
+                    site.ecology.observations.clear();
                     site.ecology.tonal_observations.clear();
                     site.ecology.tonal_context = None;
                     site.acoustic.onset_habituation_known = false;
@@ -51,9 +49,7 @@ pub(super) fn merge_latest_analysis_results(
                 current_landscape.ecology.tonal_context = None;
                 current_landscape.ecology.tonal_observations.clear();
                 current_landscape.ecology.spectral_history = None;
-                current_landscape.ecology.loo.clear();
-                current_landscape.ecology.flora_observations.clear();
-                current_landscape.ecology.rain_observations.clear();
+                current_landscape.ecology.observations.clear();
                 *last_analysis_frame = None;
                 latest_audio = None;
             }
@@ -63,9 +59,7 @@ pub(super) fn merge_latest_analysis_results(
                 current_landscape.harmonic.support = None;
                 for (_, site) in &mut current_landscape.ecology.sites {
                     let site = Arc::make_mut(site);
-                    site.ecology.loo.clear();
-                    site.ecology.flora_observations.clear();
-                    site.ecology.rain_observations.clear();
+                    site.ecology.observations.clear();
                     site.ecology.tonal_observations.clear();
                     site.ecology.tonal_context = None;
                     site.acoustic.onset_habituation_known = false;
@@ -116,13 +110,11 @@ pub(super) fn merge_latest_analysis_results(
     current_landscape.pitch_objective_mode = frame.pitch_objective_mode;
     current_landscape.harmonic.support = frame.harmonic.support;
     current_landscape.ecology.sites = frame.ecology.sites;
-    current_landscape.ecology.loo = frame.ecology.loo;
+    current_landscape.ecology.observations = frame.ecology.observations;
     current_landscape.ecology.tonal_context = frame.ecology.tonal_context;
     current_landscape.ecology.pitch_set = frame.ecology.pitch_set;
     current_landscape.ecology.pitch_set_weight = frame.ecology.pitch_set_weight;
     current_landscape.ecology.tonal_observations = frame.ecology.tonal_observations;
-    current_landscape.ecology.flora_observations = frame.ecology.flora_observations;
-    current_landscape.ecology.rain_observations = frame.ecology.rain_observations;
     current_landscape.ecology.spectral_history = frame.ecology.spectral_history;
     current_landscape.recompute_consonance(lparams);
 

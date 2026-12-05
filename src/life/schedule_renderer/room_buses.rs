@@ -2,10 +2,8 @@
 use super::{RoomBuses, SelfSound, SourcePcm};
 use crate::config::RoomMode;
 use crate::core::room::{RoomKernel, RoomKind, RoomStream, response, right_response};
-use crate::core::stream::loo::SourceKind;
+use crate::core::stream::loo::OwnerKey;
 use crate::core::timebase::Tick;
-
-type Owner = (SourceKind, u64, u32);
 
 const SHARED_SENSITIVITY: f32 = 12.;
 
@@ -139,8 +137,8 @@ impl SiteBuses {
             .filter(|(_, p)| p.last_birth.is_some())
             .map(|(id, p)| crate::core::stream::loo::SitePcm {
                 id: id as u32,
-                flora: p.last_flora.is_some(),
-                voice: p.last_voice.is_some(),
+                resource_power: p.last_flora.is_some(),
+                site_energy_and_metabolism: p.last_voice.is_some(),
                 onset: p.last_onset.is_some(),
                 tonal: p.last_tonal.is_some(),
                 samples: vec![0.; time.hop],
@@ -156,16 +154,16 @@ impl SiteBuses {
     ) {
         self.full.retain_mut(|f| {
             let plan = &mut self.receivers[f.id as usize];
-            f.voice = plan.last_voice.is_some_and(|t| now <= t)
+            f.site_energy_and_metabolism = plan.last_voice.is_some_and(|t| now <= t)
                 || plan.populations.iter().any(|p| pop.can_respawn(p.id))
                 || pop
                     .voices
                     .iter()
                     .any(|v| v.effective_control.body.site_id == f.id)
                 || tracked(f.id);
-            f.flora = plan.last_flora.is_some_and(|t| now <= t)
+            f.resource_power = plan.last_flora.is_some_and(|t| now <= t)
                 || pop.flora.iter().any(|v| v.site_id() == f.id);
-            if !f.voice {
+            if !f.site_energy_and_metabolism {
                 plan.energy = None;
             }
             let voices = pop
@@ -194,8 +192,8 @@ impl SiteBuses {
                     .iter()
                     .any(|p| p.onset && pop.can_respawn(p.id));
             plan.last_birth.is_some_and(|t| now <= t)
-                || f.voice
-                || f.flora
+                || f.site_energy_and_metabolism
+                || f.resource_power
                 || pop.rain.iter().any(|v| v.site_id() == f.id)
         });
     }
@@ -314,7 +312,7 @@ impl SiteBuses {
 }
 
 struct OwnStream {
-    owner: Option<Owner>,
+    owner: Option<OwnerKey>,
     stream: RoomStream,
     output: Vec<f32>,
     processed: bool,
@@ -521,12 +519,8 @@ impl Histories {
         let readers = sounds
             .iter()
             .flatten()
-            .map(|s| (SourceKind::Voice, s.source_id, s.generation))
-            .chain(
-                loo.iter()
-                    .chain(metabolism.iter())
-                    .map(|s| (s.kind, s.id, s.generation)),
-            );
+            .map(|s| crate::life::owner::voice(s.source_id, s.generation))
+            .chain(loo.iter().chain(metabolism.iter()).map(|s| s.owner));
         // Release unseen generations first, even when their old Tone still feeds the bus.
         for i in (0..self.active).rev() {
             self.own[i].processed = false;
@@ -568,14 +562,14 @@ impl Histories {
             .flatten()
             .map(|s| {
                 (
-                    (SourceKind::Voice, s.source_id, s.generation),
+                    crate::life::owner::voice(s.source_id, s.generation),
                     &mut s.habitat,
                 )
             })
             .chain(
                 loo.iter_mut()
                     .chain(metabolism.iter_mut())
-                    .map(|s| ((s.kind, s.id, s.generation), &mut s.habitat)),
+                    .map(|s| (s.owner, &mut s.habitat)),
             )
         {
             let slot = self.own[..self.active]

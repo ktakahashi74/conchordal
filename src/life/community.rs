@@ -819,11 +819,11 @@ impl Community {
     fn update_loo_ownership(&mut self, landscape: &Landscape) {
         for voice in &mut self.voices {
             let landscape = landscape.at_site(voice.effective_control.body.site_id);
+            let owner = crate::life::owner::voice(voice.id(), voice.metadata.generation);
             let observation = landscape
                 .ecology
-                .loo
-                .iter()
-                .find(|s| s.id == voice.id() && s.generation == voice.metadata.generation);
+                .observation(owner)
+                .and_then(|s| s.perception.as_ref());
             let temporal = landscape.harmonic.relations_weight != 0.
                 || landscape.harmonic.continuation_weight != 0.;
             let enabled = landscape.harmonic.support_weights.active() || temporal;
@@ -835,7 +835,7 @@ impl Community {
             let input = voice.pitch_ctl.loo_input_mut();
             if temporal {
                 input.relation_source = crate::temporal_cognition::harmonic_relations::Source {
-                    kind: 0,
+                    kind: crate::life::owner::VOICE,
                     id: voice.id,
                     generation: u64::from(voice.metadata.generation),
                 };
@@ -846,12 +846,7 @@ impl Community {
             input.onset_habituation_end = observation.map_or(0, |s| s.onset_habituation_end);
             input.onset_habituation_known = observation.is_some_and(|s| s.onset_habituation_known);
             input.support = if enabled && excluded {
-                landscape
-                    .ecology
-                    .loo
-                    .iter()
-                    .find(|s| s.id == voice.id && s.generation == voice.metadata.generation)
-                    .and_then(|s| s.support.clone())
+                observation.and_then(|s| s.support.clone())
             } else if temporal {
                 landscape.harmonic.support.clone()
             } else {
@@ -887,11 +882,7 @@ impl Community {
                     landscape,
                     Some(source),
                     if excluded {
-                        Observer::Excluded {
-                            kind: 0,
-                            id: source.id,
-                            generation: source.generation,
-                        }
+                        Observer::Excluded(owner)
                     } else {
                         Observer::Mixed
                     },
@@ -1482,17 +1473,21 @@ mod tests {
         );
         landscape
             .ecology
-            .loo
+            .observations
             .push(crate::core::stream::loo::Observation {
-                support: None,
-                id: 70,
-                generation: 0,
-                h_scan: vec![0.; landscape.acoustic.space.n_bins()],
-                r_scan: vec![0.; landscape.acoustic.space.n_bins()],
-                score_scan: vec![0.; landscape.acoustic.space.n_bins()].into(),
-                onset_habituation_state_scan: None,
-                onset_habituation_end: 0,
-                onset_habituation_known: false,
+                owner: crate::life::owner::voice(70, 0),
+                perception: Some(crate::core::stream::loo::Perception {
+                    support: None,
+                    h_scan: vec![0.; landscape.acoustic.space.n_bins()],
+                    r_scan: vec![0.; landscape.acoustic.space.n_bins()],
+                    score_scan: vec![0.; landscape.acoustic.space.n_bins()].into(),
+                    onset_habituation_state_scan: None,
+                    onset_habituation_end: 0,
+                    onset_habituation_known: false,
+                }),
+                power_scan: None,
+                mass_scan: None,
+                level_scan: None,
             });
         community.update_loo_ownership(&landscape);
         assert!(
@@ -1502,7 +1497,7 @@ mod tests {
                 .exact_score
                 .is_some()
         );
-        landscape.ecology.loo[0].generation = 1;
+        landscape.ecology.observations[0].owner.generation = 1;
         community.update_loo_ownership(&landscape);
         assert!(
             community.voices[0]
@@ -1511,7 +1506,7 @@ mod tests {
                 .exact_score
                 .is_none()
         );
-        landscape.ecology.loo.clear();
+        landscape.ecology.observations.clear();
         community.update_loo_ownership(&landscape);
         assert!(
             community.voices[0]
@@ -1582,21 +1577,25 @@ mod tests {
             (71, 0, true, true, "mixed"),
             (70, 0, true, false, "mixed"),
         ] {
-            landscape.ecology.loo.clear();
+            landscape.ecology.observations.clear();
             if present {
                 landscape
                     .ecology
-                    .loo
+                    .observations
                     .push(crate::core::stream::loo::Observation {
-                        support: None,
-                        id,
-                        generation,
-                        h_scan: vec![0.0; landscape.acoustic.space.n_bins()],
-                        r_scan: vec![0.0; landscape.acoustic.space.n_bins()],
-                        score_scan: vec![1.2; landscape.acoustic.space.n_bins()].into(),
-                        onset_habituation_state_scan: None,
-                        onset_habituation_end: 0,
-                        onset_habituation_known: false,
+                        owner: crate::life::owner::voice(id, generation),
+                        perception: Some(crate::core::stream::loo::Perception {
+                            support: None,
+                            h_scan: vec![0.0; landscape.acoustic.space.n_bins()],
+                            r_scan: vec![0.0; landscape.acoustic.space.n_bins()],
+                            score_scan: vec![1.2; landscape.acoustic.space.n_bins()].into(),
+                            onset_habituation_state_scan: None,
+                            onset_habituation_end: 0,
+                            onset_habituation_known: false,
+                        }),
+                        power_scan: None,
+                        mass_scan: None,
+                        level_scan: None,
                     });
             }
             community.update_loo_ownership(&landscape);

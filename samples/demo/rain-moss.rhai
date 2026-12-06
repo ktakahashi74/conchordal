@@ -1,6 +1,6 @@
 // Rain
 
-room("both");
+room("presentation");
 output_gain(9.0);
 temporal_basin(1.6, 2.4);
 meter_stability(0.55);

@@ -260,9 +260,13 @@ impl std::fmt::Display for Telemetry {
     }
 }
 
-pub(super) fn log_guard_meter(cfg: &WorkerConfig, last_guard_log: &mut Instant, current_time: f64) {
+pub(super) fn log_guard_meter(
+    cfg: &WorkerConfig,
+    last_guard_log: &mut Option<Instant>,
+    current_time: f64,
+) {
     if let Some(meter) = cfg.guard_meter.as_ref()
-        && last_guard_log.elapsed() >= Duration::from_millis(200)
+        && last_guard_log.is_none_or(|last| last.elapsed() >= Duration::from_millis(200))
         && let Some(stats) = meter.take_snapshot()
     {
         warn!(
@@ -273,7 +277,7 @@ pub(super) fn log_guard_meter(cfg: &WorkerConfig, last_guard_log: &mut Instant, 
             stats.max_abs_in,
             stats.max_abs_out
         );
-        *last_guard_log = Instant::now();
+        *last_guard_log = Some(Instant::now());
     }
 }
 

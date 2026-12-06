@@ -89,12 +89,12 @@ pub(super) fn peak_bias_parent_octave(
         && (delta_cents - nearest_octave * 1200.0).abs() <= window_cents.max(0.0)
 }
 
-pub(super) fn peak_bias_candidate_bins(
+fn peak_bias_weights_and_peaks(
     landscape: &Landscape,
     min_hz: f32,
     max_hz: f32,
     candidate_count: usize,
-) -> Vec<usize> {
+) -> (Vec<f32>, Vec<usize>) {
     let candidate_count = candidate_count.max(1);
     let (voice_min, voice_max) = landscape.acoustic.space.voice_pitch_bounds();
     let min_hz = min_hz.min(max_hz).clamp(voice_min.max(1e-6), voice_max);
@@ -124,7 +124,15 @@ pub(super) fn peak_bias_candidate_bins(
             .partial_cmp(&weights[*a])
             .unwrap_or(std::cmp::Ordering::Equal)
     });
+    (weights, bins)
+}
 
+fn fill_and_truncate_candidate_bins(
+    mut bins: Vec<usize>,
+    weights: &[f32],
+    candidate_count: usize,
+) -> Vec<usize> {
+    let candidate_count = candidate_count.max(1);
     if bins.len() < candidate_count {
         let mut ranked_bins: Vec<usize> = weights
             .iter()
@@ -151,6 +159,16 @@ pub(super) fn peak_bias_candidate_bins(
     bins
 }
 
+pub(super) fn peak_bias_candidate_bins(
+    landscape: &Landscape,
+    min_hz: f32,
+    max_hz: f32,
+    candidate_count: usize,
+) -> Vec<usize> {
+    let (weights, peaks) = peak_bias_weights_and_peaks(landscape, min_hz, max_hz, candidate_count);
+    fill_and_truncate_candidate_bins(peaks, &weights, candidate_count)
+}
+
 fn peak_bias_local_search_frequency(
     landscape: &Landscape,
     center_hz: f32,
@@ -158,10 +176,12 @@ fn peak_bias_local_search_frequency(
     max_hz: f32,
     config: RespawnPeakBiasConfig,
     _relations: RelationChoice<'_>,
+    is_allowed: impl Fn(f32) -> bool,
 ) -> f32 {
     let lo = min_hz.min(max_hz).max(MIN_FREQ_HZ);
     let hi = max_hz.max(min_hz).clamp(lo, MAX_FREQ_HZ);
     let center_hz = center_hz.clamp(lo, hi);
+    debug_assert!(is_allowed(center_hz));
     let radius_log2 = (config.local_search_radius_st.max(0.0)) / 12.0;
     let step_log2 = (if config.local_search_step_st.is_finite() {
         config.local_search_step_st.max(1e-3)
@@ -183,35 +203,38 @@ fn peak_bias_local_search_frequency(
     let mut cur = min_log2;
     while cur <= max_log2 + 1e-6 {
         let freq_hz = 2.0f32.powf(cur).clamp(lo, hi);
-        let score = landscape.evaluate_pitch_score(freq_hz);
-        if score.is_finite() && (!best_score.is_finite() || score > best_score) {
-            best_score = score;
-            best_freq = freq_hz;
+        if is_allowed(freq_hz) {
+            let score = landscape.evaluate_pitch_score(freq_hz);
+            if score.is_finite() && (!best_score.is_finite() || score > best_score) {
+                best_score = score;
+                best_freq = freq_hz;
+                #[cfg(feature = "research")]
+                {
+                    best_index = count;
+                }
+            }
             #[cfg(feature = "research")]
             {
-                best_index = count;
+                count += 1;
             }
-        }
-        #[cfg(feature = "research")]
-        {
-            count += 1;
         }
         cur += step_log2;
     }
     #[cfg(feature = "research")]
     if let Some(temporal) = _relations.temporal.filter(|u| u.active()) {
+        let mut allowed = Vec::with_capacity(count);
+        allowed.push(center_hz);
         let mut cur = min_log2;
-        let chosen = temporal.choose_scored(count, best_index, |i| {
-            if i == 0 {
-                return (
-                    Some(center_hz.log2()),
-                    None,
-                    f64::from(landscape.evaluate_pitch_score(center_hz)),
-                    false,
-                );
-            }
+        while cur <= max_log2 + 1e-6 {
             let frequency = 2.0f32.powf(cur).clamp(lo, hi);
+            if is_allowed(frequency) {
+                allowed.push(frequency);
+            }
             cur += step_log2;
+        }
+        debug_assert_eq!(allowed.len(), count);
+        let chosen = temporal.choose_scored(allowed.len(), best_index, |i| {
+            let frequency = allowed[i];
             (
                 Some(frequency.log2()),
                 None,
@@ -219,14 +242,7 @@ fn peak_bias_local_search_frequency(
                 false,
             )
         });
-        if chosen == 0 {
-            return center_hz;
-        }
-        let mut cur = min_log2;
-        for _ in 1..chosen {
-            cur += step_log2;
-        }
-        return 2.0f32.powf(cur).clamp(lo, hi);
+        return allowed[chosen];
     }
     best_freq
 }
@@ -371,7 +387,34 @@ impl Community {
         let lo = min_hz.clamp(MIN_FREQ_HZ, MAX_FREQ_HZ);
         let hi = max_hz.clamp(lo, MAX_FREQ_HZ);
         let candidate_count = RESPAWN_CANDIDATE_COUNT;
-        let candidate_bins = peak_bias_candidate_bins(landscape, lo, hi, candidate_count);
+        let (candidate_bins, has_clear_peak) = if config.min_separation_cents > 0.0 {
+            let min_cents = config.min_separation_cents;
+            let (weights, peaks) = peak_bias_weights_and_peaks(landscape, lo, hi, candidate_count);
+            // Filter extracted peaks before truncation and exclude ranked-bin backfill so
+            // bins adjacent to an occupied peak do not enter the clear-peak tier.
+            let clear_peaks: Vec<usize> = peaks
+                .iter()
+                .copied()
+                .filter(|&bin| {
+                    let freq = landscape.acoustic.space.centers_hz[bin].clamp(lo, hi);
+                    self.is_clear_of_living_voices(freq, min_cents)
+                })
+                .take(candidate_count)
+                .collect();
+            if !clear_peaks.is_empty() {
+                (clear_peaks, true)
+            } else {
+                (
+                    fill_and_truncate_candidate_bins(peaks, &weights, candidate_count),
+                    false,
+                )
+            }
+        } else {
+            (
+                peak_bias_candidate_bins(landscape, lo, hi, candidate_count),
+                false,
+            )
+        };
 
         let fallback_freq = selected_parent
             .map(|parent| parent.freq_hz.clamp(lo, hi))
@@ -455,8 +498,8 @@ impl Community {
                     |i| f64::from(final_weights[i]),
                 )
             };
-            let center_hz =
-                landscape.acoustic.space.centers_hz[candidate_bins[chosen_idx]].clamp(lo, hi);
+            let center_hz = centers[chosen_idx];
+            let min_cents = config.min_separation_cents;
             peak_bias_local_search_frequency(
                 landscape,
                 center_hz,
@@ -464,10 +507,11 @@ impl Community {
                 hi,
                 config,
                 self.research.spawn_choice(temporal),
+                |freq| !has_clear_peak || self.is_clear_of_living_voices(freq, min_cents),
             )
         };
         let chosen_freq = if config.min_separation_cents > 0.0 {
-            self.spaced_birth_frequency(chosen_freq, lo, hi, config.min_separation_cents)
+            self.spaced_birth_frequency(landscape, chosen_freq, lo, hi, config.min_separation_cents)
         } else {
             chosen_freq
         };
@@ -485,22 +529,56 @@ impl Community {
         Some((chosen_freq, parent_id, parent_gen))
     }
 
-    /// The nearest frequency on a 0.05-semitone grid, within 1.5 semitones, that keeps a
-    /// replacement at least `min_cents` from every living voice. Voices
-    /// drawn to one peak then sit a few cents apart instead of on one identical frequency.
-    fn spaced_birth_frequency(&self, freq_hz: f32, lo: f32, hi: f32, min_cents: f32) -> f32 {
-        let clear = |freq: f32| {
-            self.voices
-                .iter()
-                .filter(|v| v.is_alive())
-                .all(|v| (1200.0 * (freq / v.body.base_freq_hz()).log2()).abs() + 1e-6 >= min_cents)
-        };
-        for step in 0..=30i32 {
-            for signed in [step, -step] {
-                let freq = freq_hz * (signed as f32 * 0.05 / 12.0).exp2();
-                if (lo..=hi).contains(&freq) && clear(freq) {
-                    return freq;
+    fn is_clear_of_living_voices(&self, freq_hz: f32, min_cents: f32) -> bool {
+        if !freq_hz.is_finite() || freq_hz <= 0.0 {
+            return false;
+        }
+        self.voices
+            .iter()
+            .filter(|v| v.is_alive())
+            .filter_map(|v| {
+                let hz = v.body.base_freq_hz();
+                (hz.is_finite() && hz > 0.0).then_some(hz)
+            })
+            .all(|living_hz| (1200.0 * (freq_hz / living_hz).log2()).abs() + 1e-6 >= min_cents)
+    }
+
+    /// Nearest frequency on a 0.05-semitone grid within 1.5 semitones that keeps a
+    /// replacement at least `min_cents` from every living voice. When both `+step` and
+    /// `-step` are clear, move to the side with the higher Consonance Field score.
+    fn spaced_birth_frequency(
+        &self,
+        landscape: &Landscape,
+        freq_hz: f32,
+        lo: f32,
+        hi: f32,
+        min_cents: f32,
+    ) -> f32 {
+        if (lo..=hi).contains(&freq_hz) && self.is_clear_of_living_voices(freq_hz, min_cents) {
+            return freq_hz;
+        }
+        for step in 1..=30i32 {
+            let delta = step as f32 * 0.05 / 12.0;
+            let up = freq_hz * delta.exp2();
+            let down = freq_hz * (-delta).exp2();
+            let up_ok = (lo..=hi).contains(&up) && self.is_clear_of_living_voices(up, min_cents);
+            let down_ok =
+                (lo..=hi).contains(&down) && self.is_clear_of_living_voices(down, min_cents);
+            match (up_ok, down_ok) {
+                (true, false) => return up,
+                (false, true) => return down,
+                (true, true) => {
+                    let su = landscape.evaluate_pitch_score(up);
+                    let sd = landscape.evaluate_pitch_score(down);
+                    let pick_up = match (su.is_finite(), sd.is_finite()) {
+                        (true, true) => su > sd || (su == sd && self.spawn_counter & 1 == 0),
+                        (true, false) => true,
+                        (false, true) => false,
+                        (false, false) => self.spawn_counter & 1 == 0,
+                    };
+                    return if pick_up { up } else { down };
                 }
+                (false, false) => {}
             }
         }
         freq_hz
@@ -1706,6 +1784,7 @@ mod tests {
             11000.0,
             config,
             RelationChoice::default(),
+            |_| true,
         );
         assert_eq!(local, 10000.0);
     }
@@ -1746,5 +1825,355 @@ mod tests {
                 .0;
             assert!((200.0..=400.0).contains(&candidate), "{candidate}");
         }
+    }
+
+    #[test]
+    fn respawn_spacing_prefers_unoccupied_peaks_over_displacing_an_occupied_peak() {
+        let space = crate::core::log2space::production_space(48000).unwrap();
+        let occupied_bin = space.centers_hz.iter().position(|&hz| hz >= 220.0).unwrap();
+        let free_bin = space.centers_hz.iter().position(|&hz| hz >= 330.0).unwrap();
+        let occupied_hz = space.centers_hz[occupied_bin];
+        let free_hz = space.centers_hz[free_bin];
+        let mut landscape = Landscape::new(space);
+        landscape.acoustic.consonance_density_mass_eff.fill(1.0);
+        landscape.acoustic.consonance_field_score_eff.fill(0.0);
+        landscape.acoustic.consonance_field_score_eff[occupied_bin] = 1.0;
+        landscape.acoustic.consonance_field_score_eff[free_bin] = 0.6;
+        let mut pop = test_pop();
+        pop.apply_action(
+            Action::Spawn {
+                origin: None,
+                population_id: 1,
+                ids: vec![1].into(),
+                spec: spawn_spec_with_freq(occupied_hz),
+                strategy: None,
+            },
+            &landscape,
+        );
+        let mut population = pop.populations[&1].clone();
+        population.respawn_policy = RespawnPolicy::PeakBiased {
+            config: RespawnPeakBiasConfig {
+                min_separation_cents: 10.0,
+                ..RespawnPeakBiasConfig::default()
+            },
+        };
+        for seed in 0..16 {
+            let freq = pop
+                .pick_respawn_candidate(
+                    1,
+                    &population,
+                    &BTreeMap::new(),
+                    &landscape,
+                    &mut SmallRng::seed_from_u64(seed),
+                    0,
+                )
+                .unwrap()
+                .0;
+            let cents_from_free = (1200.0 * (freq / free_hz).log2()).abs();
+            assert!(
+                cents_from_free < 1.0,
+                "seed {seed}: expected unoccupied peak {free_hz} Hz, got {freq} Hz ({cents_from_free} c away)"
+            );
+        }
+    }
+
+    #[test]
+    fn respawn_spacing_prefers_any_extracted_clear_peak_over_displacement() {
+        let space = crate::core::log2space::production_space(48000).unwrap();
+        let start_bin = space.centers_hz.iter().position(|&hz| hz >= 110.0).unwrap();
+        // 16 strong occupied peaks + 1 clear rank-17 extracted peak within the 2*16 pool.
+        let strong_bins: Vec<usize> = (0..RESPAWN_CANDIDATE_COUNT)
+            .map(|i| start_bin + i * 16)
+            .collect();
+        let clear_bin = start_bin + RESPAWN_CANDIDATE_COUNT * 16;
+        let clear_hz = space.centers_hz[clear_bin];
+
+        let mut landscape = Landscape::new(space);
+        landscape.acoustic.consonance_density_mass_eff.fill(1.0);
+        landscape.acoustic.consonance_field_score_eff.fill(0.0);
+        for (i, &bin) in strong_bins.iter().enumerate() {
+            landscape.acoustic.consonance_field_score_eff[bin] = 1.0 - 0.01 * i as f32;
+        }
+        landscape.acoustic.consonance_field_score_eff[clear_bin] = 0.2;
+
+        let mut pop = test_pop();
+        for (i, &bin) in strong_bins.iter().enumerate() {
+            let hz = landscape.acoustic.space.centers_hz[bin];
+            pop.apply_action(
+                Action::Spawn {
+                    origin: None,
+                    population_id: (i + 1) as u64,
+                    ids: vec![(i + 1) as u64].into(),
+                    spec: spawn_spec_with_freq(hz),
+                    strategy: None,
+                },
+                &landscape,
+            );
+        }
+        let mut population = pop.populations[&1].clone();
+        population.respawn_policy = RespawnPolicy::PeakBiased {
+            config: RespawnPeakBiasConfig {
+                min_separation_cents: 10.0,
+                ..RespawnPeakBiasConfig::default()
+            },
+        };
+        for seed in 0..16 {
+            let freq = pop
+                .pick_respawn_candidate(
+                    1,
+                    &population,
+                    &BTreeMap::new(),
+                    &landscape,
+                    &mut SmallRng::seed_from_u64(seed),
+                    0,
+                )
+                .unwrap()
+                .0;
+            let cents_from_clear = (1200.0 * (freq / clear_hz).log2()).abs();
+            assert!(
+                cents_from_clear < 1.0,
+                "seed {seed}: expected clear rank-17 peak {clear_hz} Hz, got {freq} Hz ({cents_from_clear} c away)"
+            );
+        }
+    }
+
+    #[test]
+    fn respawn_spacing_excludes_backfill_bins_from_clear_peak_tier() {
+        let space = crate::core::log2space::production_space(48000).unwrap();
+        let peak_bin = space.centers_hz.iter().position(|&hz| hz >= 220.0).unwrap();
+        let peak_hz = space.centers_hz[peak_bin];
+        let mut landscape = Landscape::new(space);
+        landscape.acoustic.consonance_density_mass_eff.fill(1.0);
+        landscape.acoustic.consonance_field_score_eff.fill(0.0);
+        // Single extracted peak at `peak_bin` (occupied); all other positive bins are non-peak
+        // shoulders. At min_separation_cents=20, only `peak_bin + 2` (+25c) is clear of the
+        // living voice. If backfill bins entered the clear tier, every seed would pick +25c;
+        // excluding backfill sends the choice through fallback displacement to the higher-scoring
+        // flat side (< -19c).
+        landscape.acoustic.consonance_field_score_eff[peak_bin] = 1.0;
+        landscape.acoustic.consonance_field_score_eff[peak_bin - 1] = 0.8;
+        landscape.acoustic.consonance_field_score_eff[peak_bin + 1] = 0.6;
+        landscape.acoustic.consonance_field_score_eff[peak_bin + 2] = 0.001;
+
+        let mut pop = test_pop();
+        pop.apply_action(
+            Action::Spawn {
+                origin: None,
+                population_id: 1,
+                ids: vec![1].into(),
+                spec: spawn_spec_with_freq(peak_hz),
+                strategy: None,
+            },
+            &landscape,
+        );
+        let mut population = pop.populations[&1].clone();
+        population.respawn_policy = RespawnPolicy::PeakBiased {
+            config: RespawnPeakBiasConfig {
+                min_separation_cents: 20.0,
+                ..RespawnPeakBiasConfig::default()
+            },
+        };
+        for seed in 0..16 {
+            let freq = pop
+                .pick_respawn_candidate(
+                    1,
+                    &population,
+                    &BTreeMap::new(),
+                    &landscape,
+                    &mut SmallRng::seed_from_u64(seed),
+                    0,
+                )
+                .unwrap()
+                .0;
+            let delta_cents = 1200.0 * (freq / peak_hz).log2();
+            assert!(
+                delta_cents < -19.0,
+                "seed {seed}: backfill bin +25c should not enter clear tier; expected flat-side fallback (< -19c), got {delta_cents} c"
+            );
+        }
+    }
+
+    #[test]
+    fn spaced_birth_fallback_prefers_higher_scoring_side_and_balances_ties() {
+        let space = crate::core::log2space::production_space(48000).unwrap();
+        let bin = space.centers_hz.iter().position(|&hz| hz >= 220.0).unwrap();
+        let living_hz = space.centers_hz[bin];
+        let mut landscape = Landscape::new(space);
+        landscape.acoustic.consonance_density_mass_eff.fill(1.0);
+        landscape.acoustic.consonance_field_score_eff.fill(0.0);
+        landscape.acoustic.consonance_field_score_eff[bin] = 1.0;
+        landscape.acoustic.consonance_field_score_eff[bin - 1] = 0.8;
+        landscape.acoustic.consonance_field_score_eff[bin + 1] = 0.2;
+
+        let mut pop = test_pop();
+        pop.apply_action(
+            Action::Spawn {
+                origin: None,
+                population_id: 1,
+                ids: vec![1].into(),
+                spec: spawn_spec_with_freq(living_hz),
+                strategy: None,
+            },
+            &landscape,
+        );
+        let chosen = pop.spaced_birth_frequency(&landscape, living_hz, 68.0, 824.0, 10.0);
+        assert!(
+            chosen < living_hz,
+            "expected higher-scoring flat side, got {chosen} vs {living_hz}"
+        );
+
+        landscape.acoustic.consonance_field_score_eff[bin - 1] = 0.5;
+        landscape.acoustic.consonance_field_score_eff[bin + 1] = 0.5;
+        pop.spawn_counter = 0;
+        let even = pop.spaced_birth_frequency(&landscape, living_hz, 68.0, 824.0, 10.0);
+        pop.spawn_counter = 1;
+        let odd = pop.spaced_birth_frequency(&landscape, living_hz, 68.0, 824.0, 10.0);
+        assert!(
+            even > living_hz && odd < living_hz,
+            "even={even}, odd={odd}, living={living_hz}"
+        );
+    }
+
+    #[test]
+    fn respawn_spacing_zero_preserves_frequency_and_rng_consumption() {
+        let space = crate::core::log2space::production_space(48000).unwrap();
+        let b1 = space.centers_hz.iter().position(|&hz| hz >= 220.0).unwrap();
+        let b2 = space.centers_hz.iter().position(|&hz| hz >= 330.0).unwrap();
+        let mut landscape = Landscape::new(space.clone());
+        landscape.acoustic.consonance_density_mass_eff.fill(1.0);
+        landscape.acoustic.consonance_field_score_eff.fill(0.0);
+        landscape.acoustic.consonance_field_score_eff[b1] = 1.0;
+        landscape.acoustic.consonance_field_score_eff[b2] = 0.5;
+
+        let mut pop = test_pop();
+        pop.apply_action(
+            Action::Spawn {
+                origin: None,
+                population_id: 1,
+                ids: vec![1].into(),
+                spec: spawn_spec_with_freq(space.centers_hz[b1]),
+                strategy: None,
+            },
+            &landscape,
+        );
+        let mut population = pop.populations[&1].clone();
+        let config = RespawnPeakBiasConfig {
+            min_separation_cents: 0.0,
+            ..RespawnPeakBiasConfig::default()
+        };
+        population.respawn_policy = RespawnPolicy::PeakBiased { config };
+        let parents = BTreeMap::from([(
+            1,
+            vec![ParentCandidate {
+                id: 1,
+                freq_hz: space.centers_hz[b1],
+                energy: 1.0,
+                generation: 0,
+            }],
+        )]);
+
+        let mut rng_actual = SmallRng::seed_from_u64(42);
+        let actual = pop
+            .pick_respawn_candidate(1, &population, &parents, &landscape, &mut rng_actual, 0)
+            .unwrap()
+            .0;
+
+        // Reference draw consuming the exact same WeightedIndex path as the zero-spacing baseline.
+        let mut rng_ref = SmallRng::seed_from_u64(42);
+        let bins = peak_bias_candidate_bins(
+            &landscape,
+            MIN_FREQ_HZ,
+            MAX_FREQ_HZ,
+            RESPAWN_CANDIDATE_COUNT,
+        );
+        let _ = weighted_parent_select(&parents[&1], &mut rng_ref);
+        let mut weights = Vec::with_capacity(bins.len());
+        let parent_hz = space.centers_hz[b1];
+        for &bin in &bins {
+            let hz = space.centers_hz[bin];
+            let mut w = landscape.acoustic.consonance_field_score_eff[bin]
+                .max(0.0)
+                .powf(config.scene_score_exponent);
+            let delta_st = 12.0 * (hz / parent_hz).log2();
+            w *= peak_bias_gaussian_weight(delta_st, config.proposal_sigma_st);
+            if peak_bias_same_band(parent_hz, hz, config.same_band_window_cents) {
+                w *= config.same_band_discount;
+            }
+            if peak_bias_parent_octave(parent_hz, hz, config.octave_window_cents) {
+                w *= config.octave_discount;
+            }
+            weights.push(w.max(0.0));
+        }
+        let idx = WeightedIndex::new(&weights).unwrap().sample(&mut rng_ref);
+        let expected = peak_bias_local_search_frequency(
+            &landscape,
+            space.centers_hz[bins[idx]],
+            MIN_FREQ_HZ,
+            MAX_FREQ_HZ,
+            config,
+            RelationChoice::default(),
+            |_| true,
+        );
+        assert_eq!(actual.to_bits(), expected.to_bits());
+        assert_eq!(rng_actual.next_u64(), rng_ref.next_u64());
+    }
+
+    #[test]
+    fn is_clear_of_living_voices_handles_non_finite_and_invalid_frequencies() {
+        let space = crate::core::log2space::production_space(48000).unwrap();
+        let landscape = Landscape::new(space);
+        let mut pop = test_pop();
+        pop.apply_action(
+            Action::Spawn {
+                origin: None,
+                population_id: 1,
+                ids: vec![1].into(),
+                spec: spawn_spec_with_freq(220.0),
+                strategy: None,
+            },
+            &landscape,
+        );
+        assert!(!pop.is_clear_of_living_voices(f32::NAN, 10.0));
+        assert!(!pop.is_clear_of_living_voices(0.0, 10.0));
+        assert!(!pop.is_clear_of_living_voices(220.0, 10.0));
+        assert!(pop.is_clear_of_living_voices(330.0, 10.0));
+        // A living voice with a non-finite base frequency must not mark every candidate occupied.
+        pop.voices[0].body.set_pitch_log2(f32::NAN);
+        assert!(pop.is_clear_of_living_voices(220.0, 10.0));
+    }
+
+    #[cfg(feature = "research")]
+    #[test]
+    fn local_search_with_harmonic_relations_respects_is_allowed_filter() {
+        let space = crate::core::log2space::production_space(48000).unwrap();
+        let (temporal_use, pitches) =
+            crate::temporal_cognition::harmonic_relations::consumer::test_use(10.0, true);
+        let preferred_hz = pitches[0].exp2();
+        let center_hz = preferred_hz * (25.0_f32 / 1200.0).exp2();
+        let mut landscape = Landscape::new(space);
+        landscape.acoustic.consonance_field_score_eff.fill(0.5);
+        let config = RespawnPeakBiasConfig {
+            local_search_radius_st: 0.5,
+            local_search_step_st: 0.05,
+            ..RespawnPeakBiasConfig::default()
+        };
+        // Disallow a band around the relation-preferred frequency while leaving `center_hz` clear.
+        let is_allowed = |freq: f32| (1200.0 * (freq / preferred_hz).log2()).abs() >= 10.0;
+        let chosen = peak_bias_local_search_frequency(
+            &landscape,
+            center_hz,
+            68.0,
+            824.0,
+            config,
+            RelationChoice {
+                temporal: Some(&temporal_use),
+                current: None,
+            },
+            is_allowed,
+        );
+        assert!(
+            is_allowed(chosen),
+            "research choose_scored returned disallowed frequency {chosen} Hz (near {preferred_hz} Hz)"
+        );
     }
 }

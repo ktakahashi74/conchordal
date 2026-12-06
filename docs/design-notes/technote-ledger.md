@@ -13076,3 +13076,26 @@ No play had an underrun. In all three versions each play had one hop over the 10
 **Layout.** At the author's request the Harmony circle's rect stops under its lowest label and the meter row is 6 px shorter; the gap under the circle drops from 17 to 11 px and the Habitat plot takes the 6 px (184 px), keeping the R/H bottom at 895.
 
 **Inhabitant chapters and Flora tone words (2026-12-06).** The branch `work/rhai-book-inhabitants-20261205` merged without conflicts. Flora's `tone("sine" | "resonant")` became `sine()` and `resonant()`; using both on one FloraSpec is a script error, and the old word now fails as an unknown function. The English and Japanese books open the concepts with a Habitat and Inhabitants chapter and give Rain its own chapter; the placement words state what they choose for a Population (founder pitches) and for Flora or Rain (the occupied extent). PCM of the 21 gate pieces, two of which now spell `resonant()`, is identical to the renders before the merge.
+
+<a id="respawn-spacing-clear-peaks-20261207"></a>
+### 9.3.153 2026-12-07: Prefer unoccupied consonance peaks under `respawn_spacing` (COLONY-BEAT-20261207, adopted)
+
+**Diagnosis.** Investigating the few-Hz beating heard in Colony traced the dominant source to the documented behaviour of `respawn_spacing(10.0)` (§9.3.144), which displaces replacements that land on an occupied peak by 10 cents. On baseline `8c0345ef` (8 seeds, 20–115 s), 56.8 % of replacements land 10–15.5 cents from a living Voice (42.6 % in 9.9–10.5 cents), producing 8.83 % broadband 1–5 Hz modulation. At 237 Hz, 10 cents is about 0.027 ERB, inside the roughness kernel's 0.06 ERB suppression width, so the listener model does not detect slow beating (under `timbre.md`, handling it as a principle requires a separate fluctuation-detection unit).
+
+**Fable review and scope.** An independent Fable review of the design and code (`.orchestration/units/COLONY-BEAT-20261207/fable-review.md`, verdict `revise`) rejected sub-bin grid refinement for this unit—grid detuning accounts for about 6 % of the baseline beating, 3-point parabolic refinement retains 1–2 cent bias that leaves 0.6–1.9 Hz upper-partial beats, and changing `respawn_spacing == 0` perturbs existing samples and six pinned research assays—and narrowed the unit to a minimal author-rule change with zero new constants.
+
+**Change (local branch `work/colony-respawn-clear-peaks-20261207`, based on `8c0345ef`, unmerged).** In `src/life/community/respawn.rs`, active only when `min_separation_cents > 0`:
+1. Filter the extracted positive-score peaks (existing cap `2 * 16 = 32`, sorted by score, excluding ranked-bin backfill) to those at least `min_separation_cents` from every living Voice with a finite positive `base_freq_hz()`, and take the top 16.
+2. When at least one clear peak exists, restrict local search to clear frequencies as well.
+3. Only when no clear extracted peak exists, fall back to the existing candidate path (peaks plus backfill, unrestricted local search) followed by two-sided `spaced_birth_frequency`, moving to the side (`+step` vs `-step`) with the higher Consonance Field score.
+- The `min_separation_cents == 0` path, `aud_m1_respawn`, `samples/demo/colony.rhai`, and `web/` are untouched. The `respawn_spacing` doc string in `src/scripting/docs/population.rs` and `gen_rhai_defs` outputs were updated to match.
+
+**Measurements (Colony, seeds 1–8, 20–115 s, median and range).**
+- Births in 10–15.5 cents: 56.8 % (54.2–59.8) → 2.0 % (0.8–3.4); 9.9–10.5 cent displacements: 42.6 % (38.2–48.4) → 0.0 % (0.0–0.0).
+- Birth register share (<150 / 150–400 / >=400 Hz): 27.9 / 41.4 / 31.1 % → 32.6 / 38.3 / 28.2 %.
+- CFR-1 calibrated metrics: 4–16 Hz modulation 1.13 (0.84–1.25) → 0.59 dB (0.48–0.63; unspaced 0.54, paper 1.33–2.46), 0.5–4 Hz modulation 1.87 → 1.16 dB, 8–40 cent pairs 5.3 % → 0.0 % (0.0–0.1), exact unison (<0.5 cent) pairs 0.0 % → 0.0 %, PL dissonance 0.0320 → 0.0380, birth rate 2.17 → 2.14 /s, 4 s pitch-set similarity 0.57 → 0.61.
+- Broadband modulation and low register: 1–5 Hz modulation 8.83 % (7.75–9.92) → 4.72 % (3.47–5.71); <150 Hz energy share 40.4 % (30.4–54.5) → 44.7 % (29.5–51.8, within baseline range). Broadband 5–10 Hz modulation rose from 3.37 % (2.51–5.53) to 6.62 % (3.89–7.73); per the pre-registered rule this is reported as a consequence of clear-peak dispersion rather than masked with extra spacing rules.
+- Hop time (native, 8 seeds): mean 2.52 → 2.56 ms, p99 3.93 → 4.03 ms.
+- 21-piece PCM gate (`respawn_spacing == 0`): 21/21 bit-identical in the default build.
+
+**Author decision (adopted 2026-12-07).** Although Fable noted that the 4–16 Hz modulation drop from 1.13 to 0.59 dB could move the timbre closer to the §9.3.144 "linear/stiff" character, the author auditioned the matched 30 s clips (`.orchestration/units/COLONY-BEAT-20261207/audition-{base,new}-seed1-30to60s.wav`) and adopted the change.

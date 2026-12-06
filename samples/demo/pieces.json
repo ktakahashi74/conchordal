@@ -44,12 +44,30 @@
       "ja": "Rain"
     },
     "authored": {
-      "en": "The score specifies the ranges and levels, the sections, the rain's entry (from 0.5 to 6 impacts per second over the first 46 seconds), its 1/f sway, how strongly it follows the beat and that the Voices hear the room as the audience does.",
-      "ja": "スコアでは音域と音量、セクション構成、雨（rain）の入り方（最初の 46 秒で毎秒 0.5 回から 6 回へ上がる）、1/f の揺らぎ、拍に従う強さ、そして住人たちも聴衆と同じ部屋を聴く設定を指定している。"
+      "en": "The score specifies the ranges and levels, the sections, the rain's entry (from 0.5 to 6 impacts per second over the first 46 seconds), its 1/f sway and how strongly it follows the beat.",
+      "ja": "スコアでは音域と音量、セクション構成、雨（rain）の入り方（最初の 46 秒で毎秒 0.5 回から 6 回へ上がる）、1/f の揺らぎ、そして拍に従う強さを指定している。"
     },
     "generated": {
       "en": "The rain hears the beat in the habitat, its own drops included, and leans its drops toward where the beat is expected; gathered drops strengthen that beat, and when the rain thins it loosens. The moss and the lichen are born only on beats they hear, at places the field offers. No beat or drop time is written.",
       "ja": "雨は自分の滴も含めた環境の拍を聴き、次の拍が予期される位置へ滴を寄せる。滴が集まればその拍は強まり、雨が薄れれば拍も緩む。苔（moss）と地衣（lichen）は、聴こえた拍のうえで場が示す位置にだけ生まれる。拍も滴が落ちる時刻も書いていない。"
+    },
+    "authored_harmony": null
+  },
+  {
+    "id": "weave",
+    "score": "weave.rhai",
+    "duration_sec": 120,
+    "title": {
+      "en": "Weave",
+      "ja": "Weave"
+    },
+    "authored": {
+      "en": "The score specifies four sustained harmonic Voices in two pairs stepping every three and four beats, their pitch range (130–587 Hz), neighbor avoidance, a roughness-averse listener, and three sections that warm and cool the search temperature.",
+      "ja": "スコアでは 3 拍・4 拍周期で離散的に音程を変える 2 組 4 声の倍音 Voice、音域（130–587 Hz）、近傍回避、粗さを嫌う聴き手、そして探索温度を上下させる 3 つのセクションを指定している。"
+    },
+    "generated": {
+      "en": "Each Voice hears the Consonance Field without its own sound, selects its next consonant pitch while sustaining the current one, and jumps cleanly to that pitch on its beat. No pitch, chord or melody is written.",
+      "ja": "各 Voice は自分の音を除いた Consonance Field を聴き、今の音を伸ばしながら次に移る協和音高を選び、自分の拍が来ると滑らず離散的にその音高へ跳ぶ。音高も和音も旋律も書いていない。"
     },
     "authored_harmony": null
   }

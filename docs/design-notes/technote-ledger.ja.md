@@ -9716,3 +9716,26 @@ Part 1 は worker の段（部屋と合成）を下げた。Line では 0.99 →
 **配置。** 作者の求めで、Harmony の円の矩形をいちばん下の字の下で止め、Meter の行を 6 px 縮めた。円の下の空きは 17 px から 11 px になった。浮いた 6 px は Habitat の図に足し（184 px）、R/H の下端は 895 のままにした。
 
 **住人の章と Flora の音色の語（2026-12-06）。** branch `work/rhai-book-inhabitants-20261205` を衝突なく merge した。Flora の `tone("sine" | "resonant")` は `sine()` と `resonant()` になった。一つの FloraSpec に両方を書くと script の誤りになり、古い語は未定義の関数として失敗する。英日の book は、概念の部を Habitat と住人の章から始め、Rain に独立の章を設けた。配置の語には、Population について選ぶもの（最初の Voice の音高）と、Flora や Rain について選ぶもの（占める帯域）を書いた。gate の 21 曲（うち 2 曲は `resonant()` に書き換わった）の PCM は、merge の前の render と一致した。
+
+<a id="respawn-spacing-clear-peaks-20261207"></a>
+### 9.3.153 2026-12-07：`respawn_spacing` で空いた協和峰を優先する（COLONY-BEAT-20261207、採用）
+
+**経緯と診断。** Colony の数 Hz のうなりについて原因を調べたところ、支配的な出所は `respawn_spacing(10.0)` の登録された働き（占有された峰に着地した補充を 10 cent 隣へ押し出す規則、§9.3.144）であった。基点 `8c0345ef`（8 seed、20–115 秒）では補充の 56.8 % が既存の声から 10–15.5 cent（うち 42.6 % が 9.9–10.5 cent）に着地し、広帯域 1–5 Hz 変調は 8.83 % となる。10 cent は 237 Hz で約 0.027 ERB であり、粗さ核の中心抑制幅 0.06 ERB の内側にあるため聴き手モデルは遅いうなりを検出しない（`timbre.md` の規則により、原理で扱うには別単位での fluctuation 検出が要る）。
+
+**Fable レビューと範囲の確定。** 設計文書と実コードについて Fable レビューを受けた（`.orchestration/units/COLONY-BEAT-20261207/fable-review.md`、Verdict: `revise`）。離散 12.5 cent 格子のサブビン精緻化は寄与が小さく（本流の約 6 %）、3 点推定では 1–2 cent の偏りが残って倍音の揃ったうなりを消せないうえ `respawn_spacing == 0` の既存曲・研究 6 本へ波及するため見送り、新しい定数を持たない最小の author rule 改訂に絞った。
+
+**変更（local branch `work/colony-respawn-clear-peaks-20261207`、基点 `8c0345ef`、未統合）。** `src/life/community/respawn.rs` で `min_separation_cents > 0` のときだけ次を行う。
+1. 抽出済みの正スコア峰（既存の最大 32 峰、score 降順、穴埋め bin を含まない）から、生きている声（有限・正の `base_freq_hz()`）と `min_separation_cents` 未満の峰を除き、先頭 16 を候補とする。
+2. 空きの峰が 1 つ以上あれば、局所探索も空き点に限る。
+3. 空きの峰が無いときだけ、従来の候補経路（峰と穴埋め、制限なしの局所探索）の後に、両側（`+step`／`-step`）で Consonance Field の score が高い側へ動かす `spaced_birth_frequency` を使う。
+- `min_separation_cents == 0` の経路と `aud_m1_respawn`、および `samples/demo/colony.rhai` と `web/` は変えない。`src/scripting/docs/population.rs` の `respawn_spacing` 説明と `gen_rhai_defs` の生成物を合わせた。
+
+**測定（Colony、seed 1〜8、20–115 秒、中央値と範囲）。**
+- 10–15.5 cent への出生：56.8 %（54.2–59.8）→ 2.0 %（0.8–3.4）。9.9–10.5 cent への押し出し：42.6 %（38.2–48.4）→ 0.0 %（0.0–0.0）。
+- 出生の音域分布（<150 / 150–400 / >=400 Hz）：27.9 / 41.4 / 31.1 % → 32.6 / 38.3 / 28.2 %。
+- CFR-1 と同式の照合：4–16 Hz 変調 1.13（0.84–1.25）→ 0.59 dB（0.48–0.63。規則なし 0.54、論文 1.33–2.46）、0.5–4 Hz 変調 1.87 → 1.16 dB、8–40 cent 対 5.3 % → 0.0 %（0.0–0.1）、完全同音対（<0.5 cent）0.0 % → 0.0 %、PL 不協和 0.0320 → 0.0380、出生 2.17 → 2.14 回/秒、4 秒音高一致 0.57 → 0.61。
+- 広帯域変調と低域：1–5 Hz 変調 8.83 %（7.75–9.92）→ 4.72 %（3.47–5.71）。<150 Hz エネルギー割合 40.4 %（30.4–54.5）→ 44.7 %（29.5–51.8、現行の seed 間範囲内）。一方、広帯域 5–10 Hz 変調は 3.37 %（2.51–5.53）→ 6.62 %（3.89–7.73）へ上がり、事前判定規則に従い空き峰優先の帰結としてそのまま記録する。
+- hop 時間（native 8 seed）：平均 2.52 → 2.56 ms、p99 3.93 → 4.03 ms。
+- 検査の 21 曲（`respawn_spacing == 0`）：既定ビルドで 21/21 PCM bit 一致。
+
+**作者判断（2026-12-07 採用）。** 4–16 Hz 変調が 1.13 → 0.59 dB へ下がるため Fable から §9.3.144 の「直線的・固い」響きに近づく懸念が示されていたが、試聴用 30 秒 WAV（`.orchestration/units/COLONY-BEAT-20261207/audition-{base,new}-seed1-30to60s.wav`）の聴き比べの結果、作者は本変更を採用した。

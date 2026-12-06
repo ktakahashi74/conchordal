@@ -1186,7 +1186,7 @@ respawn_spacing(cents)
 
 Applies to: `PopulationSpec` only. Initial-only: configure the `PopulationSpec` before `place()`.
 
-Keep each replacement at least this many cents from every living Voice. Applies to `respawn_consonance()`; default 0 disables it. A replacement that would land closer moves to the nearest free frequency on a 0.05-semitone grid within 1.5 semitones, so Voices that gather on one pitch beat against each other instead of fusing. Negative or non-finite values become 0.
+Keep each replacement at least this many cents from every living Voice. Applies to `respawn_consonance()`; default 0 disables it. Extracted consonance peaks at least this far from every living Voice are chosen first; only when no clear peak exists does a replacement move to the nearest free frequency on a 0.05-semitone grid within 1.5 semitones, preferring the side with the higher Consonance Field score. Negative or non-finite values become 0.
 
 **Evidence:** Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 

@@ -341,8 +341,10 @@ a {
 }
 
 // Same gradient as the Home masthead title. A shrink-wrapped block keeps short titles fully
-// tinted while following inline content stays on its own line.
+// tinted while following inline content stays on its own line. Regular weight, like the Home
+// masthead's single-weight face, rather than the 600 of other headings.
 .page-title {
+    font-weight: 400;
     width: fit-content;
     margin: 0 auto $spacing-md;
     background: linear-gradient(135deg, $text-primary, $accent-primary);
@@ -696,6 +698,13 @@ a {
     overflow-wrap: anywhere;
 
     [id] { scroll-margin-top: 8rem; }
+}
+
+// The technote's long numbered section and subsection titles keep the narrow-screen sizes
+// at every width so most fit on one line of the 800px column; h3 keeps the base size.
+.page-content.technote {
+    h1 { font-size: 2.25rem; }
+    h2 { font-size: 1.875rem; }
 }
 
 .katex-display, .table-scroll {

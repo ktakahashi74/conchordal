@@ -24,7 +24,7 @@ const section = entry.id.includes('_index');
         <h1 class="page-title">{data.title}</h1>
         {section && data.description ? <p class="page-subtitle">{data.description}</p> : <PageMetadata data={data} technote={slug === 'technote'} locale={locale} />}
       </header>
-      <div class="page-content">
+      <div class:list={['page-content', { technote: slug === 'technote' }]}>
         {!section && <TableOfContents headings={headings} path={path} locale={locale} />}
         <slot />
       </div>

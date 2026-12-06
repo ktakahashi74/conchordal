@@ -45,7 +45,7 @@ fn render(sample: &str, name: &str, tone: &str, residual: bool, campaign: &str) 
     );
     let script = source.replace(
         ".fade(2).residual(true)",
-        &format!(".fade(2).tone(\"{tone}\").residual({residual})"),
+        &format!(".fade(2).{tone}().residual({residual})"),
     );
     fs::write(output.join("scenario.rhai"), script).unwrap();
     fs::write(

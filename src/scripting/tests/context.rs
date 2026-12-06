@@ -1394,7 +1394,7 @@ fn flora_specs_emit_placement_actions_and_route_buses() {
     let (scenario, _) = run_script(
         r#"
         let moss = flora().amp(0.1).fade(0.25)
-            .tone("resonant").residual(false).send(presentation_bus);
+            .resonant().residual(false).send(presentation_bus);
         place(moss, consonance(110).range(1, 16));
         place(flora().residual(true).leave_self_out(false).send(habitat_bus), random(220, 880));
         place(flora().leave_self_out(true).send(habitat_bus | presentation_bus), consonance(110, 880));
@@ -1581,14 +1581,20 @@ fn flora_numeric_validation_covers_specs_and_patches() {
             }
         }
     }
-    for tone in ["noise", "Sine", " sine", ""] {
-        let error = run_script_err(&format!("flora().tone(\"{tone}\");")).to_string();
+    for conflict in ["flora().sine().resonant();", "flora().resonant().sine();"] {
+        let error = run_script_err(conflict).to_string();
         assert!(
-            error.contains("Flora tone expects sine or resonant"),
-            "{error}"
+            error.contains("Flora tone conflict: sine() and resonant() cannot be combined"),
+            "{conflict}: {error}"
         );
     }
-    run_script("flora().amp(1).fade(60).tone(\"sine\");");
+    assert!(
+        run_script_err("flora().tone(\"sine\");")
+            .to_string()
+            .contains("Function not found: tone")
+    );
+    run_script("flora().amp(1).fade(60).sine();");
+    run_script("flora().amp(1).fade(60).resonant();");
 }
 
 #[test]
@@ -1786,7 +1792,7 @@ fn flora_warnings_are_collected_with_call_positions() {
 fn flora_errors_preserve_native_call_positions() {
     for source in [
         "\nflora().amp(1.00000001);",
-        "\nflora().tone(\"Sine\");",
+        "\nflora().sine().resonant();",
         "\nplace(flora(), at(220));",
         "\nlet m = place(flora(), random(110, 880)); m.amp(1.00000001);",
     ] {

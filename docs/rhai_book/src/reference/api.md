@@ -71,6 +71,18 @@ Set Flora's ecological speed multiplier relative to its beat clock (minimum 1/64
 
 **Evidence:** Principle: beat perception as input (§9.3.56).<br>Author rule: ecology speed, action opportunities, the default multiplier 1 and the 10-second ecological saturation per opportunity (§9.3.97–99, §9.3.102).
 
+#### `sine`
+
+```rhai,ignore
+sine()
+```
+
+Applies to: `FloraSpec`.
+
+Render Flora's tonal lanes with pure sine oscillators (default). Initial-only. On a FloraSpec, `sine()` and `resonant()` are exclusive.
+
+**Evidence:** Not a mechanism (initial body): Flora body, amplitude or fade choices; see flora and pace.<br>Author rule: underlying spectral growth, consumption and retirement ecology; not an auditory cognition model.
+
 #### `leave_self_out`
 
 ```rhai,ignore
@@ -222,7 +234,7 @@ A PopulationSpec defines founder voice traits and population-level lifecycle rul
 sine() -> PopulationSpec
 ```
 
-PopulationSpec whose founder voices use a pure sine body.
+Build a PopulationSpec of Voices whose founder body is a pure sine oscillator.
 
 **Evidence:** Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 
@@ -232,7 +244,7 @@ PopulationSpec whose founder voices use a pure sine body.
 harmonic() -> PopulationSpec
 ```
 
-PopulationSpec whose founder voices use a harmonic-series body.
+Build a PopulationSpec of Voices whose founder body is a harmonic-series synthesizer.
 
 **Evidence:** Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 
@@ -242,7 +254,7 @@ PopulationSpec whose founder voices use a harmonic-series body.
 modal() -> PopulationSpec
 ```
 
-PopulationSpec whose founder voices use a resonator-based modal body; shape it with `modes()`.
+Build a PopulationSpec of Voices whose founder body is a modal resonator bank; shape it with `modes()`.
 
 **Evidence:** Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 
@@ -252,7 +264,7 @@ PopulationSpec whose founder voices use a resonator-based modal body; shape it w
 saw() -> PopulationSpec
 ```
 
-Harmonic-body preset with brightness 0.85.
+Build a PopulationSpec of Voices with a bright harmonic body (brightness 0.85).
 
 **Evidence:** Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 
@@ -262,7 +274,7 @@ Harmonic-body preset with brightness 0.85.
 square() -> PopulationSpec
 ```
 
-Harmonic-body preset with brightness 0.65.
+Build a PopulationSpec of Voices with a harmonic body preset (brightness 0.65).
 
 **Evidence:** Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 
@@ -272,7 +284,7 @@ Harmonic-body preset with brightness 0.65.
 noise() -> PopulationSpec
 ```
 
-Harmonic-body preset with brightness 1.0 and maximum partial motion.
+Build a PopulationSpec of Voices with a bright, maximally fluctuating harmonic body (brightness 1.0).
 
 **Evidence:** Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 
@@ -309,7 +321,7 @@ consonance(root_hz) -> Placement
 consonance(min_hz, max_hz) -> Placement
 ```
 
-Target consonance maxima. Density cloud by default; `.peak()` for the extremum. `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB.
+Target consonance maxima. Density cloud by default; `.peak()` for the extremum. `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB. For a Population, chooses founder Voice pitch positions inside the range; for Flora or Rain, sets the occupied frequency extent.
 
 **Evidence:** Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.<br>Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).<br>Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 
@@ -319,7 +331,7 @@ Target consonance maxima. Density cloud by default; `.peak()` for the extremum. 
 dissonance(min_hz, max_hz) -> Placement
 ```
 
-Target consonance minima (tension, clusters). Density cloud by default; `.peak()` for the most dissonant point.
+Target consonance minima (tension, clusters). Density cloud by default; `.peak()` for the most dissonant point. For a Population, chooses founder Voice pitch positions; for Rain, sets the occupied extent.
 
 **Evidence:** Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.<br>Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).<br>Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 
@@ -329,7 +341,7 @@ Target consonance minima (tension, clusters). Density cloud by default; `.peak()
 edge(min_hz, max_hz) -> Placement
 ```
 
-Target the consonance/dissonance boundary (C near its midpoint). The metastable region between fusion and beating. Density band by default; `.peak()` for the point closest to the boundary.
+Target the consonance/dissonance boundary (C near its midpoint). The metastable region between fusion and beating. Density band by default; `.peak()` for the point closest to the boundary. For a Population, chooses founder Voice pitch positions; for Rain, sets the occupied extent.
 
 **Evidence:** Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.<br>Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).<br>Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 
@@ -339,7 +351,7 @@ Target the consonance/dissonance boundary (C near its midpoint). The metastable 
 gap(min_hz, max_hz) -> Placement
 ```
 
-Target empty registers (low subjective intensity); fill the room. Density cloud by default; `.peak()` for the emptiest position.
+Target empty registers (low subjective intensity); fill the room. Density cloud by default; `.peak()` for the emptiest position. For a Population, chooses founder Voice pitch positions; for Rain, sets the occupied extent.
 
 **Evidence:** Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.<br>Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).<br>Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 
@@ -1600,7 +1612,7 @@ Candidate core verbs under audition: composing surface by intent, but with resea
 flora() -> FloraSpec
 ```
 
-Build a FloraSpec for spectral growth over a frequency extent. Defaults: `pace(1)`, `amp(0.03)`, `fade(2)`, `tone("sine")`, `residual(false)`, `leave_self_out(true)`, both buses. Reads the shared habitat meter with a private beat clock (coupling 0.95): confirmed beats pace lane opportunities and ecological speed, falling back to continuous allocation at the `temporal_basin()` center (default 2 Hz) when unconfirmed.
+Build a FloraSpec for spectral growth over a frequency extent. Defaults: `pace(1)`, `amp(0.03)`, `fade(2)`, `sine()`, `residual(false)`, `leave_self_out(true)`, both buses. Reads the shared habitat meter with a private beat clock (coupling 0.95): confirmed beats pace lane opportunities and ecological speed, falling back to continuous allocation at the `temporal_basin()` center (default 2 Hz) when unconfirmed.
 
 **Evidence:** Not a mechanism (initial body): Flora body, amplitude or fade choices; see flora and pace.<br>Author rule: underlying spectral growth, consumption and retirement ecology; not an auditory cognition model.
 
@@ -1616,15 +1628,15 @@ Set Flora's placement and release fade in [0, 60] seconds. Requires a finite val
 
 **Evidence:** Not a mechanism (initial body): Flora body, amplitude or fade choices; see flora and pace.<br>Author rule: underlying spectral growth, consumption and retirement ecology; not an auditory cognition model.
 
-#### `tone`
+#### `resonant`
 
 ```rhai,ignore
-tone(name)
+resonant()
 ```
 
 Applies to: `FloraSpec`.
 
-Choose Flora's tonal atom: exactly "sine" or "resonant". Other strings raise script errors.
+Render Flora's tonal lanes with ERB-bandwidth noise-excited resonators. Initial-only. On a FloraSpec, `sine()` and `resonant()` are exclusive.
 
 **Evidence:** Not a mechanism (initial body): Flora body, amplitude or fade choices; see flora and pace.<br>Author rule: underlying spectral growth, consumption and retirement ecology; not an auditory cognition model.
 
@@ -1661,7 +1673,7 @@ Accelerate Flora's ecological clock when new external onsets are heard inside it
 rain() -> RainSpec
 ```
 
-Build a RainSpec: impacts drawn one by one over a frequency extent, and resonant objects they strike. Defaults: amp 0.02, fade 2 s, rate 40 impacts/s, sway 0, hit 0.06, wine_glass impacts with width 0.05 octave, 3 objects with vibraphone_1 modes, object_decay 2 s, both buses. Impacts are Poisson, with no beat. Every impact strikes the same material at a centre drawn from the placement's distribution, with fresh level, decay and mode offsets; it rings for tens of milliseconds at a new centre each time, so the texture has no musical pitch. Objects start on consonance peaks, at least 1 ERB apart, and drift toward higher consonance by at most a semitone each time they are struck, unless anchored. An impact lands on a uniformly chosen object with probability hit and strikes it at the same instant.
+Build a RainSpec: stochastic impacts over a frequency extent, bundled with resonant objects they strike. Defaults: amp 0.02, fade 2 s, rate 40/s, sway 0, hit 0.06, wine_glass impacts (width 0.05 octave), 3 vibraphone_1 objects (object_decay 2 s), both buses. Poisson impacts strike at centres drawn from the placement distribution with fresh level, decay and mode offsets. Objects start on consonance peaks at least 1 ERB apart and drift up to one semitone toward higher consonance when struck unless anchored. With probability hit, an impact strikes a random object on the same sample; objects live inside Rain because separate inhabitants couple only through radiated sound. Use `objects(0)` for drops alone.
 
 **Evidence:** Author rule: impact texture; impacts drawn one by one from distributions and resonant objects they strike; a composition rule, not an auditory model (docs/design-notes/rain.md).
 

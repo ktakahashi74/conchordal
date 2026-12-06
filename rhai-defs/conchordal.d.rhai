@@ -284,37 +284,37 @@ fn brightness(population_spec: PopulationSpec, value: f64) -> PopulationSpec;
 fn brightness(population_spec: PopulationSpec, value: i64) -> PopulationSpec;
 
 /// Target consonance maxima. Density cloud by default; `.peak()` for the extremum.
-/// `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB.
+/// `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB. For a Population, chooses founder Voice pitch positions inside the range; for Flora or Rain, sets the occupied frequency extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 fn consonance(root_hz: f64) -> Placement;
 /// Target consonance maxima. Density cloud by default; `.peak()` for the extremum.
-/// `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB.
+/// `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB. For a Population, chooses founder Voice pitch positions inside the range; for Flora or Rain, sets the occupied frequency extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 fn consonance(min_hz: f64, max_hz: f64) -> Placement;
 /// Target consonance maxima. Density cloud by default; `.peak()` for the extremum.
-/// `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB.
+/// `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB. For a Population, chooses founder Voice pitch positions inside the range; for Flora or Rain, sets the occupied frequency extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 fn consonance(min_hz: f64, max_hz: i64) -> Placement;
 /// Target consonance maxima. Density cloud by default; `.peak()` for the extremum.
-/// `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB.
+/// `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB. For a Population, chooses founder Voice pitch positions inside the range; for Flora or Rain, sets the occupied frequency extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 fn consonance(root_hz: i64) -> Placement;
 /// Target consonance maxima. Density cloud by default; `.peak()` for the extremum.
-/// `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB.
+/// `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB. For a Population, chooses founder Voice pitch positions inside the range; for Flora or Rain, sets the occupied frequency extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 fn consonance(min_hz: i64, max_hz: f64) -> Placement;
 /// Target consonance maxima. Density cloud by default; `.peak()` for the extremum.
-/// `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB.
+/// `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB. For a Population, chooses founder Voice pitch positions inside the range; for Flora or Rain, sets the occupied frequency extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
@@ -366,21 +366,25 @@ fn cycles(population_spec: PopulationSpec, n: i64) -> PopulationSpec;
 fn density(placement: Placement) -> Placement;
 
 /// Target consonance minima (tension, clusters). Density cloud by default; `.peak()` for the most dissonant point.
+/// For a Population, chooses founder Voice pitch positions; for Rain, sets the occupied extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 fn dissonance(min_hz: f64, max_hz: f64) -> Placement;
 /// Target consonance minima (tension, clusters). Density cloud by default; `.peak()` for the most dissonant point.
+/// For a Population, chooses founder Voice pitch positions; for Rain, sets the occupied extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 fn dissonance(min_hz: f64, max_hz: i64) -> Placement;
 /// Target consonance minima (tension, clusters). Density cloud by default; `.peak()` for the most dissonant point.
+/// For a Population, chooses founder Voice pitch positions; for Rain, sets the occupied extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 fn dissonance(min_hz: i64, max_hz: f64) -> Placement;
 /// Target consonance minima (tension, clusters). Density cloud by default; `.peak()` for the most dissonant point.
+/// For a Population, chooses founder Voice pitch positions; for Rain, sets the occupied extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
@@ -411,25 +415,25 @@ fn dwell(population_spec: PopulationSpec, w: f64) -> PopulationSpec;
 fn dwell(population_spec: PopulationSpec, w: i64) -> PopulationSpec;
 
 /// Target the consonance/dissonance boundary (C near its midpoint).
-/// The metastable region between fusion and beating. Density band by default; `.peak()` for the point closest to the boundary.
+/// The metastable region between fusion and beating. Density band by default; `.peak()` for the point closest to the boundary. For a Population, chooses founder Voice pitch positions; for Rain, sets the occupied extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 fn edge(min_hz: f64, max_hz: f64) -> Placement;
 /// Target the consonance/dissonance boundary (C near its midpoint).
-/// The metastable region between fusion and beating. Density band by default; `.peak()` for the point closest to the boundary.
+/// The metastable region between fusion and beating. Density band by default; `.peak()` for the point closest to the boundary. For a Population, chooses founder Voice pitch positions; for Rain, sets the occupied extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 fn edge(min_hz: f64, max_hz: i64) -> Placement;
 /// Target the consonance/dissonance boundary (C near its midpoint).
-/// The metastable region between fusion and beating. Density band by default; `.peak()` for the point closest to the boundary.
+/// The metastable region between fusion and beating. Density band by default; `.peak()` for the point closest to the boundary. For a Population, chooses founder Voice pitch positions; for Rain, sets the occupied extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 fn edge(min_hz: i64, max_hz: f64) -> Placement;
 /// Target the consonance/dissonance boundary (C near its midpoint).
-/// The metastable region between fusion and beating. Density band by default; `.peak()` for the point closest to the boundary.
+/// The metastable region between fusion and beating. Density band by default; `.peak()` for the point closest to the boundary. For a Population, chooses founder Voice pitch positions; for Rain, sets the occupied extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
@@ -494,7 +498,7 @@ fn fade(rain_spec: RainSpec, seconds: f64) -> RainSpec;
 fn fade(rain_spec: RainSpec, seconds: i64) -> RainSpec;
 
 /// [experimental] Build a FloraSpec for spectral growth over a frequency extent.
-/// Defaults: `pace(1)`, `amp(0.03)`, `fade(2)`, `tone("sine")`, `residual(false)`, `leave_self_out(true)`, both buses. Reads the shared habitat meter with a private beat clock (coupling 0.95): confirmed beats pace lane opportunities and ecological speed, falling back to continuous allocation at the `temporal_basin()` center (default 2 Hz) when unconfirmed.
+/// Defaults: `pace(1)`, `amp(0.03)`, `fade(2)`, `sine()`, `residual(false)`, `leave_self_out(true)`, both buses. Reads the shared habitat meter with a private beat clock (coupling 0.95): confirmed beats pace lane opportunities and ecological speed, falling back to continuous allocation at the `temporal_basin()` center (default 2 Hz) when unconfirmed.
 /// Evidence: Not a mechanism (initial body): Flora body, amplitude or fade choices; see flora and pace.
 /// Evidence: Author rule: underlying spectral growth, consumption and retirement ecology; not an auditory cognition model.
 fn flora() -> FloraSpec;
@@ -604,25 +608,25 @@ fn gamma(pattern: ModePattern, g: f64) -> ModePattern;
 fn gamma(pattern: ModePattern, g: i64) -> ModePattern;
 
 /// Target empty registers (low subjective intensity); fill the room.
-/// Density cloud by default; `.peak()` for the emptiest position.
+/// Density cloud by default; `.peak()` for the emptiest position. For a Population, chooses founder Voice pitch positions; for Rain, sets the occupied extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 fn gap(min_hz: f64, max_hz: f64) -> Placement;
 /// Target empty registers (low subjective intensity); fill the room.
-/// Density cloud by default; `.peak()` for the emptiest position.
+/// Density cloud by default; `.peak()` for the emptiest position. For a Population, chooses founder Voice pitch positions; for Rain, sets the occupied extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 fn gap(min_hz: f64, max_hz: i64) -> Placement;
 /// Target empty registers (low subjective intensity); fill the room.
-/// Density cloud by default; `.peak()` for the emptiest position.
+/// Density cloud by default; `.peak()` for the emptiest position. For a Population, chooses founder Voice pitch positions; for Rain, sets the occupied extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 fn gap(min_hz: i64, max_hz: f64) -> Placement;
 /// Target empty registers (low subjective intensity); fill the room.
-/// Density cloud by default; `.peak()` for the emptiest position.
+/// Density cloud by default; `.peak()` for the emptiest position. For a Population, chooses founder Voice pitch positions; for Rain, sets the occupied extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
@@ -690,7 +694,7 @@ fn global_peaks(population_spec: PopulationSpec, count: i64, min_sep_cents: f64)
 /// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
 fn global_peaks(population_spec: PopulationSpec, count: i64, min_sep_cents: i64) -> PopulationSpec;
 
-/// PopulationSpec whose founder voices use a harmonic-series body.
+/// Build a PopulationSpec of Voices whose founder body is a harmonic-series synthesizer.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn harmonic() -> PopulationSpec;
 
@@ -874,7 +878,7 @@ fn microtiming(population_spec: PopulationSpec, amount: f64) -> PopulationSpec;
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn microtiming(population_spec: PopulationSpec, amount: i64) -> PopulationSpec;
 
-/// PopulationSpec whose founder voices use a resonator-based modal body; shape it with `modes()`.
+/// Build a PopulationSpec of Voices whose founder body is a modal resonator bank; shape it with `modes()`.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn modal() -> PopulationSpec;
 
@@ -913,7 +917,7 @@ fn move_cost_time_scale(population: Population, name: String) -> Population;
 /// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
 fn move_cost_time_scale(population_spec: PopulationSpec, name: String) -> PopulationSpec;
 
-/// Harmonic-body preset with brightness 1.0 and maximum partial motion.
+/// Build a PopulationSpec of Voices with a bright, maximally fluctuating harmonic body (brightness 1.0).
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn noise() -> PopulationSpec;
 
@@ -1095,8 +1099,8 @@ fn proposal_interval(population_spec: PopulationSpec, seconds: f64) -> Populatio
 /// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
 fn proposal_interval(population_spec: PopulationSpec, seconds: i64) -> PopulationSpec;
 
-/// [experimental] Build a RainSpec: impacts drawn one by one over a frequency extent, and resonant objects they strike.
-/// Defaults: amp 0.02, fade 2 s, rate 40 impacts/s, sway 0, hit 0.06, wine_glass impacts with width 0.05 octave, 3 objects with vibraphone_1 modes, object_decay 2 s, both buses. Impacts are Poisson, with no beat. Every impact strikes the same material at a centre drawn from the placement's distribution, with fresh level, decay and mode offsets; it rings for tens of milliseconds at a new centre each time, so the texture has no musical pitch. Objects start on consonance peaks, at least 1 ERB apart, and drift toward higher consonance by at most a semitone each time they are struck, unless anchored. An impact lands on a uniformly chosen object with probability hit and strikes it at the same instant.
+/// [experimental] Build a RainSpec: stochastic impacts over a frequency extent, bundled with resonant objects they strike.
+/// Defaults: amp 0.02, fade 2 s, rate 40/s, sway 0, hit 0.06, wine_glass impacts (width 0.05 octave), 3 vibraphone_1 objects (object_decay 2 s), both buses. Poisson impacts strike at centres drawn from the placement distribution with fresh level, decay and mode offsets. Objects start on consonance peaks at least 1 ERB apart and drift up to one semitone toward higher consonance when struck unless anchored. With probability hit, an impact strikes a random object on the same sample; objects live inside Rain because separate inhabitants couple only through radiated sound. Use `objects(0)` for drops alone.
 /// Evidence: Author rule: impact texture; impacts drawn one by one from distributions and resonant objects they strike; a composition rule, not an auditory model (docs/design-notes/rain.md).
 fn rain() -> RainSpec;
 
@@ -1280,6 +1284,12 @@ fn residual(flora_spec: FloraSpec) -> FloraSpec;
 /// Evidence: Author rule: underlying spectral growth, consumption and retirement ecology; not an auditory cognition model.
 fn residual(flora_spec: FloraSpec, enabled: bool) -> FloraSpec;
 
+/// [experimental] Render Flora's tonal lanes with ERB-bandwidth noise-excited resonators.
+/// Initial-only. On a FloraSpec, `sine()` and `resonant()` are exclusive.
+/// Evidence: Not a mechanism (initial body): Flora body, amplitude or fade choices; see flora and pace.
+/// Evidence: Author rule: underlying spectral growth, consumption and retirement ecology; not an auditory cognition model.
+fn resonant(flora_spec: FloraSpec) -> FloraSpec;
+
 /// Background turnover rate per second.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn respawn_background_death_rate(population_spec: PopulationSpec, rate: f64) -> PopulationSpec;
@@ -1441,7 +1451,7 @@ fn room(mode: String);
 /// Evidence: Not a mechanism (composition): the composer chooses the room and which buses hear it.
 fn room(mode: String, kind: String);
 
-/// Harmonic-body preset with brightness 0.85.
+/// Build a PopulationSpec of Voices with a bright harmonic body (brightness 0.85).
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn saw() -> PopulationSpec;
 
@@ -1573,9 +1583,15 @@ fn set_support_focus_preference(weight: f64);
 /// Evidence: Author rule: support focus, template conflict and related novelty of candidate density addition. No symbolic harmony; movement requires actual PCM self-exclusion.
 fn set_support_focus_preference(weight: i64);
 
-/// PopulationSpec whose founder voices use a pure sine body.
+/// Build a PopulationSpec of Voices whose founder body is a pure sine oscillator.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn sine() -> PopulationSpec;
+
+/// Render Flora's tonal lanes with pure sine oscillators (default).
+/// Initial-only. On a FloraSpec, `sine()` and `resonant()` are exclusive.
+/// Evidence: Not a mechanism (initial body): Flora body, amplitude or fade choices; see flora and pace.
+/// Evidence: Author rule: underlying spectral growth, consumption and retirement ecology; not an auditory cognition model.
+fn sine(flora_spec: FloraSpec) -> FloraSpec;
 
 /// Give a placement fixed coordinates in metres in a finite offline score.
 /// The audience and shared habitat observer are at (0,0). Any placed site enables distance for the whole score; all other placements use (0,12). With no sites, the audience hears every source at 12 m in presentation (or at the room's measured distance when that is shorter) and at the measured distance in both. Direct amplitude is divided by distance with a one-metre minimum. In both mode distance changes the balance between direct sound and reflections at each ear. See Choosing a room for hearing, output level and restrictions.
@@ -1637,7 +1653,7 @@ fn spread(population_spec: PopulationSpec, value: f64) -> PopulationSpec;
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn spread(population_spec: PopulationSpec, value: i64) -> PopulationSpec;
 
-/// Harmonic-body preset with brightness 0.65.
+/// Build a PopulationSpec of Voices with a harmonic body preset (brightness 0.65).
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn square() -> PopulationSpec;
 
@@ -1810,12 +1826,6 @@ fn tie(population_spec: PopulationSpec, p: f64) -> PopulationSpec;
 /// Initial-only probability in [0,1] for free-pitch explicit sustained metric/entrained/flow with gate_snap or rearticulate. At a selected opportunity without pending pitch, extend the living Tone with probability p; otherwise attack. Pending targets and initial/post-rest onsets still attack. Default 1 for sustained metric, 0 for sustained participation. Finite Off, tails, rest and release take priority. Unsupported explicit settings warn and are ignored. This thins opportunities; it does not select phrases or move their timing.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn tie(population_spec: PopulationSpec, p: i64) -> PopulationSpec;
-
-/// [experimental] Choose Flora's tonal atom: exactly "sine" or "resonant".
-/// Other strings raise script errors.
-/// Evidence: Not a mechanism (initial body): Flora body, amplitude or fade choices; see flora and pace.
-/// Evidence: Author rule: underlying spectral growth, consumption and retirement ecology; not an auditory cognition model.
-fn tone(flora_spec: FloraSpec, name: String) -> FloraSpec;
 
 /// Number of unison copies (1-9, default 1); `spread` sets how far and how strongly they layer.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).

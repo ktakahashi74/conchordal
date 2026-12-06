@@ -23,7 +23,7 @@ wait(2.0);
 - **Flora** と **Rain**（`flora()`、`rain()`） — 同じ音響環境を共有するスペクトル成長と打音テクスチャ。
 - **区間**（`section()`、`play()`） — 内部で配置した対象の範囲をまとめ、終了時に自動で解放する。
 
-`Population` は複数の Voice を一つに束ねる参照である。`.count(6)` を付けて配置すると六つの初代 Voice が生まれ、その後いずれかが死亡して再生成されても、`Population` 自体は同一性を保ったまま世代交代する。詳しくは [Population — Voiceをまとめる持続単位](../concepts/voice_life.md) を参照。
+`Population` は複数の Voice を一つに束ねる参照である。`.count(6)` を付けて配置すると六つの初代 Voice が生まれ、その後いずれかが死亡して再生成されても、`Population` 自体は同一性を保ったまま世代交代する。詳しくは [Population — 同一性を持つVoice群](../concepts/voice_life.md) を参照。
 
 ```rhai
 let population_spec = harmonic()
@@ -115,11 +115,13 @@ cargo run --release -- samples/01_a_single_voice.rhai --compile-only
 
 - [エディタ設定（LSP）](editor_setup.md) — 入力補完、ホバー説明、静的診断の設定。
 - [演奏](observing.md) — GUI 付き／なしでの実行、`--seed` による再現、JSONL レポート、複数案の比較。
-- [Population — Voiceをまとめる持続単位](../concepts/voice_life.md) — 設計から配置・世代交代までの構造。
+- [Habitatと住人たち — 音で結びつく生態系](../concepts/inhabitants.md) — 住人の定義と、状態の同一性で分かれる三つの住人：
+  - [Population — 同一性を持つVoice群](../concepts/voice_life.md) — 識別子・音高・エネルギー・世代を持つ個別の Voice 群。
+  - [Flora — 帯域上の成長](../concepts/flora.md) — 周波数帯域に広がる連続スペクトル密度。
+  - [Rain — 打撃と共鳴体](../concepts/rain.md) — 確率的な打撃と、叩かれて響く共鳴体群。
 - [VoiceとLandscape — 音と環境のフィードバック](../concepts/ecological_loop.md) — 音と地形の循環。
 - [Consonance Field — 音高を評価する地形](../concepts/consonance.md) — 場への配置、音高移動、モーダル音色。
 - [リズム — 発音機会・行為・休止](../concepts/rhythm.md) — 発音機会、音高適用、休止、単一の拍節推定器。
-- [FloraとRain](../concepts/flora.md) — スペクトル成長と打音テクスチャ。
 - [音楽記憶と形式](../concepts/memory_and_form.md) — 旋律記憶、調的文脈、和声リズム、終結の表情、聴き手プロファイル。
 - [出力経路とListenerTwin](../concepts/routing.md) — 解析バスと提示バス、DCC フィードバック。
 - [時間進行と構成](../concepts/timeline.md) — 区間、ランプ、部屋、空間配置、終わりを定めない演奏。

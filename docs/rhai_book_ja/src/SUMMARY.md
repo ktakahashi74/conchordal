@@ -10,11 +10,13 @@
 
 # 概念
 
-- [Population — Voiceをまとめる持続単位](concepts/voice_life.md)
+- [Habitatと住人たち — 音で結びつく生態系](concepts/inhabitants.md)
+  - [Population — 同一性を持つVoice群](concepts/voice_life.md)
+  - [Flora — 帯域上の成長](concepts/flora.md)
+  - [Rain — 打撃と共鳴体](concepts/rain.md)
 - [VoiceとLandscape — 音と環境のフィードバック](concepts/ecological_loop.md)
 - [Consonance Field — 音高を評価する地形](concepts/consonance.md)
 - [リズム — 発音機会・行為・休止](concepts/rhythm.md)
-- [FloraとRain](concepts/flora.md)
 - [音楽記憶と形式](concepts/memory_and_form.md)
 - [出力経路とListenerTwin](concepts/routing.md)
 - [時間進行と構成](concepts/timeline.md)

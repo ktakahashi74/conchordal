@@ -1,8 +1,7 @@
 use super::{
     Arc, Bus, BusSet, Engine, EvalAltResult, FLOAT, FloraHandle, FloraPitchChange, FloraSpecHandle,
     FloraTone, INT, ModePattern, Mutex, NativeCallContext, Placement, RainHandle, RainSpec,
-    RainSpecHandle, Ramp, RampResident, ScriptContext, parse_enum, update_flora_numeric,
-    update_rain_numeric,
+    RainSpecHandle, Ramp, RampResident, ScriptContext, update_flora_numeric, update_rain_numeric,
 };
 
 pub(super) fn register_flora(engine: &mut Engine, ctx: &Arc<Mutex<ScriptContext>>) {
@@ -59,21 +58,22 @@ pub(super) fn register_flora(engine: &mut Engine, ctx: &Arc<Mutex<ScriptContext>
             },
         );
     }
-    engine.register_fn(
-        "tone",
-        |call: NativeCallContext,
-         mut spec: FloraSpecHandle,
-         name: &str|
-         -> Result<FloraSpecHandle, Box<EvalAltResult>> {
-            spec.spec.tone = parse_enum(
-                "Flora tone",
-                name,
-                call.call_position(),
-                &[("sine", FloraTone::Sine), ("resonant", FloraTone::Resonant)],
-            )?;
-            Ok(spec)
-        },
-    );
+    for (name, tone) in [("sine", FloraTone::Sine), ("resonant", FloraTone::Resonant)] {
+        engine.register_fn(
+            name,
+            move |call: NativeCallContext, mut spec: FloraSpecHandle| {
+                if spec.tone.is_some_and(|previous| previous != tone) {
+                    return Err(EvalAltResult::ErrorRuntime(
+                        "Flora tone conflict: sine() and resonant() cannot be combined".into(),
+                        call.call_position(),
+                    )
+                    .into());
+                }
+                spec.tone = Some(tone);
+                Ok::<_, Box<EvalAltResult>>(spec)
+            },
+        );
+    }
     for (name, change) in [
         ("glide", FloraPitchChange::Glide),
         ("reattack", FloraPitchChange::Reattack),

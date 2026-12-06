@@ -135,7 +135,7 @@ fn concept_headings_name_the_term_and_explain_it() {
     for (path, expected_heading) in [
         (
             Path::new("docs/rhai_book/src/concepts/voice_life.md"),
-            "# Population — A Persistent Unit of Voices",
+            "# Population — Voices with Identity",
         ),
         (
             Path::new("docs/rhai_book/src/concepts/ecological_loop.md"),
@@ -147,7 +147,7 @@ fn concept_headings_name_the_term_and_explain_it() {
         ),
         (
             Path::new("docs/rhai_book_ja/src/concepts/voice_life.md"),
-            "# Population — Voiceをまとめる持続単位",
+            "# Population — 同一性を持つVoice群",
         ),
         (
             Path::new("docs/rhai_book_ja/src/concepts/ecological_loop.md"),

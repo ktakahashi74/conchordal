@@ -273,6 +273,9 @@ impl ScriptContext {
         placement: Placement,
         position: Position,
     ) -> Result<FloraHandle, Box<EvalAltResult>> {
+        if let Some(tone) = spec.tone {
+            spec.spec.tone = tone;
+        }
         if let Some(change) = spec.pitch_change {
             spec.spec.pitch_apply_mode = change.into();
         }

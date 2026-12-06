@@ -1,9 +1,10 @@
 # Voice and Landscape — Sound–Environment Feedback
 
-A Voice routed to the habitat bus reshapes the Landscape. The reshaped
-Landscape then alters placement, pitch movement, and survival for every
-inhabitant listening to it. This chapter traces that feedback loop and the
-energy, death, and respawn dynamics it drives.
+Any inhabitant routed to the habitat bus — whether a **Voice**, a **Flora**, or
+a **Rain** — reshapes the **Landscape**. The reshaped Landscape then alters
+placement, pitch movement, growth, impact decay, and survival for every
+inhabitant listening to it. This chapter traces that shared sound-to-terrain
+feedback loop and the energy, death, and respawn dynamics it drives in Voices.
 
 ```text
 Voice / Flora / Rain

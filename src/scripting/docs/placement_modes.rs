@@ -35,7 +35,8 @@ pub(super) const PLACEMENTS: &[FnDoc] = &[
         summary: "Target consonance maxima. Density cloud by default; `.peak()` for the extremum.",
         details: "`consonance(root)` takes a harmonic window around a root (default 1x-4x, set \
 multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is \
-1.0 ERB.",
+1.0 ERB. For a Population, chooses founder Voice pitch positions inside the range; for Flora \
+or Rain, sets the occupied frequency extent.",
     },
     FnDoc {
         name: "dissonance",
@@ -47,7 +48,7 @@ multiples with `range()`); `consonance(min, max)` takes an absolute range. Defau
         usage: &["dissonance(min_hz, max_hz)"],
         summary: "Target consonance minima (tension, clusters). Density cloud by default; \
 `.peak()` for the most dissonant point.",
-        details: "",
+        details: "For a Population, chooses founder Voice pitch positions; for Rain, sets the occupied extent.",
     },
     FnDoc {
         name: "edge",
@@ -59,7 +60,8 @@ multiples with `range()`); `consonance(min, max)` takes an absolute range. Defau
         usage: &["edge(min_hz, max_hz)"],
         summary: "Target the consonance/dissonance boundary (C near its midpoint).",
         details: "The metastable region between fusion and beating. Density band by default; \
-`.peak()` for the point closest to the boundary.",
+`.peak()` for the point closest to the boundary. For a Population, chooses founder Voice pitch \
+positions; for Rain, sets the occupied extent.",
     },
     FnDoc {
         name: "gap",
@@ -70,7 +72,8 @@ multiples with `range()`); `consonance(min, max)` takes an absolute range. Defau
         patch: Patch::Na,
         usage: &["gap(min_hz, max_hz)"],
         summary: "Target empty registers (low subjective intensity); fill the room.",
-        details: "Density cloud by default; `.peak()` for the emptiest position.",
+        details: "Density cloud by default; `.peak()` for the emptiest position. For a Population, \
+chooses founder Voice pitch positions; for Rain, sets the occupied extent.",
     },
     FnDoc {
         name: "peak",

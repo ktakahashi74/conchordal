@@ -15,9 +15,11 @@ cargo run --release -- samples/10_generations.rhai
 
 The scenario is compiled, the GUI opens, and playback begins automatically.
 The script supplies the macro-timeline: `place()` introduces Populations,
-`wait()` advances script time, and `section()` or `play()` releases the
-Populations created inside its scope. During that timeline, Voice behavior,
-the Landscape, and their feedback continue to evolve in real time.
+Flora, and Rain, `wait()` advances script time, and `section()` or `play()`
+releases every inhabitant created inside its scope. During that timeline, the
+GUI's **Habitat** view shows all active inhabitants together above the
+Landscape alongside the ListenerTwin while their acoustic feedback evolves in
+real time.
 
 The progress bar shows scenario time. While playback is running, the control
 at its right exits the performance; closing the window or pressing Ctrl-C also

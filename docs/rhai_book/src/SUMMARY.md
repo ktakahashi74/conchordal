@@ -10,11 +10,13 @@
 
 # Concepts
 
-- [Population — A Persistent Unit of Voices](concepts/voice_life.md)
+- [Habitat and Inhabitants — Sound-Coupled Ecology](concepts/inhabitants.md)
+  - [Population — Voices with Identity](concepts/voice_life.md)
+  - [Flora — Growth over a Band](concepts/flora.md)
+  - [Rain — Impacts and What They Strike](concepts/rain.md)
 - [Voice and Landscape — Sound–Environment Feedback](concepts/ecological_loop.md)
 - [Consonance Field — A Terrain for Evaluating Pitch](concepts/consonance.md)
 - [Rhythm — Opportunities, Actions, and Rest](concepts/rhythm.md)
-- [Flora and Rain](concepts/flora.md)
 - [Musical Memory and Form](concepts/memory_and_form.md)
 - [Routing and the Listener Twin](concepts/routing.md)
 - [Timeline and Structure](concepts/timeline.md)

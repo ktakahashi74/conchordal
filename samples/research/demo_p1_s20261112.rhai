@@ -31,7 +31,7 @@ let wanderer = harmonic().sustain().seek_consonance()
     .reattack_above(0).leave_self_out(true).adsr(1.5, 0.8, 0.9, 3.0);
 let moss = flora().amp(0.035).fade(6.0).pace(1.0)
     .reattack().rest_on_habituation(0.25);
-let lichen = flora().tone("resonant").amp(0.025).fade(8.0).pace(1.0)
+let lichen = flora().resonant().amp(0.025).fade(8.0).pace(1.0)
     .reattack().rest_on_habituation(0.25);
 
 let drift = place(wanderer, at(196.0));

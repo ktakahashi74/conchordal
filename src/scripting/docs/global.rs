@@ -14,7 +14,7 @@ pub(super) const POPULATION_SPECS: &[FnDoc] = &[
         style: Style::Free,
         patch: Patch::Na,
         usage: &["sine()"],
-        summary: "PopulationSpec whose founder voices use a pure sine body.",
+        summary: "Build a PopulationSpec of Voices whose founder body is a pure sine oscillator.",
         details: "",
     },
     FnDoc {
@@ -25,7 +25,7 @@ pub(super) const POPULATION_SPECS: &[FnDoc] = &[
         style: Style::Free,
         patch: Patch::Na,
         usage: &["harmonic()"],
-        summary: "PopulationSpec whose founder voices use a harmonic-series body.",
+        summary: "Build a PopulationSpec of Voices whose founder body is a harmonic-series synthesizer.",
         details: "",
     },
     FnDoc {
@@ -36,7 +36,7 @@ pub(super) const POPULATION_SPECS: &[FnDoc] = &[
         style: Style::Free,
         patch: Patch::Na,
         usage: &["modal()"],
-        summary: "PopulationSpec whose founder voices use a resonator-based modal body; shape it with `modes()`.",
+        summary: "Build a PopulationSpec of Voices whose founder body is a modal resonator bank; shape it with `modes()`.",
         details: "",
     },
     FnDoc {
@@ -47,7 +47,7 @@ pub(super) const POPULATION_SPECS: &[FnDoc] = &[
         style: Style::Free,
         patch: Patch::Na,
         usage: &["saw()"],
-        summary: "Harmonic-body preset with brightness 0.85.",
+        summary: "Build a PopulationSpec of Voices with a bright harmonic body (brightness 0.85).",
         details: "",
     },
     FnDoc {
@@ -58,7 +58,7 @@ pub(super) const POPULATION_SPECS: &[FnDoc] = &[
         style: Style::Free,
         patch: Patch::Na,
         usage: &["square()"],
-        summary: "Harmonic-body preset with brightness 0.65.",
+        summary: "Build a PopulationSpec of Voices with a harmonic body preset (brightness 0.65).",
         details: "",
     },
     FnDoc {
@@ -69,7 +69,7 @@ pub(super) const POPULATION_SPECS: &[FnDoc] = &[
         style: Style::Free,
         patch: Patch::Na,
         usage: &["noise()"],
-        summary: "Harmonic-body preset with brightness 1.0 and maximum partial motion.",
+        summary: "Build a PopulationSpec of Voices with a bright, maximally fluctuating harmonic body (brightness 1.0).",
         details: "",
     },
 ];

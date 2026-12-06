@@ -91,7 +91,7 @@ fn draw_level_meters(
     };
 
     // Tick labels
-    for &db in &[0.0, -6.0, -12.0, -30.0, -60.0] {
+    for &db in &[0.0, -12.0, -30.0, -60.0] {
         let h = to_height(db);
         let y = inner.bottom() - h;
         painter.text(
@@ -474,9 +474,9 @@ fn draw_system_diagnostics(ui: &mut egui::Ui, frame: &UiFrame) {
 
 /// One fixed heading row: group legend with counts, lifecycle totals and the
 /// collective's order parameter as text.
-/// Fixed so the dashboard does not move when data arrives. At 1200x900 it fills the
-/// height freed by folding the score plot and keeps the R/H plot bottom at 895.
-const HABITAT_PLOT_HEIGHT: f32 = 184.0;
+/// Fixed so the dashboard does not move when data arrives. At 1200x900 it keeps the
+/// Habitat plot proportional to the lower plots and leaves room for the R/H x-axis labels.
+const HABITAT_PLOT_HEIGHT: f32 = 152.0;
 
 fn draw_habitat_heading(ui: &mut egui::Ui, frame: &UiFrame) {
     let habitat = &frame.habitat;
@@ -1292,7 +1292,7 @@ mod layout_tests {
         let before = find(&baseline, "Roughness / Harmonicity").unwrap();
         let after = find(&actual, "Roughness / Harmonicity").unwrap();
         assert_eq!(before.top(), after.top());
-        assert_eq!(after.bottom() + 102.0, 895.0);
+        assert_eq!(after.bottom() + 102.0, 863.0);
         assert!(
             actual
                 .iter()
@@ -1324,6 +1324,13 @@ mod layout_tests {
                 "{label} moved"
             );
             assert!(before.is_some(), "{label} not drawn");
+        }
+        assert!(
+            find(&after, "-6").is_none(),
+            "-6 meter tick should be omitted"
+        );
+        for tick in ["0", "-12", "-30", "-60"] {
+            assert!(find(&after, tick).is_some(), "missing meter tick {tick}");
         }
     }
 }

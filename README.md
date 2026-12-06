@@ -3,10 +3,11 @@
 **A psychoacoustic instrument for generative composition**
 
 > **v0.6.0 Alpha** — December 2026.
-> This is an early preview for researchers and developers: features are
-> incomplete and APIs may change. Composers and creators should wait for beta.
+> Alpha release: listen live in your browser or script the engine locally.
+> Features are still evolving and scripting APIs may change before beta.
 
-Read the [paper](https://doi.org/10.48550/arXiv.2603.25637), explore the
+[Listen live in your browser](https://www.conchordal.org/demo/), read the
+[paper](https://doi.org/10.48550/arXiv.2603.25637), explore the
 [technical note](https://www.conchordal.org/technote/), or start with the
 [Rhai scripting guide](https://www.conchordal.org/docs/rhai/).
 

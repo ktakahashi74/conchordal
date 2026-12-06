@@ -2,7 +2,7 @@ import init, { BrowserEngine } from "./pkg/conchordal_web.js";
 
 let engine, port, targetFrames, produced = 0, played = 0;
 let stopped = false, pumping = false, primed = false, completed = false;
-let sampleRate, nextMetrics = 0, nextSnapshot = 0;
+let sampleRate, nextMetrics = 0, nextSnapshotFrame = 0, snapshotIntervalFrames = 0;
 let firstHopMs, overBudget = 0;
 const WINDOW_SEC = 5;
 const MAX_HOP_SAMPLES = 1024;
@@ -10,7 +10,7 @@ const MAX_SNAPSHOT_SAMPLES = 256;
 const MAX_WINDOWS = 120;
 // Growth stops where an average-real-time device rides out the stall seen on the M5.
 const MAX_TARGET_SEC = 8;
-// Matches runtime::UI_MIN_INTERVAL (33 ms of wall time).
+// Matches runtime::UI_MIN_INTERVAL (33 ms), paced in score frames so prefill stays smooth.
 const UI_MIN_INTERVAL_MS = 33;
 
 class Timings {
@@ -84,13 +84,15 @@ function pump() {
       const pcm = engine.step();
       const stages = engine.stage_ms();
       for (let i = 0; i < 3; i++) stageTimes[i].add(stages[i]);
-      if (performance.now() >= nextSnapshot || engine.finished()) {
+      const hop = engine.hop_len();
+      const frame = produced + hop;
+      if (frame >= nextSnapshotFrame || engine.finished()) {
         const began = performance.now();
         const bytes = engine.snapshot();
         snapshotTimes.add(performance.now() - began);
         // The snapshot describes the score up to the end of this hop's PCM.
-        postMessage({ type: "snapshot", buffer: bytes.buffer, frame: produced + engine.hop_len() }, [bytes.buffer]);
-        nextSnapshot = performance.now() + UI_MIN_INTERVAL_MS;
+        postMessage({ type: "snapshot", buffer: bytes.buffer, frame }, [bytes.buffer]);
+        nextSnapshotFrame = frame + snapshotIntervalFrames;
       }
       const elapsed = performance.now() - start;
       firstHopMs ??= elapsed;
@@ -149,9 +151,11 @@ self.onmessage = async ({ data }) => {
       await init();
       const start = performance.now();
       engine = new BrowserEngine(data.script, data.config, data.seed, sampleRate);
-      targetFrames = Math.ceil(data.bufferMs * sampleRate / 1000 / engine.hop_len()) * engine.hop_len();
+      const hop = engine.hop_len();
+      snapshotIntervalFrames = Math.max(1, Math.round(sampleRate * UI_MIN_INTERVAL_MS / 1000 / hop)) * hop;
+      targetFrames = Math.ceil(data.bufferMs * sampleRate / 1000 / hop) * hop;
       postMessage({ type: "initialized", initializationMs: performance.now() - start,
-        hop: engine.hop_len(), targetFrames });
+        hop, targetFrames });
       schedule();
     } else if (data.type === "grow") {
       // After an underrun, keep more audio ahead so that a similar stall is absorbed.

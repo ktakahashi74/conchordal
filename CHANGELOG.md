@@ -44,6 +44,13 @@
   Timing, `sustain()`, `cycles()` and `rest()` resolve independently of builder
   order (ledger §9.3.149).
 
+- Replace Flora's `tone("sine" | "resonant")` with `sine()` and `resonant()`;
+  using both on one FloraSpec is a script error. The sound is unchanged. The
+  English and Japanese Rhai guides open the concepts with a Habitat and
+  Inhabitants chapter, give Rain its own chapter, and state what each placement
+  word chooses for a Population (founder pitches) and for Flora or Rain (the
+  occupied extent).
+
 - Add stepped live parameter curves with `ramp(from, to, over)`, `.linear()`,
   `.exp()` and `.step(seconds)`, and array release with `release(handles)`.
   A later patch on the same parameter, release or scope exit cancels pending

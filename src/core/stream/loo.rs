@@ -261,12 +261,8 @@ impl Observer {
         }
     }
 
-    // `own` reaches only the loo-diagnostic oracle.
-    #[cfg_attr(
-        not(all(test, feature = "native", feature = "loo-diagnostic")),
-        allow(unused_variables)
-    )]
-    fn process_input(&mut self, mix: &[f32], own: &[f32], shared_stream: Option<&AnalysisStream>) {
+    // `_own` reaches only the loo-diagnostic oracle.
+    fn process_input(&mut self, mix: &[f32], _own: &[f32], shared_stream: Option<&AnalysisStream>) {
         #[cfg(feature = "research")]
         if let Some(tonal) = &mut self.research.tonal {
             tonal.process(if self.research.tonal_ownership == Some(true) {
@@ -294,7 +290,7 @@ impl Observer {
             if self.request.diagnostic
                 && crate::runtime::room_performance::oracle::mode() == "power"
             {
-                stream.oracle_own(own, true);
+                stream.oracle_own(_own, true);
                 stream.process(mix);
                 return;
             }

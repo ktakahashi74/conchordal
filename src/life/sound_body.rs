@@ -458,10 +458,7 @@ pub trait SoundBodyFactory: Send + Sync {
     fn build(&self, input: &SoundBodyBuildInput<'_>, rng: &mut SmallRng) -> AnySoundBody;
 
     /// Declare conformance of birth and PCM body models to the selected renderer.
-    #[allow(
-        dead_code,
-        reason = "Only the research body model queries factory conformance"
-    )]
+    #[cfg(feature = "research")]
     fn model_kind(&self, _renderer_phase3: bool) -> Option<BodyKind> {
         None
     }
@@ -560,6 +557,7 @@ pub fn build_sound_body_from_control(
 struct SineBodyFactory;
 
 impl SoundBodyFactory for SineBodyFactory {
+    #[cfg(feature = "research")]
     fn model_kind(&self, renderer_phase3: bool) -> Option<BodyKind> {
         crate::life::body_metabolism::BodyMetabolismPort::model_kind(
             BodyKind::Sine,
@@ -580,6 +578,7 @@ impl SoundBodyFactory for SineBodyFactory {
 struct HarmonicBodyFactory;
 
 impl SoundBodyFactory for HarmonicBodyFactory {
+    #[cfg(feature = "research")]
     fn model_kind(&self, renderer_phase3: bool) -> Option<BodyKind> {
         crate::life::body_metabolism::BodyMetabolismPort::model_kind(
             BodyKind::Harmonic,

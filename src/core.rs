@@ -38,8 +38,6 @@ pub(crate) mod utils;
 #[cfg(test)]
 macro_rules! for_each_simd_level {
     (|$name:ident, $simd:ident| $body:expr) => {{
-        #[allow(unused_imports)]
-        use fearless_simd::Simd as _;
         let level = fearless_simd::Level::new();
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {

@@ -257,47 +257,6 @@ impl Voice {
         self.tick_articulation_lifecycle(dt_sec, rhythms, landscape)
     }
 
-    /// Update articulation at control rate (hop-sized steps).
-    #[allow(clippy::too_many_arguments)]
-    pub fn update_articulation(
-        &mut self,
-        dt_sec: f32,
-        rhythms: &MeterState,
-        landscape: &Landscape,
-        neighbor_pitch_log2: &[f32],
-        neighbor_salience: &[f32],
-    ) -> ArticulationSignal {
-        self.update_articulation_with_listener_pressure(
-            dt_sec,
-            rhythms,
-            landscape,
-            neighbor_pitch_log2,
-            neighbor_salience,
-            ListenerPressure::default(),
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn update_articulation_with_listener_pressure(
-        &mut self,
-        dt_sec: f32,
-        rhythms: &MeterState,
-        landscape: &Landscape,
-        neighbor_pitch_log2: &[f32],
-        neighbor_salience: &[f32],
-        listener_pressure: ListenerPressure,
-    ) -> ArticulationSignal {
-        self.decide_pitch_target_with_listener_pressure(
-            dt_sec,
-            rhythms,
-            landscape,
-            neighbor_pitch_log2,
-            neighbor_salience,
-            listener_pressure,
-        );
-        self.commit_decided_control(dt_sec, rhythms, landscape)
-    }
-
     pub fn update_articulation_autonomous(&mut self, dt_sec: f32, rhythms: &MeterState) {
         if self.harmonic.member {
             self.planned_gate = 1.0;

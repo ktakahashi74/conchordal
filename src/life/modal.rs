@@ -186,6 +186,7 @@ impl SoundBody for ModalBody {
 struct ModalBodyFactory;
 
 impl SoundBodyFactory for ModalBodyFactory {
+    #[cfg(feature = "research")]
     fn model_kind(&self, renderer_phase3: bool) -> Option<BodyKind> {
         crate::life::body_metabolism::BodyMetabolismPort::model_kind(
             BodyKind::Modal,

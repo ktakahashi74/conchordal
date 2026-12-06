@@ -632,10 +632,6 @@ impl Landscape {
             .clamp(0.0, 1.0)
     }
 
-    pub fn freq_bounds(&self) -> (f32, f32) {
-        (self.acoustic.space.fmin, self.acoustic.space.fmax)
-    }
-
     pub fn freq_bounds_log2(&self) -> (f32, f32) {
         (
             self.acoustic.space.fmin.log2(),

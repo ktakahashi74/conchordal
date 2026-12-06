@@ -212,14 +212,6 @@ impl Voice {
         }
         &input.own_power_scan
     }
-
-    pub fn render_spectrum(&mut self, amps: &mut [f32], space: &Log2Space) {
-        let signal = self.last_signal;
-        if !signal.is_active || signal.amplitude <= 0.0 {
-            return;
-        }
-        self.body.project_spectral_body(amps, space, &signal);
-    }
 }
 
 #[cfg(feature = "research")]

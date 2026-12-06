@@ -136,7 +136,7 @@ impl VoiceLife {
             .unwrap_or(0.0)
     }
 
-    /// True once a fade-depleting voice (formerly mortal drone) has spent its energy.
+    /// True once a fade-depleting voice has spent its energy.
     #[inline]
     pub(crate) fn fade_depleted(&self) -> bool {
         self.depletion_fade && self.metabolism.is_some() && self.energy <= 0.0

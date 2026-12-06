@@ -108,7 +108,7 @@ native = ["dep:ringbuf", "dep:clap", "dep:ctrlc", "dep:egui", "dep:egui_plot", "
 web = ["dep:web-time", "rhai/no_time"]
 research = []
 profile-alloc = []
-# Temporary proposal replay for the isolated T-31 prototype.
+# Fixed-menu pitch proposal replay and native room oracles for leave-one-out diagnostics.
 loo-diagnostic = []
 plotcheck = ["dep:plotters"]
 

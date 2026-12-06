@@ -33,13 +33,10 @@ its own directory over the same immutable manifest; keep category and
 resolution cells separate and split `two_tone` cells by their ERB interval.
 Do not exclude near ties or treat the reference's nonzero errors as test failures.
 
-The earlier multi-variant V2 tools remain in `auditory_validation_assay.rs` and
-`auditory_shadow_tests.rs`. They retain the old NSGT front end and the S1,
-narrow-context, Gaussian and direct-context controls they use. The independent
-PCM/reference generator is `aud_m1_reference.py` (with an independently supplied
-reference module). `aud_m1_v2_consumers` also creates the modal-body fixtures and
-input metadata. `aud_m1_diagnosis.py` copies and classifies those inputs and
-builds direct-PCM self-exclusion controls. `aud_m1_summarize.py` and
-`aud_m1_boxcar_summary.py` summarize the retained legacy V2 output shapes.
-Their historical criteria describe those acquisitions; they do not define
-acceptance for a new front end.
+The earlier multi-variant V2 acquisitions used the NSGT and the S1,
+narrow-context, Gaussian and direct-context controls. The NSGT removal retired
+their Rust acquisition tests. `aud_m1_reference.py` generates independent PCM
+and reference data from a supplied reference module. `aud_m1_diagnosis.py`
+classifies the retained inputs and builds direct-PCM self-exclusion controls.
+`aud_m1_summarize.py` and `aud_m1_boxcar_summary.py` summarize legacy V2 output.
+The historical criteria apply to those acquisitions.

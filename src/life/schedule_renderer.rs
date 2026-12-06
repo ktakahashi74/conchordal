@@ -802,8 +802,6 @@ impl ResearchScheduleRenderer {
     }
 }
 
-pub type SoundRenderer = ScheduleRenderer;
-
 impl ScheduleRenderer {
     pub(crate) fn prepare_rest_sources(&mut self, sources: impl Iterator<Item = (u64, u32)>) {
         for source in &mut self.rest_sources {

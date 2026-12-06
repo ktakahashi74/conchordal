@@ -4,7 +4,6 @@ use crate::core::meter::MeterState;
 use crate::core::stream::analysis::AnalysisGeometry;
 use crate::core::timebase::Tick;
 use crate::life::schedule_renderer::{SiteBuses, SourcePcm};
-use crate::life::sound::BodyKind;
 use crate::life::voice::Voice;
 
 #[derive(Default)]
@@ -46,14 +45,5 @@ impl BodyMetabolismPort {
         _: &Landscape,
     ) -> bool {
         false
-    }
-
-    #[inline(always)]
-    #[expect(
-        dead_code,
-        reason = "Only the research body model queries factory conformance"
-    )]
-    pub(crate) fn model_kind(_: BodyKind, _: bool) -> Option<BodyKind> {
-        None
     }
 }

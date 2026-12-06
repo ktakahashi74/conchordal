@@ -611,9 +611,8 @@ impl PitchController {
             0.0
         };
 
-        // Pitch proposal runs when timing conditions are met.
-        // When theta rhythm is present, sync proposals to theta zero-crossings.
-        // When no rhythm is detected (e.g. drone agents), fall back to time-based triggering.
+        // Without a shared opportunity or explicit interval, use subdivision
+        // crossings when confident and elapsed time otherwise.
         let has_rhythm =
             rhythms.subdivision.confidence.is_finite() && rhythms.subdivision.confidence > 0.0;
         let should_propose = if let Some(opportunity) = self.harmonic_gate {

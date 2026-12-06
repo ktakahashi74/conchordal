@@ -100,7 +100,7 @@ pub(super) struct UiDelivery {
     pub(super) pending_final_ui_frame: Option<UiFrame>,
     pub(super) ui_rhythm_hops: std::collections::VecDeque<crate::viewdata::ListenerRhythmHop>,
     pub(super) last_ui_update: Instant,
-    pub(super) last_guard_log: Instant,
+    pub(super) last_guard_log: Option<Instant>,
     pub(super) last_tick_log: Instant,
     pub(super) monitor: AudioMonitor,
 }
@@ -332,7 +332,7 @@ impl WorkerState {
                 pending_final_ui_frame: None,
                 ui_rhythm_hops: Default::default(),
                 last_ui_update: now,
-                last_guard_log: now - Duration::from_millis(200),
+                last_guard_log: None,
                 last_tick_log: now,
                 monitor,
             },

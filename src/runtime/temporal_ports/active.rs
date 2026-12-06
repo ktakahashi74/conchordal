@@ -402,7 +402,9 @@ pub(super) fn finish_analysis(
                 );
             }
         }
-        state.ui.last_ui_update = Instant::now() - UI_MIN_INTERVAL;
+        if let Some(earlier) = Instant::now().checked_sub(UI_MIN_INTERVAL) {
+            state.ui.last_ui_update = earlier;
+        }
         let now_tick = state.timebase.frame_start_tick(state.frame_idx);
         send_runtime_ui_frame(state, channels, cfg, Arc::from([]), 0.0, [0.0; 2], now_tick);
     }

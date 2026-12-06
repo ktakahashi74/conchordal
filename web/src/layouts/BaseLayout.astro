@@ -38,8 +38,8 @@ const structuredData = [
     <meta property="og:url" content={canonical} />
     <meta property="og:image" content={image} />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content={site.title} />
-    <meta name="twitter:description" content={strings.description} />
+    <meta name="twitter:title" content={top ? site.title : pageTitle} />
+    <meta name="twitter:description" content={description ?? strings.description} />
     <meta name="twitter:image" content={image} />
     <link rel="canonical" href={canonical} />
     <link rel="alternate" hreflang="en" href={english} />

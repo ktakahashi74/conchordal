@@ -222,6 +222,29 @@ Conchordal は `origin/main`（`dee5a91d`）時点で `src/` **181,191 行**・R
 - `b73cb46e` で、`just test` は 1,662 件、`cargo test --features research` は 1,906 件、`cargo test --features profile-alloc --lib` は 1,598 件通過した（定常 hop の確保0の検査を含む）。clippy は両方のビルドで通過し、ブラウザー版 GUI の check も通った。
 - `src/` の行数は 182,056 から 182,636 になった（S2-c で −9、S3-a で +589）。S3-a の増分の多くは、`.acoustic` を挟んだ参照の rustfmt による改行である。`src/` 全体の `cfg(test)` の行は 632 から 594 になった。
 
+### 追補：分類 D の隔離と v0.6.0 前の整理（2026-12-06）
+
+**2026-12-06 完了（PRE-060-CLEANUP-20261206）**。作者の指示（12-06「v0.6.0 の期限は厳守しなくてよい。いまできる整理をリリースの前にやり切る」）で、11-26 の決定 2・3 を v0.6.0 の前に実行した。commit は `work/release-wrapup-20261205` の `35d9ee78`（C-1）、`ee7bffe1` と `c76170ce`（C-2）、`adaed717`（C-3）。記録は `.orchestration/units/PRE-060-CLEANUP-20261206/`。
+
+- **11-26 の決定からの変更**：`harmonic_rhythm` は既定ビルドに残した。11-29 に足したデモ曲 Colony が使っているためである。隔離したのは D-1 の 9 語と D-2 の 7 語、計 16 語である。`harmonic_support` の観測層（Harmony の円）と `dcc.coupling_strength` も既定ビルドに残した。
+- **C-1**：既定以外の構成で出ていた警告をなくした。`--no-default-features`、`web`、wasm32 のエンジンで、それぞれ 42 件あった。CI の 4 つの check は、警告を失敗として扱うようにした。
+- **C-2**：16 語と `temporal_cognition::harmonic_relations` を、research ビルドでだけ compile するようにした。S3-b（Voice と Flora の support と harmony の状態）も同じ境界に入れた。研究用の状態は、持ち主ごとに 1 つのフィールドか port 型にまとめた。
+  - 既定ビルドで展開される library の行数は、94,644 から 73,594 になった（−22%）。
+  - 既定ビルドの Rhai の語は、149 から 133 になった。
+  - ブラウザー版のエンジンの wasm は、5,686,866 B から 5,276,149 B になった（−7.2%）。gzip では 1,708,484 B から 1,558,250 B になった（−8.8%）。
+  - 代わりに、`feature = "research"` の指定は 327 から 839 に増えた（テスト以外では 267 から 745）。`src/` の行数も 179,110 から 181,735 に増えた。研究用の処理が共有の hop の経路に入り込んでいるので、その境界の分だけ増える。
+- **C-3**：計測ページの楽譜 `crates/conchordal-web/www/demo-b1.rhai` を、今の DSL に書き直した。使われていない wrapper、古い別名、効いていない lint の許可を消した（−79 行）。
+
+**受入の記録**。
+- 21 曲の WAV が、既定ビルドと research ビルドの両方で `fa06245e` の基準と一致した。C-1、C-2、C-2b、C-3 の各段で照合した。
+- `adaed717` で、次の検査が通った。
+  - `just test` 相当：1,373 件。213 件は、試験の対象が research だけになったので research の側へ移した。
+  - `cargo test --features research`：1,828 件。生成物の一致の 3 件は既定ビルドでだけ走らせ、隔離した語を呼べることの 1 件を足した。
+  - `cargo test --features profile-alloc --lib`：1,297 件。定常 hop の確保 0 の検査を含む。
+  - release の `life::`・`scripting::` の試験：739 件。
+  - clippy（既定と research）、5 構成の check（警告 0）、`plotcheck`、examples、両言語の mdBook。
+  - デモ無し 7 頁とデモ付き 9 頁の Astro build、全曲の smoke（underrun 0、CSP 違反 0）、metrics-worker の試験。
+
 ---
 
 ## 2. 並行トラック：マニフェスト1周年改訂（Unit M1〜M5、〜2026-12-25）

@@ -1,0 +1,59 @@
+/* Site palette and fonts for the book (values from web/sass/main.scss).
+   Colours apply to Coal, the default theme; the other picker themes stay stock.
+   Keep identical to docs/rhai_book_ja/theme/site.css. */
+
+:root {
+    --mono-font: "SF Mono", "Monaco", "Cascadia Code", "Roboto Mono", Consolas, "Courier New", monospace;
+}
+
+html {
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.coal {
+    --bg: #0a0a0a;
+    --fg: #e4e4e7;
+
+    /* The sidebar and menu bar are the site frame: black with white-alpha links. */
+    --sidebar-bg: #000;
+    --sidebar-fg: rgba(255, 255, 255, 0.7);
+    --sidebar-non-existant: rgba(255, 255, 255, 0.5);
+    --sidebar-active: #3b82f6;
+    --sidebar-spacer: #27272a;
+    --sidebar-header-border-color: #3b82f6;
+
+    --icons: rgba(255, 255, 255, 0.7);
+    --icons-hover: #3b82f6;
+    --copy-button-filter: invert(100%) opacity(70%);
+    --copy-button-filter-hover: invert(100%);
+
+    --links: #3b82f6;
+    --inline-code-color: #e4e4e7;
+
+    --theme-popup-bg: #111111;
+    --theme-popup-border: #3f3f46;
+    --theme-hover: #1a1a1a;
+
+    --quote-bg: #111111;
+    --quote-border: #27272a;
+
+    --table-border-color: #27272a;
+    --table-header-bg: #27272a;
+    --table-alternate-bg: #111111;
+
+    --searchbar-border-color: #3f3f46;
+    --searchbar-bg: #111111;
+    --searchbar-fg: #e4e4e7;
+    --searchbar-shadow-color: #27272a;
+    --searchresults-header-fg: #a1a1aa;
+    --searchresults-border-color: #27272a;
+    --searchresults-li-bg: #111111;
+    --search-mark-bg: #1d4ed8;
+
+    --footnote-highlight: #3b82f6;
+    --blockquote-note-color: #3b82f6;
+}
+
+.coal #mdbook-menu-bar {
+    background-color: #000;
+}

@@ -7,4 +7,7 @@ src = "src"
 build-dir = "../../web/static/ja/docs/rhai"
 
 [output.html]
+default-theme = "coal"
+preferred-dark-theme = "coal"
+additional-css = ["theme/site.css"]
 additional-js = ["theme/rhai-highlight.js", "theme/site-nav.js"]

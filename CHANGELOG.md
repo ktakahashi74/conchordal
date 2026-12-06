@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Compile the candidate-layer and harmonic-extension words only with the
+  `research` feature: `listener_profile`, `expressive_section`, `dwell`,
+  `phrase_boundary`, `follow_tonal_context`, `observe_tonal_context`,
+  `melodic_continuity`, `follow_own_sequence`, `remember_pitch_set`,
+  `set_support_focus_preference`, `set_support_conflict_preference`,
+  `set_related_novelty_preference`, `follow_harmonic_relations`,
+  `follow_harmonic_continuation`, `observe_harmonic_relations` and
+  `tail_roughness_aversion`. All defaulted to zero, so pieces that do not use
+  them sound the same. Default builds report them as unknown functions;
+  `harmonic_rhythm()` and the GUI Harmony display remain in every build. The
+  browser engine is 7% smaller. The library, web and wasm32 builds now compile
+  without warnings.
+
 - Add the demo piece Colony: sixteen sustained harmonic Voices start at 237 Hz,
   one every 0.4 s, and are replaced under selection across 68–824 Hz. The score
   uses the body's default sustained phonation with `endurance()`, `recovery()`

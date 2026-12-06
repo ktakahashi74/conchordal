@@ -106,25 +106,31 @@ impl Voice {
                 at == now && !self.phonation_engine.has_active_notes() && !self.harmonic.waiting;
             self.pitch_ctl.control_tick = Some(at);
             self.pitch_ctl.harmonic_gate = Some(shared && legal && !initial);
-            self.pitch_ctl.harmonic_next_tick = ticks.get(opportunity).copied();
+            #[cfg(any(test, feature = "research"))]
+            {
+                self.pitch_ctl.harmonic_next_tick = ticks.get(opportunity).copied();
+            }
             ctx.rhythms.advance_in_place((at - previous) as f32 / tb.fs);
-            self.pitch_ctl.loo_input_mut().rearticulation = (shared
-                && legal
-                && !initial
-                && self.effective_control.pitch.tail_roughness_aversion > 0.0
-                && self.effective_control.pitch.leave_self_out
-                && self.phonation_engine.has_active_notes()
-                && select_pitch_application(&self.effective_control.pitch, None)
-                    == PitchApplyMode::Rearticulate)
-                .then(|| pitch_core::RearticulationView {
-                    weight: self.effective_control.pitch.tail_roughness_aversion,
-                    id: self.id,
-                    generation: self.metadata.generation,
-                    reference_log2: self.body.base_freq_hz().log2(),
-                    threshold_cents: self.effective_control.pitch.rearticulate_above_cents,
-                    previous_target: self.pitch_ctl.target_pitch_log2(),
-                    bounds: (lo, hi),
-                });
+            #[cfg(feature = "research")]
+            {
+                self.pitch_ctl.loo_input_mut().rearticulation = (shared
+                    && legal
+                    && !initial
+                    && self.effective_control.pitch.tail_roughness_aversion > 0.0
+                    && self.effective_control.pitch.leave_self_out
+                    && self.phonation_engine.has_active_notes()
+                    && select_pitch_application(&self.effective_control.pitch, None)
+                        == PitchApplyMode::Rearticulate)
+                    .then(|| pitch_core::RearticulationView {
+                        weight: self.effective_control.pitch.tail_roughness_aversion,
+                        id: self.id,
+                        generation: self.metadata.generation,
+                        reference_log2: self.body.base_freq_hz().log2(),
+                        threshold_cents: self.effective_control.pitch.rearticulate_above_cents,
+                        previous_target: self.pitch_ctl.target_pitch_log2(),
+                        bounds: (lo, hi),
+                    });
+            }
             let changed = self.pitch_ctl.update_pitch_target(
                 self.body.base_freq_hz(),
                 &ctx.rhythms,
@@ -135,22 +141,22 @@ impl Voice {
                 &salience,
                 self.harmonic.temperature_bonus,
             );
+            #[cfg(feature = "research")]
             if self.phonation_engine.support_held_active() {
                 self.phonation_engine.held_next = self.pitch_ctl.harmonic_next_tick;
                 self.phonation_engine.held_window =
                     (shared && legal && self.pitch_ctl.harmonic_evaluated)
                         .then_some((at, self.pitch_ctl.harmonic_next_tick));
             }
-            if (at == now
+            let tick_hold = at == now;
+            #[cfg(feature = "research")]
+            let tick_hold = (tick_hold
                 || (self.phonation_engine.support_held_active()
                     && shared
                     && self.pitch_ctl.harmonic_evaluated
                     && !changed))
-                && !terminal
-                && supported
-                && !self.harmonic.waiting
-                && !(self.phonation_engine.support_held_active() && shared && changed && !initial)
-            {
+                && !(self.phonation_engine.support_held_active() && shared && changed && !initial);
+            if tick_hold && !terminal && supported && !self.harmonic.waiting {
                 self.phonation_engine.tick_with_arrival(
                     &ctx,
                     &state,
@@ -168,19 +174,26 @@ impl Voice {
                 && (changed || self.harmonic.waiting)
             {
                 let pitch = self.target_pitch_log2();
+                #[cfg(feature = "research")]
                 if let Some(context) = &mut self.phonation_engine.support_action {
                     context.pitch = pitch;
                 }
-                let emitted = self.phonation_engine.rearticulate_hold(
+                let _emitted = self.phonation_engine.rearticulate_hold(
                     &ctx,
                     &state,
                     &mut out.cmds,
                     &mut self.phonation_scratch.events,
                     &mut out.onsets,
                 );
-                if emitted
+                #[cfg(feature = "research")]
+                if _emitted
                     || self.phonation_engine.support_action.is_none()
                     || self.phonation_engine.mode != PhonationMode::Hold
+                {
+                    self.body.set_pitch_log2(pitch);
+                    self.harmonic.waiting = false;
+                }
+                #[cfg(not(feature = "research"))]
                 {
                     self.body.set_pitch_log2(pitch);
                     self.harmonic.waiting = false;
@@ -231,9 +244,15 @@ impl Voice {
                 .min(ticks.get(opportunity).copied().unwrap_or(end));
         }
         self.harmonic.neighbors = (neighbors, salience);
-        self.phonation_engine.held_window = None;
+        #[cfg(feature = "research")]
+        {
+            self.phonation_engine.held_window = None;
+        }
         self.pitch_ctl.harmonic_gate = None;
-        self.pitch_ctl.harmonic_next_tick = None;
+        #[cfg(any(test, feature = "research"))]
+        {
+            self.pitch_ctl.harmonic_next_tick = None;
+        }
         self.apply_phonation_onsets(
             landscape.evaluate_pitch_level(self.body.base_freq_hz()),
             out,
@@ -320,6 +339,7 @@ mod tests {
         assert_eq!(v.harmonic.events.last().unwrap().action, "veto");
     }
 
+    #[cfg(feature = "research")]
     #[test]
     fn harmonic_voice_dwell_stop_and_empty_range_preserve_readiness() {
         let (mut v, mut land, tb, mut out) = fixture();
@@ -343,6 +363,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "research")]
     #[test]
     fn harmonic_voice_no_opportunity_preserves_pitch_and_does_not_double_integrate() {
         let (mut v, land, tb, mut out) = fixture();

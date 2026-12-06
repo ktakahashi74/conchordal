@@ -8,6 +8,7 @@ use crate::life::phonation_engine::{
     CoreState, CoreTickCtx, OnsetEvent, PhonationClock, PhonationEngine, ToneCmd, ToneId,
     ToneOnEvent, ToneUpdate,
 };
+#[cfg(feature = "research")]
 pub use crate::life::phrase_boundary::PhraseTone;
 use crate::life::sound::{BodySnapshot, RenderModulatorSpec};
 use crate::scenario::control::{
@@ -15,7 +16,9 @@ use crate::scenario::control::{
 };
 use crate::scenario::{LifecycleConfig, PhonationMode, PhonationTimingUpdateKind, VoiceSpec};
 use rand::{RngExt, SeedableRng};
-use voice_phonation::{onset_distance_cents, select_pitch_application};
+#[cfg(any(test, feature = "research"))]
+use voice_phonation::onset_distance_cents;
+use voice_phonation::select_pitch_application;
 use voice_render::TrackedRenderNote;
 
 #[path = "harmonic_voice.rs"]
@@ -25,6 +28,7 @@ pub(crate) mod pitch_controller;
 #[path = "pitch_core.rs"]
 pub(crate) mod pitch_core;
 #[path = "sequence_execution.rs"]
+#[cfg(feature = "research")]
 pub(crate) mod sequence_execution;
 #[path = "sound_body.rs"]
 pub(crate) mod sound_body;
@@ -79,6 +83,7 @@ pub struct VoiceMetadata {
 }
 
 #[derive(Debug)]
+#[cfg(feature = "research")]
 pub(crate) struct VoiceSupportState {
     pub(crate) body: super::support_action::Body,
     pub(crate) renderer_phase3: crate::life::sound::render_prototype::RenderPrototype,
@@ -101,9 +106,11 @@ pub(crate) struct VoiceHarmonicState {
 
 #[derive(Debug)]
 pub struct Voice {
+    #[cfg(feature = "research")]
     pub(crate) support: VoiceSupportState,
     pub(crate) harmonic: VoiceHarmonicState,
     pub(crate) birth_tick: Option<Tick>,
+    #[cfg(feature = "research")]
     pub(super) sequence_control: Option<sequence_execution::DeferredPitch>,
     pub id: u64,
     pub metadata: VoiceMetadata,
@@ -159,6 +166,7 @@ pub(crate) struct ReleaseState {
 #[cfg_attr(test, derive(serde::Serialize, serde::Deserialize))]
 pub struct ToneSpec {
     #[cfg_attr(test, serde(default, skip_serializing_if = "Option::is_none"))]
+    #[cfg(feature = "research")]
     pub phrase: Option<PhraseTone>,
     /// Whether this onset came from a clock candidate.
     pub participation_onset: bool,
@@ -184,6 +192,7 @@ impl ToneSpec {
         adsr: Option<super::sound::ToneAdsr>,
     ) -> Self {
         Self {
+            #[cfg(feature = "research")]
             phrase: None,
             participation_onset: event.participation_onset,
             tone_id: event.tone_id,
@@ -291,6 +300,7 @@ impl Voice {
             assigned_id,
             metadata.generation,
         );
+        #[cfg(feature = "research")]
         if effective_control.phonation.phrase_boundary > 0.0
             && effective_control.supports_phrase_boundary()
             && let Some(period) = phonation_engine.clock.intrinsic_period_sec()
@@ -399,6 +409,7 @@ impl Voice {
         // base ratios), so this one-time wiring is sufficient.
         pitch.set_body_ratios(body.snapshot().ratios);
 
+        #[cfg(feature = "research")]
         let initial_dwell = (effective_control.pitch.dwell > 0.0).then(|| {
             let (level, excluded) = landscape.map_or((0.5, false), |landscape| {
                 pitch.dwell_level(
@@ -427,7 +438,10 @@ impl Voice {
             rng,
         );
         pitch_ctl.set_adaptation_enabled(effective_control.adaptation.enabled);
-        pitch_ctl.dwell_state = initial_dwell;
+        #[cfg(feature = "research")]
+        {
+            pitch_ctl.dwell_state = initial_dwell;
+        }
         let respond = effective_control.pitch.respond_to_onsets;
         if respond.is_finite() && respond > 0.0 {
             pitch_ctl.respond = Some(pitch_controller::OnsetResponse::new(
@@ -435,6 +449,7 @@ impl Voice {
                 landscape.map_or(0, |landscape| landscape.acoustic.space.n_bins()),
             ));
         }
+        #[cfg(feature = "research")]
         if effective_control.pitch.follow_own_sequence > 0.0
             && effective_control.supports_own_sequence()
         {
@@ -449,6 +464,7 @@ impl Voice {
             ));
         }
 
+        #[cfg(feature = "research")]
         if effective_control.pitch.melodic_continuity > 0.0
             && effective_control.supports_own_sequence()
         {
@@ -470,8 +486,9 @@ impl Voice {
         let phonation_gate_open =
             !matches!(effective_control.phonation.gate, PhonationGate::WhenViable);
 
-        let mut voice = Voice {
+        let voice = Voice {
             pending_motion_amount: None,
+            #[cfg(feature = "research")]
             support: VoiceSupportState {
                 body: Default::default(),
                 renderer_phase3: Default::default(),
@@ -490,6 +507,7 @@ impl Voice {
                 neighbors: Default::default(),
             },
             birth_tick: None,
+            #[cfg(feature = "research")]
             sequence_control: ((effective_control.pitch.follow_own_sequence > 0.0
                 || effective_control.pitch.melodic_continuity > 0.0)
                 && effective_control.supports_own_sequence())
@@ -532,6 +550,9 @@ impl Voice {
             voice_adsr,
             phonation_gate_open,
         };
+        #[cfg(feature = "research")]
+        let mut voice = voice;
+        #[cfg(feature = "research")]
         if let Some(landscape) = landscape.filter(|l| l.harmonic.support_weights.active())
             && voice.effective_control.pitch.leave_self_out
         {

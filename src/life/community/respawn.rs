@@ -155,7 +155,9 @@ fn peak_bias_local_search_frequency(
     min_hz: f32,
     max_hz: f32,
     config: RespawnPeakBiasConfig,
-    temporal: Option<&crate::temporal_cognition::harmonic_relations::consumer::Use>,
+    #[cfg(feature = "research")] temporal: Option<
+        &crate::temporal_cognition::harmonic_relations::consumer::Use,
+    >,
 ) -> f32 {
     let lo = min_hz.min(max_hz).max(MIN_FREQ_HZ);
     let hi = max_hz.max(min_hz).clamp(lo, MAX_FREQ_HZ);
@@ -174,7 +176,9 @@ fn peak_bias_local_search_frequency(
     let max_log2 = hi.log2().min(center_log2 + radius_log2);
     let mut best_freq = center_hz;
     let mut best_score = landscape.evaluate_pitch_score(center_hz);
+    #[cfg(feature = "research")]
     let mut best_index = 0;
+    #[cfg(feature = "research")]
     let mut count = 1;
     let mut cur = min_log2;
     while cur <= max_log2 + 1e-6 {
@@ -183,11 +187,18 @@ fn peak_bias_local_search_frequency(
         if score.is_finite() && (!best_score.is_finite() || score > best_score) {
             best_score = score;
             best_freq = freq_hz;
-            best_index = count;
+            #[cfg(feature = "research")]
+            {
+                best_index = count;
+            }
         }
-        count += 1;
+        #[cfg(feature = "research")]
+        {
+            count += 1;
+        }
         cur += step_log2;
     }
+    #[cfg(feature = "research")]
     if let Some(temporal) = temporal.filter(|u| u.active()) {
         let mut cur = min_log2;
         let chosen = temporal.choose_scored(count, best_index, |i| {
@@ -224,7 +235,9 @@ pub(super) fn choose_candidate_by_scene_score<R: Rng + Clone>(
     landscape: &Landscape,
     candidates: &[f32],
     rng: &mut R,
-    temporal: Option<&crate::temporal_cognition::harmonic_relations::consumer::Use>,
+    #[cfg(feature = "research")] temporal: Option<
+        &crate::temporal_cognition::harmonic_relations::consumer::Use,
+    >,
 ) -> Option<f32> {
     if candidates.is_empty() {
         return None;
@@ -242,6 +255,7 @@ pub(super) fn choose_candidate_by_scene_score<R: Rng + Clone>(
         });
     }
 
+    #[cfg(feature = "research")]
     if let Some(temporal) = temporal.filter(|u| u.active()) {
         let mut weights = [0.; RESPAWN_CANDIDATE_COUNT];
         for (out, weight) in weights.iter_mut().zip(&selection_weights) {
@@ -265,13 +279,17 @@ pub(super) fn choose_candidate_by_scene_score<R: Rng + Clone>(
         }
     }
 
+    #[cfg(feature = "research")]
     let mut sampled = false;
     let chosen_idx = if selection_weights
         .iter()
         .any(|weight| *weight > 0.0 && weight.is_finite())
     {
         if let Ok(dist) = WeightedIndex::new(&selection_weights) {
-            sampled = true;
+            #[cfg(feature = "research")]
+            {
+                sampled = true;
+            }
             dist.sample(rng)
         } else {
             selection_weights
@@ -290,6 +308,7 @@ pub(super) fn choose_candidate_by_scene_score<R: Rng + Clone>(
             .unwrap_or(0)
     };
 
+    #[cfg(feature = "research")]
     let chosen_idx = if !sampled && let Some(temporal) = temporal.filter(|u| u.active()) {
         let last = candidates.len() - 1;
         last - temporal.choose_scored(candidates.len(), last - chosen_idx, |i| {
@@ -322,7 +341,9 @@ impl Community {
                 rng,
                 &[],
                 (linear_idx, population.spawn_count_hint.max(1)),
+                #[cfg(feature = "research")]
                 &population.template.control,
+                #[cfg(feature = "research")]
                 false,
             )
             .max(MIN_FREQ_HZ)
@@ -414,6 +435,7 @@ impl Community {
                 final_weights.clone_from(&scene_weights);
             }
 
+            #[cfg(feature = "research")]
             let temporal = (landscape.harmonic.relations_weight != 0.
                 || landscape.harmonic.continuation_weight != 0.)
                 && landscape.harmonic.relations.is_some()
@@ -426,6 +448,7 @@ impl Community {
                         (lo * hi).sqrt(),
                     ),
                 );
+            #[cfg(feature = "research")]
             if temporal {
                 self.mix_spawn_weights(&centers[..candidate_bins.len()], &mut final_weights, rng);
             }
@@ -439,19 +462,31 @@ impl Community {
                     .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
                     .map(|(idx, _)| idx)
                     .unwrap_or(0);
-                if temporal {
+                #[cfg(feature = "research")]
+                let baseline = if temporal {
                     self.choose_spawn_candidate(&centers[..candidate_bins.len()], baseline, |i| {
                         f64::from(final_weights[i])
                     })
                 } else {
                     baseline
-                }
+                };
+                baseline
             };
             let center_hz =
                 landscape.acoustic.space.centers_hz[candidate_bins[chosen_idx]].clamp(lo, hi);
+            #[cfg(feature = "research")]
             let active = &self.spawn_support.relations;
+            #[cfg(feature = "research")]
             let temporal = if temporal { active.as_ref() } else { None };
-            peak_bias_local_search_frequency(landscape, center_hz, lo, hi, config, temporal)
+            peak_bias_local_search_frequency(
+                landscape,
+                center_hz,
+                lo,
+                hi,
+                config,
+                #[cfg(feature = "research")]
+                temporal,
+            )
         };
         let chosen_freq = if config.min_separation_cents > 0.0 {
             self.spaced_birth_frequency(chosen_freq, lo, hi, config.min_separation_cents)
@@ -553,7 +588,9 @@ impl Community {
                         rng,
                         &[],
                         (member_idx + idx, candidate_count),
+                        #[cfg(feature = "research")]
                         &population.template.control,
+                        #[cfg(feature = "research")]
                         false,
                     )
                     .max(MIN_FREQ_HZ),
@@ -590,6 +627,7 @@ impl Community {
             candidates.push(freq);
         }
 
+        #[cfg(feature = "research")]
         let temporal = if (landscape.harmonic.relations_weight != 0.
             || landscape.harmonic.continuation_weight != 0.)
             && landscape.harmonic.relations.is_some()
@@ -610,11 +648,13 @@ impl Community {
         };
         let chosen_freq = match population.respawn_policy {
             RespawnPolicy::Random => {
+                #[cfg(feature = "research")]
                 let active = &self.spawn_support.relations;
                 choose_candidate_by_scene_score(
                     landscape,
                     &candidates,
                     rng,
+                    #[cfg(feature = "research")]
                     if temporal { active.as_ref() } else { None },
                 )?
             }
@@ -629,13 +669,15 @@ impl Community {
                             .unwrap_or(std::cmp::Ordering::Equal)
                     })?
                     .0;
-                candidates[if temporal {
+                #[cfg(feature = "research")]
+                let baseline = if temporal {
                     self.choose_spawn_candidate(&candidates, baseline, |i| {
                         f64::from(landscape.evaluate_pitch_level(candidates[i]))
                     })
                 } else {
                     baseline
-                }]
+                };
+                candidates[baseline]
             }
         };
 
@@ -762,6 +804,7 @@ impl Community {
                 continue;
             };
 
+            #[cfg(feature = "research")]
             if !self.harmonic_spawn_allowed(landscape, &population.template.control, freq_hz) {
                 continue;
             }
@@ -1395,9 +1438,14 @@ mod tests {
         let mut rng = rand::rngs::SmallRng::seed_from_u64(20260331);
         let mut counts = [0usize; 3];
         for _ in 0..4096 {
-            let chosen =
-                choose_candidate_by_scene_score(&landscape, &candidate_freqs, &mut rng, None)
-                    .expect("candidate should be selected");
+            let chosen = choose_candidate_by_scene_score(
+                &landscape,
+                &candidate_freqs,
+                &mut rng,
+                #[cfg(feature = "research")]
+                None,
+            )
+            .expect("candidate should be selected");
             let idx = candidate_freqs
                 .iter()
                 .position(|freq_hz| (*freq_hz - chosen).abs() <= 1e-6)
@@ -1464,9 +1512,14 @@ mod tests {
         let proposals: Vec<f32> = (0..16)
             .map(|i| pop.random_respawn_frequency(&population, &landscape, &mut expected_rng, i))
             .collect();
-        let expected =
-            choose_candidate_by_scene_score(&landscape, &proposals, &mut expected_rng, None)
-                .unwrap();
+        let expected = choose_candidate_by_scene_score(
+            &landscape,
+            &proposals,
+            &mut expected_rng,
+            #[cfg(feature = "research")]
+            None,
+        )
+        .unwrap();
         assert_eq!(
             pop.pick_respawn_candidate(1, &population, &parents, &landscape, &mut rng, 0),
             Some((expected, None, None))
@@ -1688,8 +1741,15 @@ mod tests {
         assert!(!bins.is_empty());
         assert!(bins.iter().all(|&i| space.centers_hz[i] <= 8000.0));
         let config = RespawnPeakBiasConfig::default();
-        let local =
-            peak_bias_local_search_frequency(&landscape, 10000.0, 3000.0, 11000.0, config, None);
+        let local = peak_bias_local_search_frequency(
+            &landscape,
+            10000.0,
+            3000.0,
+            11000.0,
+            config,
+            #[cfg(feature = "research")]
+            None,
+        );
         assert_eq!(local, 10000.0);
     }
 

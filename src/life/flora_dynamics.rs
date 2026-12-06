@@ -39,11 +39,19 @@ impl Flora {
     }
 
     pub(crate) fn on_space_change(&mut self, space: &Log2Space) {
+        #[cfg(feature = "research")]
         if !self.support.choice_scan.is_empty() {
-            self.support.choice_scan.resize(space.n_bins(), 0.);
-            self.support.native_scores.resize(space.n_bins(), 0.);
+            {
+                self.support.choice_scan.resize(space.n_bins(), 0.);
+            }
+            {
+                self.support.native_scores.resize(space.n_bins(), 0.);
+            }
         }
-        self.support.active = false;
+        #[cfg(feature = "research")]
+        {
+            self.support.active = false;
+        }
         if !self.biomass_mass_scan.is_empty() {
             self.assert_scans();
         }
@@ -162,6 +170,7 @@ impl Flora {
                 self.noisy_len += 1;
             }
         }
+        #[cfg(feature = "research")]
         if !self.support.choice_scan.is_empty() {
             self.support
                 .scratch
@@ -181,7 +190,10 @@ impl Flora {
             respond.reset_grid(space.n_bins());
         }
         self.assert_scans();
-        self.refresh_support_template();
+        #[cfg(feature = "research")]
+        {
+            self.refresh_support_template();
+        }
     }
 
     pub(crate) fn observe_external(&mut self, landscape: &Landscape, frame: Option<u64>) {
@@ -222,12 +234,19 @@ impl Flora {
     }
 
     pub(crate) fn advance(&mut self, landscape: &Landscape) {
-        self.harmonic.weight = landscape
-            .harmonic
-            .relations_weight
-            .abs()
-            .max(landscape.harmonic.continuation_weight.abs());
-        self.harmonic.query_version = landscape.harmonic.query_version;
+        #[cfg(feature = "research")]
+        {
+            self.harmonic.weight = landscape
+                .harmonic
+                .relations_weight
+                .abs()
+                .max(landscape.harmonic.continuation_weight.abs());
+        }
+        #[cfg(feature = "research")]
+        {
+            self.harmonic.query_version = landscape.harmonic.query_version;
+        }
+        #[cfg(feature = "research")]
         if landscape.harmonic.relations_weight != 0. || landscape.harmonic.continuation_weight != 0.
         {
             use crate::core::harmonic_support::preview::Observer;
@@ -284,8 +303,15 @@ impl Flora {
                 landscape.harmonic.now_sample,
             );
         }
-        self.support.active = false;
-        self.support.action = None;
+        #[cfg(feature = "research")]
+        {
+            self.support.active = false;
+        }
+        #[cfg(feature = "research")]
+        {
+            self.support.action = None;
+        }
+        #[cfg(feature = "research")]
         if landscape.harmonic.support_weights.active() {
             let snapshot = if !self.needs_hr_observer() || self.rendered_samples == 0 {
                 landscape.harmonic.support.as_ref()
@@ -312,10 +338,14 @@ impl Flora {
                             .value(snapshot.template_features(i, &self.support.template)))
                     .clamp(-f64::MAX, f64::MAX);
                 }
-                self.support.active = true;
+                {
+                    self.support.active = true;
+                }
                 if crate::life::support_action::active(landscape.harmonic.support_weights) {
-                    self.support.action =
-                        Some((snapshot.clone(), landscape.harmonic.support_weights));
+                    {
+                        self.support.action =
+                            Some((snapshot.clone(), landscape.harmonic.support_weights));
+                    }
                 }
             }
         }

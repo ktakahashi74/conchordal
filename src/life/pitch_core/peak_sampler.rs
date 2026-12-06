@@ -1,7 +1,8 @@
+#[cfg(feature = "research")]
+use super::candidates::sample_softmax_with_relations;
 use super::candidates::{
     DEFAULT_LOCAL_WINDOW_CENTS, cents_to_log2, push_gaussian_candidates, sample_softmax_candidate,
-    sample_softmax_with_relations, score_candidates_with, seed_step_candidates, top_local_peaks,
-    window_bins_from_cents,
+    score_candidates_with, seed_step_candidates, top_local_peaks, window_bins_from_cents,
 };
 use super::scoring::{
     DEFAULT_LOO_HARMONICS, DEFAULT_MOVE_COST_COEFF, DEFAULT_MOVE_COST_EXP, LooInput,
@@ -200,14 +201,22 @@ impl PitchCore for PitchPeakSamplerCore {
         } else {
             None
         };
+        #[cfg(feature = "research")]
         let support = self
             .loo_input
             .support
             .clone()
             .filter(|_| leave_self_out && landscape.harmonic.support_weights.active());
+        #[cfg(feature = "research")]
         let single_density = self.loo_input.support_single_density;
+        #[cfg(feature = "research")]
         let support_template = self.loo_input.support_template.clone();
         let mut scorer = |pitch_log2: f32| -> f32 {
+            let scan = loo_scan.as_deref();
+            #[cfg(feature = "research")]
+            let scan = self
+                .loo_input
+                .candidate_scan(&landscape.acoustic.space, pitch_log2, scan);
             let base = adjusted_pitch_score_impl(
                 pitch_log2,
                 current_pitch_log2,
@@ -222,18 +231,15 @@ impl PitchCore for PitchPeakSamplerCore {
                 leave_self_out,
                 ReferenceLooMode::ApproxHarmonics,
                 DEFAULT_LOO_HARMONICS,
-                self.loo_input.candidate_scan(
-                    &landscape.acoustic.space,
-                    pitch_log2,
-                    loo_scan.as_deref(),
-                ),
+                scan,
                 body_ratios.as_deref(),
                 crowding_strength,
                 crowding_sigma_cents,
                 neighbor_pitch_log2,
                 neighbor_salience,
             );
-            support.as_ref().map_or(base, |s| {
+            #[cfg(feature = "research")]
+            let base = support.as_ref().map_or(base, |s| {
                 (f64::from(base)
                     + support_template.as_ref().map_or_else(
                         || {
@@ -252,7 +258,8 @@ impl PitchCore for PitchPeakSamplerCore {
                         },
                     ))
                 .clamp(-f64::from(f32::MAX), f64::from(f32::MAX)) as f32
-            })
+            });
+            base
         };
 
         let mut candidates =
@@ -293,8 +300,13 @@ impl PitchCore for PitchPeakSamplerCore {
         }
         let improvement = best_score - current_adjusted;
 
+        #[cfg(feature = "research")]
         let temporal = self.loo_input.relations.as_ref().filter(|u| u.active());
         let target_pitch_log2 = if self.temperature > 0.0 {
+            let native = |rng: &mut R| {
+                sample_softmax_candidate(&scored, self.temperature, rng).clamp(fmin, fmax)
+            };
+            #[cfg(feature = "research")]
             if let Some(temporal) = temporal {
                 sample_softmax_with_relations(
                     &scored,
@@ -305,7 +317,11 @@ impl PitchCore for PitchPeakSamplerCore {
                 )
                 .clamp(fmin, fmax)
             } else {
-                sample_softmax_candidate(&scored, self.temperature, rng).clamp(fmin, fmax)
+                native(rng)
+            }
+            #[cfg(not(feature = "research"))]
+            {
+                native(rng)
             }
         } else {
             // Greedy: settle on the highest-scoring candidate (current target is
@@ -316,7 +332,8 @@ impl PitchCore for PitchPeakSamplerCore {
                 .max_by(|(_, a), (_, b)| a.1.total_cmp(&b.1))
                 .map(|(i, _)| i)
                 .unwrap();
-            let selected = temporal.map_or(baseline, |u| {
+            #[cfg(feature = "research")]
+            let baseline = temporal.map_or(baseline, |u| {
                 // max_by chooses the last tie, so retain that candidate order.
                 scored.len()
                     - 1
@@ -325,7 +342,7 @@ impl PitchCore for PitchPeakSamplerCore {
                         (Some(p), u.source(), f64::from(s), p == current_target_log2)
                     })
             });
-            scored[selected].0.clamp(fmin, fmax)
+            scored[baseline].0.clamp(fmin, fmax)
         };
 
         TargetProposal {

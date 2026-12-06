@@ -90,6 +90,7 @@ fn mass_accounting(f: &Flora) {
     assert!(actual <= 1.0 + 1e-6);
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn harmonic_relations_flora_zero_keeps_rng_and_observed_hold_prevents_birth() {
     use crate::temporal_cognition::harmonic_relations::{Acoustic, Bin, Value, consumer};
@@ -171,6 +172,7 @@ fn harmonic_relations_flora_zero_keeps_rng_and_observed_hold_prevents_birth() {
     );
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn harmonic_relations_flora_return_to_zero_clears_continuation_and_decision() {
     use crate::temporal_cognition::harmonic_relations::consumer;
@@ -198,6 +200,7 @@ fn harmonic_relations_flora_return_to_zero_clears_continuation_and_decision() {
     assert!(!f.harmonic.consumer.as_ref().unwrap().active());
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn support_changes_lane_placement_but_not_growth_input() {
     use crate::core::harmonic_support::{Geometry, Snapshot};
@@ -242,6 +245,7 @@ fn support_changes_lane_placement_but_not_growth_input() {
     }
 }
 
+#[cfg(feature = "research")]
 fn joint_fixture() -> Flora {
     let context = crate::life::support_action::tests::fixture();
     let mut l = Landscape::new(context.snapshot.geometry.space.clone());
@@ -275,6 +279,7 @@ fn joint_fixture() -> Flora {
 }
 
 #[test]
+#[cfg(feature = "research")]
 fn support_action_crossing_window_matches_actual_allocation_samples() {
     use crate::life::phonation_engine::CandidatePoint;
     let mut f = joint_fixture();
@@ -305,6 +310,7 @@ fn support_action_crossing_window_matches_actual_allocation_samples() {
 }
 
 #[test]
+#[cfg(feature = "research")]
 fn support_action_fallback_and_crossing_rebirth_compare_the_selected_tail() {
     use crate::life::phonation_engine::CandidatePoint;
     for crossing in [false, true] {
@@ -414,6 +420,7 @@ fn support_action_fallback_and_crossing_rebirth_compare_the_selected_tail() {
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn support_action_joint_cache_matches_fresh_rebuild_after_selected_changes() {
     let mut f = joint_fixture();
@@ -473,6 +480,7 @@ fn support_action_joint_cache_matches_fresh_rebuild_after_selected_changes() {
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn support_action_stationary_joint_rows_keep_midpoint_weights() {
     let mut f = joint_fixture();
@@ -502,6 +510,7 @@ fn support_action_stationary_joint_rows_keep_midpoint_weights() {
 }
 
 #[test]
+#[cfg(feature = "research")]
 fn support_action_slew_deadline_projection_matches_renderer_sample_steps() {
     for noisy in [false, true] {
         for retiring in [false, true] {
@@ -546,6 +555,7 @@ fn support_action_slew_deadline_projection_matches_renderer_sample_steps() {
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn support_action_residual_birth_is_unknown_before_and_after_sounding() {
     let mut f = joint_fixture();
@@ -566,8 +576,10 @@ fn support_action_residual_birth_is_unknown_before_and_after_sounding() {
     assert!(f.support_action_mean(None, None, 2).is_none());
 }
 
+#[cfg(feature = "research")]
 #[cfg(feature = "profile-alloc")]
 #[test]
+#[cfg(feature = "research")]
 fn support_action_joint_preview_reuses_allocation_scratch() {
     let mut f = joint_fixture();
     f.support.window = Some(SupportWindow {
@@ -592,6 +604,7 @@ fn support_action_joint_preview_reuses_allocation_scratch() {
     assert_eq!((allocations.count, allocations.bytes), (0, 0));
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn support_action_rearticulate_preview_is_the_selected_lane_target() {
     let context = crate::life::support_action::tests::fixture();
@@ -670,6 +683,7 @@ fn support_action_rearticulate_preview_is_the_selected_lane_target() {
     );
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn support_action_flora_birth_vs_no_spawn_and_retirement_keep_signed_midpoint_rank() {
     let context = crate::life::support_action::tests::fixture();
@@ -2215,6 +2229,7 @@ fn f2_placement_checks_landscape_input() {
     let _ = flora(&l);
 }
 
+#[cfg(feature = "research")]
 #[test]
 #[cfg(feature = "profile-alloc")]
 fn support_flora_partial_scan_reuses_cache_without_allocations() {

@@ -374,6 +374,7 @@ fn rain_removes_drops_and_preserves_the_ringing_objects() {
     assert!(drops_heard && objects.iter().any(|x| x.abs() > 1e-5));
 }
 
+#[cfg(feature = "research")]
 #[cfg(feature = "native")]
 #[test]
 fn onset_tonal_and_hr_consume_the_same_wet_packet_on_the_render_frame() {

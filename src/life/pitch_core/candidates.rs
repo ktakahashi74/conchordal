@@ -208,15 +208,25 @@ pub(super) fn sample_softmax_candidate<R: Rng + Clone>(
     temperature: f32,
     rng: &mut R,
 ) -> f32 {
-    sample_softmax_with_relations(scored, temperature, rng, None, None)
+    sample_softmax_with_relations(
+        scored,
+        temperature,
+        rng,
+        #[cfg(feature = "research")]
+        None,
+        #[cfg(feature = "research")]
+        None,
+    )
 }
 
 pub(super) fn sample_softmax_with_relations<R: Rng + Clone>(
     scored: &[(f32, f32)],
     temperature: f32,
     rng: &mut R,
-    temporal: Option<&crate::temporal_cognition::harmonic_relations::consumer::Use>,
-    current: Option<f32>,
+    #[cfg(feature = "research")] temporal: Option<
+        &crate::temporal_cognition::harmonic_relations::consumer::Use,
+    >,
+    #[cfg(feature = "research")] current: Option<f32>,
 ) -> f32 {
     if scored.is_empty() {
         return 0.0;
@@ -251,8 +261,11 @@ pub(super) fn sample_softmax_with_relations<R: Rng + Clone>(
         return best;
     }
 
+    #[cfg(feature = "research")]
     let mut conditioned = false;
+    #[cfg(feature = "research")]
     let mut conditional_draw = None;
+    #[cfg(feature = "research")]
     if let Some(temporal) = temporal.filter(|u| u.active()) {
         let mut shadow = rng.clone();
         let reference = sample_softmax_candidate(scored, temperature, &mut shadow);
@@ -281,6 +294,7 @@ pub(super) fn sample_softmax_with_relations<R: Rng + Clone>(
     }
 
     let mut draw = rng.random_range(0.0..total);
+    #[cfg(feature = "research")]
     if conditioned && let Some((excluded_before, class_mass)) = conditional_draw {
         // Reuse the native quantile within its action class, without another draw.
         draw = ((draw - excluded_before).max(0.) / class_mass * total).min(total);
@@ -295,6 +309,7 @@ pub(super) fn sample_softmax_with_relations<R: Rng + Clone>(
         draw -= *weight;
     }
 
+    #[cfg(feature = "research")]
     if conditioned {
         // Float accumulation may leave a tail; stay inside the conditioned support.
         weights
@@ -302,6 +317,10 @@ pub(super) fn sample_softmax_with_relations<R: Rng + Clone>(
             .rposition(|w| *w > 0.)
             .map_or(best, |i| scored[i].0)
     } else {
+        best
+    }
+    #[cfg(not(feature = "research"))]
+    {
         best
     }
 }

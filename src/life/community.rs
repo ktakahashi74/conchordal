@@ -84,10 +84,12 @@ pub struct Community {
     /// Replacements waiting for a shared opportunity (population ids) and the last one used.
     pending_entries: std::collections::VecDeque<u64>,
     shared_entry_tick: Option<u64>,
+    #[cfg(feature = "research")]
     pub(crate) expression: Option<crate::scenario::expression::Expression>,
     pub(crate) rest_enabled: bool,
     pub(crate) onset_habituation_config: Option<(crate::core::habituation::HabituationParams, f64)>,
     pub(crate) body_metabolism: super::body_metabolism::BodyMetabolismPort,
+    #[cfg(feature = "research")]
     spawn_support: SpawnSupportScratch,
     pub voices: Vec<Voice>,
     pub(crate) flora: Vec<super::flora::Flora>,
@@ -118,6 +120,7 @@ pub struct Community {
     runtime_events: Vec<RuntimeEvent>,
     phonation_gate_open_events: Vec<PhonationGateOpenEvent>,
     advance_scratch: AdvanceScratch,
+    #[cfg(feature = "research")]
     sequence_field: Option<Box<Landscape>>,
     // Per-hop scratch buffers, held here so the hop paths reuse the capacity instead
     // of allocating a fresh Vec on the audio thread.
@@ -127,6 +130,7 @@ pub struct Community {
 }
 
 #[derive(Default)]
+#[cfg(feature = "research")]
 struct SpawnSupportScratch {
     scores_and_masses: [Vec<f64>; 2],
     relations: Option<crate::temporal_cognition::harmonic_relations::consumer::Use>,
@@ -255,8 +259,10 @@ impl Community {
             harmonic_ticks: Vec::new(),
             pending_entries: std::collections::VecDeque::new(),
             shared_entry_tick: None,
+            #[cfg(feature = "research")]
             expression: None,
             body_metabolism: Default::default(),
+            #[cfg(feature = "research")]
             spawn_support: SpawnSupportScratch::default(),
             rest_enabled: false,
             onset_habituation_config: None,
@@ -287,6 +293,7 @@ impl Community {
             runtime_events: Vec::new(),
             phonation_gate_open_events: Vec::new(),
             advance_scratch: AdvanceScratch::default(),
+            #[cfg(feature = "research")]
             sequence_field: None,
             gate_open_scratch: Vec::new(),
             dead_id_scratch: Vec::new(),
@@ -360,6 +367,7 @@ impl Community {
         self.seed = seed;
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn prepare_support(&mut self, bins: usize) {
         self.spawn_support.scores_and_masses = std::array::from_fn(|_| vec![0.; bins]);
         self.spawn_support.weights.resize(bins, 0.);
@@ -459,6 +467,7 @@ impl Community {
             response.configure(params);
         }
         self.rest_enabled |= voice.phonation_engine.tracks_tails();
+        #[cfg(feature = "research")]
         if let Some(sequence) = &mut voice.pitch_ctl.own_sequence
             && self
                 .voices
@@ -478,6 +487,7 @@ impl Community {
             );
             sequence.reject_residency();
         }
+        #[cfg(feature = "research")]
         if let Some(me) = &mut voice.pitch_ctl.melodic
             && self
                 .voices
@@ -606,6 +616,7 @@ impl Community {
         let population_sway = &self.population_sway;
         let gate_open_events = &mut self.gate_open_scratch;
         gate_open_events.clear();
+        #[cfg(feature = "research")]
         let sequence_field = self.sequence_field.as_deref();
         for voice in &mut self.voices {
             let landscape = landscape.at_site(voice.effective_control.body.site_id);
@@ -632,9 +643,11 @@ impl Community {
                 1.0
             };
             voice.pitch_ctl.dwell_trace_enabled = auto_observe_enabled;
+            #[cfg(feature = "research")]
             if let Some(me) = &mut voice.pitch_ctl.melodic {
                 me.trace_enabled = auto_observe_enabled;
             }
+            #[cfg(feature = "research")]
             if let Some(sequence) = &mut voice.pitch_ctl.own_sequence {
                 sequence.trace_enabled = auto_observe_enabled;
             }
@@ -642,19 +655,25 @@ impl Community {
                 gap.observe(landscape, now);
                 gap.trace_enabled = auto_observe_enabled;
             }
-            voice.phonation_engine.expression_active = self
-                .expression
-                .is_some_and(|e| now as f64 >= e.start * f64::from(tb.fs));
+            #[cfg(feature = "research")]
+            {
+                voice.phonation_engine.expression_active = self
+                    .expression
+                    .is_some_and(|e| now as f64 >= e.start * f64::from(tb.fs));
+            }
+            #[cfg(feature = "research")]
             if let super::phonation_engine::PhonationClock::Coupling(clock) =
                 &mut voice.phonation_engine.clock
             {
                 clock.expression = self.expression.filter(|e| e.ritard > 0.0);
             }
-            if voice.harmonic.member {
+            #[cfg(feature = "research")]
+            {
                 voice.refresh_support_actions(landscape, &tb, now);
+            }
+            if voice.harmonic.member {
                 voice.tick_harmonic(&tb, now, landscape, &self.harmonic_ticks, batch);
             } else {
-                voice.refresh_support_actions(landscape, &tb, now);
                 voice.tick_phonation_into_with_arrival(
                     &tb,
                     now,
@@ -662,12 +681,17 @@ impl Community {
                     consonance,
                     arrival_context.as_ref(),
                     Some(&landscape.acoustic.space),
+                    #[cfg(feature = "research")]
                     Self::sequence_site(sequence_field, voice.effective_control.body.site_id),
                     batch,
                 );
             }
             voice.phonation_engine.felt.executed(batch);
-            voice.finish_sequence_execution(batch, frame_end);
+            #[cfg(feature = "research")]
+            {
+                voice.finish_sequence_execution(batch, frame_end);
+            }
+            #[cfg(feature = "research")]
             if let Some(phrase) = &mut voice.phonation_engine.phrase_boundary {
                 for tone in &mut batch.tones {
                     tone.phrase = Some(phrase.tone(tone.tone_id));
@@ -756,6 +780,7 @@ impl Community {
             response.configure(params);
         }
         self.rest_enabled |= spawned.phonation_engine.tracks_tails();
+        #[cfg(feature = "research")]
         if let Some(sequence) = &mut spawned.pitch_ctl.own_sequence
             && self
                 .voices
@@ -775,6 +800,7 @@ impl Community {
             );
             sequence.reject_residency();
         }
+        #[cfg(feature = "research")]
         if let Some(me) = &mut spawned.pitch_ctl.melodic
             && self
                 .voices
@@ -859,15 +885,20 @@ impl Community {
                 .ecology
                 .observation(owner)
                 .and_then(|s| s.perception.as_ref());
+            #[cfg(feature = "research")]
             let temporal = landscape.harmonic.relations_weight != 0.
                 || landscape.harmonic.continuation_weight != 0.;
+            #[cfg(feature = "research")]
             let enabled = landscape.harmonic.support_weights.active() || temporal;
             let excluded = voice.effective_control.pitch.leave_self_out;
+            #[cfg(feature = "research")]
             let density = landscape.support_single_density(voice.body.amp());
+            #[cfg(feature = "research")]
             if enabled && (excluded || temporal) {
                 voice.refresh_support_template(landscape);
             }
             let input = voice.pitch_ctl.loo_input_mut();
+            #[cfg(feature = "research")]
             if temporal {
                 input.relation_source = crate::temporal_cognition::harmonic_relations::Source {
                     kind: crate::life::owner::VOICE,
@@ -880,13 +911,16 @@ impl Community {
                 observation.and_then(|s| s.onset_habituation_state_scan.clone());
             input.onset_habituation_end = observation.map_or(0, |s| s.onset_habituation_end);
             input.onset_habituation_known = observation.is_some_and(|s| s.onset_habituation_known);
-            input.support = if enabled && excluded {
-                observation.and_then(|s| s.support.clone())
-            } else if temporal {
-                landscape.harmonic.support.clone()
-            } else {
-                None
-            };
+            #[cfg(feature = "research")]
+            {
+                input.support = if enabled && excluded {
+                    observation.and_then(|s| s.support.clone())
+                } else if temporal {
+                    landscape.harmonic.support.clone()
+                } else {
+                    None
+                };
+            }
             if excluded
                 && landscape.ecology.site_end.is_some()
                 && Some(self.time.frame_start_tick(self.current_frame)) == voice.birth_tick
@@ -894,7 +928,10 @@ impl Community {
             {
                 input.exact_score =
                     Some(landscape.acoustic.consonance_field_score.as_slice().into());
-                input.support = landscape.harmonic.support.clone();
+                #[cfg(feature = "research")]
+                {
+                    input.support = landscape.harmonic.support.clone();
+                }
                 if voice.effective_control.pitch.respond_to_onsets > 0. {
                     input.onset_habituation_state_scan =
                         Some(landscape.acoustic.onset_habituation_state_scan.clone());
@@ -902,12 +939,19 @@ impl Community {
                     input.onset_habituation_known = landscape.acoustic.onset_habituation_known;
                 }
             }
-            input.support_single_density = density;
-            input.support_template = if enabled && (excluded || temporal) {
-                voice.support.template.clone()
-            } else {
-                None
-            };
+            #[cfg(feature = "research")]
+            {
+                input.support_single_density = density;
+            }
+            #[cfg(feature = "research")]
+            {
+                input.support_template = if enabled && (excluded || temporal) {
+                    voice.support.template.clone()
+                } else {
+                    None
+                };
+            }
+            #[cfg(feature = "research")]
             if temporal || input.relations.is_some() {
                 use crate::core::harmonic_support::preview::Observer;
                 use crate::temporal_cognition::harmonic_relations::consumer::Use;
@@ -928,6 +972,7 @@ impl Community {
                     self.time.frame_start_tick(self.current_frame),
                 );
             }
+            #[cfg(feature = "research")]
             if !excluded
                 && !input.support_warned
                 && landscape.harmonic.support_weights.0.iter().any(|&w| w > 0.)
@@ -941,6 +986,7 @@ impl Community {
         }
     }
 
+    #[cfg(feature = "research")]
     fn sequence_site(field: Option<&Landscape>, site_id: u32) -> Option<&Landscape> {
         let field = field?;
         if field.ecology.sites.is_empty() {
@@ -975,6 +1021,7 @@ impl Community {
         // Ownership has consumers beyond self-exclusion (temporal relations, the
         // support warning), so every Voice reads it each hop.
         self.update_loo_ownership(landscape);
+        #[cfg(feature = "research")]
         if self
             .voices
             .iter()
@@ -1559,6 +1606,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "research")]
     #[test]
     fn harmonic_relations_reach_default_voices_without_self_exclusion() {
         use crate::core::harmonic_support::{Geometry, Snapshot};
@@ -1596,6 +1644,7 @@ mod tests {
         assert!(input.relations.is_some());
     }
 
+    #[cfg(feature = "research")]
     #[test]
     fn dwell_ownership_requires_matching_id_generation_and_pitch_flag() {
         let mut landscape = runtime_landscape();
@@ -1662,6 +1711,7 @@ mod tests {
 
     fn make_dummy_tone_spec() -> crate::life::voice::ToneSpec {
         crate::life::voice::ToneSpec {
+            #[cfg(feature = "research")]
             phrase: None,
             participation_onset: false,
             tone_id: 1,

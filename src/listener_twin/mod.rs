@@ -240,11 +240,14 @@ impl ListenerTwin {
                 self.sample_rate,
                 &self.mass_scan,
                 peak,
+                #[cfg(feature = "research")]
                 landscape
                     .ecology
                     .tonal_context
                     .as_ref()
                     .map(|state| state.observed),
+                #[cfg(not(feature = "research"))]
+                None,
                 self.fast_state.meter_state,
             )
         } else {
@@ -252,11 +255,17 @@ impl ListenerTwin {
         };
         ListenerState {
             prediction,
+            #[cfg(not(feature = "research"))]
+            tonal_context: None,
+            #[cfg(feature = "research")]
             tonal_context: landscape
                 .ecology
                 .tonal_context
                 .as_ref()
                 .and_then(|s| s.observed),
+            #[cfg(not(feature = "research"))]
+            tonal_context_end: None,
+            #[cfg(feature = "research")]
             tonal_context_end: landscape.ecology.tonal_context.as_ref().map(|s| s.end),
             time_sec,
             generated_frame_id,

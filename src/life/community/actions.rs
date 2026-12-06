@@ -159,6 +159,7 @@ impl Community {
             Action::SetRoughnessAversion { value } => {
                 self.on_set_roughness_aversion(value);
             }
+            #[cfg(feature = "research")]
             Action::SetSupportPreference { axis, value } => {
                 let mut update = LandscapeUpdate::default();
                 if axis < 3 && value.is_finite() && (axis != 2 || value >= 0.) {
@@ -168,6 +169,7 @@ impl Community {
                     tracing::warn!("invalid harmonic support preference ignored");
                 }
             }
+            #[cfg(feature = "research")]
             Action::FollowHarmonicRelations { weight } => {
                 if weight.is_finite() && (-1. ..=1.).contains(&weight) {
                     self.merge_landscape_update(LandscapeUpdate {
@@ -180,6 +182,7 @@ impl Community {
                     );
                 }
             }
+            #[cfg(feature = "research")]
             Action::FollowHarmonicContinuation { weight } => {
                 if weight.is_finite() && (-1. ..=1.).contains(&weight) {
                     self.merge_landscape_update(LandscapeUpdate {
@@ -229,12 +232,15 @@ impl Community {
                         &mut rng,
                         &reserved,
                         (member_idx, total),
+                        #[cfg(feature = "research")]
                         &spec.control,
+                        #[cfg(feature = "research")]
                         true,
                     )
                 })
                 .unwrap_or(spec.control.pitch.freq)
                 .max(MIN_FREQ_HZ);
+            #[cfg(feature = "research")]
             if !self.harmonic_spawn_allowed(landscape, &spec.control, freq_hz) {
                 continue;
             }
@@ -320,11 +326,16 @@ impl Community {
             .iter_mut()
             .filter(|v| v.metadata.population_id == population_id)
         {
+            #[cfg(feature = "research")]
             let field = Self::sequence_site(
                 self.sequence_field.as_deref(),
                 voice.effective_control.body.site_id,
             );
-            if let Err(err) = voice.apply_patch_with_landscape(&patch, field) {
+            if let Err(err) = voice.apply_patch_with_landscape(
+                &patch,
+                #[cfg(feature = "research")]
+                field,
+            ) {
                 warn!(
                     "Update: voice {} (population {population_id}) rejected update: {err}",
                     voice.id()

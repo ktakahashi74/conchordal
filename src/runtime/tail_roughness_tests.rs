@@ -112,6 +112,7 @@ fn render(directory: &Path, script: &str, config: AppConfig, native: bool) {
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn tail_roughness_zero_preserves_whole_wav_events_and_rng() {
     let root = std::env::temp_dir().join(format!("conchordal-tail-zero-{}", std::process::id()));

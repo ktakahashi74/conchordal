@@ -209,6 +209,7 @@ impl Flora {
             }
         } else if crossing || (!harmonic && !m.active) {
             self.harmonic.act_now = true;
+            #[cfg(feature = "research")]
             let next = if let Some(ticks) = &self.harmonic.ticks {
                 ticks.iter().copied().find(|&t| t > tick)
             } else if m.active {
@@ -223,25 +224,30 @@ impl Flora {
             } else {
                 Some(m.now + self.hop as u64)
             };
-            self.support.window = Some(SupportWindow {
-                start: tick,
-                end: next,
-                hop_start: m.now,
-                kind: if harmonic {
-                    "shared"
-                } else if m.active {
-                    "crossing"
-                } else {
-                    "fallback"
-                },
-            });
+            #[cfg(feature = "research")]
+            {
+                self.support.window = Some(SupportWindow {
+                    start: tick,
+                    end: next,
+                    hop_start: m.now,
+                    kind: if harmonic {
+                        "shared"
+                    } else if m.active {
+                        "crossing"
+                    } else {
+                        "fallback"
+                    },
+                });
+            }
             let decay = (-0.5 * GROWTH_RATE * self.pace * METABOLISM / self.fs).exp();
             for lane in &mut self.lanes {
                 lane.retirement_decay = decay;
             }
+            #[cfg(feature = "research")]
             if let Some(use_relations) = &self.harmonic.consumer {
                 use_relations.set_sample(tick);
             }
+            #[cfg(feature = "research")]
             if let Some(recorder) = &self.harmonic.recorder {
                 use crate::temporal_cognition::harmonic_relations::{
                     OPPORTUNITY, Source, runtime::Record,
@@ -290,6 +296,7 @@ impl Flora {
                     });
                 }
             }
+            #[cfg(feature = "research")]
             if let Some(use_relations) = self.harmonic.consumer.as_ref().filter(|u| u.active()) {
                 use_relations.set_sample(tick);
                 if let Some(next) = next {

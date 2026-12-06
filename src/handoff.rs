@@ -4,13 +4,16 @@ pub(crate) use crossbeam_channel::*;
 
 #[cfg(not(feature = "native"))]
 mod local {
-    use std::{cell::RefCell, collections::VecDeque, rc::Rc};
+    #[cfg(feature = "research")]
+    use std::rc::Rc;
+    use std::{cell::RefCell, collections::VecDeque};
 
     /// A buffer owned by the step state. There are no paired endpoints or waits.
     pub(crate) struct Slot<T> {
         values: RefCell<VecDeque<T>>,
         capacity: usize,
     }
+    #[cfg(feature = "research")]
     pub(crate) type Sender<T> = Rc<Slot<T>>;
     #[cfg(feature = "research")]
     pub(crate) type Receiver<T> = Rc<Slot<T>>;

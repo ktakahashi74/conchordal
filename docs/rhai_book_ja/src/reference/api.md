@@ -94,7 +94,7 @@ leave_self_out(enabled)
 
 Exclude Flora's own habitat PCM from growth consonance and seed harmonicity. Default true, unlike Voice's false; `leave_self_out()` enables it explicitly: one Flora has many partials whose own harmonic lattice can sustain its growth and seed positions. Set false before placement to read mixed C/H without an H/R observer. External resource power always excludes own PCM. Presentation-only Flora reads mixed C/H regardless of this setting.
 
-**根拠:** 原理：入力となるH/Rの感覚機能。個々の式・定数の原典一致を認定する札ではない（§9.3.56、§9.3.104）。<br>作者規則：自己除外。Voiceの既定はfalse、Floraはtrue。Voiceは既定ではH/Rの両方から自己を除き、tail_roughness_aversionで実際のOff/On音高候補のRだけを選択的に混合する。environmentの回復とFloraの契約は維持（§9.3.95、§9.3.120）。
+**根拠:** 原理：入力となるH/Rの感覚機能。個々の式・定数の原典一致を認定する札ではない（§9.3.56、§9.3.104）。<br>作者規則：自己除外。Voiceの既定はfalse、Floraはtrue。自己除外時はVoiceのH/Rが外部音を参照する。研究ビルドではtail_roughness_aversionで実際のOff/On音高候補のRを混合できる。environmentの回復とFloraの契約は維持（§9.3.95、§9.3.120）。
 
 #### `send`
 
@@ -461,26 +461,6 @@ Create a Population at the current script time. `place()` is the sole Population
 
 **根拠:** 該当なし（大きな形）：Scenarioの時間構成、配置、解放。入力の機構の札は各語を参照。
 
-#### `observe_harmonic_relations`
-
-```rhai,ignore
-observe_harmonic_relations(max_sources)
-```
-
-Reserve harmonic-relation observation before time advances in an endless scenario. Required before using nonzero `follow_harmonic_relations()` or `follow_harmonic_continuation()` in an endless score. `max_sources` is a positive integer declaring the maximum simultaneous Voice and Flora lane sources (bounded by the 38,400-record capacity). Finite scores reserve this automatically and ignore the declaration with a warning.
-
-**根拠:** 作者規則：終わりを定めない演奏で、開始時から和声関係の履歴と音源数の容量を予約する。
-
-#### `observe_tonal_context`
-
-```rhai,ignore
-observe_tonal_context()
-```
-
-Reserve tonal-context observation before time advances in an endless scenario. Required before placing a positive `follow_tonal_context()` weight in an endless score. Finite scores reserve observation automatically and ignore the declaration with a warning.
-
-**根拠:** 作者規則：終わりを定めない演奏で、開始時から調的文脈の観測を予約する。
-
 #### `endless`
 
 ```rhai,ignore
@@ -576,26 +556,6 @@ step(seconds)
 Set the step interval in seconds for a `Ramp`. Defaults to 1.0 second; must be finite and greater than zero.
 
 **根拠:** 該当なし（大きな形）：Scenarioの時間構成、配置、解放。入力の機構の札は各語を参照。
-
-#### `listener_profile`
-
-```rhai,ignore
-listener_profile(name)
-```
-
-Choose the scene's initial listener profile: `"sensory"` (default) or `"tonal"`. Call before scene actions or scopes. `"sensory"` keeps all cognitive listener axes at zero. `"tonal"` supplies default weights for `follow_own_sequence(0.05)`, `melodic_continuity(0.00076066292)`, `phrase_boundary(1)`, and a final-section `expressive_section()` arch/ritard of 1/1 where supported. Explicit Population or section weights, including zero, take precedence; unsupported voices or final sections are skipped silently. `follow_tonal_context()` is not included.
-
-**根拠:** 該当なし（型の選択）：候補モデルと作者規則の札は follow_own_sequence、melodic_continuity、phrase_boundary、expressive_section を参照。
-
-#### `expressive_section`
-
-```rhai,ignore
-expressive_section(name, arch_weight, ritard_weight, callback)
-```
-
-Give a known final section a loudness arch and a shared slowing clock. Finite nonnegative weights in [0, 1] (0 is neutral). Scopes and releases populations like `section()`. Applies to sustained non-reattacking voices and finite metric voices; Flora, `entrained()`, `flow()`, sustained metric voices, and `rest()` are not supported. Every population must be released by the end of the section, and at most one nonzero final section may be active.
-
-**根拠:** 候補：Todd (1992) の単層の強度と Friberg–Sundberg (1999) の q=3 の時間曲線。脳機構の確定ではない。<br>作者規則：既知の最終区間、重みの飽和、振幅の床、生成時計の固定と対象の制限（§9.3.109）。
 
 #### `section`
 
@@ -778,18 +738,6 @@ Hold a sounding Tone continuously until release or a replacing attack (default).
 
 **根拠:** 作者規則：発声、参加、持続、再発音の方策（§9.3.57）。既存の基本動作の既定値は維持。
 
-#### `phrase_boundary`
-
-```rhai,ignore
-phrase_boundary(w)
-```
-
-適用対象：`PopulationSpec`のみ。 初期設定専用：`place()`より前に`PopulationSpec`へ設定する。
-
-Soften the next Sine onset after a detected local phrase boundary (default 0). Initial-only finite nonnegative weight. Requires `sine()`, sustained `metric()`, `entrained()`, or `flow()`, and discrete pitch (`gate_snap()` or `reattack_above()`). Evaluates an online LBDM boundary strength B over a six-onset self window (pitch/IOI/rest weights 0.25/0.50/0.25) and scales the next opportunity's Tone gain by 1/(1 + w*B).
-
-**根拠:** 候補（LBDM、Cambouropoulos 2001）：音高・IOI・休みの重み.25/.50/.25を用いる局所境界モデル。実装の検査は原著プログラムやcorpus成績の再現ではない（§9.3.106）。<br>作者規則：有限列の完備化、6 Onのオンライン接続、出生時に固定する上限、境界判明後の合法なSine On一件へのgain 1/(1+w*B)。重みの既定値は0。既定の聴き手の型への採用は未実施（§9.3.106）。
-
 #### `rest_on_habituation`
 
 ```rhai,ignore
@@ -951,54 +899,6 @@ Retain a Voice's private articulation policy across pitch adoptions and sustaine
 
 Voice が Consonance Field 内をどう動くかを定める。`seek_consonance()`、`glide()`、`reattack_above()`、`gate_snap()`、`temperature()` が基本語彙であり、残りは探索機構の細部を調整する。
 
-#### `dwell`
-
-```rhai,ignore
-dwell(w)
-```
-
-適用対象：`PopulationSpec`のみ。 初期設定専用：`place()`より前に`PopulationSpec`へ設定する。
-
-Slow pitch proposals while the current pitch's habituated field level is high (default 0). Initial-only finite nonnegative weight for free `seek_consonance()`. Proposal-clock speed scales as max{0, 1 + w*(1 - 2*L)}, where L is the habituated field level at the current pitch (maximum speed 1 + w when L = 0; pauses at L >= (1 + 1/w)/2 for w > 1). Does not force onsets or alter note durations.
-
-**根拠:** 原理：入力となるH/Rの感覚機能。個々の式・定数の原典一致を認定する札ではない（§9.3.56、§9.3.104）。<br>原理：入力となる馴化の機能（§9.3.60）。<br>作者規則：現行の馴化の浸食式と時間・駆動の工学値（§9.3.60）。<br>作者規則：馴化後の場の水準に応じた提案の遅延。重み0で中立（§9.3.98）。
-
-#### `follow_tonal_context`
-
-```rhai,ignore
-follow_tonal_context(w)
-```
-
-適用対象：`PopulationSpec`のみ。 初期設定専用：`place()`より前に`PopulationSpec`へ設定する。
-
-Favor pitches that fit the recently heard tonal context (default 0). Initial-only finite nonnegative weight. Requires free sustained `seek_consonance()` with `reattack_above(0)` (no glide or `articulation_persistence()`). At 48 kHz, scores candidates by learned tonal-context fit before the stay/move decision; excludes self sound when `leave_self_out(true)` is active. In endless scores, declare `observe_tonal_context()` first.
-
-**根拠:** 候補（原典照合済み）：IPEMの感覚的短期記憶。40帯域ANI、periodicity pitch、半減時間0.1／1.5秒。仮説の実装であり、確定した脳機構ではない。<br>作者規則：正弦probe、表による近似、相関の読み出し、候補再採点とdwellへの接続。重みの既定値は0（§9.3.110）。
-
-#### `melodic_continuity`
-
-```rhai,ignore
-melodic_continuity(w)
-```
-
-適用対象：`PopulationSpec`のみ。 初期設定専用：`place()`より前に`PopulationSpec`へ設定する。
-
-Favor pitches predicted by the range and mobility of this Voice's committed onsets (default 0). Initial-only finite nonnegative weight (score per bit). Requires free sustained `seek_consonance()` with `reattack_above(0)` (no glide or `articulation_persistence()`). Fits a von Hippel AR(1) predictor once four or more committed onsets establish positive variance, replacing movement cost and tessitura gravity with the predictor's log-density difference.
-
-**根拠:** 候補：von Hippel (2000) の本文に整合する AR(1) の平均・分散。著者公認の訂正ではない。<br>作者規則：有限 prefix の Pearson 推定、確定した自己 On の入力、連続音高の対数密度採点、移動費用と固定中心への重力の置換（§9.3.108）。
-
-#### `follow_own_sequence`
-
-```rhai,ignore
-follow_own_sequence(w)
-```
-
-適用対象：`PopulationSpec`のみ。 初期設定専用：`place()`より前に`PopulationSpec`へ設定する。
-
-Favor pitch continuations learned from this Voice's own executed intervals (default 0). Initial-only finite nonnegative weight (score per bit; e.g. 0.05). Requires free sustained `metric()`, `entrained()`, or `flow()` with `gate_snap()` or `reattack_above(0)`. Trains a per-Voice PPM-Decay model on committed semitone-rounded intervals while keeping output pitch unquantized; respawn replacements start with empty history.
-
-**根拠:** 候補（PPM-Decay、Harrisonほか2020）：公表解析の固定モデル。原典fixtureの照合範囲は分布・情報量・学習状態であり、R APIや乱数生成器の同値性ではない（§9.3.105）。<br>作者規則：実行された音程の符号化、実行への接続、候補生成後の追従評価。重みの既定値は0。既定の聴き手の型への採用は未実施（§9.3.105）。
-
 #### `anchor`
 
 ```rhai,ignore
@@ -1084,18 +984,6 @@ Proposal generation interval in seconds. Controls opportunities to propose a pit
 
 **根拠:** 作者規則：音高移動、提案選択、探索費用（§9.3.57、§9.3.98–99）。既存の基本動作の既定値は維持。
 
-#### `tail_roughness_aversion`
-
-```rhai,ignore
-tail_roughness_aversion(w)
-```
-
-適用対象：`PopulationSpec`と`Population`。 実行中に更新可能：`Population`内で鳴っているVoiceを更新する。 配置済み参照では`Ramp`も渡せる。
-
-Weight in [0, 1] for avoiding roughness against one's own outgoing release tail (default 0). Initial and live; requires `leave_self_out(true)`. On reattacks that replace a held Tone, blends self-excluded roughness and mixed roughness by (1 - w) and w while keeping harmonicity self-excluded. Has no effect on glides, gate snaps, or anchored voices.
-
-**根拠:** 作者規則：自分の余韻との粗さを音高選択で避ける性向。作曲者が選び、既定値は0。感覚は変えない（DCC §5、§9.3.120）。
-
 ### 近傍の知覚
 
 Consonance Field を評価するとき、他の Voice や自身の音響寄与をどう扱うかを定める。
@@ -1122,9 +1010,9 @@ leave_self_out(enabled)
 
 適用対象：`PopulationSpec`と`Population`。 実行中に更新可能：`Population`内で鳴っているVoiceを更新する。
 
-Exclude this Voice's own habitat audio when evaluating pitch (default false). Subtracted from the mixed habitat signal before auditory analysis so both harmonicity and roughness reflect only external sound (`leave_self_out()` enables it). Combine with `tail_roughness_aversion()` to still account for roughness against an outgoing Tone's release tail on reattacks.
+Exclude this Voice's own habitat audio when evaluating pitch (default false). Subtracted from the mixed habitat signal before auditory analysis so both harmonicity and roughness reflect only external sound (`leave_self_out()` enables it). In research builds, combine with `tail_roughness_aversion()` to still account for roughness against an outgoing Tone's release tail on reattacks.
 
-**根拠:** 原理：入力となるH/Rの感覚機能。個々の式・定数の原典一致を認定する札ではない（§9.3.56、§9.3.104）。<br>作者規則：自己除外。Voiceの既定はfalse、Floraはtrue。Voiceは既定ではH/Rの両方から自己を除き、tail_roughness_aversionで実際のOff/On音高候補のRだけを選択的に混合する。environmentの回復とFloraの契約は維持（§9.3.95、§9.3.120）。
+**根拠:** 原理：入力となるH/Rの感覚機能。個々の式・定数の原典一致を認定する札ではない（§9.3.56、§9.3.104）。<br>作者規則：自己除外。Voiceの既定はfalse、Floraはtrue。自己除外時はVoiceのH/Rが外部音を参照する。研究ビルドではtail_roughness_aversionで実際のOff/On音高候補のRを混合できる。environmentの回復とFloraの契約は維持（§9.3.95、§9.3.120）。
 
 ### 生存過程と生存可能性
 
@@ -1530,56 +1418,6 @@ How strongly the modeled listener penalizes roughness (default 1.0). Cursor even
 
 **根拠:** 作者規則：協和の評価、符号、粗さの好み。H/Rの感覚は変更しない（§9.3.56）。既存の評価の既定値は維持。
 
-#### `set_support_focus_preference`
-
-```rhai,ignore
-set_support_focus_preference(weight)
-```
-
-Signed preference for concentrated harmonic support across partials (default 0). Cursor event; finite value, positive favors focus, negative favors diffusion. Applies to Voices with `leave_self_out(true)` and to Flora with `residual(false)`, scoring candidate actions by time-averaged partial support over the next decision window. Adds real-time comparison cost proportional to active sources and candidates.
-
-**根拠:** 作者規則：候補密度の追加による支持の集中、テンプレート間の競合、関連する新規成分。記号的和声は用いず、Voiceの移動には実PCMの自己除外が必要。
-
-#### `follow_harmonic_relations`
-
-```rhai,ignore
-follow_harmonic_relations(weight)
-```
-
-Signed preference for learned harmonic relations among changing destinations (default 0). Cursor event; finite weight in [-1, 1]. Positive favors destinations supported by learned multi-source relations; negative favors departure. Acts only among moving candidates without imposing fixed key profiles or chord tables.
-
-**根拠:** 作者規則：演奏中に学んだ関係と継続の結果を分け、符号付きの性向で既存scoreへ加算する。支持は根音や和音の札ではなく、固定の調profile・進行表・corpus事前分布を用いない。
-
-#### `follow_harmonic_continuation`
-
-```rhai,ignore
-follow_harmonic_continuation(weight)
-```
-
-Signed preference for learned support of holding versus departing (default 0). Cursor event; finite weight in [-1, 1]. Positive favors holding a current pitch, waiting at an opportunity, retaining a Flora lane, or deferring a respawn when learned continuation supports it; negative favors departure. Operates only at existing opportunities.
-
-**根拠:** 作者規則：演奏中に学んだ関係と継続の結果を分け、符号付きの性向で既存scoreへ加算する。支持は根音や和音の札ではなく、固定の調profile・進行表・corpus事前分布を用いない。
-
-#### `set_support_conflict_preference`
-
-```rhai,ignore
-set_support_conflict_preference(weight)
-```
-
-Signed preference for conflicting harmonic template support (default 0). Cursor event; finite value, positive favors competing harmonic templates, negative favors single-template agreement. Applies to Voices with `leave_self_out(true)`, respawn placement, and Flora lane selection.
-
-**根拠:** 作者規則：候補密度の追加による支持の集中、テンプレート間の競合、関連する新規成分。記号的和声は用いず、Voiceの移動には実PCMの自己除外が必要。
-
-#### `set_related_novelty_preference`
-
-```rhai,ignore
-set_related_novelty_preference(weight)
-```
-
-Nonnegative preference for harmonically related new spectral content (default 0). Cursor event; finite nonnegative value favoring partials that share harmonic support with heard sound without duplicating already dense frequencies. Applies to Voices with `leave_self_out(true)` and to Flora with `residual(false)`. Adds real-time comparison cost proportional to active sources and candidates.
-
-**根拠:** 作者規則：候補密度の追加による支持の集中、テンプレート間の競合、関連する新規成分。記号的和声は用いず、Voiceの移動には実PCMの自己除外が必要。
-
 #### `set_harmonicity_preference`
 
 ```rhai,ignore
@@ -1874,18 +1712,6 @@ respond_to_onsets(w)
 Bring pitch proposals forward when new external onsets are heard in the habitat (default 0). Initial-only finite nonnegative weight. Requires free `seek_consonance()`, `sustain()`, `reattack_above(0)`, `leave_self_out(true)`, and neither `follow_own_sequence()` nor `melodic_continuity()`. Rises in the external attack history advance the proposal clock up to 1 + w times normal speed after one ordinary proposal cycle has elapsed since the previous pitch change.
 
 **根拠:** 原理：入力となる馴化の機能（§9.3.60）。<br>作者規則：現行の馴化の浸食式と時間・駆動の工学値（§9.3.60）。<br>作者規則：自分のPCMを除いて聴こえた発音の履歴が上がった後に、音高の選び直しを早める。高さを変えた後の一周期は保つ。重み0で中立（§9.3.138）。
-
-### 全体制御と事前条件
-
-#### `remember_pitch_set`
-
-```rhai,ignore
-remember_pitch_set(weight)
-```
-
-Reuse peaks of the periodicity distribution heard in the habitat (default 0). Finite nonnegative weight declared before scene actions or scopes. At 48 kHz, accumulates a heard periodicity distribution from habitat audio and proposes its strongest peaks as extra candidates for free hill-climb Voices (not Flora). No fixed scale or octave folding.
-
-**根拠:** 作者規則：周期性の経験分布を累積し、その山を候補と採点へ戻す。連続化も作者規則であり、0は中立（§9.3.114）。<br>候補（出典あり）：IPEMのANI・周期性観測。語全体が公表された学習モデルや確定した脳機構を実装するという意味ではない。
 
 ## Mechanism Tuning
 

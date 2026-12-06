@@ -160,6 +160,7 @@ mod meter_recurrence_tests;
 mod articulation_persistence_tests;
 
 #[cfg(test)]
+#[cfg(feature = "research")]
 mod tail_roughness_tests;
 
 #[cfg(test)]

@@ -1,14 +1,16 @@
 use super::scoring::test_support::{approx_loo_score_scan, redistribute_loo_density};
 use super::scoring::{
     ReferenceLooMode, exact_loo_consonance_score_scan, legacy_sample_consonance_score_with_loo,
-    loo_score_scan, prepare_loo_scratch, recompute_loo_score_scan,
-    sample_consonance_score_with_loo,
+    prepare_loo_scratch, recompute_loo_score_scan, sample_consonance_score_with_loo,
 };
-use super::{LooInput, PitchCore, PitchHillClimbPitchCore, RearticulationView};
+use super::{LooInput, PitchCore, PitchHillClimbPitchCore};
+#[cfg(feature = "research")]
+use super::{RearticulationView, scoring::loo_score_scan};
 use crate::core::landscape::Landscape;
 use crate::core::log2space::Log2Space;
 use crate::life::adaptation::{AdaptationContext, FeaturesNow};
 use rand::{SeedableRng, rngs::SmallRng};
+#[cfg(feature = "research")]
 use std::sync::Arc;
 
 fn fixture() -> Landscape {
@@ -297,6 +299,7 @@ fn redistribution_steady_state_allocates_nothing() {
     assert_eq!((counts.count, counts.bytes), (0, 0));
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn rearticulation_candidate_view_preserves_holds_and_glides() {
     let space = Log2Space::new(55., 8000., 96);
@@ -346,6 +349,7 @@ fn rearticulation_candidate_view_preserves_holds_and_glides() {
     );
 }
 
+#[cfg(feature = "research")]
 #[test]
 #[cfg(feature = "profile-alloc")]
 fn rearticulation_view_reuses_proposal_storage() {
@@ -394,6 +398,7 @@ fn rearticulation_view_reuses_proposal_storage() {
     println!("VR1_ALLOCATION {counts:?}");
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn harmonic_opportunity_uses_the_same_separate_pitch_view() {
     use crate::core::{meter::MeterState, timebase::Timebase};
@@ -485,6 +490,7 @@ fn harmonic_opportunity_uses_the_same_separate_pitch_view() {
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn tail_roughness_aversion_interpolates_r_without_changing_h_or_shared_observation() {
     use crate::core::consonance_kernel::ConsonanceKernel;
@@ -569,6 +575,7 @@ fn tail_roughness_aversion_interpolates_r_without_changing_h_or_shared_observati
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn hr2_empty_target_bounds_project_rearticulation_to_voice_range() {
     let space = crate::core::log2space::production_space(48000).unwrap();

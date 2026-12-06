@@ -20,10 +20,12 @@ pub(crate) mod rain;
 pub(crate) mod report;
 pub mod schedule_renderer;
 pub(crate) mod shape_policy;
+#[cfg(feature = "research")]
 pub(crate) mod support_action;
 pub(crate) mod telemetry;
 pub(crate) mod temporal_participation;
 pub(crate) mod time;
+#[cfg(any(test, feature = "research"))]
 pub(crate) mod tone_energy;
 pub mod voice;
 
@@ -34,9 +36,13 @@ pub mod sound;
 #[cfg(test)]
 mod tests;
 
+#[cfg(feature = "research")]
 pub(crate) mod melodic_continuity;
+#[cfg(feature = "research")]
 pub(crate) mod own_sequence;
+#[cfg(feature = "research")]
 pub(crate) mod phrase_boundary;
+#[cfg(feature = "research")]
 pub(crate) mod ppm_decay;
 pub(crate) use time::span as span_gap;
 

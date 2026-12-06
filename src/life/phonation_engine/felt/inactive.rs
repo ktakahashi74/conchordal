@@ -34,6 +34,7 @@ impl FeltVoice {
     pub(crate) fn executed(&mut self, _: &PhonationBatch) {}
 
     #[inline(always)]
+    #[cfg(feature = "research")]
     pub(super) fn hold_position(&self, pos: f64) -> f64 {
         pos
     }

@@ -100,7 +100,10 @@ pub(crate) fn replay(
         let mut shadow = hill.clone();
         shadow.diagnostic_variant = Some(variant);
         // Capture the adopted ME path, not its reporting-only counterfactual.
-        shadow.melodic_trace = false;
+        #[cfg(feature = "research")]
+        {
+            shadow.melodic_trace = false;
+        }
         let mut shadow_rng = rng.clone();
         CAPTURE.with_borrow_mut(|s| {
             s.active = true;

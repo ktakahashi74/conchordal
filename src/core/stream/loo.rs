@@ -28,6 +28,7 @@ pub(crate) struct ObservationRequest {
     pub density_mass: bool,
     /// Publish a consonance level scan; requires `hr`.
     pub level: bool,
+    #[cfg(feature = "research")]
     pub tonal_context: Option<bool>,
     #[cfg(feature = "loo-diagnostic")]
     pub diagnostic: bool,
@@ -47,6 +48,7 @@ pub(crate) struct SitePcm {
     /// The site keeps an energy history and feeds body metabolism.
     pub site_energy_and_metabolism: bool,
     pub onset: bool,
+    #[cfg(feature = "research")]
     pub tonal: bool,
     pub samples: Vec<f32>,
 }
@@ -147,6 +149,7 @@ impl Observation {
     }
 }
 
+#[cfg(feature = "research")]
 #[derive(Clone, Debug)]
 pub(crate) struct TonalObservation {
     pub owner: OwnerKey,
@@ -165,8 +168,11 @@ pub(crate) struct Observer {
     /// Bank-only power for a source that requests resource power without H/R.
     power: Option<crate::core::auditory_frontend::PowerObserver>,
     pcm: Vec<f32>,
+    #[cfg(feature = "research")]
     tonal: Option<crate::core::tonal_context::Context>,
+    #[cfg(feature = "research")]
     tonal_ownership: Option<bool>,
+    #[cfg(feature = "research")]
     tonal_shared: bool,
 }
 
@@ -193,8 +199,11 @@ impl Observer {
             stream: None,
             power: None,
             pcm: vec![0.0; hop],
+            #[cfg(feature = "research")]
             tonal: None,
+            #[cfg(feature = "research")]
             tonal_ownership: None,
+            #[cfg(feature = "research")]
             tonal_shared: false,
         }
     }
@@ -221,6 +230,7 @@ impl Observer {
         self.shared
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn configure_tonal(
         &mut self,
         before: &AnalysisStream,
@@ -239,6 +249,7 @@ impl Observer {
         };
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn tonal_snapshot(&self) -> Option<TonalObservation> {
         self.tonal_ownership.map(|excluded| TonalObservation {
             owner: self.owner,
@@ -285,6 +296,7 @@ impl Observer {
         allow(unused_variables)
     )]
     fn process_input(&mut self, mix: &[f32], own: &[f32], shared_stream: Option<&AnalysisStream>) {
+        #[cfg(feature = "research")]
         if let Some(tonal) = &mut self.tonal {
             tonal.process(if self.tonal_ownership == Some(true) {
                 &self.pcm
@@ -332,6 +344,7 @@ impl Observer {
             !self.shared,
             "split a shared observer before its stream gaps"
         );
+        #[cfg(feature = "research")]
         if let Some(tonal) = &mut self.tonal {
             tonal.invalidate();
         }
@@ -348,6 +361,7 @@ impl Observer {
             !self.shared,
             "split a shared observer before its stream resets"
         );
+        #[cfg(feature = "research")]
         if let Some(tonal) = &mut self.tonal {
             tonal.invalidate();
         }
@@ -501,6 +515,7 @@ mod tests {
     use super::test_support::{flora, flora_request, voice, voice_request};
     use super::*;
 
+    #[cfg(feature = "research")]
     #[test]
     fn tonal_birth_live_ownership_and_gap() {
         let (geometry, params) = crate::runtime::body_metabolism_test_core();

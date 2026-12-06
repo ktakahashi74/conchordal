@@ -137,7 +137,7 @@ modulate how often a Voice looks for a new pitch:
   repeated attacks near the Voice's pitch become habituated in the habitat,
   then lets the Voice return after its tails finish and private recovery
   completes.
-- **`dwell(w)`** (default `0`, on free `seek_consonance()`): slows pitch
+- **`dwell(w)`** (research build only, default `0`, on free `seek_consonance()`): slows pitch
   proposals while the habituated field level at the current pitch is high, and
   accelerates them when the pitch loses support (for `w > 1`, proposals pause
   at strongly supported pitches until habituation or a scene change erodes
@@ -156,8 +156,7 @@ let breathing = harmonic()
     .rest(1.5)
     .seek_consonance()
     .reattack_above(50)
-    .glide(0.03)
-    .dwell(0.8);
+    .glide(0.03);
 
 let voices = place(breathing, consonance(220.0, 660.0).count(2));
 wait(8.0);

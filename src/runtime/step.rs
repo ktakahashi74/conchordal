@@ -85,6 +85,7 @@ impl StepEngine {
         check_site_host(&scenario)?;
         super::temporal_ports::TemporalConfig::validate_step(&config, &scenario)
             .map_err(|message| error(message.into()))?;
+        #[cfg(feature = "research")]
         if scenario.harmonic_relation_sources.is_some()
             || scenario.events.iter().flat_map(|e| &e.actions).any(|a| {
                 let active = |w: f64| w.is_finite() && w != 0. && (-1. ..=1.).contains(&w);
@@ -857,6 +858,7 @@ mod strict_room_readers {
         }
     }
 
+    #[cfg(feature = "research")]
     #[test]
     fn site_harmonic_conflicts_are_positioned_for_both_orders() {
         for control in ["follow_harmonic_relations", "follow_harmonic_continuation"] {

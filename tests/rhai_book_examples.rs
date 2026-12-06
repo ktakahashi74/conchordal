@@ -6,6 +6,7 @@
 //! - ```` ```rhai ```` fences are extracted and run (scenario compilation,
 //!   no audio); examples must be self-contained. Endless examples compile
 //!   through 60 seconds using the production incremental driver.
+//! - ```` ```rhai,research ```` examples run when the research vocabulary is available.
 //! - ```` ```rhai,ignore ```` fences are skipped (signature fragments in the
 //!   generated API reference, deliberately non-runnable snippets).
 
@@ -43,7 +44,8 @@ fn extract_rhai_fences(path: &Path) -> Vec<Fence> {
             }
             None => {
                 if let Some(info) = trimmed.strip_prefix("```")
-                    && info.trim() == "rhai"
+                    && (info.trim() == "rhai"
+                        || (cfg!(feature = "research") && info.trim() == "rhai,research"))
                 {
                     current = Some((idx, Vec::new()));
                 }

@@ -33,6 +33,7 @@ impl VoiceControl {
             && self.pitch.rearticulate_above_cents == 0.0
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn supports_phrase_boundary(&self) -> bool {
         self.body.method.reports_phrase_pitch()
             && self.phonation.spec.is_sustained_participation()
@@ -42,6 +43,7 @@ impl VoiceControl {
             )
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn supports_own_sequence(&self) -> bool {
         self.pitch.mode == PitchMode::Free
             && self.pitch.core_kind == PitchCoreKind::HillClimb
@@ -154,6 +156,7 @@ pub enum BodyMethod {
 }
 
 impl BodyMethod {
+    #[cfg(feature = "research")]
     pub(crate) fn reports_phrase_pitch(self) -> bool {
         // Tone::phrase_pitch reports the executed pitch of a single sine carrier.
         self == Self::Sine
@@ -283,15 +286,20 @@ pub struct PitchControl {
     pub crowding_strength: f32,
     pub crowding_sigma_cents: f32,
     pub leave_self_out: bool,
+    #[cfg(feature = "research")]
     pub tail_roughness_aversion: f32,
     pub move_cost_coeff: f32,
     pub move_cost_exp: Option<u8>,
     pub proposal_interval_sec: Option<f32>,
+    #[cfg(feature = "research")]
     pub(crate) dwell: f32,
     /// Author rule: heard external onsets advance the proposal clock (0 = off).
     pub(crate) respond_to_onsets: f32,
+    #[cfg(feature = "research")]
     pub(crate) follow_own_sequence: f64,
+    #[cfg(feature = "research")]
     pub(crate) melodic_continuity: f64,
+    #[cfg(feature = "research")]
     pub(crate) follow_tonal_context: f64,
     pub global_peak_count: usize,
     pub global_peak_min_sep_cents: f32,
@@ -322,14 +330,19 @@ impl Default for PitchControl {
             crowding_strength: 0.0,
             crowding_sigma_cents: DEFAULT_CROWDING_SIGMA_CENTS,
             leave_self_out: false,
+            #[cfg(feature = "research")]
             tail_roughness_aversion: 0.0,
             move_cost_coeff: DEFAULT_MOVE_COST_COEFF,
             move_cost_exp: None,
             proposal_interval_sec: None,
+            #[cfg(feature = "research")]
             dwell: 0.0,
             respond_to_onsets: 0.0,
+            #[cfg(feature = "research")]
             follow_own_sequence: 0.0,
+            #[cfg(feature = "research")]
             melodic_continuity: 0.0,
+            #[cfg(feature = "research")]
             follow_tonal_context: 0.0,
             global_peak_count: 0,
             global_peak_min_sep_cents: DEFAULT_GLOBAL_PEAK_MIN_SEP_CENTS,
@@ -357,6 +370,7 @@ pub struct PhonationControl {
     pub(crate) finite_duration: Option<crate::scenario::DurationSpec>,
     pub(crate) rest_periods: Option<f32>,
     pub(crate) rest_on_habituation: f32,
+    #[cfg(feature = "research")]
     pub(crate) phrase_boundary: f64,
     /// Population participation sway in octaves (`sway()`); 0 disables it.
     pub(crate) sway: f32,
@@ -412,6 +426,7 @@ pub struct ControlUpdate {
     pub crowding_strength: Option<f32>,
     pub crowding_sigma_cents: Option<f32>,
     pub leave_self_out: Option<bool>,
+    #[cfg(feature = "research")]
     pub tail_roughness_aversion: Option<f32>,
     pub timbre_brightness: Option<f32>,
     pub timbre_inharmonic: Option<f32>,
@@ -612,6 +627,7 @@ impl PitchControl {
     }
 
     pub fn apply_update(&mut self, update: &ControlUpdate) {
+        #[cfg(feature = "research")]
         if let Some(weight) = update.tail_roughness_aversion {
             self.tail_roughness_aversion = crate::core::float::sanitize01(weight);
         }
@@ -731,6 +747,7 @@ mod tests {
             crowding_strength: Some(-4.0),
             crowding_sigma_cents: Some(-3.0),
             leave_self_out: Some(true),
+            #[cfg(feature = "research")]
             tail_roughness_aversion: Some(0.5),
             timbre_brightness: Some(-0.1),
             timbre_inharmonic: Some(2.0),

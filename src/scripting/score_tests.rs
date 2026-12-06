@@ -282,7 +282,13 @@ fn bound_cannot_be_caught_and_warnings_are_coalesced() {
 #[test]
 fn bundled_finite_scores_equal_incremental_scores_v3() {
     let mut files = Vec::new();
-    for dir in ["samples", "samples/research", "tests/scripts"] {
+    for dir in [
+        "samples",
+        "samples/research",
+        "tests/scripts",
+        #[cfg(feature = "research")]
+        "tests/scripts/research",
+    ] {
         files.extend(
             std::fs::read_dir(dir)
                 .unwrap()
@@ -473,6 +479,7 @@ fn oversized_scope_cleanup_fails_without_publishing_a_partial_release() {
     );
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn tonal_context_reservation_controls_endless_admission() {
     let voice = "sine().sustain().entrained().seek_consonance().reattack_above(0).follow_tonal_context(0.5)";
@@ -512,6 +519,7 @@ fn tonal_context_reservation_controls_endless_admission() {
     );
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn finite_tonal_reservation_warns_without_reserving_unused_tables() {
     let session = ScriptHost::start_source(
@@ -592,6 +600,7 @@ fn endless_harmonic_patches_preserve_birth_membership_and_unrelated_controls() {
     assert_eq!(amplitudes, [0.2, 0.3]);
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn harmonic_reservation_controls_incremental_admission() {
     for control in ["follow_harmonic_relations", "follow_harmonic_continuation"] {
@@ -649,6 +658,7 @@ fn harmonic_reservation_controls_incremental_admission() {
     result.unwrap();
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn finite_harmonic_reservation_keeps_event_prescan() {
     for declaration in ["", "observe_harmonic_relations(36);"] {

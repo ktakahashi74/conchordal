@@ -1,4 +1,4 @@
-#[cfg(any(test, feature = "research"))]
+#[cfg(feature = "research")]
 #[path = "oscillator_bank/body_probe.rs"]
 mod body_probe;
 
@@ -253,6 +253,7 @@ impl OscillatorBank {
         self.norm_counter = 0;
     }
 
+    #[cfg(any(test, feature = "research"))]
     pub(crate) fn sine_state(&self, pitch_hz: f32) -> Option<([f32; 2], [f32; 2])> {
         if !self.is_sine() || !pitch_hz.is_finite() || pitch_hz <= 0. {
             return None;
@@ -281,12 +282,14 @@ impl OscillatorBank {
 
     /// Read-only lanes of a static-pitch harmonic bank. `impulse` is the onset drive of a
     /// tone that has not rendered yet.
+    #[cfg(any(test, feature = "research"))]
     pub(crate) fn bank_forecast(
         &self,
         pitch_hz: f32,
         first_sample: u64,
         impulse: Option<f32>,
     ) -> Option<super::bank_forecast::BankForecast> {
+        #[cfg(any(test, feature = "research"))]
         use super::bank_forecast::{BankForecast, LANES, Lane, Response};
         let OscillatorProfile::Harmonic { genotype } = &self.profile else {
             return None;
@@ -427,6 +430,7 @@ impl OscillatorBank {
         self.attack.as_ref().map_or(0, |r| r.noise.end_tick)
     }
 
+    #[cfg(any(test, feature = "research"))]
     fn sounding_burst(&self) -> Option<super::attack_noise::Burst> {
         self.attack.as_ref()?.noise.burst
     }

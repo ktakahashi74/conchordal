@@ -399,21 +399,6 @@ fn dissonance_penalty(population_spec: PopulationSpec, value: f64) -> Population
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn dissonance_penalty(population_spec: PopulationSpec, value: i64) -> PopulationSpec;
 
-/// Slow pitch proposals while the current pitch's habituated field level is high (default 0).
-/// Initial-only finite nonnegative weight for free `seek_consonance()`. Proposal-clock speed scales as max{0, 1 + w*(1 - 2*L)}, where L is the habituated field level at the current pitch (maximum speed 1 + w when L = 0; pauses at L >= (1 + 1/w)/2 for w > 1). Does not force onsets or alter note durations.
-/// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
-/// Evidence: Principle: habituation as an input function (§9.3.60).
-/// Evidence: Author rule: current habituation erosion law and engineering time/drive constants (§9.3.60).
-/// Evidence: Author rule: proposal delay driven by the habituated field level; neutral at weight 0 (§9.3.98).
-fn dwell(population_spec: PopulationSpec, w: f64) -> PopulationSpec;
-/// Slow pitch proposals while the current pitch's habituated field level is high (default 0).
-/// Initial-only finite nonnegative weight for free `seek_consonance()`. Proposal-clock speed scales as max{0, 1 + w*(1 - 2*L)}, where L is the habituated field level at the current pitch (maximum speed 1 + w when L = 0; pauses at L >= (1 + 1/w)/2 for w > 1). Does not force onsets or alter note durations.
-/// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
-/// Evidence: Principle: habituation as an input function (§9.3.60).
-/// Evidence: Author rule: current habituation erosion law and engineering time/drive constants (§9.3.60).
-/// Evidence: Author rule: proposal delay driven by the habituated field level; neutral at weight 0 (§9.3.98).
-fn dwell(population_spec: PopulationSpec, w: i64) -> PopulationSpec;
-
 /// Target the consonance/dissonance boundary (C near its midpoint).
 /// The metastable region between fusion and beating. Density band by default; `.peak()` for the point closest to the boundary. For a Population, chooses founder Voice pitch positions; for Rain, sets the occupied extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
@@ -473,12 +458,6 @@ fn entrainment(population_spec: PopulationSpec, strength: i64) -> PopulationSpec
 /// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
 fn exp(ramp: Ramp) -> Ramp;
 
-/// Give a known final section a loudness arch and a shared slowing clock.
-/// Finite nonnegative weights in [0, 1] (0 is neutral). Scopes and releases populations like `section()`. Applies to sustained non-reattacking voices and finite metric voices; Flora, `entrained()`, `flow()`, sustained metric voices, and `rest()` are not supported. Every population must be released by the end of the section, and at most one nonzero final section may be active.
-/// Evidence: Candidate: Todd (1992) single-layer intensity and Friberg–Sundberg (1999) q=3 timing curve; not a verified brain mechanism.
-/// Evidence: Author rule: known final interval, weight saturation, amplitude floor, frozen generation clock and supported voice restrictions (§9.3.109).
-fn expressive_section(name: String, arch_weight: ?, ritard_weight: ?, callback: Fn);
-
 /// [experimental] Set Flora's placement and release fade in [0, 60] seconds.
 /// Requires a finite value before and after f32 conversion; invalid values raise script errors.
 /// Evidence: Not a mechanism (initial body): Flora body, amplitude or fade choices; see flora and pace.
@@ -513,24 +492,6 @@ fn flow(population_spec: PopulationSpec) -> PopulationSpec;
 /// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
 fn flush();
 
-/// Signed preference for learned support of holding versus departing (default 0).
-/// Cursor event; finite weight in [-1, 1]. Positive favors holding a current pitch, waiting at an opportunity, retaining a Flora lane, or deferring a respawn when learned continuation supports it; negative favors departure. Operates only at existing opportunities.
-/// Evidence: Author rule: signed relation and continuation consequences learned during the performance add to existing scores. Support is not a root or chord label; no fixed key profile, progression table or corpus prior is used.
-fn follow_harmonic_continuation(weight: f64);
-/// Signed preference for learned support of holding versus departing (default 0).
-/// Cursor event; finite weight in [-1, 1]. Positive favors holding a current pitch, waiting at an opportunity, retaining a Flora lane, or deferring a respawn when learned continuation supports it; negative favors departure. Operates only at existing opportunities.
-/// Evidence: Author rule: signed relation and continuation consequences learned during the performance add to existing scores. Support is not a root or chord label; no fixed key profile, progression table or corpus prior is used.
-fn follow_harmonic_continuation(weight: i64);
-
-/// Signed preference for learned harmonic relations among changing destinations (default 0).
-/// Cursor event; finite weight in [-1, 1]. Positive favors destinations supported by learned multi-source relations; negative favors departure. Acts only among moving candidates without imposing fixed key profiles or chord tables.
-/// Evidence: Author rule: signed relation and continuation consequences learned during the performance add to existing scores. Support is not a root or chord label; no fixed key profile, progression table or corpus prior is used.
-fn follow_harmonic_relations(weight: f64);
-/// Signed preference for learned harmonic relations among changing destinations (default 0).
-/// Cursor event; finite weight in [-1, 1]. Positive favors destinations supported by learned multi-source relations; negative favors departure. Acts only among moving candidates without imposing fixed key profiles or chord tables.
-/// Evidence: Author rule: signed relation and continuation consequences learned during the performance add to existing scores. Support is not a root or chord label; no fixed key profile, progression table or corpus prior is used.
-fn follow_harmonic_relations(weight: i64);
-
 /// [experimental] Gather impacts where the habitat meter expects its beat, subdivision and measure (default 0).
 /// Finite nonnegative focus. Each hop reads the shared habitat meter and concentrates the impact rate around the beat, subdivision, and measure phases via a mean-1 von Mises weighting, so impacts shift in time without increasing total rate. An unconfident meter leaves the rate unweighted.
 /// Evidence: Principle: beat perception as input (§9.3.56).
@@ -561,28 +522,6 @@ fn follow_meter(rain_spec: RainSpec, focus: f64) -> RainSpec;
 /// Evidence: Candidate (source match pending): the habitat meter's Large neural-resonance oscillator form, as for metric(); source agreement is not established here.
 /// Evidence: Author rule: the impact rate is weighted by e^(w * sum kappa (cos phi - 1)) over beat, subdivision and measure, normalised to mean 1, with kappa the von Mises concentration whose resultant equals each level's confidence; neutral at weight 0.
 fn follow_meter(rain_spec: RainSpec, focus: i64) -> RainSpec;
-
-/// Favor pitch continuations learned from this Voice's own executed intervals (default 0).
-/// Initial-only finite nonnegative weight (score per bit; e.g. 0.05). Requires free sustained `metric()`, `entrained()`, or `flow()` with `gate_snap()` or `reattack_above(0)`. Trains a per-Voice PPM-Decay model on committed semitone-rounded intervals while keeping output pitch unquantized; respawn replacements start with empty history.
-/// Evidence: Candidate (PPM-Decay, Harrison et al. 2020): fixed published-analysis model; source fixtures cover distributions, information content and learning state, not R API or RNG equivalence (§9.3.105).
-/// Evidence: Author rule: executed-interval encoding, execution adaptation and follow scoring after candidate generation; weight defaults 0. No default listener preset adoption (§9.3.105).
-fn follow_own_sequence(population_spec: PopulationSpec, w: f64) -> PopulationSpec;
-/// Favor pitch continuations learned from this Voice's own executed intervals (default 0).
-/// Initial-only finite nonnegative weight (score per bit; e.g. 0.05). Requires free sustained `metric()`, `entrained()`, or `flow()` with `gate_snap()` or `reattack_above(0)`. Trains a per-Voice PPM-Decay model on committed semitone-rounded intervals while keeping output pitch unquantized; respawn replacements start with empty history.
-/// Evidence: Candidate (PPM-Decay, Harrison et al. 2020): fixed published-analysis model; source fixtures cover distributions, information content and learning state, not R API or RNG equivalence (§9.3.105).
-/// Evidence: Author rule: executed-interval encoding, execution adaptation and follow scoring after candidate generation; weight defaults 0. No default listener preset adoption (§9.3.105).
-fn follow_own_sequence(population_spec: PopulationSpec, w: i64) -> PopulationSpec;
-
-/// Favor pitches that fit the recently heard tonal context (default 0).
-/// Initial-only finite nonnegative weight. Requires free sustained `seek_consonance()` with `reattack_above(0)` (no glide or `articulation_persistence()`). At 48 kHz, scores candidates by learned tonal-context fit before the stay/move decision; excludes self sound when `leave_self_out(true)` is active. In endless scores, declare `observe_tonal_context()` first.
-/// Evidence: Candidate (source matched): IPEM sensory short-term memory, 40-channel ANI, periodicity pitch and 0.1/1.5-second half-lives. This implements a hypothesis, not an established brain mechanism.
-/// Evidence: Author rule: sine probe, tabulated approximation, raw correlation readout, candidate rescoring and dwell coupling; default weight 0 (§9.3.110).
-fn follow_tonal_context(population_spec: PopulationSpec, w: f64) -> PopulationSpec;
-/// Favor pitches that fit the recently heard tonal context (default 0).
-/// Initial-only finite nonnegative weight. Requires free sustained `seek_consonance()` with `reattack_above(0)` (no glide or `articulation_persistence()`). At 48 kHz, scores candidates by learned tonal-context fit before the stay/move decision; excludes self sound when `leave_self_out(true)` is active. In endless scores, declare `observe_tonal_context()` first.
-/// Evidence: Candidate (source matched): IPEM sensory short-term memory, 40-channel ANI, periodicity pitch and 0.1/1.5-second half-lives. This implements a hypothesis, not an established brain mechanism.
-/// Evidence: Author rule: sine probe, tabulated approximation, raw correlation readout, candidate rescoring and dwell coupling; default weight 0 (§9.3.110).
-fn follow_tonal_context(population_spec: PopulationSpec, w: i64) -> PopulationSpec;
 
 /// Frequency lock in Hz; implies an anchored pitch (see `anchor()`).
 /// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
@@ -775,35 +714,35 @@ fn leave_drops_out(rain_spec: RainSpec) -> RainSpec;
 fn leave_drops_out(rain_spec: RainSpec, enabled: bool) -> RainSpec;
 
 /// Exclude this Voice's own habitat audio when evaluating pitch (default false).
-/// Subtracted from the mixed habitat signal before auditory analysis so both harmonicity and roughness reflect only external sound (`leave_self_out()` enables it). Combine with `tail_roughness_aversion()` to still account for roughness against an outgoing Tone's release tail on reattacks.
+/// Subtracted from the mixed habitat signal before auditory analysis so both harmonicity and roughness reflect only external sound (`leave_self_out()` enables it). In research builds, combine with `tail_roughness_aversion()` to still account for roughness against an outgoing Tone's release tail on reattacks.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
-/// Evidence: Author rule: self-exclusion. Voice defaults false, Flora true. Voice H/R both exclude self by default; tail_roughness_aversion optionally mixes R for actual Off/On pitch candidates. Environment recovery and Flora retain their contracts (§9.3.95, §9.3.120).
+/// Evidence: Author rule: self-exclusion. Voice defaults false, Flora true. With self-exclusion, Voice H and R read external sound. Research builds can mix R for actual Off/On pitch candidates with tail_roughness_aversion. Environment recovery and Flora retain their contracts (§9.3.95, §9.3.120).
 fn leave_self_out(population: Population) -> Population;
 /// Exclude this Voice's own habitat audio when evaluating pitch (default false).
-/// Subtracted from the mixed habitat signal before auditory analysis so both harmonicity and roughness reflect only external sound (`leave_self_out()` enables it). Combine with `tail_roughness_aversion()` to still account for roughness against an outgoing Tone's release tail on reattacks.
+/// Subtracted from the mixed habitat signal before auditory analysis so both harmonicity and roughness reflect only external sound (`leave_self_out()` enables it). In research builds, combine with `tail_roughness_aversion()` to still account for roughness against an outgoing Tone's release tail on reattacks.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
-/// Evidence: Author rule: self-exclusion. Voice defaults false, Flora true. Voice H/R both exclude self by default; tail_roughness_aversion optionally mixes R for actual Off/On pitch candidates. Environment recovery and Flora retain their contracts (§9.3.95, §9.3.120).
+/// Evidence: Author rule: self-exclusion. Voice defaults false, Flora true. With self-exclusion, Voice H and R read external sound. Research builds can mix R for actual Off/On pitch candidates with tail_roughness_aversion. Environment recovery and Flora retain their contracts (§9.3.95, §9.3.120).
 fn leave_self_out(population: Population, enabled: bool) -> Population;
 /// Exclude this Voice's own habitat audio when evaluating pitch (default false).
-/// Subtracted from the mixed habitat signal before auditory analysis so both harmonicity and roughness reflect only external sound (`leave_self_out()` enables it). Combine with `tail_roughness_aversion()` to still account for roughness against an outgoing Tone's release tail on reattacks.
+/// Subtracted from the mixed habitat signal before auditory analysis so both harmonicity and roughness reflect only external sound (`leave_self_out()` enables it). In research builds, combine with `tail_roughness_aversion()` to still account for roughness against an outgoing Tone's release tail on reattacks.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
-/// Evidence: Author rule: self-exclusion. Voice defaults false, Flora true. Voice H/R both exclude self by default; tail_roughness_aversion optionally mixes R for actual Off/On pitch candidates. Environment recovery and Flora retain their contracts (§9.3.95, §9.3.120).
+/// Evidence: Author rule: self-exclusion. Voice defaults false, Flora true. With self-exclusion, Voice H and R read external sound. Research builds can mix R for actual Off/On pitch candidates with tail_roughness_aversion. Environment recovery and Flora retain their contracts (§9.3.95, §9.3.120).
 fn leave_self_out(population_spec: PopulationSpec) -> PopulationSpec;
 /// Exclude this Voice's own habitat audio when evaluating pitch (default false).
-/// Subtracted from the mixed habitat signal before auditory analysis so both harmonicity and roughness reflect only external sound (`leave_self_out()` enables it). Combine with `tail_roughness_aversion()` to still account for roughness against an outgoing Tone's release tail on reattacks.
+/// Subtracted from the mixed habitat signal before auditory analysis so both harmonicity and roughness reflect only external sound (`leave_self_out()` enables it). In research builds, combine with `tail_roughness_aversion()` to still account for roughness against an outgoing Tone's release tail on reattacks.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
-/// Evidence: Author rule: self-exclusion. Voice defaults false, Flora true. Voice H/R both exclude self by default; tail_roughness_aversion optionally mixes R for actual Off/On pitch candidates. Environment recovery and Flora retain their contracts (§9.3.95, §9.3.120).
+/// Evidence: Author rule: self-exclusion. Voice defaults false, Flora true. With self-exclusion, Voice H and R read external sound. Research builds can mix R for actual Off/On pitch candidates with tail_roughness_aversion. Environment recovery and Flora retain their contracts (§9.3.95, §9.3.120).
 fn leave_self_out(population_spec: PopulationSpec, enabled: bool) -> PopulationSpec;
 
 /// Exclude Flora's own habitat PCM from growth consonance and seed harmonicity.
 /// Default true, unlike Voice's false; `leave_self_out()` enables it explicitly: one Flora has many partials whose own harmonic lattice can sustain its growth and seed positions. Set false before placement to read mixed C/H without an H/R observer. External resource power always excludes own PCM. Presentation-only Flora reads mixed C/H regardless of this setting.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
-/// Evidence: Author rule: self-exclusion. Voice defaults false, Flora true. Voice H/R both exclude self by default; tail_roughness_aversion optionally mixes R for actual Off/On pitch candidates. Environment recovery and Flora retain their contracts (§9.3.95, §9.3.120).
+/// Evidence: Author rule: self-exclusion. Voice defaults false, Flora true. With self-exclusion, Voice H and R read external sound. Research builds can mix R for actual Off/On pitch candidates with tail_roughness_aversion. Environment recovery and Flora retain their contracts (§9.3.95, §9.3.120).
 fn leave_self_out(flora_spec: FloraSpec) -> FloraSpec;
 /// Exclude Flora's own habitat PCM from growth consonance and seed harmonicity.
 /// Default true, unlike Voice's false; `leave_self_out()` enables it explicitly: one Flora has many partials whose own harmonic lattice can sustain its growth and seed positions. Set false before placement to read mixed C/H without an H/R observer. External resource power always excludes own PCM. Presentation-only Flora reads mixed C/H regardless of this setting.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
-/// Evidence: Author rule: self-exclusion. Voice defaults false, Flora true. Voice H/R both exclude self by default; tail_roughness_aversion optionally mixes R for actual Off/On pitch candidates. Environment recovery and Flora retain their contracts (§9.3.95, §9.3.120).
+/// Evidence: Author rule: self-exclusion. Voice defaults false, Flora true. With self-exclusion, Voice H and R read external sound. Research builds can mix R for actual Off/On pitch candidates with tail_roughness_aversion. Environment recovery and Flora retain their contracts (§9.3.95, §9.3.120).
 fn leave_self_out(flora_spec: FloraSpec, enabled: bool) -> FloraSpec;
 
 /// Linear interpolation of positions between two frequencies.
@@ -824,11 +763,6 @@ fn line(start_hz: i64, end_hz: i64) -> Placement;
 /// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
 fn linear(ramp: Ramp) -> Ramp;
 
-/// Choose the scene's initial listener profile: `"sensory"` (default) or `"tonal"`.
-/// Call before scene actions or scopes. `"sensory"` keeps all cognitive listener axes at zero. `"tonal"` supplies default weights for `follow_own_sequence(0.05)`, `melodic_continuity(0.00076066292)`, `phrase_boundary(1)`, and a final-section `expressive_section()` arch/ritard of 1/1 where supported. Explicit Population or section weights, including zero, take precedence; unsupported voices or final sections are skipped silently. `follow_tonal_context()` is not included.
-/// Evidence: Not a mechanism (profile selection): see follow_own_sequence, melodic_continuity, phrase_boundary and expressive_section for candidate models and author rules.
-fn listener_profile(name: String);
-
 /// Weak onset emphasis following the emergent measure, amount 0-1 (default 0).
 /// Scales onset strength by 1 + 0.35 * amount * measure confidence * cos(measure phase). Zero phase follows observed accents. With no detected measure, strength stays unchanged. Does not schedule onsets or impose a grouping. Order-independent with metric/entrained/flow presets.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
@@ -837,17 +771,6 @@ fn measure_accent(population_spec: PopulationSpec, amount: f64) -> PopulationSpe
 /// Scales onset strength by 1 + 0.35 * amount * measure confidence * cos(measure phase). Zero phase follows observed accents. With no detected measure, strength stays unchanged. Does not schedule onsets or impose a grouping. Order-independent with metric/entrained/flow presets.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn measure_accent(population_spec: PopulationSpec, amount: i64) -> PopulationSpec;
-
-/// Favor pitches predicted by the range and mobility of this Voice's committed onsets (default 0).
-/// Initial-only finite nonnegative weight (score per bit). Requires free sustained `seek_consonance()` with `reattack_above(0)` (no glide or `articulation_persistence()`). Fits a von Hippel AR(1) predictor once four or more committed onsets establish positive variance, replacing movement cost and tessitura gravity with the predictor's log-density difference.
-/// Evidence: Candidate: von Hippel (2000), text-consistent AR(1) mean and variance; not an author-approved erratum.
-/// Evidence: Author rule: finite-prefix Pearson estimation, committed self-onset adapter, continuous log-density scoring and replacement of movement cost and fixed-center gravity (§9.3.108).
-fn melodic_continuity(population_spec: PopulationSpec, w: f64) -> PopulationSpec;
-/// Favor pitches predicted by the range and mobility of this Voice's committed onsets (default 0).
-/// Initial-only finite nonnegative weight (score per bit). Requires free sustained `seek_consonance()` with `reattack_above(0)` (no glide or `articulation_persistence()`). Fits a von Hippel AR(1) predictor once four or more committed onsets establish positive variance, replacing movement cost and tessitura gravity with the predictor's log-density difference.
-/// Evidence: Candidate: von Hippel (2000), text-consistent AR(1) mean and variance; not an author-approved erratum.
-/// Evidence: Author rule: finite-prefix Pearson estimation, committed self-onset adapter, continuous log-density scoring and replacement of movement cost and fixed-center gravity (§9.3.108).
-fn melodic_continuity(population_spec: PopulationSpec, w: i64) -> PopulationSpec;
 
 /// Attractor depth in [0, 1] for how readily a shared beat forms (default 0).
 /// Scene-wide initial setting; the last declaration wins. Controls how strongly the meter holds an emerging pulse and follows `temporal_basin()`. Never schedules onsets directly.
@@ -955,16 +878,6 @@ fn objects_follow_drops(rain_spec: RainSpec, enabled: bool) -> RainSpec;
 /// Evidence: Author rule: reserve felt-beat observation for endless performances. Input: read only onsets with a sustained level rise of at least 1 dB across 60 ms.
 fn observe_felt_beat();
 
-/// Reserve harmonic-relation observation before time advances in an endless scenario.
-/// Required before using nonzero `follow_harmonic_relations()` or `follow_harmonic_continuation()` in an endless score. `max_sources` is a positive integer declaring the maximum simultaneous Voice and Flora lane sources (bounded by the 38,400-record capacity). Finite scores reserve this automatically and ignore the declaration with a warning.
-/// Evidence: Author rule: reserve harmonic relation history and source capacity from the start of an endless performance.
-fn observe_harmonic_relations(max_sources: i64);
-
-/// Reserve tonal-context observation before time advances in an endless scenario.
-/// Required before placing a positive `follow_tonal_context()` weight in an endless score. Finite scores reserve observation automatically and ignore the declaration with a warning.
-/// Evidence: Author rule: reserve tonal-context observation from the start of an endless performance.
-fn observe_tonal_context();
-
 /// Odd harmonics: f, 3f, 5f, ...
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn odd_modes() -> ModePattern;
@@ -1019,17 +932,6 @@ fn peak(placement: Placement) -> Placement;
 /// Silently settles into the field until consonance reaches the low bound of the voice's consonance-viability window (`consonance_viability()`, or always-viable if that window was never set), then phonates normally and never re-gates. A voice that never settles dies unheard and the respawn policy replaces it -- there is no timeout parameter, the energy economy is the timeout.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn phonate_when_viable(population_spec: PopulationSpec) -> PopulationSpec;
-
-/// Soften the next Sine onset after a detected local phrase boundary (default 0).
-/// Initial-only finite nonnegative weight. Requires `sine()`, sustained `metric()`, `entrained()`, or `flow()`, and discrete pitch (`gate_snap()` or `reattack_above()`). Evaluates an online LBDM boundary strength B over a six-onset self window (pitch/IOI/rest weights 0.25/0.50/0.25) and scales the next opportunity's Tone gain by 1/(1 + w*B).
-/// Evidence: Candidate (LBDM, Cambouropoulos 2001): local boundary model with pitch/IOI/rest weights .25/.50/.25; implementation checks do not reproduce the original program or corpus results (§9.3.106).
-/// Evidence: Author rule: finite-sequence completion, six-onset online adaptation, birth-fixed caps and post-boundary gain 1/(1+w*B) on one later legal Sine onset. Weight defaults 0; no default listener preset adoption (§9.3.106).
-fn phrase_boundary(population_spec: PopulationSpec, w: f64) -> PopulationSpec;
-/// Soften the next Sine onset after a detected local phrase boundary (default 0).
-/// Initial-only finite nonnegative weight. Requires `sine()`, sustained `metric()`, `entrained()`, or `flow()`, and discrete pitch (`gate_snap()` or `reattack_above()`). Evaluates an online LBDM boundary strength B over a six-onset self window (pitch/IOI/rest weights 0.25/0.50/0.25) and scales the next opportunity's Tone gain by 1/(1 + w*B).
-/// Evidence: Candidate (LBDM, Cambouropoulos 2001): local boundary model with pitch/IOI/rest weights .25/.50/.25; implementation checks do not reproduce the original program or corpus results (§9.3.106).
-/// Evidence: Author rule: finite-sequence completion, six-onset online adaptation, birth-fixed caps and post-boundary gain 1/(1+w*B) on one later legal Sine onset. Weight defaults 0; no default listener preset adoption (§9.3.106).
-fn phrase_boundary(population_spec: PopulationSpec, w: i64) -> PopulationSpec;
 
 /// [research] `"hill_climb"` or `"peak_sampler"`. Research control.
 /// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
@@ -1261,17 +1163,6 @@ fn release(flora: Flora);
 /// Mark a Rain for release using its spec's fade.
 /// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
 fn release(rain: Rain);
-
-/// [experimental] Reuse peaks of the periodicity distribution heard in the habitat (default 0).
-/// Finite nonnegative weight declared before scene actions or scopes. At 48 kHz, accumulates a heard periodicity distribution from habitat audio and proposes its strongest peaks as extra candidates for free hill-climb Voices (not Flora). No fixed scale or octave folding.
-/// Evidence: Author rule: cumulative periodicity experience, continuous-lag adapter, peak proposals and scoring. Zero is neutral (§9.3.114).
-/// Evidence: Candidate (source): IPEM ANI/periodicity observation. The complete control is not a published learning model or an established brain mechanism.
-fn remember_pitch_set(weight: f64);
-/// [experimental] Reuse peaks of the periodicity distribution heard in the habitat (default 0).
-/// Finite nonnegative weight declared before scene actions or scopes. At 48 kHz, accumulates a heard periodicity distribution from habitat audio and proposes its strongest peaks as extra candidates for free hill-climb Voices (not Flora). No fixed scale or octave folding.
-/// Evidence: Author rule: cumulative periodicity experience, continuous-lag adapter, peak proposals and scoring. Zero is neutral (§9.3.114).
-/// Evidence: Candidate (source): IPEM ANI/periodicity observation. The complete control is not a published learning model or an established brain mechanism.
-fn remember_pitch_set(weight: i64);
 
 /// [experimental] Enable or disable rendering diffuse Flora mass as band noise.
 /// Disabled by default; `residual()` or `residual(true)` opts in.
@@ -1547,15 +1438,6 @@ fn set_harmonicity_preference(weight: i64);
 /// Evidence: Author rule: consonance evaluation, sign or roughness preference; does not alter H/R sensation (§9.3.56). Existing valuation defaults remain active.
 fn set_pitch_objective(name: String);
 
-/// Nonnegative preference for harmonically related new spectral content (default 0).
-/// Cursor event; finite nonnegative value favoring partials that share harmonic support with heard sound without duplicating already dense frequencies. Applies to Voices with `leave_self_out(true)` and to Flora with `residual(false)`. Adds real-time comparison cost proportional to active sources and candidates.
-/// Evidence: Author rule: support focus, template conflict and related novelty of candidate density addition. No symbolic harmony; movement requires actual PCM self-exclusion.
-fn set_related_novelty_preference(weight: f64);
-/// Nonnegative preference for harmonically related new spectral content (default 0).
-/// Cursor event; finite nonnegative value favoring partials that share harmonic support with heard sound without duplicating already dense frequencies. Applies to Voices with `leave_self_out(true)` and to Flora with `residual(false)`. Adds real-time comparison cost proportional to active sources and candidates.
-/// Evidence: Author rule: support focus, template conflict and related novelty of candidate density addition. No symbolic harmony; movement requires actual PCM self-exclusion.
-fn set_related_novelty_preference(weight: i64);
-
 /// How strongly the modeled listener penalizes roughness (default 1.0).
 /// Cursor event taking effect from the current script time. Finite nonnegative value in [0, 100]; 0 removes roughness aversion from valuation without altering raw roughness sensation.
 /// Evidence: Author rule: consonance evaluation, sign or roughness preference; does not alter H/R sensation (§9.3.56). Existing valuation defaults remain active.
@@ -1564,24 +1446,6 @@ fn set_roughness_aversion(weight: f64);
 /// Cursor event taking effect from the current script time. Finite nonnegative value in [0, 100]; 0 removes roughness aversion from valuation without altering raw roughness sensation.
 /// Evidence: Author rule: consonance evaluation, sign or roughness preference; does not alter H/R sensation (§9.3.56). Existing valuation defaults remain active.
 fn set_roughness_aversion(weight: i64);
-
-/// Signed preference for conflicting harmonic template support (default 0).
-/// Cursor event; finite value, positive favors competing harmonic templates, negative favors single-template agreement. Applies to Voices with `leave_self_out(true)`, respawn placement, and Flora lane selection.
-/// Evidence: Author rule: support focus, template conflict and related novelty of candidate density addition. No symbolic harmony; movement requires actual PCM self-exclusion.
-fn set_support_conflict_preference(weight: f64);
-/// Signed preference for conflicting harmonic template support (default 0).
-/// Cursor event; finite value, positive favors competing harmonic templates, negative favors single-template agreement. Applies to Voices with `leave_self_out(true)`, respawn placement, and Flora lane selection.
-/// Evidence: Author rule: support focus, template conflict and related novelty of candidate density addition. No symbolic harmony; movement requires actual PCM self-exclusion.
-fn set_support_conflict_preference(weight: i64);
-
-/// Signed preference for concentrated harmonic support across partials (default 0).
-/// Cursor event; finite value, positive favors focus, negative favors diffusion. Applies to Voices with `leave_self_out(true)` and to Flora with `residual(false)`, scoring candidate actions by time-averaged partial support over the next decision window. Adds real-time comparison cost proportional to active sources and candidates.
-/// Evidence: Author rule: support focus, template conflict and related novelty of candidate density addition. No symbolic harmony; movement requires actual PCM self-exclusion.
-fn set_support_focus_preference(weight: f64);
-/// Signed preference for concentrated harmonic support across partials (default 0).
-/// Cursor event; finite value, positive favors focus, negative favors diffusion. Applies to Voices with `leave_self_out(true)` and to Flora with `residual(false)`, scoring candidate actions by time-averaged partial support over the next decision window. Adds real-time comparison cost proportional to active sources and candidates.
-/// Evidence: Author rule: support focus, template conflict and related novelty of candidate density addition. No symbolic harmony; movement requires actual PCM self-exclusion.
-fn set_support_focus_preference(weight: i64);
 
 /// Build a PopulationSpec of Voices whose founder body is a pure sine oscillator.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
@@ -1732,27 +1596,6 @@ fn syncopate(population_spec: PopulationSpec, w: f64) -> PopulationSpec;
 /// Finite nonnegative weight. Requires `metric()` and `microtiming(0)`; unsupported specs warn and use zero. Draws with a private Voice RNG among sounding on the beat, shifting to a half beat, or omitting the opportunity according to felt-beat confidence. Initial-only; research only.
 /// Evidence: Author rule: independent beat confirmation and hypothetical half-onset support. Observation: Candidate (Cannon 2021 figure parameters); grid inference and half-cycle template placement: Author rules. Input: Author rule; read only onsets with a sustained level rise of at least 1 dB across 60 ms.
 fn syncopate(population_spec: PopulationSpec, w: i64) -> PopulationSpec;
-
-/// Weight in [0, 1] for avoiding roughness against one's own outgoing release tail (default 0).
-/// Initial and live; requires `leave_self_out(true)`. On reattacks that replace a held Tone, blends self-excluded roughness and mixed roughness by (1 - w) and w while keeping harmonicity self-excluded. Has no effect on glides, gate snaps, or anchored voices.
-/// Evidence: Author rule: composer-selected aversion to roughness with one's outgoing sound, default 0; sensation is unchanged (DCC §5, §9.3.120).
-fn tail_roughness_aversion(population: Population, w: Ramp) -> Population;
-/// Weight in [0, 1] for avoiding roughness against one's own outgoing release tail (default 0).
-/// Initial and live; requires `leave_self_out(true)`. On reattacks that replace a held Tone, blends self-excluded roughness and mixed roughness by (1 - w) and w while keeping harmonicity self-excluded. Has no effect on glides, gate snaps, or anchored voices.
-/// Evidence: Author rule: composer-selected aversion to roughness with one's outgoing sound, default 0; sensation is unchanged (DCC §5, §9.3.120).
-fn tail_roughness_aversion(population: Population, w: f64) -> Population;
-/// Weight in [0, 1] for avoiding roughness against one's own outgoing release tail (default 0).
-/// Initial and live; requires `leave_self_out(true)`. On reattacks that replace a held Tone, blends self-excluded roughness and mixed roughness by (1 - w) and w while keeping harmonicity self-excluded. Has no effect on glides, gate snaps, or anchored voices.
-/// Evidence: Author rule: composer-selected aversion to roughness with one's outgoing sound, default 0; sensation is unchanged (DCC §5, §9.3.120).
-fn tail_roughness_aversion(population: Population, w: i64) -> Population;
-/// Weight in [0, 1] for avoiding roughness against one's own outgoing release tail (default 0).
-/// Initial and live; requires `leave_self_out(true)`. On reattacks that replace a held Tone, blends self-excluded roughness and mixed roughness by (1 - w) and w while keeping harmonicity self-excluded. Has no effect on glides, gate snaps, or anchored voices.
-/// Evidence: Author rule: composer-selected aversion to roughness with one's outgoing sound, default 0; sensation is unchanged (DCC §5, §9.3.120).
-fn tail_roughness_aversion(population_spec: PopulationSpec, w: f64) -> PopulationSpec;
-/// Weight in [0, 1] for avoiding roughness against one's own outgoing release tail (default 0).
-/// Initial and live; requires `leave_self_out(true)`. On reattacks that replace a held Tone, blends self-excluded roughness and mixed roughness by (1 - w) and w while keeping harmonicity self-excluded. Has no effect on glides, gate snaps, or anchored voices.
-/// Evidence: Author rule: composer-selected aversion to roughness with one's outgoing sound, default 0; sensation is unchanged (DCC §5, §9.3.120).
-fn tail_roughness_aversion(population_spec: PopulationSpec, w: i64) -> PopulationSpec;
 
 /// Search temperature shared by both pitch cores: 0 settles greedily, higher is more exploratory.
 /// The single stochastic-search knob. At 0 the hill-climb is greedy (move only on a clear improvement, otherwise stay) and the peak sampler takes the argmax candidate. Higher values let the hill-climb accept downhill moves (Metropolis) and soften the peak sampler's candidate choice. Musically the movement-tension dial; its placement twin is `tension()`.

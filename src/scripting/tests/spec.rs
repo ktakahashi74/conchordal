@@ -2698,6 +2698,7 @@ fn synchronized_tie_default_sound_and_live_modes_use_existing_policy() {
                 0.,
                 None,
                 Some(&space),
+                #[cfg(feature = "research")]
                 None,
                 &mut out,
             );
@@ -2737,6 +2738,7 @@ fn synchronized_tie_default_sound_and_live_modes_use_existing_policy() {
                     0.,
                     None,
                     Some(&space),
+                    #[cfg(feature = "research")]
                     None,
                     &mut out,
                 );
@@ -3023,6 +3025,7 @@ fn rest_on_habituation_respawn_resets_private_state_and_retains_weight() {
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn dwell_is_initial_only_clamped_and_requires_explicit_free_seek() {
     for chain in [
@@ -3079,6 +3082,7 @@ fn dwell_is_initial_only_clamped_and_requires_explicit_free_seek() {
     );
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn respond_to_onsets_is_initial_only_validated_and_limited_to_the_supported_line() {
     let line = r#"harmonic().sustain().seek_consonance().reattack_above(0)"#;
@@ -3164,6 +3168,7 @@ fn respond_to_onsets_is_initial_only_validated_and_limited_to_the_supported_line
     );
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn dwell_respawn_inherits_weight_without_phase() {
     let (scenario, _) = run_script_with_seed(
@@ -3205,6 +3210,7 @@ fn dwell_respawn_inherits_weight_without_phase() {
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn own_sequence_initial_final_shape_and_invalid_weights() {
     let valid = "sustain().metric().seek_consonance()";
@@ -3253,6 +3259,7 @@ fn own_sequence_initial_final_shape_and_invalid_weights() {
     );
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn own_sequence_respawn_inherits_weight_without_learning() {
     let (scenario, _) = run_script_with_seed(
@@ -3299,6 +3306,7 @@ fn own_sequence_respawn_inherits_weight_without_learning() {
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn own_sequence_resident_limit_keeps_execution_records() {
     let (scenario, _) = run_script(
@@ -3346,6 +3354,7 @@ fn own_sequence_resident_limit_keeps_execution_records() {
     assert!(s.model.symbols.is_empty());
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn phrase_boundary_is_initial_only_validated_on_the_final_form() {
     for value in [FLOAT::NAN, FLOAT::INFINITY, FLOAT::NEG_INFINITY, -1.] {
@@ -3379,6 +3388,7 @@ fn phrase_boundary_is_initial_only_validated_on_the_final_form() {
     );
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn melodic_continuity_initial_final_shape_and_invalid_weights() {
     let valid = "sustain().metric().seek_consonance()";
@@ -3423,6 +3433,7 @@ fn melodic_continuity_initial_final_shape_and_invalid_weights() {
     );
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn melodic_respawn_inherits_weight_without_learning() {
     let (scenario, _) = run_script_with_seed(
@@ -3467,6 +3478,7 @@ fn melodic_respawn_inherits_weight_without_learning() {
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn melodic_resident_limit_keeps_execution_records() {
     let (scenario, _) = run_script(
@@ -3514,6 +3526,7 @@ fn melodic_resident_limit_keeps_execution_records() {
     assert_eq!(s.prefix.n, 0);
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn tonal_context_initial_final_shape_and_invalid_weights() {
     let valid = "sustain().metric().seek_consonance()";
@@ -3614,6 +3627,7 @@ fn harmonic_rhythm_is_a_scene_initial_integer_and_rejects_conflicting_live_patch
     );
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn remember_pitch_set_is_f64_initial_only_and_neutral_by_default() {
     let (omitted, _) = run_script("wait(0.1);");

@@ -29,6 +29,7 @@ pub(super) fn rescore(
     let fields = crate::runtime::room_performance::room_fields(id, generation, tick, landscape)?;
     let menu: Vec<f32> = serde_json::from_value(native["candidates"].clone()).unwrap();
     assert_eq!(hill.temperature, 0.);
+    #[cfg(feature = "research")]
     assert!(hill.loo_input.rearticulation.is_none_or(|r| r.weight == 0.));
     let mut ls = landscape.clone();
     FIXED.with_borrow_mut(|v| *v = Some(menu.clone()));
@@ -40,7 +41,10 @@ pub(super) fn rescore(
             base.as_ref() == score.as_ref() && h == landscape.acoustic.perc_habituation_state_scan;
         let mut shadow = hill.clone();
         shadow.diagnostic_variant = Some("corrected");
-        shadow.melodic_trace = false;
+        #[cfg(feature = "research")]
+        {
+            shadow.melodic_trace = false;
+        }
         shadow.loo_input.exact_score = Some(score);
         ls.acoustic.perc_habituation_state_scan = h;
         CAPTURE.with_borrow_mut(|s| {

@@ -1,8 +1,9 @@
 use super::{
-    BODY, DWELL, ECOLOGY, FnDoc, MELODIC_CONTINUITY, METER, Owner, PARTICIPATION, PHONATION,
-    PHRASE_BOUNDARY, PITCH, PITCH_APPLICATION, Patch, RESPOND_ONSETS_VOICE, REST_HABITUATION,
-    ROUTING, SEEK, SELF_EXCLUSION, SEQUENCE, SWAY, Style, TAIL_ROUGHNESS, TONAL_CONTEXT,
+    BODY, ECOLOGY, FnDoc, METER, Owner, PARTICIPATION, PHONATION, PITCH, PITCH_APPLICATION, Patch,
+    RESPOND_ONSETS_VOICE, REST_HABITUATION, ROUTING, SEEK, SELF_EXCLUSION, SWAY, Style,
 };
+#[cfg(feature = "research")]
+use super::{DWELL, MELODIC_CONTINUITY, PHRASE_BOUNDARY, SEQUENCE, TAIL_ROUGHNESS, TONAL_CONTEXT};
 
 pub(super) const CONTROLS: &[FnDoc] = &[
     // --- body ---
@@ -106,6 +107,7 @@ pub(super) const CONTROLS: &[FnDoc] = &[
         summary: "Hold a sounding Tone continuously until release or a replacing attack (default).",
         details: "Alone, holds one continuous note until release. Combined with `metric()`, `entrained()`, or `flow()` in any builder order, keeps the sounding Tone alive across opportunities until a chosen attack replaces it. Add `cycles()` and `rest()` for finite spans separated by pauses.",
     },
+    #[cfg(feature = "research")]
     FnDoc {
         name: "dwell",
         evidence: DWELL,
@@ -128,6 +130,7 @@ pub(super) const CONTROLS: &[FnDoc] = &[
         summary: "Bring pitch proposals forward when new external onsets are heard in the habitat (default 0).",
         details: "Initial-only finite nonnegative weight. Requires free `seek_consonance()`, `sustain()`, `reattack_above(0)`, `leave_self_out(true)`, and neither `follow_own_sequence()` nor `melodic_continuity()`. Rises in the external attack history advance the proposal clock up to 1 + w times normal speed after one ordinary proposal cycle has elapsed since the previous pitch change.",
     },
+    #[cfg(feature = "research")]
     FnDoc {
         name: "phrase_boundary",
         evidence: PHRASE_BOUNDARY,
@@ -139,6 +142,7 @@ pub(super) const CONTROLS: &[FnDoc] = &[
         summary: "Soften the next Sine onset after a detected local phrase boundary (default 0).",
         details: "Initial-only finite nonnegative weight. Requires `sine()`, sustained `metric()`, `entrained()`, or `flow()`, and discrete pitch (`gate_snap()` or `reattack_above()`). Evaluates an online LBDM boundary strength B over a six-onset self window (pitch/IOI/rest weights 0.25/0.50/0.25) and scales the next opportunity's Tone gain by 1/(1 + w*B).",
     },
+    #[cfg(feature = "research")]
     FnDoc {
         name: "follow_tonal_context",
         evidence: TONAL_CONTEXT,
@@ -150,6 +154,7 @@ pub(super) const CONTROLS: &[FnDoc] = &[
         summary: "Favor pitches that fit the recently heard tonal context (default 0).",
         details: "Initial-only finite nonnegative weight. Requires free sustained `seek_consonance()` with `reattack_above(0)` (no glide or `articulation_persistence()`). At 48 kHz, scores candidates by learned tonal-context fit before the stay/move decision; excludes self sound when `leave_self_out(true)` is active. In endless scores, declare `observe_tonal_context()` first.",
     },
+    #[cfg(feature = "research")]
     FnDoc {
         name: "melodic_continuity",
         evidence: MELODIC_CONTINUITY,
@@ -161,6 +166,7 @@ pub(super) const CONTROLS: &[FnDoc] = &[
         summary: "Favor pitches predicted by the range and mobility of this Voice's committed onsets (default 0).",
         details: "Initial-only finite nonnegative weight (score per bit). Requires free sustained `seek_consonance()` with `reattack_above(0)` (no glide or `articulation_persistence()`). Fits a von Hippel AR(1) predictor once four or more committed onsets establish positive variance, replacing movement cost and tessitura gravity with the predictor's log-density difference.",
     },
+    #[cfg(feature = "research")]
     FnDoc {
         name: "follow_own_sequence",
         evidence: SEQUENCE,
@@ -516,8 +522,9 @@ the two-argument form sets it explicitly in cents.",
         patch: Patch::Live,
         usage: &["leave_self_out()", "leave_self_out(enabled)"],
         summary: "Exclude this Voice's own habitat audio when evaluating pitch (default false).",
-        details: "Subtracted from the mixed habitat signal before auditory analysis so both harmonicity and roughness reflect only external sound (`leave_self_out()` enables it). Combine with `tail_roughness_aversion()` to still account for roughness against an outgoing Tone's release tail on reattacks.",
+        details: "Subtracted from the mixed habitat signal before auditory analysis so both harmonicity and roughness reflect only external sound (`leave_self_out()` enables it). In research builds, combine with `tail_roughness_aversion()` to still account for roughness against an outgoing Tone's release tail on reattacks.",
     },
+    #[cfg(feature = "research")]
     FnDoc {
         name: "tail_roughness_aversion",
         evidence: TAIL_ROUGHNESS,

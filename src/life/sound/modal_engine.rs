@@ -1,4 +1,4 @@
-#[cfg(any(test, feature = "research"))]
+#[cfg(feature = "research")]
 #[path = "modal_engine/body_probe.rs"]
 mod body_probe;
 
@@ -126,12 +126,14 @@ impl ModalEngine {
 
     /// Read-only free response of a static-pitch bank. `impulse` is the onset drive of a
     /// tone that has not rendered yet.
+    #[cfg(any(test, feature = "research"))]
     pub(crate) fn bank_forecast(
         &self,
         pitch_hz: f32,
         first_sample: u64,
         impulse: Option<f32>,
     ) -> Option<super::bank_forecast::BankForecast> {
+        #[cfg(any(test, feature = "research"))]
         use super::bank_forecast::{BankForecast, LANES, Lane, Response, struck_state};
         use crate::synth::{modes::compile_mode, resonator};
         if !pitch_hz.is_finite() {

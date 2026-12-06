@@ -16,7 +16,9 @@ use crate::scenario::{FloraPatch, FloraSeeding, FloraSpec, FloraTone};
 #[path = "flora_metric.rs"]
 mod metric;
 #[path = "flora_support.rs"]
+#[cfg(feature = "research")]
 mod support;
+#[cfg(feature = "research")]
 use support::{SupportChoice, SupportScratch, SupportWindow};
 #[path = "flora_respond.rs"]
 mod respond;
@@ -85,6 +87,7 @@ fn partition_erb_cells(space: &Log2Space, erb_scan: &[f32], extent_hz: (f32, f32
 }
 
 #[cfg(feature = "native")]
+#[cfg(feature = "research")]
 pub(crate) fn harmonic_source_bound(
     space: &Log2Space,
     extent_hz: (f32, f32),
@@ -183,17 +186,24 @@ struct Cell {
 
 #[derive(Clone, Debug)]
 pub(crate) struct FloraHarmonicState {
+    #[cfg(feature = "research")]
     consumer: Option<crate::temporal_cognition::harmonic_relations::consumer::Use>,
+    #[cfg(feature = "research")]
     cells: Vec<usize>,
     act_now: bool,
+    #[cfg(feature = "research")]
     weight: f64,
+    #[cfg(feature = "research")]
     query_version: u64,
+    #[cfg(feature = "research")]
     availability: crate::temporal_cognition::harmonic_relations::runtime::Availability,
+    #[cfg(feature = "research")]
     pub(crate) recorder: Option<crate::temporal_cognition::harmonic_relations::runtime::Recorder>,
     pub(crate) ticks: Option<Vec<u64>>,
 }
 
 #[derive(Clone, Debug)]
+#[cfg(feature = "research")]
 struct FloraSupportState {
     choice_scan: Vec<f64>,
     native_scores: Vec<f64>,
@@ -215,6 +225,7 @@ struct FloraSupportState {
 pub(crate) struct Flora {
     pub(crate) origin: Option<crate::scenario::PlacementOrigin>,
     pub(crate) harmonic: FloraHarmonicState,
+    #[cfg(feature = "research")]
     support: FloraSupportState,
     pub(crate) id: u64,
     pub(crate) span_gap: Option<SpanGap>,
@@ -341,19 +352,26 @@ impl Flora {
         let mut flora = Self {
             origin: None,
             harmonic: FloraHarmonicState {
+                #[cfg(feature = "research")]
                 consumer: None,
+                #[cfg(feature = "research")]
                 cells: Vec::with_capacity(if landscape.harmonic.support_planned {
                     landscape.acoustic.space.n_bins()
                 } else {
                     0
                 }),
                 act_now: true,
+                #[cfg(feature = "research")]
                 weight: 0.,
+                #[cfg(feature = "research")]
                 query_version: 0,
+                #[cfg(feature = "research")]
                 availability: Default::default(),
+                #[cfg(feature = "research")]
                 recorder: None,
                 ticks: None,
             },
+            #[cfg(feature = "research")]
             support: FloraSupportState {
                 choice_scan: if landscape.harmonic.support_planned
                     || landscape.harmonic.support.is_some()
@@ -464,10 +482,14 @@ impl Flora {
             self.spec.amp = amp;
             // A live level change is a gesture of the same scale as entry and release.
             self.amp.to(amp, self.spec.fade_sec.max(SLEW_SEC), self.fs);
-            self.refresh_support_template();
+            #[cfg(feature = "research")]
+            {
+                self.refresh_support_template();
+            }
         }
     }
 
+    #[cfg(feature = "research")]
     fn refresh_support_template(&mut self) {
         if self.support.choice_scan.is_empty() {
             return;

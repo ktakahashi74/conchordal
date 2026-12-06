@@ -397,6 +397,7 @@ pub(super) fn register_live_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
                 PopulationSpec::set_brightness,
                 patch_timbre_brightness,
             ),
+            #[cfg(feature = "research")]
             (
                 "tail_roughness_aversion",
                 PopulationSpec::set_tail_roughness_aversion,
@@ -699,6 +700,7 @@ fn patch_temperature(update: &mut ControlUpdate, value: f32) {
     update.temperature = Some(value);
 }
 
+#[cfg(feature = "research")]
 fn patch_tail_roughness_aversion(update: &mut ControlUpdate, value: f32) {
     update.tail_roughness_aversion = Some(crate::core::float::sanitize01(value));
 }

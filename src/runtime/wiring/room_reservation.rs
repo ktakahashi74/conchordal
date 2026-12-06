@@ -60,8 +60,11 @@ fn retiring_cohorts(
     if crate::core::felt_config::FeltConfig::weight(control) != 0. {
         return None;
     }
+    #[cfg(feature = "research")]
+    if scenario.expression.is_some() {
+        return None;
+    }
     if !normal_meter
-        || scenario.expression.is_some()
         || clock.relation != RhythmRelation::Synchronized
         || clock.flow_depth != 0.
         || control.rest_on_habituation != 0.
@@ -244,6 +247,7 @@ mod tests {
     use super::*;
     use crate::scripting::ScriptHost;
 
+    #[cfg(feature = "research")]
     #[test]
     fn sample_colony_deadline_and_finite_fallback() {
         let (s, _) = ScriptHost::compile_source(

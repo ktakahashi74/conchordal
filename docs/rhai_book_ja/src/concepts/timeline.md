@@ -86,6 +86,8 @@ section("overlap", || {
 
 グローバル関数は命名で適用タイミングが分かれる。
 
+`listener_profile()`、`remember_pitch_set()`、三つの和声支持選好、調的文脈と時間的和声関係の指定・観測宣言には、`--features research` でのビルドが必要である。
+
 - **場面全体の初期設定**（接頭辞なし） — `seed()`、`output_gain()`、`room()`、`meter_stability()`、`temporal_basin()`、`harmonic_rhythm()`、`listener_profile()`、`remember_pitch_set()`、`control_update_mode()`、`temporal_mode()`、`scaffold_*()`。有限シナリオでは最後の宣言が曲全体に効き、終わりを定めないシナリオでは最初の `wait()` より前に書く。
 - **現在時刻から効く変更**（`set_*` と `follow_harmonic_*`） — `set_roughness_aversion()`、`set_harmonicity_preference()`、`set_pitch_objective()`、`set_global_coupling()`、`set_support_focus_preference()`、`set_support_conflict_preference()`、`set_related_novelty_preference()`、`follow_harmonic_relations()`、`follow_harmonic_continuation()`。
 

@@ -346,6 +346,7 @@ fn site_metabolism_matches_a_local_mixture_without_the_owner() {
         site_energy_and_metabolism: true,
         resource_power: false,
         onset: false,
+        #[cfg(feature = "research")]
         tonal: false,
         samples: vec![0.; 512],
     });

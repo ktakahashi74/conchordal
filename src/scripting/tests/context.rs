@@ -1185,6 +1185,7 @@ fn articulation_persistence_respawn_during_suspension_can_reenter_scope() {
                 0.,
                 None,
                 None,
+                #[cfg(feature = "research")]
                 None,
                 &mut out,
             );
@@ -2049,6 +2050,7 @@ fn flora_rest_on_habituation_is_initial_only_and_uses_cap_one_range() {
     );
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn expressive_section_zero_preserves_scope_events_and_unsupported_scenes() {
     let body = r#"let p = place(modal().sustain().metric(), at(330)); wait(1);"#;
@@ -2060,6 +2062,7 @@ fn expressive_section_zero_preserves_scope_events_and_unsupported_scenes() {
     assert!(warnings.lock().unwrap().is_empty());
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn expressive_section_weights_are_finite_nonnegative_and_saturate_at_full_application() {
     for value in [
@@ -2096,6 +2099,7 @@ fn expressive_section_weights_are_finite_nonnegative_and_saturate_at_full_applic
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn expressive_section_validates_final_shapes_and_global_release() {
     for body in [
@@ -2149,6 +2153,7 @@ fn expressive_section_validates_final_shapes_and_global_release() {
     assert!(scene.end.duration_sec().unwrap() > 6.0 + tail);
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn expressive_section_same_hop_once_is_disabled_before_any_transform() {
     let (mut scene, _) =
@@ -2168,6 +2173,7 @@ fn expressive_section_same_hop_once_is_disabled_before_any_transform() {
     assert_eq!(format!("{:?}", scene.events), events);
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn expressive_section_maps_parallel_once_events_without_stealing_release_ownership() {
     let script = r#"
@@ -2214,6 +2220,7 @@ fn expressive_section_maps_parallel_once_events_without_stealing_release_ownersh
     assert_eq!(format!("{:?}", before), format!("{:?}", renamed.events));
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn expressive_section_respawn_keeps_global_weights_with_a_fresh_clock() {
     use crate::life::phonation_engine::PhonationClock;
@@ -2269,6 +2276,7 @@ fn expressive_section_respawn_keeps_global_weights_with_a_fresh_clock() {
     assert_eq!(community.expression, Some(expression));
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn listener_profile_resolves_final_forms_and_explicit_zero_into_voices() {
     let base = r#"sine().sustain().metric().seek_consonance()"#;
@@ -2347,6 +2355,7 @@ fn listener_profile_resolves_final_forms_and_explicit_zero_into_voices() {
     assert_eq!(spec.control.phonation.phrase_boundary, 0.0);
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn listener_profile_unsupported_is_silent_but_explicit_warnings_remain() {
     for body in ["sine()", "modal()", "sine().sustain().metric()"] {
@@ -2369,6 +2378,7 @@ fn listener_profile_unsupported_is_silent_but_explicit_warnings_remain() {
     assert_eq!(warnings.lock().unwrap().len(), 3);
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn listener_profile_sensory_and_omission_keep_scenario_identical() {
     let body = r#"seed(21); section("end", || {
@@ -2380,6 +2390,7 @@ fn listener_profile_sensory_and_omission_keep_scenario_identical() {
     assert!(implicit.expression.is_none());
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn listener_profile_section_uses_existing_expression_support_and_explicit_override() {
     let body = r#"section("first", || { place(sine().metric(),at(220)); wait(2); });
@@ -2419,6 +2430,7 @@ fn listener_profile_section_uses_existing_expression_support_and_explicit_overri
     assert!(scenario.expression.unwrap().from_profile);
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn listener_profile_rejects_unknown_and_late_selection() {
     for script in [
@@ -2845,6 +2857,7 @@ fn endless_allows_top_level_conditionals_before_events_and_time() {
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn support_preferences_are_signed_cursor_events_and_novelty_is_nonnegative() {
     let scenario = run_script("wait(0.25); set_support_focus_preference(-2); set_support_conflict_preference(1.5); wait(0.5); set_related_novelty_preference(3);").0;
@@ -2880,6 +2893,7 @@ fn support_preferences_are_signed_cursor_events_and_novelty_is_nonnegative() {
     );
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn harmonic_relations_weights_are_cursor_events_and_reject_invalid_updates() {
     let scenario = run_script(
@@ -2926,6 +2940,7 @@ fn harmonic_relations_weights_are_cursor_events_and_reject_invalid_updates() {
     assert!(pop.take_pending_update().is_none());
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn harmonic_continuation_is_an_independent_signed_cursor_event() {
     let scenario = run_script("wait(0.25); follow_harmonic_relations(-1); follow_harmonic_continuation(1); wait(0.5); follow_harmonic_continuation(-0.5);").0;
@@ -2954,6 +2969,7 @@ fn harmonic_continuation_is_an_independent_signed_cursor_event() {
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn tail_roughness_aversion_initial_live_validation_and_once_warning() {
     for (value, expected, invalid) in [
@@ -3171,4 +3187,70 @@ fn felt_observation_header_reserves_endless_and_is_ignored_for_finite_scenes() {
         "endless(); observe_felt_beat(); place(harmonic().metric().syncopate(1),at(220)); wait(1);",
     );
     assert!(s.observe_felt_beat);
+}
+
+// Each call runs in a fresh scene so headers and scopes can be checked independently.
+const ISOLATED_CALLS: &[(&str, &str)] = &[
+    ("listener_profile", r#"listener_profile("sensory");"#),
+    (
+        "expressive_section",
+        r#"expressive_section("ending", 0.0, 0.0, || { wait(1); });"#,
+    ),
+    ("dwell", "sine().dwell(0.5);"),
+    ("phrase_boundary", "sine().phrase_boundary(0.5);"),
+    ("follow_tonal_context", "sine().follow_tonal_context(0.5);"),
+    ("observe_tonal_context", "observe_tonal_context();"),
+    ("melodic_continuity", "sine().melodic_continuity(0.5);"),
+    ("follow_own_sequence", "sine().follow_own_sequence(0.5);"),
+    ("remember_pitch_set", "remember_pitch_set(0.5);"),
+    (
+        "set_support_focus_preference",
+        "set_support_focus_preference(0.5);",
+    ),
+    (
+        "set_support_conflict_preference",
+        "set_support_conflict_preference(0.5);",
+    ),
+    (
+        "set_related_novelty_preference",
+        "set_related_novelty_preference(0.5);",
+    ),
+    (
+        "follow_harmonic_relations",
+        "follow_harmonic_relations(0.5);",
+    ),
+    (
+        "follow_harmonic_continuation",
+        "follow_harmonic_continuation(0.5);",
+    ),
+    (
+        "observe_harmonic_relations",
+        "observe_harmonic_relations(4);",
+    ),
+    (
+        "tail_roughness_aversion",
+        "sine().tail_roughness_aversion(0.5);",
+    ),
+];
+
+#[cfg(not(feature = "research"))]
+#[test]
+fn isolated_words_are_unknown_in_the_default_engine() {
+    for &(name, source) in ISOLATED_CALLS {
+        let engine = ScriptHost::create_engine(Arc::new(Mutex::new(ScriptContext::default())));
+        let error = engine.eval::<Dynamic>(source).expect_err(name);
+        assert!(
+            matches!(*error, EvalAltResult::ErrorFunctionNotFound(ref signature, _) if signature.starts_with(name)),
+            "{source}: {error}"
+        );
+    }
+}
+
+#[cfg(feature = "research")]
+#[test]
+fn isolated_words_are_callable_in_the_research_engine() {
+    for &(name, source) in ISOLATED_CALLS {
+        let engine = ScriptHost::create_engine(Arc::new(Mutex::new(ScriptContext::default())));
+        assert!(engine.eval::<Dynamic>(source).is_ok(), "{name}: {source}");
+    }
 }

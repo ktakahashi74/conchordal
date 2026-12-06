@@ -176,14 +176,14 @@ where $\sigma(x) = 1/(1 + e^{-x})$ and $h \in [0, 1]$ is the Landscape habituati
 
 ### Reference-Dependent Harmonic Support and Temporal Relations
 
-Beyond point-wise $C_{\mathrm{score}}$, two opt-in author-rule families evaluate how a candidate body reshapes the collective harmonic-root support distribution $r = A e$ (where $A$ is the downward harmonicity operator and $e$ is the heard auditory density). All weights default to zero and bypass computation completely when inactive:
+Beyond point-wise $C_{\mathrm{score}}$, two opt-in author-rule families evaluate how a candidate body reshapes the collective harmonic-root support distribution $r = A e$ (where $A$ is the downward harmonicity operator and $e$ is the heard auditory density). These generation rules require a `--features research` build and have zero default weights. The native and browser Harmony displays use the observation layer in the default build.
 
 1. **Instantaneous support valuation** (`set_support_focus_preference`, `set_support_conflict_preference`, `set_related_novelty_preference`): publishes log-grid gradients $g_C = \partial C/\partial e$ (focus concentration), $g_D = \partial D/\partial e$ (template conflict), and $k = Ke$ (shared-support relatedness). For a body's cached single-body partials $(y_k, q_k)$,
 
    $$ V_{\mathrm{body}}(f) = \sum_k q_k\big[w_C\,g_C(y_k) + w_D\,g_D(y_k)\big] + w_N\,\frac{4\sum_k k(y_k)\max(0,\,q_k - e(y_k))}{\left(\sum e + \sum q\right)^2}. $$
 
    At legal action opportunities, focus and novelty also compare time-averaged local trajectory previews (onset, wait, hold, release) over the next decision window against the heard reference.
-2. **Temporal harmonic relations** (`follow_harmonic_relations`, `follow_harmonic_continuation`, signed weights in $[-1, 1]$): learns recurrent support transitions exclusively from sample-timestamped acoustic support and executed renderer events during the current performance—with no key profiles, chord labels, or external corpus. Candidate previews form additive root distributions $r' = r + \sum_k q_k a_{y_k}$, $p' = r'/\sum r'$, and retrieve up to $16$ bounded correspondence hypotheses in a square-root support embedding. Relations score changing destinations; continuation scores retaining, waiting, or declining birth.
+2. **Temporal harmonic relations** (`follow_harmonic_relations`, `follow_harmonic_continuation`, signed weights in $[-1, 1]$): For endless scores, `observe_harmonic_relations(max_sources)` reserves observation. The model learns recurrent support transitions exclusively from sample-timestamped acoustic support and executed renderer events during the current performance—with no key profiles, chord labels, or external corpus. Candidate previews form additive root distributions $r' = r + \sum_k q_k a_{y_k}$, $p' = r'/\sum r'$, and retrieve up to $16$ bounded correspondence hypotheses in a square-root support embedding. Relations score changing destinations; continuation scores retaining, waiting, or declining birth.
 
 ## 3.5 Landscape Habituation and Per-Voice Adaptation
 
@@ -318,7 +318,7 @@ Both mutual repulsion (`avoid_neighbors`) and pitch adaptation read one shared f
 
 `leave_self_out(true)` subtracts the Voice's actual habitat PCM from the mixed habitat PCM before running the full causal auditory front end, H/R kernels, and habituation erosion. `viability_scope("environment")` reads this same self-excluded field for continuous metabolic recharge.
 
-`tail_roughness_aversion(w)` ($w \in [0, 1]$, default $0$, author rule) applies when `leave_self_out(true)` is active and a candidate pitch would replace a held Tone through Off/On: it evaluates roughness as $R_w = (1 - w)R_{\mathrm{external}} + w R_{\mathrm{mixed}}$ while keeping external $H$, allowing a moving Voice to avoid clashing with its own decaying release tail.
+The research-only control `tail_roughness_aversion(w)` ($w \in [0, 1]$, default $0$, author rule) applies when `leave_self_out(true)` is active and a candidate pitch would replace a held Tone through Off/On: it evaluates roughness as $R_w = (1 - w)R_{\mathrm{external}} + w R_{\mathrm{mixed}}$ while keeping external $H$, allowing a moving Voice to avoid clashing with its own decaying release tail.
 
 ## 5.4 Onset Timing: Synchronization, Participation, Rest, and Response
 
@@ -353,7 +353,7 @@ Note length is configured independently of timing: `sustain()` (held until relea
 Three initial-only author rules (all default $0$) couple timing to local habitat dynamics:
 
 - **`rest_on_habituation(w)`** (sustained clocked Voices): reads a shared audio-only history of heard attacks at the Voice's pitch; habituation scales stochastic exit from a sounding span at a legal opportunity, and return waits for tail completion plus private recovery.
-- **`dwell(w)`** (free `seek_consonance()` Voices): scales pitch-proposal clock advance by environmental effective level $L$:
+- **`dwell(w)`** (research build only, free `seek_consonance()` Voices): scales pitch-proposal clock advance by environmental effective level $L$:
 
   $$ \Delta\varphi = \Delta t\,\max\!\big\{0,\; 1 + w(1 - 2L)\big\}, $$
 
@@ -362,11 +362,11 @@ Three initial-only author rules (all default $0$) couple timing to local habitat
 
 ## 5.5 Cognitive Memory, Phrase, and Form Layers
 
-Conchordal exposes optional cognitive and macro-form layers as zero-by-default composer controls, preserving a strict separation between published candidate models and their author-rule couplings:
+Research builds (`--features research`) expose the optional cognitive layers and macro-form controls below. Their weights default to zero. The default build retains `harmonic_rhythm()` and uses neutral sensory listener settings.
 
 - **`follow_own_sequence(w)`**: trains a **PPM-Decay** predictor (Harrison, Bianco, Chait & Pearce 2020: order $4$, $15$-item buffer, long-term weight $0.6$, half-life $3.5\,\mathrm{s}$, retrieval noise $0.8$) on executed self semitone intervals $\mathrm{round}(12\log_2(f/f_{\mathrm{prev}}))$ (without quantizing output pitch), adding $w\big(\log_2 p(\mathrm{cand}) - \log_2 p(\mathrm{curr})\big)$ to stepwise sustained pitch candidates.
 - **`melodic_continuity(w)`**: implements von Hippel (2000) AR(1) pitch proximity ($\mu = m + r(x_{\mathrm{last}} - m)$, $v = s^2(1 - r^2)$) from committed self-onset statistics. Once four onsets establish positive variance, its continuous log-density replaces fixed-center tessitura gravity and movement cost.
-- **`follow_tonal_context(w)`**: uses the **IPEM** sensory short-term memory model (Leman 2000; Bigand et al. 2014: 40-channel auditory nerve image, periodicity pitch, $0.1\,\mathrm{s}$ local and $1.5\,\mathrm{s}$ global half-lives) on habitat PCM (or `mix − own`), adding weighted correlation $w q$ to pitch candidates and dwell scoring at $48\,\mathrm{kHz}$.
+- **`follow_tonal_context(w)`**: uses the **IPEM** sensory short-term memory model (Leman 2000; Bigand et al. 2014: 40-channel auditory nerve image, periodicity pitch, $0.1\,\mathrm{s}$ local and $1.5\,\mathrm{s}$ global half-lives) on habitat PCM (or `mix − own`), adding weighted correlation $w q$ to pitch candidates and dwell scoring at $48\,\mathrm{kHz}$. Endless scores declare `observe_tonal_context()` before time advances.
 - **`remember_pitch_set(w)`**: scene-wide initial setting accumulating normalized IPEM periodicity evidence over audible habitat time to contribute up to two continuous memory-peak candidates and affinity weights to free HillClimb search.
 - **`harmonic_rhythm(N)`**: scene-wide initial author rule offering every $N$-th beat crossing of one habitat-following clock to Flora and eligible held, free-pitch reattacking Voices.
 - **`phrase_boundary(w)`**: feeds completed `ExecutionLog` receipts into Cambouropoulos's (2001) **LBDM** (weights $0.25$ pitch / $0.50$ IOI / $0.25$ rest, online 6-onset normalization), scaling the next eligible Tone's gain by $1/(1 + wB)$ after a confirmed local boundary.
@@ -433,7 +433,7 @@ The Conductor embeds [Rhai](https://rhai.rs/) so the composer shapes macro-form,
 - **Explicit Lifetimes**: reusable blueprints (`PopulationSpec`, `FloraSpec`, `RainSpec`) become live runtime handles (`Population`, `Flora`, `Rain`) exclusively at `place(spec, placement)`, and terminate cleanly at `release()` or scope exit (`section`, `play`). Live handles expose only runtime patches (including time-varying `ramp(from, to, sec)` envelopes), keeping initialization contracts cleanly separated from live control.
 - **Typed Exclusive Per-Axis IR**: builder methods on `PopulationSpec` write orthogonal axes—timing (`metric`/`entrained`/`flow`), duration (`sustain`/`cycles`/`adaptive_duration`/`rest`), pitch behavior (`anchor`/`seek_consonance`), pitch application (`glide`/`gate_snap`/`reattack_above`), lifecycle, and respawn—independently of call order, resolved and validated once at `place()`.
 
-Director-level calls shape global terrain (`set_roughness_aversion`, `set_harmonicity_preference`, `set_pitch_objective`, `set_global_coupling`, `meter_stability`, `temporal_basin`, `harmonic_rhythm`, `remember_pitch_set`, `listener_profile`, `room`, `site`) and timeline structure (`wait`, `flush`, `seed`, `section`, `play`, `parallel`, `endless`).
+Director-level calls shape global terrain (`set_roughness_aversion`, `set_harmonicity_preference`, `set_pitch_objective`, `set_global_coupling`, `meter_stability`, `temporal_basin`, `harmonic_rhythm`, `room`, `site`) and timeline structure (`wait`, `flush`, `seed`, `section`, `play`, `parallel`, `endless`).
 
 <a id="open-ended-performance"></a>
 

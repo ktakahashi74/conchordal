@@ -169,9 +169,10 @@ source-matched versus original computation rule or §9.3.56's five listener laye
 
 ## Listener Profile
 
-- `listener_profile("sensory" | "tonal")` is an initial Director setting before
-  scene actions/scopes. `DEFAULT_LISTENER_PROFILE` in `scripting/context.rs` is
-  `"sensory"`; changing it needs separate author adoption.
+- `listener_profile("sensory" | "tonal")` is a `research`-only initial Director
+  setting before scene actions/scopes. The default build uses the neutral sensory
+  behavior. Research builds use `"sensory"` by default through
+  `DEFAULT_LISTENER_PROFILE`. Changing that default needs separate author adoption.
 - Tonal inherits SQ 0.05, ME 0.00076066292, PX 1 and final-section arch/ritard 1/1.
   These are audition weights, not adopted defaults. Explicit Population weights,
   including zero, win; unsupported final forms are silently skipped.

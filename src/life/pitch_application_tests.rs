@@ -305,6 +305,7 @@ fn rearticulate_emission_and_live_pulse_update_allocate_zero_after_birth() {
 }
 
 #[test]
+#[cfg(feature = "research")]
 fn dwell_keeps_glide_in_real_seconds_while_proposals_are_stopped() {
     let mut trajectories = Vec::new();
     for weight in [0.0, 1.0] {

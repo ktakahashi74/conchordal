@@ -26,6 +26,7 @@ fn options() -> WiringOptions {
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 #[ignore = "TC1b-render lock; TC1B_CAPTURE, TC1B_SCENE and TC1B_OUTPUT required"]
 fn tc1b_capture() {
@@ -1033,6 +1034,7 @@ fn auditory_listener_clocks_and_device_rate_validation() {
     std::fs::remove_file(script).unwrap();
 }
 
+#[cfg(feature = "research")]
 #[test]
 #[ignore = "PH-1 offline acquisition requires PH1_SCENE and PH1_OUTPUT"]
 fn ph1_offline_acquisition() {
@@ -1413,6 +1415,7 @@ fn voice_respond_to_onsets_reserves_history_at_run_start_and_reports_only_when_p
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn dwell_reporting_preserves_real_tone_commands_and_records_stopped_end_state() {
     use std::sync::Mutex;
@@ -1484,6 +1487,7 @@ fn dwell_reporting_preserves_real_tone_commands_and_records_stopped_end_state() 
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn dwell_proposals_are_reported_before_an_early_stop() {
     let root = std::env::temp_dir().join(format!(
@@ -1946,6 +1950,7 @@ fn numerical_reference_on_bundled_sample_histories() {
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn endless_harmonic_history_starts_before_future_consumers() {
     for temporal in [false, true] {
@@ -1991,6 +1996,7 @@ fn endless_harmonic_history_starts_before_future_consumers() {
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 #[cfg(feature = "profile-alloc")]
 #[ignore = "HV-INT observer cost acquisition requires the timing lock and HVINT_COST_OUTPUT"]
@@ -2275,6 +2281,7 @@ fn room_checks_device_rate_before_starting_workers() {
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn remember_pitch_set_checks_the_runtime_sample_rate() {
     let directory =

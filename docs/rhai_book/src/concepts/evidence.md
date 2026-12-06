@@ -1,5 +1,7 @@
 # Mechanism Evidence and Choices
 
+The optional listener profile and the candidate controls it combines require a `--features research` build. The default build uses the same neutral sensory settings.
+
 Every function in the [API Reference](../reference/api.md) and editor hover
 carries one or more **evidence labels**. Labels tell you what kind of grounding
 each part of a mechanism has — whether it comes from an auditory principle, a

@@ -91,7 +91,7 @@ radiated habitat PCM before running the auditory front end on the remainder:
   `true` for Flora (whose many partials easily build a self-sustaining harmonic
   lattice). Enable `.leave_self_out()` on a moving Voice so it chooses pitch
   purely against external sound.
-- **Outgoing release tails (`tail_roughness_aversion(w)`)**: when
+- **Outgoing release tails (`tail_roughness_aversion(w)`)** (research build only): when
   `leave_self_out(true)` is active on a re-attacking Voice, `w` in `[0, 1]`
   (default `0`) blends roughness against the Voice's own outgoing release tail
   back into candidate scoring while keeping harmonicity self-excluded. Use `0`

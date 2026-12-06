@@ -309,19 +309,28 @@ pub(super) fn legacy_sample_consonance_score_with_loo(
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct LooInput {
+    #[cfg(feature = "research")]
     pub(crate) relations: Option<crate::temporal_cognition::harmonic_relations::consumer::Use>,
+    #[cfg(feature = "research")]
     pub(crate) relation_source: crate::temporal_cognition::harmonic_relations::Source,
+    #[cfg(feature = "research")]
     pub(crate) support_template: Option<Arc<[(isize, f32)]>>,
+    #[cfg(feature = "research")]
     pub(crate) support: Option<Arc<crate::core::harmonic_support::Snapshot>>,
+    #[cfg(feature = "research")]
     pub(crate) support_single_density: f32,
+    #[cfg(feature = "research")]
     pub(crate) support_warned: bool,
+    #[cfg(feature = "research")]
     pub(crate) tonal_context: Option<Arc<crate::core::tonal_context::Snapshot>>,
     pub(crate) exact_score: Option<Arc<[f32]>>,
     /// Own-ID attack history without own PCM, for `respond_to_onsets`.
     pub(crate) onset_habituation_state_scan: Option<Arc<[f32]>>,
     pub(crate) onset_habituation_end: u64,
     pub(crate) onset_habituation_known: bool,
+    #[cfg(feature = "research")]
     pub(in crate::life::voice) rearticulation: Option<RearticulationView>,
+    #[cfg(feature = "research")]
     pub(super) rearticulation_score: Vec<f32>,
     #[cfg(test)]
     pub(crate) own_power_scan: Vec<f32>,
@@ -333,6 +342,7 @@ pub(crate) struct LooInput {
 
 /// A candidate action context; shared observation scans remain untouched.
 #[derive(Clone, Copy, Debug)]
+#[cfg(feature = "research")]
 pub(in crate::life::voice) struct RearticulationView {
     pub weight: f32,
     pub id: u64,
@@ -344,6 +354,7 @@ pub(in crate::life::voice) struct RearticulationView {
 }
 
 impl LooInput {
+    #[cfg(feature = "research")]
     pub(super) fn candidate_scan<'a>(
         &'a self,
         space: &Log2Space,
@@ -375,7 +386,11 @@ impl LooInput {
 }
 
 pub(super) fn loo_score_scan(landscape: &Landscape, input: &mut LooInput) -> Option<Arc<[f32]>> {
-    input.rearticulation_score.clear();
+    #[cfg(feature = "research")]
+    {
+        input.rearticulation_score.clear();
+    }
+    #[cfg(feature = "research")]
     if let Some(action) = input.rearticulation
         && action.weight > 0.0
         && let Some(observation) = landscape

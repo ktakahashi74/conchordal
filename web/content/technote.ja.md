@@ -176,14 +176,14 @@ $$ C_{\mathrm{score}} = a\,H_{01} + b\,R_{01} + c\,H_{01}R_{01} + d $$
 
 ### 参照依存の調波支持と時間的調波関係
 
-点ごとの $C_{\mathrm{score}}$ に加え、候補身体が集合的な仮想基音支持分布 $r = A e$（$A$ は下方調波演算子、$e$ は聴取主観密度）をどう変形させるかを評価する二つの任意作者規則群がある。重みはいずれも既定 $0$ であり、無効時は計算を完全に迂回する。
+点ごとの $C_{\mathrm{score}}$ に加え、候補身体が集合的な仮想基音支持分布 $r = A e$（$A$ は下方調波演算子、$e$ は聴取主観密度）をどう変形させるかを評価する二つの任意作者規則群がある。これらの生成規則は `--features research` でのみ使え、重みの既定値はいずれも $0$ である。ネイティブ版とブラウザー版の Harmony 表示は既定ビルドでも観測層を使う。
 
 1. **瞬間支持評価**（`set_support_focus_preference`・`set_support_conflict_preference`・`set_related_novelty_preference`）：対数格子上の勾配 $g_C = \partial C/\partial e$（支持集中度）、$g_D = \partial D/\partial e$（テンプレート競合度）、および関連度 $k = Ke$ を公開し、身体の部分音 $(y_k, q_k)$ に対し次式を加える。
 
    $$ V_{\mathrm{body}}(f) = \sum_k q_k\big[w_C\,g_C(y_k) + w_D\,g_D(y_k)\big] + w_N\,\frac{4\sum_k k(y_k)\max(0,\,q_k - e(y_k))}{\left(\sum e + \sum q\right)^2} $$
 
    集中度と関連新規性については、発音・待機・維持・解放といった合法な行動選択肢も次回の意思決定窓にわたる局所軌道平均で比較する。
-2. **時間的調波関係**（`follow_harmonic_relations`・`follow_harmonic_continuation`、符号付き重み $[-1, 1]$）：進行中の演奏からサンプル時刻付きで観測された音響支持と実際の描画イベントのみから反復遷移を学習する（固定調プロファイル、コード記号、外部コーパスは一切用いない）。候補予測は加法支持分布 $r' = r + \sum_k q_k a_{y_k}, p' = r'/\sum r'$ を組み、平方根支持埋め込み上で最大 $16$ 件の対応仮説を検索する。`relations` は移動先候補の相対評価を、`continuation` は現状維持・待機・誕生見送りの評価を担う。
+2. **時間的調波関係**（`follow_harmonic_relations`・`follow_harmonic_continuation`、符号付き重み $[-1, 1]$）：終わりを定めない楽曲では `observe_harmonic_relations(max_sources)` で観測を予約する。進行中の演奏からサンプル時刻付きで観測された音響支持と実際の描画イベントのみから反復遷移を学習する（固定調プロファイル、コード記号、外部コーパスは一切用いない）。候補予測は加法支持分布 $r' = r + \sum_k q_k a_{y_k}, p' = r'/\sum r'$ を組み、平方根支持埋め込み上で最大 $16$ 件の対応仮説を検索する。`relations` は移動先候補の相対評価を、`continuation` は現状維持・待機・誕生見送りの評価を担う。
 
 ## 3.5 ランドスケープ順応と個体適応
 
@@ -318,7 +318,7 @@ Population 単位の**再生産**（`respawn_random`, `respawn_hereditary`, `res
 
 `leave_self_out(true)` は生息環境混合 PCM から自身の実際の生息環境 PCM を差し引いた残差に、因果聴覚フロントエンド・H/R カーネル・順応減衰を一貫適用する。`viability_scope("environment")` も連続代謝回復に同一の自己除外場を読む。
 
-`tail_roughness_aversion(w)`（$w \in [0, 1]$、既定 $0$、作者規則）は `leave_self_out(true)` 有効時に持続 Tone を Off/On で置き換える候補のみに作用し、調波性は外部値を保ったまま粗さを $R_w = (1 - w)R_{\mathrm{external}} + w R_{\mathrm{mixed}}$ として評価することで、直前まで鳴っていた自身のリリース余韻との衝突を避けられる。
+研究ビルド専用の `tail_roughness_aversion(w)`（$w \in [0, 1]$、既定 $0$、作者規則）は `leave_self_out(true)` 有効時に持続 Tone を Off/On で置き換える候補のみに作用し、調波性は外部値を保ったまま粗さを $R_w = (1 - w)R_{\mathrm{external}} + w R_{\mathrm{mixed}}$ として評価することで、直前まで鳴っていた自身のリリース余韻との衝突を避けられる。
 
 ## 5.4 発音タイミング：同期、参加、休止、応答
 
@@ -353,7 +353,7 @@ $$ f_{\mathrm{eff}} = (1 - \ell)\,f_{\mathrm{int}} + \ell\,f_{\mathrm{beat}}, \q
 局所環境と時間を結ぶ三つの初期作者規則（いずれも既定 $0$）がある。
 
 - **`rest_on_habituation(w)`**（持続拍系・参加系 Voice）：聴取済みアタックの共有音声履歴を参照し、自身の音高帯域が順応するほど合法機会で発音スパンを確率的に終了する。全余韻の終了と私的回復の完了後に再開する。
-- **`dwell(w)`**（自由探索 `seek_consonance()` Voice）：順応後の環境水準 $L$ に応じて音高提案時計の進行速度を変える。
+- **`dwell(w)`**（研究ビルド専用、自由探索 `seek_consonance()` Voice）：順応後の環境水準 $L$ に応じて音高提案時計の進行速度を変える。
 
   $$ \Delta\varphi = \Delta t\,\max\!\big\{0,\; 1 + w(1 - 2L)\big\} $$
 
@@ -362,11 +362,11 @@ $$ f_{\mathrm{eff}} = (1 - \ell)\,f_{\mathrm{int}} + \ell\,f_{\mathrm{beat}}, \q
 
 ## 5.5 認知記憶、フレーズ、および形式の層
 
-公開済みの認知仮説を既定ゼロの任意軸として組み込み、候補モデル本体と作者規則による結合部とを明確に分けて運用する。
+以下の認知層と楽曲形式の指定は `--features research` で使え、重みの既定値は $0$ である。既定ビルドでも `harmonic_rhythm()` を使え、聴き手には中立の感覚設定が適用される。
 
 - **`follow_own_sequence(w)`**：自身の実行済み半音間隔 $\mathrm{round}(12\log_2(f/f_{\mathrm{prev}}))$（出力音高自体は量子化しない）で **PPM-Decay**（Harrison, Bianco, Chait & Pearce 2020：次数 $4$、記憶長 $15$、長期重み $0.6$、半減期 $3.5\,\mathrm{s}$、検索雑音 $0.8$）を学習し、段階持続音高候補へ $w\big(\log_2 p(\mathrm{cand}) - \log_2 p(\mathrm{curr})\big)$ を加える。
 - **`melodic_continuity(w)`**：確定した自己オンセット統計から von Hippel (2000) の AR(1) 音高近接分布（$\mu = m + r(x_{\mathrm{last}} - m), v = s^2(1 - r^2)$）を推定する。4 発音以上で正の分散が得られると、固定中心の音域重力と移動コストをこの連続対数密度へ置き換える。
-- **`follow_tonal_context(w)`**：$48\,\mathrm{kHz}$ 動作時に **IPEM** 感覚短期記憶モデル（Leman 2000、Bigand et al. 2014：40 チャンネル聴神経像、周期性ピッチ、局所 $0.1\,\mathrm{s}$／大域 $1.5\,\mathrm{s}$ 半減期）を生息環境 PCM（または `mix − own`）へ適用し、相関 $wq$ を候補評価と滞留評価へ加える。
+- **`follow_tonal_context(w)`**：$48\,\mathrm{kHz}$ 動作時に **IPEM** 感覚短期記憶モデル（Leman 2000、Bigand et al. 2014：40 チャンネル聴神経像、周期性ピッチ、局所 $0.1\,\mathrm{s}$／大域 $1.5\,\mathrm{s}$ 半減期）を生息環境 PCM（または `mix − own`）へ適用し、相関 $wq$ を候補評価と滞留評価へ加える。終わりを定めない楽曲では時刻を進める前に `observe_tonal_context()` を宣言する。
 - **`remember_pitch_set(w)`**：シーン全体の初期指定として可聴な生息環境時間から IPEM 周期性根拠を累積し、自由 HillClimb 探索へ最大 2 個の連続記憶極大候補と親和重みを供給する。
 - **`harmonic_rhythm(N)`**：生息環境音に追従する単一時計の $N$ 拍ごとの跨ぎを、Flora と対象の持続再アタック Voice へ一斉に提示する初期作者規則。
 - **`phrase_boundary(w)`**：`ExecutionLog` の確定発音記録を Cambouropoulos (2001) の **LBDM**（音高 $0.25$・IOI $0.50$・休止 $0.25$、6 発音オンライン正規化）へ通し、確定した局所境界の直後に生じる合法 Tone の利得を $1/(1 + wB)$ で抑える。
@@ -433,7 +433,7 @@ Conductor は [Rhai](https://rhai.rs/) を組み込み、作曲者がマクロ�
 - **明示的な寿命区分**：再利用可能な設計図（`PopulationSpec`, `FloraSpec`, `RainSpec`）は `place(spec, placement)` を境に生きたハンドル（`Population`, `Flora`, `Rain`）へ転じ、`release()` またはスコープ終了（`section`, `play`）で閉じる。実行ハンドルは時間変化 `ramp(from, to, sec)` を含むライブ更新のみを受け付け、初期化契約とライブ制御を明確に分離する。
 - **軸別排他の型付き中間表現**：`PopulationSpec` のビルダーは、タイミング（`metric`/`entrained`/`flow`）、音長（`sustain`/`cycles`/`adaptive_duration`/`rest`）、音高行動（`anchor`/`seek_consonance`）、音高適用（`glide`/`gate_snap`/`reattack_above`）、代謝、再生産の各軸を呼び出し順に依存せず記録し、`place()` で一度に解決・検証する。
 
-全体操作としては、聴覚地形・時間地形の調整（`set_roughness_aversion`, `set_harmonicity_preference`, `set_pitch_objective`, `set_global_coupling`, `meter_stability`, `temporal_basin`, `harmonic_rhythm`, `remember_pitch_set`, `listener_profile`, `room`, `site`）と時間進行（`wait`, `flush`, `seed`, `section`, `play`, `parallel`, `endless`）を備える。
+全体操作としては、聴覚地形・時間地形の調整（`set_roughness_aversion`, `set_harmonicity_preference`, `set_pitch_objective`, `set_global_coupling`, `meter_stability`, `temporal_basin`, `harmonic_rhythm`, `room`, `site`）と時間進行（`wait`, `flush`, `seed`, `section`, `play`, `parallel`, `endless`）を備える。
 
 <a id="open-ended-performance"></a>
 

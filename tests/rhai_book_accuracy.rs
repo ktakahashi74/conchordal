@@ -227,6 +227,8 @@ fn performance_chapter_teaches_execution_and_replay_before_reports() {
     assert_eq!(silent.report.as_deref(), Some("run.jsonl"));
 }
 
+// Both books also document words registered only by research builds.
+#[cfg(feature = "research")]
 #[test]
 fn prose_and_registry_details_only_name_registered_rhai_calls() {
     use conchordal::scripting::defs_gen;
@@ -266,7 +268,7 @@ fn prose_and_registry_details_only_name_registered_rhai_calls() {
                 };
                 continue;
             }
-            if fence.is_some_and(|info| info != "rhai" && info != "rhai,ignore") {
+            if fence.is_some_and(|info| !matches!(info, "rhai" | "rhai,ignore" | "rhai,research")) {
                 continue;
             }
             let bytes = line.as_bytes();

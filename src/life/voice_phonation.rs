@@ -122,8 +122,14 @@ impl Voice {
 
     pub(crate) fn configure_control_hop(&mut self, hop: usize, control_step: usize, fs: f32) {
         self.phonation_engine.reserve_felt_hop(hop, fs);
-        self.support.clock_fs = fs;
-        self.support.clock_step = control_step.max(1) as u64;
+        #[cfg(feature = "research")]
+        {
+            self.support.clock_fs = fs;
+        }
+        #[cfg(feature = "research")]
+        {
+            self.support.clock_step = control_step.max(1) as u64;
+        }
         if (self.effective_control.pitch.mode == PitchMode::Free || self.sustain_participation)
             && matches!(self.phonation_engine.mode, PhonationMode::Hold)
         {
@@ -133,11 +139,15 @@ impl Voice {
             {
                 capacity = capacity.max(self.phonation_engine.reserve_synchronized_hop(hop, fs));
             }
+            #[cfg(feature = "research")]
             if let Some(deferred) = &mut self.sequence_control {
                 deferred.reserve(capacity + 1);
             }
             self.participation_pitch.rearticulations.reserve(capacity);
-            self.support.held_opportunities.reserve(capacity);
+            #[cfg(feature = "research")]
+            {
+                self.support.held_opportunities.reserve(capacity);
+            }
             if let Some(shape) = self.phonation_engine.shape.as_mut() {
                 shape.reserve(capacity, hop);
             }
@@ -205,6 +215,7 @@ impl Voice {
         if self.harmonic.member {
             return;
         }
+        #[cfg(feature = "research")]
         if self.effective_control.supports_own_sequence()
             && let Some(deferred) = &mut self.sequence_control
         {
@@ -243,7 +254,7 @@ impl Voice {
         neighbor_salience: &[f32],
         listener_pressure: ListenerPressure,
     ) {
-        #[cfg(test)]
+        #[cfg(all(test, feature = "research"))]
         crate::core::tonal_context::acquisition::owner(
             self.id,
             self.metadata.generation,
@@ -258,6 +269,7 @@ impl Voice {
             self.metadata.generation,
             self.control_tick.unwrap_or(0),
         );
+        #[cfg(feature = "research")]
         if self.effective_control.pitch.follow_tonal_context > 0. {
             let excluded = self.effective_control.pitch.leave_self_out;
             self.pitch_ctl.loo_input_mut().tonal_context = landscape
@@ -291,6 +303,7 @@ impl Voice {
         }
         let previous = self.target_pitch_log2();
         // Deferred participation adopts at an independent opportunity, not at this proposal.
+        #[cfg(feature = "research")]
         let rearticulation = (self.effective_control.pitch.tail_roughness_aversion > 0.0
             && self.effective_control.pitch.leave_self_out
             && select_pitch_application(&self.effective_control.pitch, None)
@@ -323,7 +336,10 @@ impl Voice {
                 landscape,
             ),
         });
-        self.pitch_ctl.loo_input_mut().rearticulation = rearticulation;
+        #[cfg(feature = "research")]
+        {
+            self.pitch_ctl.loo_input_mut().rearticulation = rearticulation;
+        }
         self.pitch_ctl.control_tick = self.control_tick;
         self.participation_pitch.adopted = self.pitch_ctl.update_pitch_target(
             current_freq,
@@ -335,19 +351,22 @@ impl Voice {
             neighbor_salience,
             listener_pressure.temperature_bonus,
         );
+        #[cfg(feature = "research")]
         if crate::life::support_action::active(landscape.harmonic.support_weights)
             && self.phonation_engine.mode == PhonationMode::Hold
             && !self.sustain_participation
             && let Some(at) = self.control_tick
         {
             if self.pitch_ctl.harmonic_evaluated || self.phonation_engine.held_next.is_none() {
-                self.phonation_engine.held_next = self.pitch_ctl.next_proposal_tick(
-                    at,
-                    &self.effective_control.pitch,
-                    rhythms,
-                    self.support.clock_fs,
-                    self.support.clock_step,
-                );
+                {
+                    self.phonation_engine.held_next = self.pitch_ctl.next_proposal_tick(
+                        at,
+                        &self.effective_control.pitch,
+                        rhythms,
+                        self.support.clock_fs,
+                        self.support.clock_step,
+                    );
+                }
             }
             if self.pitch_ctl.harmonic_evaluated {
                 self.support
@@ -481,7 +500,17 @@ impl Voice {
         consonance: f32,
         out: &mut PhonationBatch,
     ) {
-        self.tick_phonation_into_with_arrival(tb, now, rhythms, consonance, None, None, None, out);
+        self.tick_phonation_into_with_arrival(
+            tb,
+            now,
+            rhythms,
+            consonance,
+            None,
+            None,
+            #[cfg(feature = "research")]
+            None,
+            out,
+        );
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -493,7 +522,7 @@ impl Voice {
         consonance: f32,
         arrival: Option<&crate::life::arrival_cost::ArrivalContext<'_>>,
         space: Option<&Log2Space>,
-        sequence_field: Option<&Landscape>,
+        #[cfg(feature = "research")] sequence_field: Option<&Landscape>,
         out: &mut PhonationBatch,
     ) {
         out.source_id = self.id;
@@ -520,11 +549,13 @@ impl Voice {
         let target_amp = self.compute_target_amp();
         self.update_phonation_gate(consonance);
         let onset_allowed = target_amp > Self::AMP_EPS && self.phonation_gate_open;
+        let stop_on_release = self.reports_onset_pitch();
+        #[cfg(feature = "research")]
+        let stop_on_release = stop_on_release || self.phonation_engine.expression_active;
         let state = CoreState {
             is_alive: self.is_alive()
                 && !self.release.remove_pending
-                && !((self.reports_onset_pitch() || self.phonation_engine.expression_active)
-                    && self.release.pending),
+                && !(stop_on_release && self.release.pending),
             onset_allowed,
         };
         out.body_policy = Some(crate::life::action_candidates::PolicySnapshot {
@@ -545,14 +576,19 @@ impl Voice {
                 target_amp,
                 arrival,
                 space,
+                #[cfg(feature = "research")]
                 sequence_field,
                 out,
             );
             return;
         }
+        #[cfg(feature = "research")]
         if !self.phonation_engine.support_held_active() {
-            self.support.held_opportunities.clear();
+            {
+                self.support.held_opportunities.clear();
+            }
         }
+        #[cfg(feature = "research")]
         if self.phonation_engine.support_held_active()
             && let Some(&(at, next)) = self.support.held_opportunities.first()
         {
@@ -563,9 +599,13 @@ impl Voice {
                     .iter()
                     .any(|r| r.at == now)
             {
-                self.phonation_engine.held_window = Some((at, next));
+                {
+                    self.phonation_engine.held_window = Some((at, next));
+                }
             } else {
-                self.phonation_engine.held_next = Some(at);
+                {
+                    self.phonation_engine.held_next = Some(at);
+                }
             }
         }
         self.phonation_engine.tick_with_arrival(
@@ -577,9 +617,12 @@ impl Voice {
             &mut self.phonation_scratch.events,
             &mut out.onsets,
         );
+        #[cfg(feature = "research")]
         if self.phonation_engine.support_held_active() && !self.sustain_participation {
             for &(at, next) in &self.support.held_opportunities {
-                self.phonation_engine.held_window = Some((at, next));
+                {
+                    self.phonation_engine.held_window = Some((at, next));
+                }
                 let request_ctx = CoreTickCtx {
                     now_tick: at,
                     ..ctx
@@ -618,8 +661,12 @@ impl Voice {
                     );
                 }
             }
-            self.support.held_opportunities.clear();
-            self.phonation_engine.held_window = None;
+            {
+                self.support.held_opportunities.clear();
+            }
+            {
+                self.phonation_engine.held_window = None;
+            }
             self.participation_pitch.rearticulations.clear();
         }
         if self.reports_onset_pitch() {
@@ -637,6 +684,7 @@ impl Voice {
                     now_tick: request.at,
                     ..ctx
                 };
+                #[cfg(feature = "research")]
                 let previous_pitch =
                     self.phonation_engine
                         .support_action
@@ -648,14 +696,15 @@ impl Voice {
                                 _ => None,
                             }
                         });
-                let emitted = self.phonation_engine.rearticulate_hold(
+                let _emitted = self.phonation_engine.rearticulate_hold(
                     &request_ctx,
                     &state,
                     &mut out.cmds,
                     &mut self.phonation_scratch.events,
                     &mut out.onsets,
                 );
-                if !emitted && let Some(pitch) = previous_pitch {
+                #[cfg(feature = "research")]
+                if !_emitted && let Some(pitch) = previous_pitch {
                     self.body.set_pitch_log2(pitch);
                 }
             }

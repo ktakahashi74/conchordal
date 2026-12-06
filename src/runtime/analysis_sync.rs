@@ -39,15 +39,27 @@ pub(super) fn merge_latest_analysis_results(
                 for (_, site) in &mut current_landscape.ecology.sites {
                     let site = Arc::make_mut(site);
                     site.ecology.observations.clear();
-                    site.ecology.tonal_observations.clear();
-                    site.ecology.tonal_context = None;
+                    #[cfg(feature = "research")]
+                    {
+                        site.ecology.tonal_observations.clear();
+                    }
+                    #[cfg(feature = "research")]
+                    {
+                        site.ecology.tonal_context = None;
+                    }
                     site.acoustic.onset_habituation_known = false;
                     site.harmonic.support = None;
                     site.ecology.site_resource_power = None;
                 }
                 current_landscape.acoustic.onset_habituation_known = false;
-                current_landscape.ecology.tonal_context = None;
-                current_landscape.ecology.tonal_observations.clear();
+                #[cfg(feature = "research")]
+                {
+                    current_landscape.ecology.tonal_context = None;
+                }
+                #[cfg(feature = "research")]
+                {
+                    current_landscape.ecology.tonal_observations.clear();
+                }
                 current_landscape.ecology.spectral_history = None;
                 current_landscape.ecology.observations.clear();
                 *last_analysis_frame = None;
@@ -61,15 +73,27 @@ pub(super) fn merge_latest_analysis_results(
                 for (_, site) in &mut current_landscape.ecology.sites {
                     let site = Arc::make_mut(site);
                     site.ecology.observations.clear();
-                    site.ecology.tonal_observations.clear();
-                    site.ecology.tonal_context = None;
+                    #[cfg(feature = "research")]
+                    {
+                        site.ecology.tonal_observations.clear();
+                    }
+                    #[cfg(feature = "research")]
+                    {
+                        site.ecology.tonal_context = None;
+                    }
                     site.acoustic.onset_habituation_known = false;
                     site.harmonic.support = None;
                     site.ecology.site_resource_power = None;
                 }
                 current_landscape.acoustic.onset_habituation_known = false;
-                current_landscape.ecology.tonal_context = None;
-                current_landscape.ecology.tonal_observations.clear();
+                #[cfg(feature = "research")]
+                {
+                    current_landscape.ecology.tonal_context = None;
+                }
+                #[cfg(feature = "research")]
+                {
+                    current_landscape.ecology.tonal_observations.clear();
+                }
                 break;
             }
         }
@@ -112,10 +136,22 @@ pub(super) fn merge_latest_analysis_results(
     current_landscape.harmonic.support = frame.harmonic.support;
     current_landscape.ecology.sites = frame.ecology.sites;
     current_landscape.ecology.observations = frame.ecology.observations;
-    current_landscape.ecology.tonal_context = frame.ecology.tonal_context;
-    current_landscape.ecology.pitch_set = frame.ecology.pitch_set;
-    current_landscape.ecology.pitch_set_weight = frame.ecology.pitch_set_weight;
-    current_landscape.ecology.tonal_observations = frame.ecology.tonal_observations;
+    #[cfg(feature = "research")]
+    {
+        current_landscape.ecology.tonal_context = frame.ecology.tonal_context;
+    }
+    #[cfg(feature = "research")]
+    {
+        current_landscape.ecology.pitch_set = frame.ecology.pitch_set;
+    }
+    #[cfg(feature = "research")]
+    {
+        current_landscape.ecology.pitch_set_weight = frame.ecology.pitch_set_weight;
+    }
+    #[cfg(feature = "research")]
+    {
+        current_landscape.ecology.tonal_observations = frame.ecology.tonal_observations;
+    }
     current_landscape.ecology.spectral_history = frame.ecology.spectral_history;
     current_landscape.recompute_consonance(lparams);
 
@@ -394,9 +430,18 @@ pub(super) fn apply_landscape_updates(
     for (_, local) in &mut shared.ecology.sites {
         let local = Arc::make_mut(local);
         local.rhythm = shared.rhythm;
-        local.ecology.pitch_set = shared.ecology.pitch_set.clone();
-        local.ecology.pitch_set_weight = shared.ecology.pitch_set_weight;
-        local.harmonic.support_weights = shared.harmonic.support_weights;
+        #[cfg(feature = "research")]
+        {
+            local.ecology.pitch_set = shared.ecology.pitch_set.clone();
+        }
+        #[cfg(feature = "research")]
+        {
+            local.ecology.pitch_set_weight = shared.ecology.pitch_set_weight;
+        }
+        #[cfg(feature = "research")]
+        {
+            local.harmonic.support_weights = shared.harmonic.support_weights;
+        }
     }
     state
         .generator_model
@@ -483,18 +528,21 @@ pub(super) fn apply_pending_landscape_update(
     let update = pop.take_pending_update();
     let mut valuation_changed = false;
     if let Some(update) = update {
+        #[cfg(feature = "research")]
         if let Some(weight) = update.harmonic_relations_weight
             && weight.is_finite()
             && (-1. ..=1.).contains(&weight)
         {
             current_landscape.harmonic.relations_weight = weight;
         }
+        #[cfg(feature = "research")]
         if let Some(weight) = update.harmonic_continuation_weight
             && weight.is_finite()
             && (-1. ..=1.).contains(&weight)
         {
             current_landscape.harmonic.continuation_weight = weight;
         }
+        #[cfg(feature = "research")]
         for (axis, value) in update.support_preference.iter().enumerate() {
             if let Some(value) = value {
                 current_landscape.harmonic.support_weights.set(axis, *value);

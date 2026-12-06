@@ -273,6 +273,7 @@ impl AnalysisState {
         loo_streams.retain(|s| sources.clone().any(|pcm| pcm.owner == s.owner));
         for source in sources {
             let existing = loo_streams.iter().position(|s| s.owner == source.owner);
+            #[cfg(feature = "research")]
             let birth = existing.is_none();
             let index = existing.unwrap_or_else(|| {
                 loo_streams.push(crate::core::stream::loo::Observer::sharing(
@@ -282,7 +283,10 @@ impl AnalysisState {
                 ));
                 loo_streams.len() - 1
             });
-            loo_streams[index].configure_tonal(stream, source.request.tonal_context, birth);
+            #[cfg(feature = "research")]
+            {
+                loo_streams[index].configure_tonal(stream, source.request.tonal_context, birth);
+            }
             loo_streams[index].observe(stream, hop, &source.habitat, spatial);
         }
     }
@@ -308,11 +312,17 @@ impl AnalysisState {
         loo_streams: &[crate::core::stream::loo::Observer],
     ) -> Landscape {
         let mut frame = stream.last().clone();
-        frame.ecology.tonal_context = stream.tonal_snapshot();
-        frame.ecology.tonal_observations = loo_streams
-            .iter()
-            .filter_map(|s| s.tonal_snapshot())
-            .collect();
+        #[cfg(feature = "research")]
+        {
+            frame.ecology.tonal_context = stream.tonal_snapshot();
+        }
+        #[cfg(feature = "research")]
+        {
+            frame.ecology.tonal_observations = loo_streams
+                .iter()
+                .filter_map(|s| s.tonal_snapshot())
+                .collect();
+        }
         frame.ecology.observations = loo_streams.iter().map(|s| s.snapshot_in(stream)).collect();
         frame
     }
@@ -976,6 +986,7 @@ mod tests {
             site_energy_and_metabolism: true,
             resource_power: false,
             onset: true,
+            #[cfg(feature = "research")]
             tonal: false,
             samples: vec![0.; 512],
         });
@@ -1136,6 +1147,7 @@ mod tests {
         let mut observers = Vec::new();
         let mut seen = [0; 3];
         for frame in (0..90_u64).filter(|&f| f != gap - 1) {
+            #[cfg(feature = "research")]
             if frame == 25 {
                 let update = LandscapeUpdate {
                     support_preference: [Some(0.5), None, None],
@@ -1574,7 +1586,10 @@ mod tests {
         let mut field_stream = AnalysisStream::new(params.clone(), geometry.clone());
         field_stream.enable_support(support, false);
         field_stream.publish_support_for_display(true);
-        let mut listener_stream = AnalysisStream::new(params.clone(), geometry).with_power(false);
+        let listener_stream = AnalysisStream::new(params.clone(), geometry).with_power(false);
+        #[cfg(feature = "research")]
+        let mut listener_stream = listener_stream;
+        #[cfg(feature = "research")]
         listener_stream
             .enable_tonal_context(crate::core::tonal_context::Decoder::unqueried_for_test());
         let mut field = AnalysisState::new(field_stream, Default::default());

@@ -64,7 +64,6 @@ pub enum Tier {
 /// Candidate core verbs under audition: composing purpose, but research-grade
 /// stability until validated.
 const EXPERIMENTAL_FNS: &[&str] = &[
-    "remember_pitch_set",
     "phonate_when_viable",
     "flora",
     "fade",
@@ -102,6 +101,38 @@ const TUNING_FNS: &[&str] = &[
 
 /// Research/assay controls. See [`TUNING_FNS`] for the tier rules.
 const RESEARCH_FNS: &[&str] = &[
+    #[cfg(feature = "research")]
+    "listener_profile",
+    #[cfg(feature = "research")]
+    "expressive_section",
+    #[cfg(feature = "research")]
+    "dwell",
+    #[cfg(feature = "research")]
+    "phrase_boundary",
+    #[cfg(feature = "research")]
+    "follow_tonal_context",
+    #[cfg(feature = "research")]
+    "observe_tonal_context",
+    #[cfg(feature = "research")]
+    "melodic_continuity",
+    #[cfg(feature = "research")]
+    "follow_own_sequence",
+    #[cfg(feature = "research")]
+    "remember_pitch_set",
+    #[cfg(feature = "research")]
+    "set_support_focus_preference",
+    #[cfg(feature = "research")]
+    "set_support_conflict_preference",
+    #[cfg(feature = "research")]
+    "set_related_novelty_preference",
+    #[cfg(feature = "research")]
+    "follow_harmonic_relations",
+    #[cfg(feature = "research")]
+    "follow_harmonic_continuation",
+    #[cfg(feature = "research")]
+    "observe_harmonic_relations",
+    #[cfg(feature = "research")]
+    "tail_roughness_aversion",
     "syncopate",
     "observe_felt_beat",
     "temporal_mode",

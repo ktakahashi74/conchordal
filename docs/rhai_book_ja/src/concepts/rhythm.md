@@ -86,7 +86,7 @@ release(voices);
 
 - **`cycles(n)` + `rest(periods)`**（`sustain()` とタイミング語の併用） — 各持続区間を `n` 周期で区切り、リリース余韻が完全に消え切った時点から身体周期の `periods` 倍（既定 `1`）だけ休止してから、次の合法な機会で再開する。タイミング語を省略した `sustain().cycles(n).rest(p)` は `entrained()` として解決される。
 - **`rest_on_habituation(w)`**（既定 `0`、`sustain()` とタイミング語の併用） — 解析バスで現在音高付近のアタックへの慣れが進むにつれて確率的に持続区間を終了し、全余韻の終了と私的な回復のあとに次の機会で復帰する。
-- **`dwell(w)`**（既定 `0`、自由 `seek_consonance()`） — 慣れを含めた現在音高の場の水準が高いあいだ音高提案時計を遅くし、支持が薄れると速める（`w > 1` では強い支持のもとで一時停止し、慣れや場面変化で水準が下がると再び動き出す）。
+- **`dwell(w)`**（研究ビルド専用、既定 `0`、自由 `seek_consonance()`） — 慣れを含めた現在音高の場の水準が高いあいだ音高提案時計を遅くし、支持が薄れると速める（`w > 1` では強い支持のもとで一時停止し、慣れや場面変化で水準が下がると再び動き出す）。
 - **`respond_to_onsets(w)`**（既定 `0`、`sustain()`・`seek_consonance()`・`reattack_above(0)`・`leave_self_out(true)` が必要） — 自分の音以外から新しい未馴化のアタックが聴こえたとき次の音高提案を前倒しする。音高変化の直後は少なくとも通常の一提案周期を保つ。
 
 ```rhai
@@ -97,8 +97,7 @@ let breathing = harmonic()
     .rest(1.5)
     .seek_consonance()
     .reattack_above(50)
-    .glide(0.03)
-    .dwell(0.8);
+    .glide(0.03);
 
 let voices = place(breathing, consonance(220.0, 660.0).count(2));
 wait(8.0);

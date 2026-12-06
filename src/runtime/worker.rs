@@ -5,6 +5,7 @@ use super::*;
 pub(super) struct WorkerConfig {
     pub(super) felt: crate::core::felt_config::FeltConfig,
     #[cfg(feature = "native")]
+    #[cfg(feature = "research")]
     pub(super) harmonic_relations: Option<(Arc<crate::core::harmonic_support::Geometry>, usize)>,
     /// Reserve the habitat audio-only meter (Flora, harmonic rhythm, Rain follow_meter).
     pub(super) render_prototype: crate::life::sound::render_prototype::RenderPrototype,
@@ -120,6 +121,7 @@ pub(super) struct ListenerSync {
 pub(super) struct TemporalState {
     pub(super) observation: TemporalObservation,
     #[cfg(feature = "native")]
+    #[cfg(feature = "research")]
     pub(super) harmonic_relations:
         Option<crate::temporal_cognition::harmonic_relations::runtime::Runtime>,
     // The ecology follows habitat flux. ListenerTwin observes presentation separately.
@@ -210,11 +212,16 @@ impl WorkerState {
         reporter: Option<JsonlReporter>,
         cfg: &WorkerConfig,
     ) -> Self {
+        #[cfg(feature = "research")]
         let expression = conductor.expression;
-        pop.expression = expression;
+        #[cfg(feature = "research")]
+        {
+            pop.expression = expression;
+        }
         pop.harmonic_rhythm = cfg.harmonic_rhythm > 0;
-        #[cfg(feature = "native")]
+        #[cfg(all(feature = "native", feature = "research"))]
         let mut landscape = landscape;
+        #[cfg(feature = "research")]
         #[cfg(feature = "native")]
         let harmonic_relations = cfg.harmonic_relations.as_ref().map(|(geometry, sources)| {
             let runtime = crate::temporal_cognition::harmonic_relations::runtime::Runtime::new(
@@ -276,7 +283,11 @@ impl WorkerState {
         });
         let temporal_expectation =
             crate::core::temporal_expectation::AcousticTemporalExpectation::new(cfg.fs as u32);
-        let mut schedule_renderer = ScheduleRenderer::new(timebase).with_expression(expression);
+        let mut schedule_renderer = ScheduleRenderer::new(timebase);
+        #[cfg(feature = "research")]
+        {
+            schedule_renderer = schedule_renderer.with_expression(expression);
+        }
         schedule_renderer.prototype = cfg.render_prototype;
         Self {
             #[cfg(test)]
@@ -339,6 +350,7 @@ impl WorkerState {
             temporal: TemporalState {
                 observation: Default::default(),
                 #[cfg(feature = "native")]
+                #[cfg(feature = "research")]
                 harmonic_relations,
                 meter,
                 harmonic_clock,
@@ -509,6 +521,7 @@ pub(super) fn finish_run(
     channels: &mut WorkerChannels,
     state: &mut WorkerState,
 ) {
+    #[cfg(feature = "research")]
     #[cfg(test)]
     if let Some(relations) = &state.temporal.harmonic_relations
         && let Some(directory) = std::env::var_os("L1_OUTPUT")
@@ -520,9 +533,11 @@ pub(super) fn finish_run(
         )
         .expect("L1 audio-end harmonic statistics serialization");
     }
+    #[cfg(feature = "research")]
     if state.temporal.harmonic_relations.is_some() && state.frame_idx > 0 {
         wait_for_analysis(state, &channels.analysis_result_rx, &cfg.exiting);
     }
+    #[cfg(feature = "research")]
     if let Some(relations) = &mut state.temporal.harmonic_relations {
         if let Some(support) = state.current_landscape.harmonic.support.clone() {
             relations.advance(&support, &mut state.current_landscape);
@@ -543,6 +558,7 @@ pub(super) fn finish_run(
             }
         }
     }
+    #[cfg(feature = "research")]
     if state.lifecycle.scenario_end_tick.is_none() && state.reporter.is_some() {
         for voice in &state.pop.voices {
             if let Some(mut record) = voice.pitch_ctl.dwell_state {
@@ -687,7 +703,14 @@ pub(super) fn process_hop(
     temporal_ports::read_live(state, channels);
 
     let population_start = state.profile.as_ref().map(|_| Instant::now());
-    state.current_landscape.harmonic.now_sample = now_tick;
+    #[cfg(any(
+        feature = "research",
+        all(test, feature = "native", feature = "loo-diagnostic")
+    ))]
+    {
+        state.current_landscape.harmonic.now_sample = now_tick;
+    }
+    #[cfg(feature = "research")]
     #[cfg(feature = "native")]
     if let Some(relations) = &mut state.temporal.harmonic_relations
         && let Some(support) = state.current_landscape.harmonic.support.clone()
@@ -733,6 +756,7 @@ pub(super) fn process_hop(
             JsonlReporter::publish_room_hop,
         );
     }
+    #[cfg(feature = "research")]
     #[cfg(feature = "native")]
     if let Some(relations) = &mut state.temporal.harmonic_relations {
         relations.collect(now_tick + cfg.hop as u64);

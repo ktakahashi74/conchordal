@@ -15,6 +15,7 @@ fn test_voice() -> Voice {
 }
 
 #[test]
+#[cfg(feature = "research")]
 fn support_partial_cache_reuses_storage_and_rebuilds_after_body_change() {
     use crate::core::log2space::Log2Space;
     use crate::scenario::control::BodyMethod;
@@ -190,6 +191,7 @@ fn drone_voice_with_control(control: VoiceControl) -> Voice {
     )
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn support_action_held_uses_proposal_clock_and_common_next_window() {
     use crate::life::support_action::{Body, tests::fixture};
@@ -262,6 +264,7 @@ fn support_action_held_uses_proposal_clock_and_common_next_window() {
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn support_action_hold_keeps_issued_pitch_when_rearticulation_is_declined() {
     use crate::life::support_action::{Body, tests::fixture};
@@ -536,6 +539,7 @@ fn when_viable_gate_on_coupled_voice_suppresses_then_resumes_and_stays_open() {
     );
 }
 
+#[cfg(feature = "research")]
 mod expression_release_tests {
     use super::*;
 

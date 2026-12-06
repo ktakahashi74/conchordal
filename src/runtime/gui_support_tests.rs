@@ -33,17 +33,21 @@ fn gui_support_preserves_zero_weight_pcm_events_rng_and_clocks() {
     let _cleanup = test_output_directory::TestOutputDirectory::new(root.clone());
     std::fs::create_dir_all(&root).unwrap();
     let script = root.join("scene.rhai");
-    std::fs::write(&script, r#"
+    let source = r#"
 seed(735);
 place(sine().amp(0.02).sustain().leave_self_out(true), consonance(220, 880).count(2));
 place(harmonic().amp(0.02).flow().cycles(3), at(330));
 place(flora().amp(0.02).fade(0).sine(), consonance(220, 880));
 wait(0.5);
-set_support_focus_preference(0); set_support_conflict_preference(0); set_related_novelty_preference(0);
-follow_harmonic_relations(0); follow_harmonic_continuation(0);
+RESEARCH_CONTROLS
 place(sine().amp(0.02), consonance(220, 880).count(2));
 wait(0.5);
-"#).unwrap();
+"#;
+    #[cfg(feature = "research")]
+    let controls = "set_support_focus_preference(0); set_support_conflict_preference(0); set_related_novelty_preference(0); follow_harmonic_relations(0); follow_harmonic_continuation(0);";
+    #[cfg(not(feature = "research"))]
+    let controls = "";
+    std::fs::write(&script, source.replace("RESEARCH_CONTROLS", controls)).unwrap();
     let mut baseline = None;
     for (case, gui, enabled) in [
         ("baseline", true, false),
@@ -53,7 +57,9 @@ wait(0.5);
         let rows = Arc::new(Mutex::new(Vec::new()));
         let captured = rows.clone();
         let probe: OfflineBodyProbe = Box::new(move |state, start, _, pcm| {
+            #[cfg(feature = "research")]
             assert!(state.temporal.harmonic_relations.is_none());
+            #[cfg(feature = "research")]
             assert!(!state.current_landscape.harmonic.support_weights.active());
             if start >= 48_000 / 2 {
                 assert_eq!(state.current_landscape.harmonic.support.is_some(), enabled);

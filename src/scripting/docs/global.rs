@@ -1,8 +1,9 @@
 use super::{
-    BODY, COUPLING, EXPRESSION, EvidenceDoc, FORM, FnDoc, HARMONIC_RELATIONS, HARMONIC_RHYTHM,
-    HARMONIC_SUPPORT, HARMONICITY_VALUATION, LISTENER_PROFILE, METER, OPERATION, Owner, PITCH_SET,
-    Patch, RESEARCH, ROOM, Style, VALUATION,
+    BODY, COUPLING, EvidenceDoc, FORM, FnDoc, HARMONIC_RHYTHM, HARMONICITY_VALUATION, METER,
+    OPERATION, Owner, Patch, RESEARCH, ROOM, Style, VALUATION,
 };
+#[cfg(feature = "research")]
+use super::{EXPRESSION, HARMONIC_RELATIONS, HARMONIC_SUPPORT, LISTENER_PROFILE, PITCH_SET};
 
 pub(super) const POPULATION_SPECS: &[FnDoc] = &[
     // --- population specs ---
@@ -88,6 +89,7 @@ pub(super) const TIMELINE: &[FnDoc] = &[
         details: "`place()` is the sole Population boundary. Configure initial-only properties \
 on the PopulationSpec first; the returned Population exposes only live patches and release.",
     },
+    #[cfg(feature = "research")]
     FnDoc {
         name: "observe_harmonic_relations",
         evidence: &[EvidenceDoc {
@@ -130,6 +132,7 @@ on the PopulationSpec first; the returned Population exposes only live patches a
         summary: "Confirm an uncertain felt beat, defer to a half beat, or omit an opportunity (default 0).",
         details: "Finite nonnegative weight. Requires `metric()` and `microtiming(0)`; unsupported specs warn and use zero. Draws with a private Voice RNG among sounding on the beat, shifting to a half beat, or omitting the opportunity according to felt-beat confidence. Initial-only; research only.",
     },
+    #[cfg(feature = "research")]
     FnDoc {
         name: "observe_tonal_context",
         evidence: &[EvidenceDoc {
@@ -243,6 +246,7 @@ on the PopulationSpec first; the returned Population exposes only live patches a
         summary: "Set the step interval in seconds for a `Ramp`.",
         details: "Defaults to 1.0 second; must be finite and greater than zero.",
     },
+    #[cfg(feature = "research")]
     FnDoc {
         name: "listener_profile",
         evidence: LISTENER_PROFILE,
@@ -254,6 +258,7 @@ on the PopulationSpec first; the returned Population exposes only live patches a
         summary: "Choose the scene's initial listener profile: `\"sensory\"` (default) or `\"tonal\"`.",
         details: "Call before scene actions or scopes. `\"sensory\"` keeps all cognitive listener axes at zero. `\"tonal\"` supplies default weights for `follow_own_sequence(0.05)`, `melodic_continuity(0.00076066292)`, `phrase_boundary(1)`, and a final-section `expressive_section()` arch/ritard of 1/1 where supported. Explicit Population or section weights, including zero, take precedence; unsupported voices or final sections are skipped silently. `follow_tonal_context()` is not included.",
     },
+    #[cfg(feature = "research")]
     FnDoc {
         name: "expressive_section",
         evidence: EXPRESSION,
@@ -353,6 +358,7 @@ branch end.",
 
 pub(super) const DIRECTOR: &[FnDoc] = &[
     // --- director ---
+    #[cfg(feature = "research")]
     FnDoc {
         name: "remember_pitch_set",
         evidence: PITCH_SET,
@@ -408,6 +414,7 @@ pub(super) const DIRECTOR: &[FnDoc] = &[
         summary: "How strongly the modeled listener penalizes roughness (default 1.0).",
         details: "Cursor event taking effect from the current script time. Finite nonnegative value in [0, 100]; 0 removes roughness aversion from valuation without altering raw roughness sensation.",
     },
+    #[cfg(feature = "research")]
     FnDoc {
         name: "set_support_focus_preference",
         evidence: HARMONIC_SUPPORT,
@@ -419,6 +426,7 @@ pub(super) const DIRECTOR: &[FnDoc] = &[
         summary: "Signed preference for concentrated harmonic support across partials (default 0).",
         details: "Cursor event; finite value, positive favors focus, negative favors diffusion. Applies to Voices with `leave_self_out(true)` and to Flora with `residual(false)`, scoring candidate actions by time-averaged partial support over the next decision window. Adds real-time comparison cost proportional to active sources and candidates.",
     },
+    #[cfg(feature = "research")]
     FnDoc {
         name: "follow_harmonic_relations",
         evidence: HARMONIC_RELATIONS,
@@ -430,6 +438,7 @@ pub(super) const DIRECTOR: &[FnDoc] = &[
         summary: "Signed preference for learned harmonic relations among changing destinations (default 0).",
         details: "Cursor event; finite weight in [-1, 1]. Positive favors destinations supported by learned multi-source relations; negative favors departure. Acts only among moving candidates without imposing fixed key profiles or chord tables.",
     },
+    #[cfg(feature = "research")]
     FnDoc {
         name: "follow_harmonic_continuation",
         evidence: HARMONIC_RELATIONS,
@@ -441,6 +450,7 @@ pub(super) const DIRECTOR: &[FnDoc] = &[
         summary: "Signed preference for learned support of holding versus departing (default 0).",
         details: "Cursor event; finite weight in [-1, 1]. Positive favors holding a current pitch, waiting at an opportunity, retaining a Flora lane, or deferring a respawn when learned continuation supports it; negative favors departure. Operates only at existing opportunities.",
     },
+    #[cfg(feature = "research")]
     FnDoc {
         name: "set_support_conflict_preference",
         evidence: HARMONIC_SUPPORT,
@@ -452,6 +462,7 @@ pub(super) const DIRECTOR: &[FnDoc] = &[
         summary: "Signed preference for conflicting harmonic template support (default 0).",
         details: "Cursor event; finite value, positive favors competing harmonic templates, negative favors single-template agreement. Applies to Voices with `leave_self_out(true)`, respawn placement, and Flora lane selection.",
     },
+    #[cfg(feature = "research")]
     FnDoc {
         name: "set_related_novelty_preference",
         evidence: HARMONIC_SUPPORT,

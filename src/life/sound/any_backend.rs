@@ -1,4 +1,4 @@
-#[cfg(any(test, feature = "research"))]
+#[cfg(feature = "research")]
 #[path = "any_backend/body_probe.rs"]
 mod body_probe;
 

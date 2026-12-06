@@ -242,6 +242,7 @@ pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
         engine,
         ctx.clone(),
         &[
+            #[cfg(feature = "research")]
             (
                 "tail_roughness_aversion",
                 PopulationSpec::set_tail_roughness_aversion,
@@ -457,26 +458,34 @@ pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
         ],
     );
     // Clamp finite Rhai floats before narrowing to the DSP representation.
+    #[cfg(feature = "research")]
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "dwell",
-        move |call: NativeCallContext, mut spec: PopulationSpecHandle, weight: FLOAT| {
-            spec.spec
-                .record_call("dwell", call.call_position(), &diagnostics);
-            spec.spec.set_dwell(weight);
-            spec
-        },
-    );
+    #[cfg(feature = "research")]
+    {
+        engine.register_fn(
+            "dwell",
+            move |call: NativeCallContext, mut spec: PopulationSpecHandle, weight: FLOAT| {
+                spec.spec
+                    .record_call("dwell", call.call_position(), &diagnostics);
+                spec.spec.set_dwell(weight);
+                spec
+            },
+        );
+    }
+    #[cfg(feature = "research")]
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "dwell",
-        move |call: NativeCallContext, mut spec: PopulationSpecHandle, weight: INT| {
-            spec.spec
-                .record_call("dwell", call.call_position(), &diagnostics);
-            spec.spec.set_dwell(weight as FLOAT);
-            spec
-        },
-    );
+    #[cfg(feature = "research")]
+    {
+        engine.register_fn(
+            "dwell",
+            move |call: NativeCallContext, mut spec: PopulationSpecHandle, weight: INT| {
+                spec.spec
+                    .record_call("dwell", call.call_position(), &diagnostics);
+                spec.spec.set_dwell(weight as FLOAT);
+                spec
+            },
+        );
+    }
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
     engine.register_fn(
         "respond_to_onsets",
@@ -498,86 +507,118 @@ pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
         },
     );
     // Clamp finite Rhai floats before narrowing to the DSP representation.
+    #[cfg(feature = "research")]
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "follow_own_sequence",
-        move |call: NativeCallContext, mut spec: PopulationSpecHandle, weight: FLOAT| {
-            spec.spec
-                .record_call("follow_own_sequence", call.call_position(), &diagnostics);
-            spec.spec.set_follow_own_sequence(weight);
-            spec
-        },
-    );
+    #[cfg(feature = "research")]
+    {
+        engine.register_fn(
+            "follow_own_sequence",
+            move |call: NativeCallContext, mut spec: PopulationSpecHandle, weight: FLOAT| {
+                spec.spec
+                    .record_call("follow_own_sequence", call.call_position(), &diagnostics);
+                spec.spec.set_follow_own_sequence(weight);
+                spec
+            },
+        );
+    }
+    #[cfg(feature = "research")]
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "follow_own_sequence",
-        move |call: NativeCallContext, mut spec: PopulationSpecHandle, weight: INT| {
-            spec.spec
-                .record_call("follow_own_sequence", call.call_position(), &diagnostics);
-            spec.spec.set_follow_own_sequence(weight as FLOAT);
-            spec
-        },
-    );
+    #[cfg(feature = "research")]
+    {
+        engine.register_fn(
+            "follow_own_sequence",
+            move |call: NativeCallContext, mut spec: PopulationSpecHandle, weight: INT| {
+                spec.spec
+                    .record_call("follow_own_sequence", call.call_position(), &diagnostics);
+                spec.spec.set_follow_own_sequence(weight as FLOAT);
+                spec
+            },
+        );
+    }
+    #[cfg(feature = "research")]
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "phrase_boundary",
-        move |call: NativeCallContext, mut spec: PopulationSpecHandle, weight: FLOAT| {
-            spec.spec
-                .record_call("phrase_boundary", call.call_position(), &diagnostics);
-            spec.spec.set_phrase_boundary(weight);
-            spec
-        },
-    );
+    #[cfg(feature = "research")]
+    {
+        engine.register_fn(
+            "phrase_boundary",
+            move |call: NativeCallContext, mut spec: PopulationSpecHandle, weight: FLOAT| {
+                spec.spec
+                    .record_call("phrase_boundary", call.call_position(), &diagnostics);
+                spec.spec.set_phrase_boundary(weight);
+                spec
+            },
+        );
+    }
+    #[cfg(feature = "research")]
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "follow_tonal_context",
-        move |call: NativeCallContext, mut spec: PopulationSpecHandle, weight: FLOAT| {
-            spec.spec
-                .record_call("follow_tonal_context", call.call_position(), &diagnostics);
-            spec.spec.set_follow_tonal_context(weight);
-            spec
-        },
-    );
+    #[cfg(feature = "research")]
+    {
+        engine.register_fn(
+            "follow_tonal_context",
+            move |call: NativeCallContext, mut spec: PopulationSpecHandle, weight: FLOAT| {
+                spec.spec
+                    .record_call("follow_tonal_context", call.call_position(), &diagnostics);
+                spec.spec.set_follow_tonal_context(weight);
+                spec
+            },
+        );
+    }
+    #[cfg(feature = "research")]
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "melodic_continuity",
-        move |call: NativeCallContext, mut spec: PopulationSpecHandle, weight: FLOAT| {
-            spec.spec
-                .record_call("melodic_continuity", call.call_position(), &diagnostics);
-            spec.spec.set_melodic_continuity(weight);
-            spec
-        },
-    );
+    #[cfg(feature = "research")]
+    {
+        engine.register_fn(
+            "melodic_continuity",
+            move |call: NativeCallContext, mut spec: PopulationSpecHandle, weight: FLOAT| {
+                spec.spec
+                    .record_call("melodic_continuity", call.call_position(), &diagnostics);
+                spec.spec.set_melodic_continuity(weight);
+                spec
+            },
+        );
+    }
+    #[cfg(feature = "research")]
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "phrase_boundary",
-        move |call: NativeCallContext, mut spec: PopulationSpecHandle, weight: INT| {
-            spec.spec
-                .record_call("phrase_boundary", call.call_position(), &diagnostics);
-            spec.spec.set_phrase_boundary(weight as FLOAT);
-            spec
-        },
-    );
+    #[cfg(feature = "research")]
+    {
+        engine.register_fn(
+            "phrase_boundary",
+            move |call: NativeCallContext, mut spec: PopulationSpecHandle, weight: INT| {
+                spec.spec
+                    .record_call("phrase_boundary", call.call_position(), &diagnostics);
+                spec.spec.set_phrase_boundary(weight as FLOAT);
+                spec
+            },
+        );
+    }
+    #[cfg(feature = "research")]
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "melodic_continuity",
-        move |call: NativeCallContext, mut spec: PopulationSpecHandle, weight: INT| {
-            spec.spec
-                .record_call("melodic_continuity", call.call_position(), &diagnostics);
-            spec.spec.set_melodic_continuity(weight as FLOAT);
-            spec
-        },
-    );
+    #[cfg(feature = "research")]
+    {
+        engine.register_fn(
+            "melodic_continuity",
+            move |call: NativeCallContext, mut spec: PopulationSpecHandle, weight: INT| {
+                spec.spec
+                    .record_call("melodic_continuity", call.call_position(), &diagnostics);
+                spec.spec.set_melodic_continuity(weight as FLOAT);
+                spec
+            },
+        );
+    }
+    #[cfg(feature = "research")]
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "follow_tonal_context",
-        move |call: NativeCallContext, mut spec: PopulationSpecHandle, weight: INT| {
-            spec.spec
-                .record_call("follow_tonal_context", call.call_position(), &diagnostics);
-            spec.spec.set_follow_tonal_context(weight as FLOAT);
-            spec
-        },
-    );
+    #[cfg(feature = "research")]
+    {
+        engine.register_fn(
+            "follow_tonal_context",
+            move |call: NativeCallContext, mut spec: PopulationSpecHandle, weight: INT| {
+                spec.spec
+                    .record_call("follow_tonal_context", call.call_position(), &diagnostics);
+                spec.spec.set_follow_tonal_context(weight as FLOAT);
+                spec
+            },
+        );
+    }
     // Tier 3: expert tuning
     register_population_spec_numeric_methods(
         engine,

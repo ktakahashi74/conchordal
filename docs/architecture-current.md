@@ -77,7 +77,7 @@ Voice の身体は `SoundBodyFactory` が構築し、`SoundBody` が自己モデ
 |---|---:|---|---|
 | `src/life/` | 71,938 | Voice・Flora・Rain・Community・発音・共有時間プリミティブ（`time/`）・レンダラ | `community.rs` と `schedule_renderer.rs` の規模。`TonePool`・`VoiceActuator`・`VoiceLife`・`ExecutionLog` へ整理済み |
 | `src/core/` | 32,232 | 聴覚前段・R/H/C・物理パワー・慣れ・単一音響フラックス拍（`MeterNetwork`/`MeterState`）・LOO・部屋 | `NeuralRhythms` は廃止済み。`Landscape` は音響場・観測・和声拡張の3束を持つ |
-| `src/temporal_cognition/` | 23,543 | 筋・群・身体観測・到着・和声時間関係・opt-in T2 | 研究専用16サブモジュール（43ファイル）を `research` feature へ隔離済み（既定は `harmonic_relations` のみ） |
+| `src/temporal_cognition/` | 23,543 | 筋・群・身体観測・到着・和声時間関係・opt-in T2 | 研究専用16サブモジュール（43ファイル）を `research` feature へ隔離済み（`harmonic_relations` も研究ビルド専用） |
 | `src/scripting/` | 19,316 | Rhai エンジン・軸別型付き IR・文書登録表・型定義/API 自動生成 | `PopulationSpec` を軸別型付き IR へ整理済み（`glide`/`reattack_above`/`gate_snap`、Flora `glide`/`reattack`） |
 | `src/runtime/` | 14,524 | スレッド配線・worker loop・`StepEngine`・単一拍観測・予約・監視 | Voice・Flora・Rain・felt・T2 が単一の音響フラックス `MeterNetwork` を共有 |
 | `src/ui/` | 2,754 | egui 描画・UI モデル | — |
@@ -99,12 +99,13 @@ Voice の身体は `SoundBodyFactory` が構築し、`SoundBody` が自己モデ
   - 部屋（48 kHz 既定は `presentation` / `york_minster` ステレオ、他レートは直接音）
 - **既定 0（通常ビルドに含むが明示指定時のみ有効）**：
   - `[dcc].coupling_strength`、`[room] mode = "both"`
-  - 候補層（TC・PS-1・SQ・ME・PX・PE・`listener_profile("tonal")`）
-  - 和声拡張（`support_*`・`harmonic_relations`・`harmonic_rhythm`・`tail_roughness_aversion`）
+  - `harmonic_rhythm` は Voice、Flora、再生成へ共通の拍機会を供給する。調波支持の観測層はネイティブ版とブラウザー版の Harmony 表示が使う。
 - **`research` feature 隔離済み（`--features research` 指定時のみコンパイル）**：
+  - 調的文脈、周期性記憶、自己音列、旋律連続性、滞留、フレーズ境界、終結の表情と `listener_profile`。既定ビルドは中立の `"sensory"` と同じ動作をする。
+  - 和声支持の生成側、`temporal_cognition::harmonic_relations` と余韻の粗さ評価（`tail_roughness_aversion`）。
   - `temporal_meter_t2`、7種の `temporal_*` 診断設定（`temporal_cognition` 16サブモジュール）、`body_metabolism`、`render_prototype`、`analysis.felt_beat`（`observe_felt_beat` / `syncopate` 実行経路）
   - research の入口は、機構ごとの port 型にまとめてある。port は research ビルドの定義（`active.rs`）と既定ビルドの定義（`inactive.rs`）を対で持つ。既定の側は大きさ0の型で、何もしない。port の形を変えるときは、両方の定義を直す。
-  - `feature = "research"` の指定は `src/` に 329 箇所ある。本番コードの中は 147 箇所で、設定のキー、Rhai の語彙、module と import の境界にある。
+  - `feature = "research"` の指定は `src/` に 1,485 箇所ある（テストを含む）。
   - 既定ビルドと research ビルドは、research の設定を使わないかぎり同じ PCM を出す（検査曲 21 曲で照合）。
 
 ---

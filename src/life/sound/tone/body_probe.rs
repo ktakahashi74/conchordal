@@ -8,12 +8,15 @@ impl Tone {
     /// Reset a probe of this same body without rebuilding its allocated backend.
     pub(crate) fn reset_representative(&mut self, template: &Self, pitch_hz: f32) {
         assert!(!template.started && template.pending_updates.is_empty());
-        self.phrase = template.phrase;
-        self.phrase_on = template.phrase_on;
-        self.phrase_off = template.phrase_off;
-        self.phrase_pitch_changed = template.phrase_pitch_changed;
-        self.phrase_off_origin = template.phrase_off_origin;
-        self.phrase_gain = template.phrase_gain;
+        #[cfg(feature = "research")]
+        {
+            self.phrase = template.phrase;
+            self.phrase_on = template.phrase_on;
+            self.phrase_off = template.phrase_off;
+            self.phrase_pitch_changed = template.phrase_pitch_changed;
+            self.phrase_off_origin = template.phrase_off_origin;
+            self.phrase_gain = template.phrase_gain;
+        }
         self.backend.reset_representative();
         self.prototype = template.prototype.clone();
         self.render_modulator = template.render_modulator.clone();

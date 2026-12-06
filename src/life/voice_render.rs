@@ -45,6 +45,7 @@ impl Voice {
     const PHONATION_AMP_UPDATE_EPS: f32 = 0.01;
     pub(super) const PHONATION_UPDATE_SMOOTH_TAU_SEC: f32 = 0.02;
 
+    #[cfg(feature = "research")]
     pub(crate) fn refresh_support_template(&mut self, landscape: &Landscape) {
         let space = &landscape.acoustic.space;
         let key = (
@@ -66,9 +67,12 @@ impl Voice {
             .body
             .project_support_density(space, key.3, key.4, &signal);
         self.support.template = density.map(Into::into);
-        self.support.template_key = Some(key);
+        {
+            self.support.template_key = Some(key);
+        }
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn refresh_support_actions(
         &mut self,
         landscape: &Landscape,
@@ -150,7 +154,10 @@ impl Voice {
     }
 
     pub(super) fn apply_body_runtime(&mut self) {
-        self.support.template_key = None;
+        #[cfg(feature = "research")]
+        {
+            self.support.template_key = None;
+        }
         let runtime = BodyRuntime::from_control(&self.effective_control.body);
         self.amp_update_pending |= runtime.amp != self.body.amp();
         self.body.set_amp(runtime.amp);

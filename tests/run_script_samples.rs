@@ -9,7 +9,11 @@ fn run_headless_scripts() {
     let dir = Path::new("tests/scripts");
     let mut count = 0;
 
-    for entry in WalkDir::new(dir).into_iter().filter_map(Result::ok) {
+    for entry in WalkDir::new(dir)
+        .into_iter()
+        .filter_entry(|entry| cfg!(feature = "research") || entry.path() != dir.join("research"))
+        .filter_map(Result::ok)
+    {
         let path = entry.path();
         if path.extension().and_then(|s| s.to_str()) != Some("rhai") {
             continue;

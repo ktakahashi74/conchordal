@@ -39,6 +39,7 @@ impl RenderModulator {
         }
     }
 
+    #[cfg(any(test, feature = "research"))]
     pub(crate) fn amplitude_model(
         &self,
         rhythms: &MeterState,

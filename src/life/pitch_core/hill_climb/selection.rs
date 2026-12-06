@@ -5,6 +5,7 @@ use rand::{Rng, RngExt};
 const IMPROVEMENT_THRESHOLD: f32 = 0.1;
 
 impl PitchHillClimbPitchCore {
+    #[cfg(feature = "research")]
     pub(in crate::life::voice) fn select_with_sequence<R: Rng + Clone>(
         &self,
         current_target_log2: f32,
@@ -103,6 +104,7 @@ impl PitchHillClimbPitchCore {
         selected
     }
 
+    #[cfg(feature = "research")]
     pub(in crate::life::voice::pitch_core) fn select_with_pitch_set<R: Rng + Clone>(
         &self,
         current: f32,
@@ -255,13 +257,16 @@ impl PitchHillClimbPitchCore {
         current_adjusted: f32,
         scored: &mut Vec<(f32, f32)>,
         rng: &mut R,
-        mut precision: Option<&mut crate::life::own_sequence::SelectionPrecision>,
+        #[cfg(feature = "research")] mut precision: Option<
+            &mut crate::life::own_sequence::SelectionPrecision,
+        >,
     ) -> TargetProposal {
         let mut best_pitch = current_target_log2;
         let mut best_score = f32::MIN;
         let mut best_distance = f32::INFINITY;
         for &(pitch, score) in scored.iter() {
             let distance = (pitch - current_target_log2).abs();
+            #[cfg(feature = "research")]
             if let Some(audit) = precision.as_deref_mut() {
                 let error = 2.0 * audit.score_error_bound
                     + f32::EPSILON as f64 * (score.abs() as f64 + best_score.abs() as f64);
@@ -283,6 +288,7 @@ impl PitchHillClimbPitchCore {
 
         let improvement = best_score - current_adjusted;
         let mut target_pitch_log2 = current_target_log2;
+        #[cfg(feature = "research")]
         if let Some(audit) = precision.as_deref_mut() {
             let error = audit.score_error_bound
                 + f32::EPSILON as f64 * (best_score.abs() as f64 + current_adjusted.abs() as f64);
@@ -310,6 +316,7 @@ impl PitchHillClimbPitchCore {
                 } else {
                     (delta / self.temperature).exp()
                 };
+                #[cfg(feature = "research")]
                 if let Some(audit) = precision {
                     let error = audit.score_error_bound
                         + f32::EPSILON as f64
@@ -332,6 +339,7 @@ impl PitchHillClimbPitchCore {
         }
         // else: temperature == 0, settle (greedy hill-climb stays put).
 
+        #[cfg(feature = "research")]
         if let Some(temporal) = self.loo_input.relations.as_ref().filter(|u| u.active()) {
             let baseline = scored
                 .iter()

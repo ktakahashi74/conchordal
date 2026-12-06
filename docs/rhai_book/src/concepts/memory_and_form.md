@@ -1,5 +1,7 @@
 # Musical Memory and Form
 
+The memory, harmonic valuation and relations, expressive ending, and listener-profile controls on this page require a `--features research` build. The Harmony display and `harmonic_rhythm()` are available in the default build.
+
 Beyond moment-to-moment roughness, harmonicity, and beat tracking, Conchordal
 provides optional higher-level layers for melodic memory, local phrasing, heard
 tonal and harmonic context, shared harmonic pacing, and expressive endings. All
@@ -29,7 +31,7 @@ own recent melodic history. All three are initial-only and require free
   executed notes and softens the next opportunity's Tone amplitude by
   `1 / (1 + w * B)` after a confirmed local boundary `B`.
 
-```rhai
+```rhai,research
 let voice = sine()
     .sustain()
     .entrained()
@@ -60,7 +62,7 @@ startup builds a shared probe lookup table (roughly 1 GB and ~80 seconds on a
 typical workstation). In `endless()` pieces, declare `observe_tonal_context()`
 before the first `wait()`.
 
-```rhai
+```rhai,research
 let voice = modal()
     .sustain()
     .metric()
@@ -125,7 +127,7 @@ final section of a finite piece with a loudness arch and a shared slowing clock
 (`arch_weight` and `ritard_weight` in `[0, 1]`, neutral at `0`). It scopes and
 releases populations just like `section()`.
 
-```rhai
+```rhai,research
 temporal_basin(1.6, 2.4);
 meter_stability(0.55);
 

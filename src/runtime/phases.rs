@@ -62,9 +62,7 @@ pub(super) fn advance_population(
                             spec,
                             ..
                         } = &action
-                            && (spec.control.pitch.follow_tonal_context > 0.0
-                                || spec.control.pitch.leave_self_out
-                                || spec.lifecycle.selection_environment)
+                            && (spec.needs_loo_observer())
                             && !state.loo_populations.contains(population_id)
                         {
                             state.loo_populations.push(*population_id);
@@ -101,6 +99,7 @@ pub(super) fn advance_population(
             .is_some_and(|end| now_tick >= end.finish_tick);
     let wet_finish =
         state.schedule_renderer.room.is_some() && (finish_due || state.lifecycle.finish_begun);
+    #[cfg(feature = "research")]
     for receipt in state.schedule_renderer.execution_log.phrase.drain(..) {
         if let Some(voice) = state.pop.voices.iter_mut().find(|v| {
             v.id() == receipt.record.voice_id && v.metadata.generation == receipt.record.generation
@@ -117,6 +116,7 @@ pub(super) fn advance_population(
         {
             clock.beat.rate_bounds = state.temporal.metric_rate_bounds;
         }
+        #[cfg(feature = "research")]
         if crate::life::support_action::active(state.current_landscape.harmonic.support_weights) {
             voice.support.renderer_phase3 = cfg.render_prototype;
             voice.support.body = state.schedule_renderer.support_body(
@@ -127,6 +127,7 @@ pub(super) fn advance_population(
                 &voice.body_snapshot(),
             );
         }
+        #[cfg(feature = "research")]
         if let Some(phrase) = &mut voice.phonation_engine.phrase_boundary {
             phrase.finish_publication(now_tick);
             for boundary in phrase.trace.drain(..) {
@@ -333,11 +334,13 @@ pub(super) fn advance_population(
                     writer.write_harmonic_voice(id, voice.metadata.generation, &event)
                 });
             }
+            #[cfg(feature = "research")]
             for record in voice.pitch_ctl.pitch_set_trace.drain(..) {
                 report_try(&mut state.reporter, "pitch set", |writer| {
                     writer.write_pitch_set(id, voice.metadata.generation, cfg.fs as u32, &record)
                 });
             }
+            #[cfg(feature = "research")]
             for record in voice.pitch_ctl.tonal_trace.drain(..) {
                 report_try(&mut state.reporter, "tonal context", |writer| {
                     writer.write_tonal_context(
@@ -348,6 +351,7 @@ pub(super) fn advance_population(
                     )
                 });
             }
+            #[cfg(feature = "research")]
             if let Some(sequence) = &mut voice.pitch_ctl.own_sequence {
                 report_try(&mut state.reporter, "own sequence", |writer| {
                     writer.write_own_sequence(
@@ -359,6 +363,7 @@ pub(super) fn advance_population(
                     )
                 });
             }
+            #[cfg(feature = "research")]
             if let Some(me) = &mut voice.pitch_ctl.melodic {
                 report_try(&mut state.reporter, "melodic continuity", |writer| {
                     writer.write_melodic_continuity(
@@ -370,6 +375,7 @@ pub(super) fn advance_population(
                     )
                 });
             }
+            #[cfg(feature = "research")]
             if state.lifecycle.scenario_end_tick.is_none()
                 && finish_due
                 && let Some(mut record) = voice.pitch_ctl.dwell_state
@@ -420,6 +426,7 @@ pub(super) fn advance_population(
     if state.reporter.is_some() {
         for voice in &mut state.pop.voices {
             let id = voice.id();
+            #[cfg(feature = "research")]
             for record in voice.pitch_ctl.dwell_trace.drain(..) {
                 report_try(&mut state.reporter, "dwell", |writer| {
                     writer.write_dwell(id, voice.metadata.generation, cfg.fs as u32, &record)
@@ -655,10 +662,18 @@ pub(super) fn render_and_route_audio(
     now_tick: Tick,
     phonation_count: usize,
 ) -> Result<(Arc<[f32]>, Arc<[f32]>, f32, Duration), String> {
-    state.schedule_renderer.harmonic_recorder = state.current_landscape.harmonic.recorder.clone();
-    for flora in &mut state.pop.flora {
-        flora.harmonic.recorder = state.current_landscape.harmonic.recorder.clone();
+    #[cfg(feature = "research")]
+    {
+        state.schedule_renderer.harmonic_recorder =
+            state.current_landscape.harmonic.recorder.clone();
     }
+    #[cfg(feature = "research")]
+    for flora in &mut state.pop.flora {
+        {
+            flora.harmonic.recorder = state.current_landscape.harmonic.recorder.clone();
+        }
+    }
+    #[cfg(feature = "research")]
     state
         .schedule_renderer
         .retain_phrase_sources(|id, generation| {
@@ -735,17 +750,20 @@ pub(super) fn render_and_route_audio(
                 });
             }
         }
+        #[cfg(feature = "research")]
         for source in sources
             .iter_mut()
             .filter(|s| s.owner.namespace == owner::VOICE)
         {
-            source.request.tonal_context = state
-                .pop
-                .voices
-                .iter()
-                .find(|v| owner::voice(v.id(), v.metadata.generation) == source.owner)
-                .filter(|v| v.effective_control.pitch.follow_tonal_context > 0.)
-                .map(|v| v.effective_control.pitch.leave_self_out);
+            {
+                source.request.tonal_context = state
+                    .pop
+                    .voices
+                    .iter()
+                    .find(|v| owner::voice(v.id(), v.metadata.generation) == source.owner)
+                    .filter(|v| v.effective_control.pitch.follow_tonal_context > 0.)
+                    .map(|v| v.effective_control.pitch.leave_self_out);
+            }
         }
         for source in state.pop.placed() {
             let key = source.owner();
@@ -941,6 +959,7 @@ pub(super) fn render_and_route_audio(
         }
     }
 
+    #[cfg(feature = "research")]
     for receipt in &state.schedule_renderer.execution_log.phrase {
         report_try(&mut state.reporter, "phrase execution", |writer| {
             writer.write_phrase_execution(receipt)

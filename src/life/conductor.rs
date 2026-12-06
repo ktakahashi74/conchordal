@@ -26,6 +26,7 @@ struct SceneInfo {
 
 #[derive(Debug)]
 pub struct Conductor {
+    #[cfg(feature = "research")]
     pub(crate) expression: Option<crate::scenario::expression::Expression>,
     #[cfg(feature = "native")]
     pub(crate) score: Option<crate::scripting::score::ScriptSession>,
@@ -72,6 +73,7 @@ impl Conductor {
 
         let end = s.end.duration_sec();
         Self {
+            #[cfg(feature = "research")]
             expression: s.expression,
             #[cfg(feature = "native")]
             score: None,

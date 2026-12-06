@@ -1,6 +1,7 @@
 use super::*;
 
 // Change only after author adoption of the bundled audition.
+#[cfg(feature = "research")]
 const DEFAULT_LISTENER_PROFILE: &str = "sensory";
 const MAX_RAMP_STEPS: usize = 65_536;
 
@@ -66,6 +67,7 @@ pub(super) struct PopulationState {
     pub(super) spec: PopulationSpec,
     pub(super) respawn_policy: RespawnPolicy,
     pub(super) loo_at_placement: bool,
+    #[cfg(feature = "research")]
     tail_roughness_warned: bool,
     pub(super) status: PopulationStatus,
     pub(super) spawned: bool,
@@ -108,9 +110,11 @@ pub(super) struct ScopeFrame {}
 pub struct ScriptContext {
     pub(super) placement_names: BTreeMap<Position, [u8; 16]>,
     placement_sites: BTreeMap<(u8, Position), crate::scenario::PlacementOrigin>,
+    #[cfg(feature = "research")]
     pub(super) tonal_observation_position: Option<Position>,
     #[cfg(feature = "research")]
     pub(super) felt_observation_position: Option<Position>,
+    #[cfg(feature = "research")]
     pub(super) harmonic_observation_position: Option<Position>,
     #[cfg(feature = "native")]
     pub(super) stream: Option<Arc<score::ScoreStream>>,
@@ -118,9 +122,13 @@ pub struct ScriptContext {
     pub(super) emitted_any_event: bool,
     pub(super) harmonic_position: Position,
     pub(super) harmonic_sites: Vec<(u64, f64, &'static str, Position)>,
+    #[cfg(feature = "research")]
     pub(super) expression_sections: Vec<(crate::scenario::expression::Expression, Position)>,
+    #[cfg(feature = "research")]
     pub(super) listener_profile: &'static str,
+    #[cfg(feature = "research")]
     pub(super) profile_section: Option<crate::scenario::expression::Expression>,
+    #[cfg(feature = "research")]
     pub(super) explicit_expression: bool,
     pub cursor: f64,
     pub scenario: Scenario,
@@ -171,27 +179,37 @@ impl ScriptContext {
         Self {
             placement_names: BTreeMap::new(),
             placement_sites: BTreeMap::new(),
+            #[cfg(feature = "research")]
             tonal_observation_position: None,
             #[cfg(feature = "research")]
             felt_observation_position: None,
+            #[cfg(feature = "research")]
             harmonic_observation_position: None,
             harmonic_position: Position::NONE,
             harmonic_sites: Vec::new(),
+            #[cfg(feature = "research")]
             listener_profile: DEFAULT_LISTENER_PROFILE,
+            #[cfg(feature = "research")]
             profile_section: None,
+            #[cfg(feature = "research")]
             explicit_expression: false,
             #[cfg(feature = "native")]
             stream: None,
             emission_error: None,
             emitted_any_event: false,
             cursor: 0.0,
+            #[cfg(feature = "research")]
             expression_sections: Vec::new(),
             scenario: Scenario {
+                #[cfg(feature = "research")]
                 observe_tonal_context: false,
                 #[cfg(feature = "research")]
                 observe_felt_beat: false,
+                #[cfg(feature = "research")]
                 harmonic_relation_sources: None,
+                #[cfg(feature = "research")]
                 expression: None,
+                #[cfg(feature = "research")]
                 expression_cursor: None,
                 seed,
                 output_gain_db: 0.0,
@@ -203,7 +221,9 @@ impl ScriptContext {
                 control_update_mode: ControlUpdateMode::SnapshotPhased,
                 scaffold: ScaffoldConfig::Off,
                 harmonic_rhythm: 0,
+                #[cfg(feature = "research")]
                 remember_pitch_set: 0.,
+                #[cfg(feature = "research")]
                 pitch_set_position: None,
                 meter_shaping: MeterShaping::default(),
                 scene_markers: Vec::new(),
@@ -734,6 +754,7 @@ impl ScriptContext {
                     continue;
                 }
                 if p.pending_patch != ControlUpdate::default() && p.spawned {
+                    #[cfg(feature = "research")]
                     if !p.tail_roughness_warned
                         && p.spec.control.pitch.tail_roughness_aversion > 0.0
                         && !p.spec.control.pitch.leave_self_out
@@ -928,6 +949,7 @@ impl ScriptContext {
             }
         }
         if self.scenario.end == ScenarioEnd::Open {
+            #[cfg(feature = "research")]
             if let Some((_, position)) = self.expression_sections.first() {
                 self.warn(
                     "expression_open",
@@ -937,6 +959,7 @@ impl ScriptContext {
             }
             return;
         }
+        #[cfg(feature = "research")]
         if let Some(position) = self.harmonic_observation_position {
             self.warn("finite_harmonic_observation", "observe_harmonic_relations ignored in a finite scenario; events determine observation and source capacity".into(), position);
             self.scenario.harmonic_relation_sources = None;
@@ -951,11 +974,13 @@ impl ScriptContext {
             );
             self.scenario.observe_felt_beat = false;
         }
+        #[cfg(feature = "research")]
         if let Some(position) = self.tonal_observation_position {
             self.warn("finite_tonal_observation", "observe_tonal_context ignored in a finite scenario; placements determine observation".into(), position);
             self.scenario.observe_tonal_context = false;
         }
         let mut end_time = self.finalize_duration();
+        #[cfg(feature = "research")]
         if !self.expression_sections.is_empty() {
             let (expression, position) = self.expression_sections[0];
             let result = if self.expression_sections.len() != 1 {
@@ -977,6 +1002,7 @@ impl ScriptContext {
                 ),
             }
         }
+        #[cfg(feature = "research")]
         if self.listener_profile == "tonal"
             && !self.explicit_expression
             && let Some(expression) = self.profile_section
@@ -1033,6 +1059,7 @@ impl ScriptContext {
                 )));
             }
         }
+        #[cfg(feature = "research")]
         if self.scenario.end == ScenarioEnd::Open
             && population_spec.spec.control.pitch.follow_tonal_context > 0.0
             && !self.scenario.observe_tonal_context
@@ -1098,6 +1125,7 @@ impl ScriptContext {
             );
             control.phonation.articulation_persistence = 0.0;
         }
+        #[cfg(feature = "research")]
         if control.phonation.phrase_boundary > 0.0 && !control.supports_phrase_boundary() {
             warn_at(
                 "phrase_boundary",
@@ -1105,6 +1133,7 @@ impl ScriptContext {
             );
             control.phonation.phrase_boundary = 0.0;
         }
+        #[cfg(feature = "research")]
         if control.pitch.follow_own_sequence > 0.0
             && (!population_spec.spec.consonance_movement || !control.supports_own_sequence())
         {
@@ -1114,6 +1143,7 @@ impl ScriptContext {
             );
             control.pitch.follow_own_sequence = 0.0;
         }
+        #[cfg(feature = "research")]
         if control.pitch.follow_tonal_context > 0.0
             && (!population_spec.spec.consonance_movement || !control.supports_own_sequence())
         {
@@ -1123,6 +1153,7 @@ impl ScriptContext {
             );
             control.pitch.follow_tonal_context = 0.0;
         }
+        #[cfg(feature = "research")]
         if control.pitch.melodic_continuity > 0.0
             && (!population_spec.spec.consonance_movement || !control.supports_own_sequence())
         {
@@ -1132,6 +1163,7 @@ impl ScriptContext {
             );
             control.pitch.melodic_continuity = 0.0;
         }
+        #[cfg(feature = "research")]
         if control.pitch.dwell > 0.0
             && (!population_spec.spec.consonance_movement || control.pitch.mode != PitchMode::Free)
         {
@@ -1160,6 +1192,7 @@ impl ScriptContext {
             control.phonation.tie = 0.0;
         }
         // Resolve the preset after final-form validation; explicit zero also wins.
+        #[cfg(feature = "research")]
         if self.listener_profile == "tonal" {
             if control.supports_phrase_boundary() && !specified.contains_key("phrase_boundary") {
                 control.phonation.phrase_boundary = 1.0;
@@ -1173,7 +1206,11 @@ impl ScriptContext {
                 }
             }
         }
-        // Checked on the final form, after the listener preset may add deferred execution.
+        #[cfg(feature = "research")]
+        let immediate_pitch =
+            control.pitch.follow_own_sequence == 0.0 && control.pitch.melodic_continuity == 0.0;
+        #[cfg(not(feature = "research"))]
+        let immediate_pitch = true;
         if control.pitch.respond_to_onsets > 0.0
             && !(population_spec.spec.consonance_movement
                 && control.pitch.mode == PitchMode::Free
@@ -1181,8 +1218,7 @@ impl ScriptContext {
                 && control.pitch.pitch_apply_mode == PitchApplyMode::Rearticulate
                 && control.pitch.rearticulate_above_cents == 0.0
                 && matches!(control.phonation.spec.duration, DurationSpec::WhileAlive)
-                && control.pitch.follow_own_sequence == 0.0
-                && control.pitch.melodic_continuity == 0.0)
+                && immediate_pitch)
         {
             warn_at(
                 "respond_to_onsets",
@@ -1195,8 +1231,10 @@ impl ScriptContext {
                 "respond_to_onsets() has no effect without leave_self_out(true)",
             );
         }
+        #[cfg(feature = "research")]
         let tail_roughness_warned =
             control.pitch.tail_roughness_aversion > 0.0 && !control.pitch.leave_self_out;
+        #[cfg(feature = "research")]
         if tail_roughness_warned {
             warn_at(
                 "tail_roughness_aversion",
@@ -1216,6 +1254,7 @@ impl ScriptContext {
             harmonic_supported: control.supports_harmonic_rhythm(),
             respawn_policy: population_spec.spec.respawn_policy,
             loo_at_placement: population_spec.spec.control.pitch.leave_self_out,
+            #[cfg(feature = "research")]
             tail_roughness_warned,
             spec: population_spec.spec,
             status: PopulationStatus::Live,

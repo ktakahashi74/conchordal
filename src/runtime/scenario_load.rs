@@ -74,8 +74,9 @@ pub(crate) fn validate_scenario(scenario: &Scenario) -> Result<(), String> {
                 Action::UpdateLandscape { .. }
                 | Action::SetGlobalCoupling { .. }
                 | Action::SetRoughnessAversion { .. }
-                | Action::SetHarmonicityPreference { .. }
-                | Action::FollowHarmonicRelations { .. }
+                | Action::SetHarmonicityPreference { .. } => {}
+                #[cfg(feature = "research")]
+                Action::FollowHarmonicRelations { .. }
                 | Action::FollowHarmonicContinuation { .. }
                 | Action::SetSupportPreference { .. } => {}
             }
@@ -161,6 +162,7 @@ pub(super) fn resolve_effective_room(
                 diagnostic(msg, site.position.line().zip(site.position.position()))
             })?;
         }
+        #[cfg(feature = "research")]
         for action in scenario.events.iter().flat_map(|e| &e.actions) {
             let name = match action {
                 Action::FollowHarmonicRelations { weight } if *weight != 0. => {

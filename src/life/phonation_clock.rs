@@ -3,6 +3,7 @@ use super::*;
 pub(crate) use crate::life::time::beat_clock::{BeatClock, COUPLING_PULL_K, MAX_ONSET_RATE_HZ};
 
 #[derive(Clone, Debug)]
+#[cfg(feature = "research")]
 struct ExpressionClock {
     rate: f64,
     score: f64,
@@ -14,7 +15,9 @@ struct ExpressionClock {
 #[derive(Clone, Debug)]
 pub struct CouplingClock {
     pub(crate) beat: BeatClock,
+    #[cfg(feature = "research")]
     pub(crate) expression: Option<crate::scenario::expression::Expression>,
+    #[cfg(feature = "research")]
     expression_clock: Option<ExpressionClock>,
 }
 
@@ -28,7 +31,9 @@ impl CouplingClock {
     ) -> Self {
         Self {
             beat: BeatClock::new(coupling, base_rate_hz, flow_depth, microtiming, seed),
+            #[cfg(feature = "research")]
             expression: None,
+            #[cfg(feature = "research")]
             expression_clock: None,
         }
     }
@@ -61,6 +66,7 @@ impl CouplingClock {
         self.gather_rhythm_subdivided(fs, now_tick..frame_end, rhythms, out, None);
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn expression_gate_tick(&self, gate: f64, fs: f32) -> Option<Tick> {
         let expression = self.expression?;
         let clock = self.expression_clock.as_ref()?;
@@ -77,104 +83,111 @@ impl CouplingClock {
         interval: std::ops::Range<Tick>,
         rhythms: &MeterState,
         out: &mut Vec<CandidatePoint>,
-        mut subdivisions: Option<(u8, &mut Vec<CandidatePoint>)>,
+        subdivisions: Option<(u8, &mut Vec<CandidatePoint>)>,
     ) {
         let beat = rhythms.beat;
-        let Some(expression) = self.expression else {
-            return self
-                .beat
-                .gather_subdivided(fs, interval, beat, out, subdivisions);
-        };
-        let entry = (expression.start * f64::from(fs)).round() as Tick;
-        if interval.end <= entry {
-            return self
-                .beat
-                .gather_subdivided(fs, interval, beat, out, subdivisions);
-        }
-        if interval.start < entry {
-            self.beat.gather_subdivided(
-                fs,
-                interval.start..entry,
-                beat,
-                out,
-                subdivisions.as_mut().map(|(n, p)| (*n, &mut **p)),
-            );
-        }
-        let start = interval.start.max(entry);
-        let end = interval
-            .end
-            .min((expression.performance(expression.end) * f64::from(fs)).round() as Tick);
-        if end <= start {
-            return;
-        }
-        if self.expression_clock.is_none() {
-            self.expression_clock = Some(ExpressionClock {
-                rate: f64::from(
-                    self.beat
-                        .last_phase_dot
-                        .unwrap_or(self.beat.intrinsic_rate_hz),
-                ),
-                score: expression.score(start as f64 / f64::from(fs)),
-                phase: self.beat.phase,
-                first_gate: if self.beat.has_gate {
+        #[cfg(not(feature = "research"))]
+        self.beat
+            .gather_subdivided(fs, interval, beat, out, subdivisions);
+        #[cfg(feature = "research")]
+        {
+            let mut subdivisions = subdivisions;
+            let Some(expression) = self.expression else {
+                return self
+                    .beat
+                    .gather_subdivided(fs, interval, beat, out, subdivisions);
+            };
+            let entry = (expression.start * f64::from(fs)).round() as Tick;
+            if interval.end <= entry {
+                return self
+                    .beat
+                    .gather_subdivided(fs, interval, beat, out, subdivisions);
+            }
+            if interval.start < entry {
+                self.beat.gather_subdivided(
+                    fs,
+                    interval.start..entry,
+                    beat,
+                    out,
+                    subdivisions.as_mut().map(|(n, p)| (*n, &mut **p)),
+                );
+            }
+            let start = interval.start.max(entry);
+            let end = interval
+                .end
+                .min((expression.performance(expression.end) * f64::from(fs)).round() as Tick);
+            if end <= start {
+                return;
+            }
+            if self.expression_clock.is_none() {
+                self.expression_clock = Some(ExpressionClock {
+                    rate: f64::from(
+                        self.beat
+                            .last_phase_dot
+                            .unwrap_or(self.beat.intrinsic_rate_hz),
+                    ),
+                    score: expression.score(start as f64 / f64::from(fs)),
+                    phase: self.beat.phase,
+                    first_gate: if self.beat.has_gate {
+                        self.beat.gate_index + 1
+                    } else {
+                        0
+                    },
+                    first_phase: if self.beat.last_phase_dot.is_some()
+                        && self.beat.phase.fract() == 0.0
+                        && self.beat.last_cross_phase != Some(self.beat.phase)
+                    {
+                        self.beat.phase
+                    } else {
+                        self.beat.phase.floor() + 1.0
+                    },
+                });
+            }
+            if let Some((ratio, points)) = &mut subdivisions {
+                let clock = self.expression_clock.as_ref().expect("frozen score clock");
+                let phase = clock.phase
+                    + clock.rate * (expression.score(start as f64 / f64::from(fs)) - clock.score);
+                let coordinate = clock.first_gate as f64 + phase - clock.first_phase;
+                let mut k = (coordinate * f64::from(*ratio)).ceil();
+                loop {
+                    let gate = k / f64::from(*ratio);
+                    let tick = self
+                        .expression_gate_tick(gate, fs)
+                        .expect("frozen score clock");
+                    if tick >= end {
+                        break;
+                    }
+                    if tick >= start && gate >= 0.0 {
+                        points.push(CandidatePoint {
+                            tick,
+                            gate: gate.floor() as u64,
+                        });
+                    }
+                    k += 1.0;
+                }
+            }
+            loop {
+                let gate = if self.beat.has_gate {
                     self.beat.gate_index + 1
                 } else {
                     0
-                },
-                first_phase: if self.beat.last_phase_dot.is_some()
-                    && self.beat.phase.fract() == 0.0
-                    && self.beat.last_cross_phase != Some(self.beat.phase)
-                {
-                    self.beat.phase
-                } else {
-                    self.beat.phase.floor() + 1.0
-                },
-            });
-        }
-        if let Some((ratio, points)) = &mut subdivisions {
-            let clock = self.expression_clock.as_ref().expect("frozen score clock");
-            let phase = clock.phase
-                + clock.rate * (expression.score(start as f64 / f64::from(fs)) - clock.score);
-            let coordinate = clock.first_gate as f64 + phase - clock.first_phase;
-            let mut k = (coordinate * f64::from(*ratio)).ceil();
-            loop {
-                let gate = k / f64::from(*ratio);
+                };
                 let tick = self
-                    .expression_gate_tick(gate, fs)
+                    .expression_gate_tick(gate as f64, fs)
                     .expect("frozen score clock");
                 if tick >= end {
                     break;
                 }
-                if tick >= start && gate >= 0.0 {
-                    points.push(CandidatePoint {
-                        tick,
-                        gate: gate.floor() as u64,
-                    });
+                self.beat.has_gate = true;
+                self.beat.gate_index = gate;
+                if tick >= start {
+                    out.push(CandidatePoint { tick, gate });
                 }
-                k += 1.0;
             }
+            let clock = self.expression_clock.as_ref().expect("frozen score clock");
+            self.beat.phase = clock.phase
+                + clock.rate * (expression.score(end as f64 / f64::from(fs)) - clock.score);
         }
-        loop {
-            let gate = if self.beat.has_gate {
-                self.beat.gate_index + 1
-            } else {
-                0
-            };
-            let tick = self
-                .expression_gate_tick(gate as f64, fs)
-                .expect("frozen score clock");
-            if tick >= end {
-                break;
-            }
-            self.beat.has_gate = true;
-            self.beat.gate_index = gate;
-            if tick >= start {
-                out.push(CandidatePoint { tick, gate });
-            }
-        }
-        let clock = self.expression_clock.as_ref().expect("frozen score clock");
-        self.beat.phase =
-            clock.phase + clock.rate * (expression.score(end as f64 / f64::from(fs)) - clock.score);
     }
 }
 
@@ -423,6 +436,7 @@ impl PhonationClock {
 }
 
 #[cfg(test)]
+#[cfg(feature = "research")]
 mod expression_tests {
     use super::*;
     use crate::scenario::expression::Expression;

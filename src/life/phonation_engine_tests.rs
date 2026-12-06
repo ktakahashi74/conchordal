@@ -612,14 +612,23 @@ fn a_footprint_is_representative_only_while_the_comparison_configures_it() {
 fn test_engine(onset_rule: OnsetRule, duration_rule: DurationRule) -> PhonationEngine {
     PhonationEngine {
         felt: Default::default(),
+        #[cfg(feature = "research")]
         support_action: None,
+        #[cfg(feature = "research")]
         support_held_enabled: false,
+        #[cfg(feature = "research")]
         held_window: None,
+        #[cfg(feature = "research")]
         held_next: None,
+        #[cfg(feature = "research")]
         held_consumed: None,
+        #[cfg(feature = "research")]
         held_started: false,
+        #[cfg(feature = "research")]
         held_comparison: None,
+        #[cfg(feature = "research")]
         phrase_boundary: None,
+        #[cfg(feature = "research")]
         expression_active: false,
         participation_activity: 1.0,
         sway_rng: None,
@@ -644,6 +653,7 @@ fn test_engine(onset_rule: OnsetRule, duration_rule: DurationRule) -> PhonationE
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn support_action_hold_waits_without_consuming_the_onset_latch_and_releases_a_live_tone() {
     use crate::life::support_action::{Body, tests::fixture};
@@ -1973,6 +1983,7 @@ fn span_gap_ready_veto_keeps_target_and_initial_hold_obeys_the_block() {
     assert_eq!(engine.span.habituation.as_ref().unwrap().phase, Phase::Span);
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn phrase_boundary_consumes_vetoed_opportunity_without_changing_commands_or_strength() {
     use crate::life::own_sequence::{ExecutionKind, ExecutionRecord};
@@ -2071,6 +2082,7 @@ fn phrase_boundary_consumes_vetoed_opportunity_without_changing_commands_or_stre
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn expression_maps_new_gate_offs_but_preserves_already_reserved_off() {
     let fs = 48000.0;

@@ -163,7 +163,9 @@ struct HoldCore {
 
 pub struct PhonationEngine {
     pub(crate) felt: FeltVoice,
+    #[cfg(feature = "research")]
     pub(crate) phrase_boundary: Option<crate::life::phrase_boundary::PhraseBoundary>,
+    #[cfg(feature = "research")]
     pub(crate) expression_active: bool,
     pub(crate) span: ParticipationSpan,
     pub(crate) shape: Option<crate::life::shape_policy::ShapePolicy>,
@@ -181,13 +183,20 @@ pub struct PhonationEngine {
     pub mode: PhonationMode,
     measure_accent: f32,
     hold: HoldCore,
+    #[cfg(feature = "research")]
     pub(crate) support_action: Option<crate::life::support_action::Context>,
+    #[cfg(feature = "research")]
     pub(crate) support_held_enabled: bool,
+    #[cfg(feature = "research")]
     pub(crate) held_window: Option<(Tick, Option<Tick>)>,
+    #[cfg(feature = "research")]
     pub(crate) held_next: Option<Tick>,
+    #[cfg(feature = "research")]
     held_consumed: Option<Tick>,
+    #[cfg(feature = "research")]
     held_started: bool,
     #[cfg(test)]
+    #[cfg(feature = "research")]
     pub(crate) held_comparison: Option<(Tick, Tick)>,
     pub next_tone_id: ToneId,
     last_tick: Option<Tick>,
@@ -383,7 +392,9 @@ impl PhonationEngine {
         let onset_rule = OnsetRule::from_config(&config.onset);
         let duration_rule = DurationRule::from_config(&config.duration);
         Self {
+            #[cfg(feature = "research")]
             phrase_boundary: None,
+            #[cfg(feature = "research")]
             expression_active: false,
             span: ParticipationSpan::default(),
             shape: None,
@@ -404,13 +415,20 @@ impl PhonationEngine {
             mode: config.mode,
             measure_accent: sanitize01(config.measure_accent),
             hold: HoldCore::default(),
+            #[cfg(feature = "research")]
             support_action: None,
+            #[cfg(feature = "research")]
             support_held_enabled: false,
+            #[cfg(feature = "research")]
             held_window: None,
+            #[cfg(feature = "research")]
             held_next: None,
+            #[cfg(feature = "research")]
             held_consumed: None,
+            #[cfg(feature = "research")]
             held_started: false,
             #[cfg(test)]
+            #[cfg(feature = "research")]
             held_comparison: None,
             next_tone_id: 0,
             last_tick: None,
@@ -427,10 +445,12 @@ impl PhonationEngine {
         self.active_notes > 0
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn support_held_active(&self) -> bool {
         self.support_held_enabled || self.support_action.is_some()
     }
 
+    #[cfg(feature = "research")]
     fn choose_held(
         &mut self,
         at: Tick,
@@ -474,6 +494,7 @@ impl PhonationEngine {
                 .unwrap_or(true);
         let baseline_onset =
             allow_onset && state.onset_allowed && state.is_alive && !self.hold.note_on_sent;
+        #[cfg(feature = "research")]
         if state.is_alive && self.support_held_active() {
             use crate::life::support_action::Action;
             let baseline = if baseline_onset {
@@ -514,6 +535,7 @@ impl PhonationEngine {
                 kick: OnsetKick { strength: 1.0 },
             });
             self.active_notes = self.active_notes.saturating_add(1);
+            #[cfg(feature = "research")]
             if let Some(context) = &mut self.support_action {
                 context.body = crate::life::support_action::Body::Unknown;
             }
@@ -561,6 +583,7 @@ impl PhonationEngine {
         if !state.is_alive || !state.onset_allowed {
             return false;
         }
+        #[cfg(feature = "research")]
         if self.support_held_active() {
             use crate::life::support_action::Action;
             let Some(chosen) = self.choose_held(ctx.now_tick, Action::Onset) else {
@@ -591,14 +614,23 @@ impl PhonationEngine {
             self.active_notes = self.active_notes.saturating_sub(1);
         }
         self.hold.note_on_sent = false;
+        #[cfg(feature = "research")]
         if let Some(context) = &mut self.support_action {
             context.body = crate::life::support_action::Body::Unknown;
         }
+        #[cfg(feature = "research")]
         let context = self.support_action.take();
+        #[cfg(feature = "research")]
         let enabled = std::mem::replace(&mut self.support_held_enabled, false);
         self.tick_hold(ctx, state, None, out_cmds, out_events, out_onsets);
-        self.support_action = context;
-        self.support_held_enabled = enabled;
+        #[cfg(feature = "research")]
+        {
+            self.support_action = context;
+        }
+        #[cfg(feature = "research")]
+        {
+            self.support_held_enabled = enabled;
+        }
         true
     }
 
@@ -695,6 +727,7 @@ impl PhonationEngine {
         };
         let off_pos = onset.gate as f64 + hold_theta as f64;
         let mapped_off = match &self.clock {
+            #[cfg(feature = "research")]
             PhonationClock::Coupling(clock)
                 if clock.expression.is_some_and(|e| {
                     onset.tick >= (e.start * f64::from(ctx.fs)).round() as Tick
@@ -964,6 +997,7 @@ impl PhonationEngine {
                 .is_some_and(|rng| rng.random::<f32>() >= self.participation_activity)
     }
 
+    #[cfg(feature = "research")]
     fn support_allows_candidate(
         &self,
         ctx: &CoreTickCtx,
@@ -1018,7 +1052,7 @@ impl PhonationEngine {
         ctx: &CoreTickCtx,
         c: &CandidatePoint,
         mut kick: OnsetKick,
-        phrase: Option<crate::life::phrase_boundary::Reservation>,
+        #[cfg(feature = "research")] phrase: Option<crate::life::phrase_boundary::Reservation>,
         timing_grid: &mut ThetaGrid,
         fixed_period: Option<f64>,
         out_cmds: &mut Vec<ToneCmd>,
@@ -1051,6 +1085,7 @@ impl PhonationEngine {
             }
         }
         let tone_id = self.next_tone_id;
+        #[cfg(feature = "research")]
         if let Some(mut reservation) = phrase {
             reservation.tone = tone_id;
             self.phrase_boundary.as_mut().unwrap().selected = Some(reservation);
@@ -1064,6 +1099,7 @@ impl PhonationEngine {
             gap.on(c.tick, true);
         }
         out_cmds.push(ToneCmd::On { tone_id, kick });
+        #[cfg(feature = "research")]
         if let Some(context) = &mut self.support_action {
             context.body = crate::life::support_action::Body::Unknown;
         }
@@ -1120,6 +1156,7 @@ impl PhonationEngine {
             ) {
                 continue;
             }
+            #[cfg(feature = "research")]
             let phrase = self
                 .phrase_boundary
                 .as_mut()
@@ -1178,20 +1215,25 @@ impl PhonationEngine {
                 && state.onset_allowed
                 && !self.sway_skips()
                 && let Some(kick) = self.onset_rule.on_candidate(&input, state)
-                && self.support_allows_candidate(ctx, c, timing_grid, fixed_period)
-                && self.felt.allow_candidate(c, kick, ctx)
             {
-                self.emit_candidate(
-                    ctx,
-                    c,
-                    kick,
-                    phrase,
-                    timing_grid,
-                    fixed_period,
-                    out_cmds,
-                    out_events,
-                    out_onsets,
-                );
+                #[cfg(not(feature = "research"))]
+                let allowed = true;
+                #[cfg(feature = "research")]
+                let allowed = self.support_allows_candidate(ctx, c, timing_grid, fixed_period);
+                if allowed && self.felt.allow_candidate(c, kick, ctx) {
+                    self.emit_candidate(
+                        ctx,
+                        c,
+                        kick,
+                        #[cfg(feature = "research")]
+                        phrase,
+                        timing_grid,
+                        fixed_period,
+                        out_cmds,
+                        out_events,
+                        out_onsets,
+                    );
+                }
             }
             self.felt.record_veto(c, ctx, trace_before);
             if synchronized {

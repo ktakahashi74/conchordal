@@ -213,7 +213,7 @@ and `modal_table(name)`.
 
 ## Remembering heard periodicity
 
-Declare `remember_pitch_set(weight)` (Experimental, default `0`) before scene
+Declare `remember_pitch_set(weight)` (research build only, default `0`) before scene
 actions to accumulate a running periodicity distribution from the mixed habitat
 audio at 48 kHz. Free `seek_consonance()` Voices then include the strongest and
 nearest remembered peaks among their pitch candidates, letting recurring

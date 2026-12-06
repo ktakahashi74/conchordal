@@ -1,5 +1,7 @@
 # 音楽記憶と形式
 
+この章で扱う記憶、和声評価と和声関係、終結の表情、聴き手プロファイルの指定には、`--features research` でのビルドが必要である。和声支持の表示と `harmonic_rhythm()` は既定ビルドで使える。
+
 瞬間ごとの粗さ・調和性・拍観測に加えて、Conchordal には旋律記憶、局所フレーズ境界、聴いた調的・和声的文脈、共有和声リズム、終結の表情という高次の任意層がある。これらはいずれも**既定値 `0`（中立）**で始まるため、単純な場面は感覚地形だけで動く。作品が必要とするときに個別の動詞を有効にするか、聴き手プロファイルでまとめて切り替える。
 
 ## 旋律記憶と局所フレーズ境界
@@ -10,7 +12,7 @@
 - **`melodic_continuity(w)`**（既定 `0`、例 `0.0008`〜`0.1`） — 4音以上の確定発音で正の分散が得られると、von Hippel の AR(1) 音域・移動度予測器が既定の移動費用と音域引力を置き換える。`follow_own_sequence()` と独立に併用できる。
 - **`phrase_boundary(w)`**（既定 `0`、`sine()` のみ） — 自身の直近6発音に対してオンライン LBDM で局所境界強度 `B` を検出し、境界確定後の次の発音機会の振幅へ `1 / (1 + w * B)` を掛ける。
 
-```rhai
+```rhai,research
 let voice = sine()
     .sustain()
     .entrained()
@@ -33,7 +35,7 @@ release(p);
 
 `follow_tonal_context(w)`（初期設定専用、既定 `0`、48 kHz）は、解析バスで直前に聴いた周期性の短期記憶に対して音高候補の適合度を採点し（`leave_self_out()` に従う）、同じ適合度を `dwell()` へも渡す。自由持続の `seek_consonance()` と `reattack_above(0)`（滑走と `articulation_persistence()` なし）に対応する。有効化時は起動時に共有参照表（約 1 GB・構築約 80 秒）を作成する。終わりを定めない演奏では最初の `wait()` より前に `observe_tonal_context()` を宣言しておく。
 
-```rhai
+```rhai,research
 let voice = modal()
     .sustain()
     .metric()
@@ -74,7 +76,7 @@ release(p);
 
 `expressive_section(name, arch_weight, ritard_weight, callback)` は、有限作品の最終区間に音量アーチと共通の減速時計を与える（重みはいずれも `0..1`、`0` で中立）。区間の管理と自動解放は `section()` と同じである。
 
-```rhai
+```rhai,research
 temporal_basin(1.6, 2.4);
 meter_stability(0.55);
 

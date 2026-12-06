@@ -17,6 +17,7 @@ pub use hill_climb::PitchHillClimbPitchCore;
 #[cfg(test)]
 pub(crate) use hill_climb::test_support::aud_m1_hill_choice;
 pub use peak_sampler::PitchPeakSamplerCore;
+#[cfg(feature = "research")]
 pub(super) use scoring::RearticulationView;
 pub(crate) use scoring::{LooInput, fill_occupancy_scan};
 
@@ -192,6 +193,7 @@ impl AnyPitchCore {
         core
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn dwell_level(
         &self,
         landscape: &Landscape,

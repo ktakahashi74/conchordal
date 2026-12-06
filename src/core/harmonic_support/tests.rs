@@ -16,6 +16,7 @@ fn geometry() -> Arc<Geometry> {
 }
 
 #[test]
+#[cfg(feature = "research")]
 fn support_action_joint_dense_simd_matches_fixed_width_scalar() {
     let g = geometry();
     let mut snapshot = Snapshot::new(g.clone());
@@ -129,6 +130,7 @@ fn support_action_joint_dense_simd_matches_fixed_width_scalar() {
 }
 
 #[test]
+#[cfg(feature = "research")]
 fn support_action_joint_novelty_matches_dense_overlap_not_independent_addition() {
     let g = geometry();
     let mut snapshot = Snapshot::new(g.clone());
@@ -192,6 +194,7 @@ fn support_action_joint_novelty_matches_dense_overlap_not_independent_addition()
 }
 
 #[test]
+#[cfg(feature = "research")]
 fn action_partial_pairs_merge_overlap_before_novelty() {
     let g = geometry();
     let mut snapshot = Snapshot::new(g.clone());
@@ -322,6 +325,7 @@ fn support_full_gradient_at_silence_below_at_and_above_floor() {
 }
 
 #[test]
+#[cfg(feature = "research")]
 fn partial_templates_clip_without_wrapping_and_read_fractional_positions() {
     let g = geometry();
     let n = g.space.n_bins();
@@ -349,6 +353,7 @@ fn partial_templates_clip_without_wrapping_and_read_fractional_positions() {
 }
 
 #[test]
+#[cfg(feature = "research")]
 fn support_weights_validation_and_zero() {
     let mut w = Weights::default();
     assert!(!w.active());
@@ -409,6 +414,7 @@ fn support_quadratic_forms_match_direct_convolved_templates() {
     assert!((frame.conflict - (1. - direct(&harmonic))).abs() < 1e-7);
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn support_reuses_actual_projection_and_does_not_change_hr() {
     use crate::core::stream::analysis::AnalysisStream;
@@ -499,6 +505,7 @@ fn support_processing_reuses_scratch_with_one_publication_in_flight() {
     assert_eq!(counts.bytes, 0, "{counts:?}");
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn support_display_survives_zero_updates_and_gaps_without_enabling_loo() {
     use crate::core::stream::analysis::AnalysisStream;

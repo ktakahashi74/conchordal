@@ -4,6 +4,7 @@ use crate::core::landscape::Landscape;
 use crate::life::voice::SoundBody;
 use crate::scenario::{FieldSampling, FieldTarget, SpawnStrategy};
 use rand::{Rng, RngExt, distr::Distribution, distr::weighted::WeightedIndex};
+#[cfg(feature = "research")]
 use std::sync::Arc;
 
 /// Width (fraction of the range's field_score span) of the Gaussian that weights
@@ -95,9 +96,10 @@ pub(crate) fn field_target_mass(
 }
 
 impl Community {
+    #[cfg(feature = "research")]
     pub(super) fn spawn_body_template(
         &self,
-        control: Option<&crate::scenario::control::VoiceControl>,
+        #[cfg(feature = "research")] control: Option<&crate::scenario::control::VoiceControl>,
         landscape: &Landscape,
         nominal_hz: f32,
     ) -> Option<Arc<[(isize, f32)]>> {
@@ -126,10 +128,11 @@ impl Community {
         })
     }
 
+    #[cfg(feature = "research")]
     pub(super) fn refresh_spawn_relations(
         &mut self,
         landscape: &Landscape,
-        control: Option<&crate::scenario::control::VoiceControl>,
+        #[cfg(feature = "research")] control: Option<&crate::scenario::control::VoiceControl>,
         template: Option<Arc<[(isize, f32)]>>,
     ) -> bool {
         if landscape.harmonic.relations_weight == 0. && landscape.harmonic.continuation_weight == 0.
@@ -156,10 +159,11 @@ impl Community {
         slot.as_ref().is_some_and(|u| u.active())
     }
 
+    #[cfg(feature = "research")]
     pub(super) fn harmonic_spawn_allowed(
         &mut self,
         landscape: &Landscape,
-        control: &crate::scenario::control::VoiceControl,
+        #[cfg(feature = "research")] control: &crate::scenario::control::VoiceControl,
         frequency: f32,
     ) -> bool {
         let temporal_allowed = (|| {
@@ -194,6 +198,7 @@ impl Community {
         temporal_allowed
     }
 
+    #[cfg(feature = "research")]
     pub(super) fn mix_spawn_weights<R: Rng + Clone>(
         &mut self,
         frequencies: &[f32],
@@ -225,6 +230,7 @@ impl Community {
         }
     }
 
+    #[cfg(feature = "research")]
     pub(super) fn choose_spawn_candidate(
         &self,
         frequencies: &[f32],
@@ -309,9 +315,18 @@ impl Community {
         landscape: &Landscape,
         rng: &mut R,
         reserved: &[f32],
-        control: Option<&crate::scenario::control::VoiceControl>,
+        #[cfg(feature = "research")] control: Option<&crate::scenario::control::VoiceControl>,
     ) -> f32 {
-        self.decide_frequency_with_relations(strategy, landscape, rng, reserved, control, true)
+        self.decide_frequency_with_relations(
+            strategy,
+            landscape,
+            rng,
+            reserved,
+            #[cfg(feature = "research")]
+            control,
+            #[cfg(feature = "research")]
+            true,
+        )
     }
 
     fn decide_frequency_with_relations<R: Rng + Clone>(
@@ -320,8 +335,8 @@ impl Community {
         landscape: &Landscape,
         rng: &mut R,
         reserved: &[f32],
-        control: Option<&crate::scenario::control::VoiceControl>,
-        condition_temporal: bool,
+        #[cfg(feature = "research")] control: Option<&crate::scenario::control::VoiceControl>,
+        #[cfg(feature = "research")] condition_temporal: bool,
     ) -> f32 {
         let space = &landscape.acoustic.space;
         let n_bins = space.n_bins();
@@ -329,6 +344,7 @@ impl Community {
         let (min_freq, max_freq) = strategy.freq_range_hz();
         let (min_freq, max_freq) = (min_freq.min(max_freq), min_freq.max(max_freq));
         let min_dist_erb = strategy.min_dist_erb();
+        #[cfg(feature = "research")]
         if landscape.harmonic.support_weights.active()
             && landscape.harmonic.support.is_some()
             && matches!(strategy, SpawnStrategy::Field { target, .. } if *target != FieldTarget::Uniform)
@@ -381,6 +397,7 @@ impl Community {
         let idx_min = space.nearest_index(min_freq);
         let idx_max = space.nearest_index(max_freq);
         let bin_freq = |idx| space.freq_of_index(idx).clamp(min_freq, max_freq);
+        #[cfg(feature = "research")]
         let temporal = if condition_temporal
             && (landscape.harmonic.relations_weight != 0.
                 || landscape.harmonic.continuation_weight != 0.)
@@ -496,6 +513,7 @@ impl Community {
                     }
                 }
                 let baseline = best_free.unwrap_or(best_any).0;
+                #[cfg(feature = "research")]
                 if temporal {
                     let has_free = best_free.is_some();
                     let candidates = &mut self.spawn_support.candidates;
@@ -525,6 +543,10 @@ impl Community {
                         });
                     candidates[chosen]
                 } else {
+                    baseline
+                }
+                #[cfg(not(feature = "research"))]
+                {
                     baseline
                 }
             }
@@ -577,6 +599,7 @@ impl Community {
                         };
                     }
                 }
+                #[cfg(feature = "research")]
                 if temporal {
                     let conditioned = &mut self.spawn_support.weights;
                     conditioned.resize(weights.len(), 0.);
@@ -608,14 +631,15 @@ impl Community {
         jitter_free_bin(pick_idx, rng)
     }
 
+    #[cfg(feature = "research")]
     fn decide_support_frequency<R: Rng + Clone>(
         &mut self,
         strategy: &SpawnStrategy,
         landscape: &Landscape,
         rng: &mut R,
         reserved: &[f32],
-        control: Option<&crate::scenario::control::VoiceControl>,
-        condition_temporal: bool,
+        #[cfg(feature = "research")] control: Option<&crate::scenario::control::VoiceControl>,
+        #[cfg(feature = "research")] condition_temporal: bool,
     ) -> f32 {
         let SpawnStrategy::Field {
             target,
@@ -820,8 +844,8 @@ impl Community {
         rng: &mut R,
         reserved: &[f32],
         members: (usize, usize),
-        control: &crate::scenario::control::VoiceControl,
-        condition_temporal: bool,
+        #[cfg(feature = "research")] control: &crate::scenario::control::VoiceControl,
+        #[cfg(feature = "research")] condition_temporal: bool,
     ) -> f32 {
         let (member_idx, member_count) = members;
         match strategy {
@@ -841,7 +865,9 @@ impl Community {
                 landscape,
                 rng,
                 reserved,
+                #[cfg(feature = "research")]
                 Some(control),
+                #[cfg(feature = "research")]
                 condition_temporal,
             ),
         }
@@ -856,6 +882,7 @@ mod tests {
     use rand::SeedableRng;
     use std::collections::HashSet;
 
+    #[cfg(feature = "research")]
     #[test]
     fn support_body_partials_change_peak_density_and_tension_choices() {
         use crate::core::harmonic_support::{Geometry, Snapshot};
@@ -910,6 +937,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "research")]
     #[test]
     fn support_spawn_zero_preserves_rng_and_each_axis_changes_peak_choice() {
         use crate::core::harmonic_support::{Geometry, Snapshot};
@@ -983,6 +1011,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "research")]
     #[test]
     fn harmonic_relations_spawn_conditions_peak_density_and_no_birth() {
         use crate::core::harmonic_support::preview::{Observer, Preview};
@@ -1075,6 +1104,7 @@ mod tests {
         assert!(pop.harmonic_spawn_allowed(&landscape, &control, baseline));
     }
 
+    #[cfg(feature = "research")]
     #[test]
     fn harmonic_relations_zero_preserves_spawn_choice_and_rng_with_vertical_axes() {
         use crate::core::harmonic_support::{Geometry, Snapshot};
@@ -1171,8 +1201,14 @@ mod tests {
                         };
                         // The large spacing forces the all-occupied fallback.
                         for _ in 0..32 {
-                            let freq =
-                                pop.decide_frequency(&strategy, &landscape, &mut rng, &[lo], None);
+                            let freq = pop.decide_frequency(
+                                &strategy,
+                                &landscape,
+                                &mut rng,
+                                &[lo],
+                                #[cfg(feature = "research")]
+                                None,
+                            );
                             assert!(
                                 (lo..=hi).contains(&freq),
                                 "{target:?}/{sampling:?}: {freq} Hz outside [{lo}, {hi}]"
@@ -1209,7 +1245,14 @@ mod tests {
                 let hi = min_freq.max(max_freq);
                 let mut seen = HashSet::new();
                 for _ in 0..32 {
-                    let freq = pop.decide_frequency(&strategy, &landscape, &mut rng, &[], None);
+                    let freq = pop.decide_frequency(
+                        &strategy,
+                        &landscape,
+                        &mut rng,
+                        &[],
+                        #[cfg(feature = "research")]
+                        None,
+                    );
                     assert!((lo..=hi).contains(&freq), "{target:?}: {freq} Hz");
                     seen.insert(freq.to_bits());
                 }
@@ -1241,7 +1284,14 @@ mod tests {
                 tension: 0.0,
             };
             for _ in 0..32 {
-                let freq = pop.decide_frequency(&strategy, &landscape, &mut rng, &[min_freq], None);
+                let freq = pop.decide_frequency(
+                    &strategy,
+                    &landscape,
+                    &mut rng,
+                    &[min_freq],
+                    #[cfg(feature = "research")]
+                    None,
+                );
                 assert!((min_freq..=next_freq).contains(&freq));
                 assert_eq!(space.nearest_index(freq), idx_min + 1);
                 assert!(!Community::is_range_occupied_with(
@@ -1280,7 +1330,14 @@ mod tests {
             tension: 0.0,
         };
         let mut rng = rand::rngs::SmallRng::seed_from_u64(7);
-        let freq = pop.decide_frequency(&strategy, &landscape, &mut rng, &[], None);
+        let freq = pop.decide_frequency(
+            &strategy,
+            &landscape,
+            &mut rng,
+            &[],
+            #[cfg(feature = "research")]
+            None,
+        );
         let picked_idx = space.index_of_freq(freq).expect("picked idx");
         assert_eq!(picked_idx, idx_high);
     }
@@ -1307,7 +1364,14 @@ mod tests {
         let mut rng = rand::rngs::SmallRng::seed_from_u64(1234);
 
         for _ in 0..64 {
-            let freq = pop.decide_frequency(&strategy, &landscape, &mut rng, &[], None);
+            let freq = pop.decide_frequency(
+                &strategy,
+                &landscape,
+                &mut rng,
+                &[],
+                #[cfg(feature = "research")]
+                None,
+            );
             let picked_idx = space.index_of_freq(freq).expect("picked idx");
             assert_eq!(picked_idx, idx_target);
         }
@@ -1346,9 +1410,23 @@ mod tests {
         let mut rng = rand::rngs::SmallRng::seed_from_u64(1);
         // L_max=1, L_min=-1: target = 1 - 2*tension.
         // tension=0.25 -> 0.5 (mid step); tension=0.5 -> 0.0 (weak step).
-        let f_mid = pop.decide_frequency(&mk(0.25), &landscape, &mut rng, &[], None);
+        let f_mid = pop.decide_frequency(
+            &mk(0.25),
+            &landscape,
+            &mut rng,
+            &[],
+            #[cfg(feature = "research")]
+            None,
+        );
         assert_eq!(space.index_of_freq(f_mid).expect("idx"), idx_mid);
-        let f_weak = pop.decide_frequency(&mk(0.5), &landscape, &mut rng, &[], None);
+        let f_weak = pop.decide_frequency(
+            &mk(0.5),
+            &landscape,
+            &mut rng,
+            &[],
+            #[cfg(feature = "research")]
+            None,
+        );
         assert_eq!(space.index_of_freq(f_weak).expect("idx"), idx_weak);
     }
 
@@ -1379,7 +1457,14 @@ mod tests {
         let mut seen = HashSet::new();
 
         for _ in 0..64 {
-            let freq = pop.decide_frequency(&strategy, &landscape, &mut rng, &[], None);
+            let freq = pop.decide_frequency(
+                &strategy,
+                &landscape,
+                &mut rng,
+                &[],
+                #[cfg(feature = "research")]
+                None,
+            );
             assert!((space.freq_of_index(idx_min)..=space.freq_of_index(idx_max)).contains(&freq));
             let picked_idx = space.index_of_freq(freq).expect("picked idx");
             assert!(
@@ -1420,7 +1505,14 @@ mod tests {
         let mut rng = rand::rngs::SmallRng::seed_from_u64(12);
 
         for _ in 0..64 {
-            let freq = pop.decide_frequency(&strategy, &landscape, &mut rng, &reserved, None);
+            let freq = pop.decide_frequency(
+                &strategy,
+                &landscape,
+                &mut rng,
+                &reserved,
+                #[cfg(feature = "research")]
+                None,
+            );
             assert!((space.freq_of_index(idx_min)..=space.freq_of_index(idx_max)).contains(&freq));
             let picked_idx = space.index_of_freq(freq).expect("picked idx");
             assert!(
@@ -1454,7 +1546,14 @@ mod tests {
         let mut rng = rand::rngs::SmallRng::seed_from_u64(13);
 
         for _ in 0..100 {
-            let freq = pop.decide_frequency(&strategy, &landscape, &mut rng, &reserved, None);
+            let freq = pop.decide_frequency(
+                &strategy,
+                &landscape,
+                &mut rng,
+                &reserved,
+                #[cfg(feature = "research")]
+                None,
+            );
             let picked_idx = space.index_of_freq(freq).expect("picked idx");
             assert!(
                 (idx_min..=idx_max).contains(&picked_idx),
@@ -1495,7 +1594,14 @@ mod tests {
         let mut rng = rand::rngs::SmallRng::seed_from_u64(14);
 
         for _ in 0..100 {
-            let freq = pop.decide_frequency(&strategy, &landscape, &mut rng, &reserved, None);
+            let freq = pop.decide_frequency(
+                &strategy,
+                &landscape,
+                &mut rng,
+                &reserved,
+                #[cfg(feature = "research")]
+                None,
+            );
             let picked_idx = space.index_of_freq(freq).expect("picked idx");
             assert!(
                 (idx_min..=idx_max).contains(&picked_idx),
@@ -1534,7 +1640,14 @@ mod tests {
         let mut rng = rand::rngs::SmallRng::seed_from_u64(15);
 
         for _ in 0..64 {
-            let freq = pop.decide_frequency(&strategy, &landscape, &mut rng, &[], None);
+            let freq = pop.decide_frequency(
+                &strategy,
+                &landscape,
+                &mut rng,
+                &[],
+                #[cfg(feature = "research")]
+                None,
+            );
             let picked_idx = space.index_of_freq(freq).expect("picked idx");
             assert!(
                 (idx_low..=idx_high).contains(&picked_idx),
@@ -1566,7 +1679,14 @@ mod tests {
             for (lo, hi) in [(3000.0, 11000.0), (7980.0, 8000.0)] {
                 let strategy = make(FieldTarget::Consonance, sampling, lo, hi);
                 for _ in 0..64 {
-                    let hz = pop.decide_frequency(&strategy, &landscape, &mut rng, &[], None);
+                    let hz = pop.decide_frequency(
+                        &strategy,
+                        &landscape,
+                        &mut rng,
+                        &[],
+                        #[cfg(feature = "research")]
+                        None,
+                    );
                     assert!((lo..=8000.0).contains(&hz), "{hz}");
                 }
             }
@@ -1578,7 +1698,14 @@ mod tests {
             let strategy = make(target, FieldSampling::Density, lo, hi);
             let mut above = false;
             for _ in 0..128 {
-                let hz = pop.decide_frequency(&strategy, &landscape, &mut rng, &[], None);
+                let hz = pop.decide_frequency(
+                    &strategy,
+                    &landscape,
+                    &mut rng,
+                    &[],
+                    #[cfg(feature = "research")]
+                    None,
+                );
                 assert!((lo..=hi).contains(&hz));
                 above |= hz > 8000.0;
             }

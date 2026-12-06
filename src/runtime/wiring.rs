@@ -272,6 +272,7 @@ mod room_reservation;
 
 pub(super) struct PreparedScore {
     scenario: Scenario,
+    #[cfg(feature = "research")]
     expression_markers: bool,
     room: Option<crate::life::schedule_renderer::RoomBuses>,
 }
@@ -280,7 +281,7 @@ pub(super) struct PreparedScore {
 pub(super) fn prepare_score(
     config: &AppConfig,
     rate: u32,
-    mut scenario: Scenario,
+    scenario: Scenario,
     streaming: bool,
 ) -> Result<PreparedScore, String> {
     let fs = rate as f32;
@@ -288,8 +289,15 @@ pub(super) fn prepare_score(
     let mut effective = config.clone();
     effective.audio.sample_rate = rate;
     effective.validate_runtime().map_err(|e| format!("{e:#}"))?;
-    let expression_markers = scenario.expression.is_some();
-    scenario.prepare_expression(fs, hop);
+    #[cfg(feature = "research")]
+    let (mut scenario, expression_markers) = {
+        let expression_markers = scenario.expression.is_some();
+        (scenario, expression_markers)
+    };
+    #[cfg(feature = "research")]
+    {
+        scenario.prepare_expression(fs, hop);
+    }
     let room_owners = if config.room_mode() == crate::config::RoomMode::Both {
         if streaming {
             return Err("strict room needs a pre-scannable score to bound Voice, Flora and Rain generations".into());
@@ -317,6 +325,7 @@ pub(super) fn prepare_score(
     )?;
     Ok(PreparedScore {
         scenario,
+        #[cfg(feature = "research")]
         expression_markers,
         room,
     })
@@ -334,6 +343,7 @@ pub(super) fn prepare_runtime(
 ) -> Result<PreparedRuntime<impl FnOnce(&WorkerConfig) -> WorkerState + use<>>, String> {
     let PreparedScore {
         scenario,
+        #[cfg(feature = "research")]
         expression_markers,
         room,
     } = prepared;
@@ -354,7 +364,7 @@ pub(super) fn prepare_runtime(
         #[cfg(feature = "native")]
         audio_prod,
         wav_tx,
-        mut reporter,
+        reporter,
         deterministic_analysis,
         deterministic_footprints,
         guard_meter,
@@ -366,6 +376,7 @@ pub(super) fn prepare_runtime(
     } = opts;
 
     // Checked against the actual runtime rate (device, render or step), not the config.
+    #[cfg(feature = "research")]
     if scenario.remember_pitch_set > 0. && runtime_sample_rate != 48000 {
         let position = scenario
             .pitch_set_position
@@ -383,6 +394,9 @@ pub(super) fn prepare_runtime(
         sites.plan(&scenario, crate::core::timebase::Timebase { fs, hop });
     }
     let hop_duration = core.hop_duration;
+    #[cfg(feature = "research")]
+    let mut reporter = reporter;
+    #[cfg(feature = "research")]
     if expression_markers {
         report_try(&mut reporter, "scene markers", |writer| {
             writer.write_scene_markers(&scenario.scene_markers)
@@ -429,6 +443,7 @@ pub(super) fn prepare_runtime(
     let mut analysis_stream = AnalysisStream::new(core.lparams.clone(), core.geometry.clone())
         .with_power(reporter.is_some() || habitat_tap || resource_power)
         .with_spectral_history(reporter.is_some());
+    #[cfg(feature = "research")]
     let harmonic_relations_enabled = scenario.harmonic_relation_sources.is_some()
         || scenario
             .events
@@ -449,10 +464,13 @@ pub(super) fn prepare_runtime(
     let gui_support = ui_tx.is_some();
     #[cfg(test)]
     let gui_support = gui_support && !DISABLE_GUI_SUPPORT.get();
+    #[cfg(feature = "research")]
     let valued_support = scenario.end == crate::scenario::ScenarioEnd::Open || harmonic_relations_enabled || scenario.events.iter().flat_map(|event| &event.actions).any(|action| {
         matches!(action, crate::scenario::Action::SetSupportPreference { axis, value } if *axis < 3 && value.is_finite() && *value != 0. && (*axis != 2 || *value > 0.))
         || matches!(action, crate::scenario::Action::UpdateLandscape { update } if update.support_preference.iter().enumerate().any(|(axis, value)| value.is_some_and(|w| w.is_finite() && w != 0. && (axis != 2 || w > 0.))))
     });
+    #[cfg(not(feature = "research"))]
+    let valued_support = scenario.end == crate::scenario::ScenarioEnd::Open;
     let support_enabled = gui_support || valued_support;
     let support_geometry = support_enabled.then(|| {
         crate::core::harmonic_support::Geometry::new(
@@ -461,30 +479,38 @@ pub(super) fn prepare_runtime(
         )
     });
     if let Some(geometry) = &support_geometry {
-        analysis_stream.enable_support(
-            geometry.clone(),
-            harmonic_relations_enabled || scenario.end == crate::scenario::ScenarioEnd::Open,
-        );
+        let retain_support_history = scenario.end == crate::scenario::ScenarioEnd::Open;
+        #[cfg(feature = "research")]
+        let retain_support_history = retain_support_history || harmonic_relations_enabled;
+        analysis_stream.enable_support(geometry.clone(), retain_support_history);
         if gui_support {
             analysis_stream.publish_support_for_display(!valued_support);
         }
-        analysis_stream.apply_update(crate::core::landscape::LandscapeUpdate {
-            support_preference: [Some(0.); 3],
-            ..Default::default()
-        });
+        #[cfg(feature = "research")]
+        {
+            analysis_stream.apply_update(crate::core::landscape::LandscapeUpdate {
+                support_preference: [Some(0.); 3],
+                ..Default::default()
+            });
+        }
     }
 
+    #[cfg(feature = "research")]
     let tonal_enabled = scenario.observe_tonal_context || scenario.events.iter().flat_map(|e| &e.actions).any(
         |a| matches!(a, Action::Spawn { spec, .. } if spec.control.pitch.follow_tonal_context > 0.),
     );
+    #[cfg(feature = "research")]
     let tonal_decoder = (tonal_enabled && core.fs == 48000.)
         .then(|| std::sync::Arc::new(crate::core::tonal_context::Decoder::new()));
+    #[cfg(feature = "research")]
     if let Some(decoder) = &tonal_decoder {
         analysis_stream.enable_tonal_context(decoder.clone());
     }
+    #[cfg(feature = "research")]
     if scenario.remember_pitch_set > 0. {
         analysis_stream.enable_pitch_set(scenario.remember_pitch_set);
     }
+    #[cfg(feature = "research")]
     if tonal_enabled && tonal_decoder.is_none() {
         tracing::warn!("follow_tonal_context requires 48000 Hz; queries remain unknown");
     }
@@ -550,9 +576,12 @@ pub(super) fn prepare_runtime(
     ) = if listener_analysis_enabled {
         // The presentation bus's power feeds its report history and the listener-side
         // research tap.
-        let mut listener_stream = AnalysisStream::new(core.lparams.clone(), core.geometry.clone())
+        let listener_stream = AnalysisStream::new(core.lparams.clone(), core.geometry.clone())
             .with_power(reporter.is_some() || presentation_tap)
             .with_spectral_history(reporter.is_some());
+        #[cfg(feature = "research")]
+        let mut listener_stream = listener_stream;
+        #[cfg(feature = "research")]
         if let Some(decoder) = &tonal_decoder {
             listener_stream.enable_tonal_context(decoder.clone());
         }
@@ -594,7 +623,10 @@ pub(super) fn prepare_runtime(
     };
 
     let mut landscape = core.landscape;
-    landscape.harmonic.support_planned = support_enabled;
+    #[cfg(feature = "research")]
+    {
+        landscape.harmonic.support_planned = support_enabled;
+    }
     landscape.harmonic.support_ref_power = core.lparams.ref_power;
     landscape.harmonic.support_loudness_exp = core.lparams.loudness_exp;
     if support_enabled {
@@ -605,6 +637,7 @@ pub(super) fn prepare_runtime(
     let dorsal = core.dorsal;
 
     let mut pop = Community::new(crate::core::timebase::Timebase { fs, hop });
+    #[cfg(feature = "research")]
     if support_enabled {
         pop.prepare_support(core.geometry.space.n_bins());
     }
@@ -642,12 +675,7 @@ pub(super) fn prepare_runtime(
                 population_id,
                 spec,
                 ..
-            } if spec.control.pitch.follow_tonal_context > 0.
-                || spec.control.pitch.leave_self_out
-                || spec.lifecycle.selection_environment =>
-            {
-                Some(*population_id)
-            }
+            } if spec.needs_loo_observer() => Some(*population_id),
             Action::UpdatePopulation {
                 population_id,
                 patch,
@@ -660,6 +688,7 @@ pub(super) fn prepare_runtime(
             loo_populations.push(id);
         }
     }
+    #[cfg(feature = "research")]
     #[cfg(feature = "native")]
     let harmonic_relations = harmonic_relations_enabled.then(|| {
         let sources = scenario.harmonic_relation_sources.unwrap_or_else(|| {
@@ -701,6 +730,7 @@ pub(super) fn prepare_runtime(
     let cfg = WorkerConfig {
         felt,
         #[cfg(feature = "native")]
+        #[cfg(feature = "research")]
         harmonic_relations,
         render_prototype: crate::life::sound::render_prototype::RenderPrototype::from_config(
             config,
@@ -867,10 +897,13 @@ pub(crate) fn init_runtime(
     };
 
     // Complete the optional probe table before starting device callbacks.
+    #[cfg(feature = "research")]
     let prepare_tonal = scenario.observe_tonal_context || scenario.events.iter().flat_map(|e| &e.actions).any(
         |a| matches!(a, Action::Spawn { spec, .. } if spec.control.pitch.follow_tonal_context > 0.),
     );
-    let defer_audio = prepare_tonal || config.room_mode() != crate::config::RoomMode::Off;
+    let defer_audio = config.room_mode() != crate::config::RoomMode::Off;
+    #[cfg(feature = "research")]
+    let defer_audio = prepare_tonal || defer_audio;
     // Audio
     let (audio_out, audio_prod, mut audio_init_error) = if args.play {
         match AudioOutput::new(
@@ -948,7 +981,11 @@ pub(crate) fn init_runtime(
             std::process::exit(1);
         });
     report_try(&mut reporter, "meta", |writer| writer.write_meta(seed));
-    if !prepared.expression_markers {
+    #[cfg(not(feature = "research"))]
+    let write_scene_markers = true;
+    #[cfg(feature = "research")]
+    let write_scene_markers = !prepared.expression_markers;
+    if write_scene_markers {
         report_try(&mut reporter, "scene markers", |writer| {
             writer.write_scene_markers(&prepared.scenario.scene_markers)
         });
@@ -1118,7 +1155,11 @@ pub fn run_render(
     let mut reporter = report_path.map(JsonlReporter::create).transpose()?;
     if let Some(writer) = reporter.as_mut() {
         writer.write_meta(prepared.scenario.seed)?;
-        if !prepared.expression_markers {
+        #[cfg(not(feature = "research"))]
+        let write_scene_markers = true;
+        #[cfg(feature = "research")]
+        let write_scene_markers = !prepared.expression_markers;
+        if write_scene_markers {
             writer.write_scene_markers(&prepared.scenario.scene_markers)?;
         }
     }

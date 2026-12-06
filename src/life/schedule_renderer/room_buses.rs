@@ -28,6 +28,7 @@ struct ReceiverPlan {
     last_birth: Option<Tick>,
     populations: Vec<PlannedPopulation>,
     last_onset: Option<Tick>,
+    #[cfg(feature = "research")]
     last_tonal: Option<Tick>,
     last_voice: Option<Tick>,
     last_flora: Option<Tick>,
@@ -37,6 +38,7 @@ struct ReceiverPlan {
 struct PlannedPopulation {
     id: u64,
     onset: bool,
+    #[cfg(feature = "research")]
     tonal: bool,
 }
 
@@ -64,6 +66,7 @@ impl SiteBuses {
                     last_birth: None,
                     populations: Vec::new(),
                     last_onset: None,
+                    #[cfg(feature = "research")]
                     last_tonal: None,
                     last_voice: None,
                     last_flora: None,
@@ -94,13 +97,16 @@ impl SiteBuses {
                         let plan = &mut self.receivers[spec.control.body.site_id as usize];
                         let onset = spec.control.pitch.respond_to_onsets > 0.
                             || spec.control.phonation.rest_on_habituation > 0.;
+                        #[cfg(feature = "research")]
                         let tonal = spec.control.pitch.follow_tonal_context > 0.;
                         plan.populations.push(PlannedPopulation {
                             id: *population_id,
                             onset,
+                            #[cfg(feature = "research")]
                             tonal,
                         });
                         plan.last_voice = Some(plan.last_voice.unwrap_or(0).max(tick));
+                        #[cfg(feature = "research")]
                         if tonal {
                             plan.last_tonal = Some(plan.last_tonal.unwrap_or(0).max(tick));
                         }
@@ -140,6 +146,7 @@ impl SiteBuses {
                 resource_power: p.last_flora.is_some(),
                 site_energy_and_metabolism: p.last_voice.is_some(),
                 onset: p.last_onset.is_some(),
+                #[cfg(feature = "research")]
                 tonal: p.last_tonal.is_some(),
                 samples: vec![0.; time.hop],
             })
@@ -174,14 +181,17 @@ impl SiteBuses {
                 .voices
                 .iter()
                 .filter(|v| v.effective_control.body.site_id == f.id);
-            f.tonal = plan.last_tonal.is_some_and(|t| now <= t)
-                || voices
-                    .clone()
-                    .any(|v| v.effective_control.pitch.follow_tonal_context > 0.)
-                || plan
-                    .populations
-                    .iter()
-                    .any(|p| p.tonal && pop.can_respawn(p.id));
+            #[cfg(feature = "research")]
+            {
+                f.tonal = plan.last_tonal.is_some_and(|t| now <= t)
+                    || voices
+                        .clone()
+                        .any(|v| v.effective_control.pitch.follow_tonal_context > 0.)
+                    || plan
+                        .populations
+                        .iter()
+                        .any(|p| p.tonal && pop.can_respawn(p.id));
+            }
             f.onset = plan.last_onset.is_some_and(|t| now <= t)
                 || voices.clone().any(|v| {
                     v.effective_control.pitch.respond_to_onsets > 0.

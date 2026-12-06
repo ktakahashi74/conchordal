@@ -19,6 +19,7 @@ mod features;
 mod group;
 #[cfg(feature = "research")]
 mod grouping;
+#[cfg(feature = "research")]
 pub(crate) mod harmonic_relations;
 #[cfg(feature = "research")]
 mod observables;

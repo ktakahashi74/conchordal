@@ -63,7 +63,17 @@ fn emit(
     out: &mut PhonationBatch,
     space: &Log2Space,
 ) {
-    v.tick_phonation_into_with_arrival(tb, at, r, 0.8, None, Some(space), None, out);
+    v.tick_phonation_into_with_arrival(
+        tb,
+        at,
+        r,
+        0.8,
+        None,
+        Some(space),
+        #[cfg(feature = "research")]
+        None,
+        out,
+    );
 }
 
 fn adoption(v: &mut Voice, at: Tick, hz: f32) {
@@ -579,6 +589,7 @@ fn span_gap_private_pitch_cancels_with_a_live_application_mode_change() {
 }
 
 #[test]
+#[cfg(feature = "research")]
 fn dwell_proposals_reach_distinct_legal_onsets_without_forcing_attacks() {
     let mut first_onsets = Vec::new();
     for weight in [0.0, 1.0] {
@@ -641,6 +652,7 @@ fn dwell_proposals_reach_distinct_legal_onsets_without_forcing_attacks() {
     assert_eq!(first_onsets[0] % 24000, first_onsets[1] % 24000);
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn dwell_gap_clock_keeps_running_and_private_recovery_uses_real_time() {
     use crate::life::span_gap::{Phase, SpanGap};
@@ -704,6 +716,7 @@ fn dwell_gap_clock_keeps_running_and_private_recovery_uses_real_time() {
 }
 
 #[test]
+#[cfg(feature = "research")]
 fn dwell_adoption_at_exit_waits_for_tail_and_ready_veto_then_consumes_once() {
     use crate::life::span_gap::{Phase, SpanGap};
     for weight in [0.0, 1.0] {
@@ -804,6 +817,7 @@ fn dwell_adoption_at_exit_waits_for_tail_and_ready_veto_then_consumes_once() {
 }
 
 #[test]
+#[cfg(feature = "research")]
 fn dwell_multiple_adoptions_replace_pending_without_extra_onsets() {
     let (mut v, tb, r, mut out, space) = setup(
         BodyMethod::Sine,

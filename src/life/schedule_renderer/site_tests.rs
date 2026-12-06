@@ -39,6 +39,8 @@ fn close(got: f32, expected: f64) {
 
 #[test]
 fn routed_sources_keep_placement_through_release_on_both_render_orders() {
+    #[cfg(feature = "research")]
+    #[cfg(feature = "research")]
     use crate::life::phrase_boundary::PhraseTone;
     let geography = [12., 0., 1., 12.97, 23.5, 47.].map(site);
     let ir = [york_response(), york_right_response()];
@@ -81,7 +83,11 @@ fn routed_sources_keep_placement_through_release_on_both_render_orders() {
             HOP,
         )
     };
-    for phrase in [false, true] {
+    for _phrase in [
+        false,
+        #[cfg(feature = "research")]
+        true,
+    ] {
         let mut renderer = ScheduleRenderer::new(TIME);
         renderer.sites = SiteBuses::prepare(&geography, HOP);
         use crate::core::stream::loo::{ObservationRequest, SitePcm};
@@ -91,6 +97,7 @@ fn routed_sources_keep_placement_through_release_on_both_render_orders() {
                 site_energy_and_metabolism: false,
                 resource_power: false,
                 onset: false,
+                #[cfg(feature = "research")]
                 tonal: false,
                 samples: vec![0.; HOP],
             })
@@ -166,7 +173,10 @@ fn routed_sources_keep_placement_through_release_on_both_render_orders() {
                     sustain_level: 1.,
                     release_sec: 0.05,
                 });
-                b.tones[0].phrase = phrase.then_some(PhraseTone { reservation: None });
+                #[cfg(feature = "research")]
+                {
+                    b.tones[0].phrase = _phrase.then_some(PhraseTone { reservation: None });
+                }
                 b
             })
             .collect();
@@ -311,7 +321,8 @@ fn routed_sources_keep_placement_through_release_on_both_render_orders() {
                     close(actual.habitat[i], expected[1][i]);
                 }
             }
-            assert_eq!(!renderer.phrase_sources.is_empty(), phrase);
+            #[cfg(feature = "research")]
+            assert_eq!(!renderer.phrase_sources.is_empty(), _phrase);
         }
         assert_eq!(heard, [true; 3]);
     }

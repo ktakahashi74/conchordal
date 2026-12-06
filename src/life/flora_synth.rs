@@ -151,6 +151,7 @@ impl Lane {
         self.e[0] * self.z[0] - self.e[1] * self.z[1]
     }
 
+    #[cfg(feature = "research")]
     pub(super) fn project_support_density(
         &self,
         amp: f32,
@@ -208,7 +209,7 @@ impl Flora {
         for index in 0..self.order.len() {
             let i = self.order[index];
             let lane = &self.lanes[i];
-            let mut nearest = self
+            let nearest = self
                 .cells
                 .iter()
                 .enumerate()
@@ -219,11 +220,21 @@ impl Flora {
                         .then_some((c, distance, peak.bin))
                 })
                 .min_by(|a, b| a.1.total_cmp(&b.1).then(a.2.cmp(&b.2)));
-            self.support.scratch.reset_scores();
+            #[cfg(feature = "research")]
+            let mut nearest = nearest;
+            #[cfg(feature = "research")]
+            {
+                self.support.scratch.reset_scores();
+            }
+            #[cfg(feature = "research")]
             let mut selected_target = None;
+            #[cfg(feature = "research")]
             let mut support_hold = false;
+            #[cfg(feature = "research")]
             let mut support_release = false;
+            #[cfg(feature = "research")]
             let mut support_selected = false;
+            #[cfg(feature = "research")]
             if self.harmonic.act_now
                 && self.support.action.is_some()
                 && let Some((c, _, _)) = nearest
@@ -261,7 +272,10 @@ impl Flora {
                         && peak.claimed.is_none()
                         && (peak.position - lane_position).abs() <= 50. / 1200.
                     {
-                        self.support.native_scores[peak.bin] = temporal(Some(peak.position), false);
+                        {
+                            self.support.native_scores[peak.bin] =
+                                temporal(Some(peak.position), false);
+                        }
                     }
                 }
                 let native_hold = temporal(Some(lane_position), true);
@@ -386,12 +400,18 @@ impl Flora {
                 }
             }
             let lane = &mut self.lanes[i];
-            lane.harmonic_hold = !self.harmonic.act_now || support_hold;
+            lane.harmonic_hold = !self.harmonic.act_now;
+            #[cfg(feature = "research")]
+            {
+                lane.harmonic_hold |= support_hold;
+            }
+            #[cfg(feature = "research")]
             if support_release {
                 lane.retire();
                 self.retirements += 1;
                 continue;
             }
+            #[cfg(feature = "research")]
             if self.harmonic.act_now
                 && !support_selected
                 && let Some(use_relations) = self.harmonic.consumer.as_mut().filter(|u| u.active())
@@ -455,9 +475,13 @@ impl Flora {
                 self.cells[c].peak.as_mut().unwrap().claimed = Some(i);
                 lane.cell = Some(c);
                 let peak = self.cells[c].peak.as_ref().unwrap();
-                (lane.target, lane.target_position) = selected_target.unwrap_or_else(|| {
-                    lane.selected_target(peak, self.spec.pitch_apply_mode, lane.harmonic_hold)
-                });
+                let native_target =
+                    || lane.selected_target(peak, self.spec.pitch_apply_mode, lane.harmonic_hold);
+                #[cfg(feature = "research")]
+                let target = selected_target.unwrap_or_else(native_target);
+                #[cfg(not(feature = "research"))]
+                let target = native_target();
+                (lane.target, lane.target_position) = target;
             } else {
                 self.retirements += 1;
                 self.flapping += u64::from(lane.age_samples as f32 <= SLEW_SEC * self.fs);
@@ -496,16 +520,19 @@ impl Flora {
                 if hz_to_erb(pb.position.exp2()) - hz_to_erb(pa.position.exp2()) >= 0.5 {
                     return None;
                 }
+                let (va, vb) = (f64::from(pa.mass), f64::from(pb.mass));
+                #[cfg(feature = "research")]
                 let (va, vb) = if self.support.active {
                     (
                         f64::from(pa.mass).ln() + self.support.choice_scan[pa.bin],
                         f64::from(pb.mass).ln() + self.support.choice_scan[pb.bin],
                     )
                 } else {
-                    (f64::from(pa.mass), f64::from(pb.mass))
+                    (va, vb)
                 };
                 let loser = if va < vb || (va == vb && a > b) { a } else { b };
-                if self.harmonic.act_now
+                #[cfg(feature = "research")]
+                let loser = if self.harmonic.act_now
                     && let Some(use_relations) =
                         self.harmonic.consumer.as_ref().filter(|u| u.active())
                 {
@@ -530,10 +557,11 @@ impl Flora {
                             false,
                         )
                     });
-                    Some(candidates[1 - keep])
+                    candidates[1 - keep]
                 } else {
-                    Some(loser)
-                }
+                    loser
+                };
+                Some(loser)
             });
             let Some(i) = conflict else {
                 break;
@@ -548,7 +576,10 @@ impl Flora {
             self.flapping += u64::from(self.lanes[i].age_samples as f32 <= SLEW_SEC * self.fs);
             self.lanes[i].retire();
         }
-        self.support.scratch.reset_scores();
+        #[cfg(feature = "research")]
+        {
+            self.support.scratch.reset_scores();
+        }
         loop {
             let best = self
                 .cells
@@ -562,6 +593,7 @@ impl Flora {
                 .max_by(|&a, &b| {
                     let pa = self.cells[a].peak.as_ref().unwrap();
                     let pb = self.cells[b].peak.as_ref().unwrap();
+                    #[cfg(feature = "research")]
                     if self.support.active {
                         (f64::from(pa.mass).ln() + self.support.choice_scan[pa.bin])
                             .total_cmp(
@@ -571,14 +603,22 @@ impl Flora {
                     } else {
                         pa.mass.total_cmp(&pb.mass).then(pb.bin.cmp(&pa.bin))
                     }
+                    #[cfg(not(feature = "research"))]
+                    {
+                        pa.mass.total_cmp(&pb.mass).then(pb.bin.cmp(&pa.bin))
+                    }
                 });
             if !self.harmonic.act_now {
                 break;
             }
-            let Some(mut c) = best else {
+            let Some(c) = best else {
                 break;
             };
+            #[cfg(feature = "research")]
+            let mut c = c;
+            #[cfg(feature = "research")]
             let mut temporal_no_spawn = false;
+            #[cfg(feature = "research")]
             if let Some(use_relations) = self.harmonic.consumer.as_mut().filter(|u| u.active()) {
                 use_relations.set_source(None);
                 self.harmonic.cells.clear();
@@ -661,6 +701,7 @@ impl Flora {
                 self.spec.pitch_apply_mode,
                 false,
             );
+            #[cfg(feature = "research")]
             let no_add = if self.harmonic.weight != 0. {
                 self.harmonic
                     .consumer
@@ -669,6 +710,7 @@ impl Flora {
             } else {
                 0.
             };
+            #[cfg(feature = "research")]
             let declined = crate::life::support_action::resolved_choice(
                 self.support_width().unwrap_or(0),
                 |resolution| {
@@ -683,6 +725,7 @@ impl Flora {
                     Some((usize::from(no_add > value), (value, base, added, cells)))
                 },
             );
+            #[cfg(feature = "research")]
             if let Some((selected, (_, base, added, cells), _)) = declined {
                 let window = self.support.window.unwrap();
                 self.record_support_choice(SupportChoice {
@@ -705,6 +748,7 @@ impl Flora {
                         .count(),
                 });
             }
+            #[cfg(feature = "research")]
             if declined.map_or(temporal_no_spawn, |(selected, _, _)| selected == 1) {
                 tracing::trace!(
                     flora_id = self.id,
@@ -885,6 +929,7 @@ impl Flora {
                 if blocked {
                     gains[k][t - start] = amp * lane.r;
                 }
+                #[cfg(feature = "research")]
                 if let Some(recorder) = &self.harmonic.recorder
                     && self.spec.routing.to_habitat
                     && (lane.tonal || self.spec.residual)

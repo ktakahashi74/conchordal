@@ -22,11 +22,13 @@ fn docs_registry_matches_engine_surface() {
 }
 
 #[test]
+#[cfg(not(feature = "research"))]
 fn rhai_defs_match_generator_output() {
     assert_generated_matches("rhai-defs/conchordal.d.rhai", &defs_gen::render_d_rhai());
 }
 
 #[test]
+#[cfg(not(feature = "research"))]
 fn book_api_reference_matches_generator_output() {
     assert_generated_matches(
         "docs/rhai_book/src/reference/api.md",
@@ -35,6 +37,7 @@ fn book_api_reference_matches_generator_output() {
 }
 
 #[test]
+#[cfg(not(feature = "research"))]
 fn japanese_book_api_reference_matches_generator_output() {
     assert_generated_matches(
         "docs/rhai_book_ja/src/reference/api.md",
@@ -42,6 +45,7 @@ fn japanese_book_api_reference_matches_generator_output() {
     );
 }
 
+#[cfg(not(feature = "research"))]
 fn assert_generated_matches(rel_path: &str, generated: &str) {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel_path);
     let committed =

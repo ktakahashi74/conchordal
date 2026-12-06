@@ -68,6 +68,7 @@ fn note(
             },
         ],
         tones: vec![ToneSpec {
+            #[cfg(feature = "research")]
             phrase: None,
             participation_onset: false,
             tone_id,

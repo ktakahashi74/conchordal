@@ -103,6 +103,8 @@ section("overlap", || {
 
 Global functions follow a simple naming split:
 
+`listener_profile()`, `remember_pitch_set()`, the three support preferences, and the harmonic-relation controls and observation declarations require a `--features research` build.
+
 - **Scene-wide initial settings** (bare names): `seed()`, `output_gain()`,
   `room()`, `meter_stability()`, `temporal_basin()`, `harmonic_rhythm()`,
   `listener_profile()`, `remember_pitch_set()`, `control_update_mode()`,

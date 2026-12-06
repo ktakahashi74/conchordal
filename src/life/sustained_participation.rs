@@ -226,6 +226,7 @@ mod tests {
             0.1,
             None,
             None,
+            #[cfg(feature = "research")]
             None,
             &mut out,
         );
@@ -1037,7 +1038,17 @@ mod tests {
         at: Tick,
         out: &mut PhonationBatch,
     ) {
-        v.tick_phonation_into_with_arrival(tb, at, r, 0.8, None, Some(bounded_space()), None, out);
+        v.tick_phonation_into_with_arrival(
+            tb,
+            at,
+            r,
+            0.8,
+            None,
+            Some(bounded_space()),
+            #[cfg(feature = "research")]
+            None,
+            out,
+        );
     }
     fn bounded_on(id: ToneId, at: Tick) -> ToneOnEvent {
         ToneOnEvent {
@@ -1306,6 +1317,7 @@ mod tests {
             0.1,
             None,
             Some(bounded_space()),
+            #[cfg(feature = "research")]
             None,
             &mut out,
         );
@@ -1814,7 +1826,17 @@ mod tests {
         crate::runtime_profile::begin_allocations();
         for at in (warmed..98304).step_by(512) {
             adoption(&mut v, at, if at % 1024 == 0 { 335.0 } else { 440.0 });
-            v.tick_phonation_into_with_arrival(&tb, at, &r, 0.8, None, Some(space), None, &mut out);
+            v.tick_phonation_into_with_arrival(
+                &tb,
+                at,
+                &r,
+                0.8,
+                None,
+                Some(space),
+                #[cfg(feature = "research")]
+                None,
+                &mut out,
+            );
         }
         let counts = crate::runtime_profile::finish_allocations().expect("profile-alloc");
         assert_eq!((counts.count, counts.bytes), (0, 0));
@@ -1880,6 +1902,7 @@ mod tests {
                 0.8,
                 None,
                 Some(space),
+                #[cfg(feature = "research")]
                 None,
                 &mut a,
             );
@@ -1894,6 +1917,7 @@ mod tests {
                 0.8,
                 None,
                 Some(space),
+                #[cfg(feature = "research")]
                 None,
                 &mut b,
             );

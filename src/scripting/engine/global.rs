@@ -196,22 +196,29 @@ pub(super) fn register_timeline(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
         },
     );
 
+    #[cfg(feature = "research")]
     let ctx_for_tonal_observation = ctx.clone();
-    engine.register_fn(
-        "observe_tonal_context",
-        move |call: NativeCallContext| -> Result<(), Box<EvalAltResult>> {
-            let mut ctx = ctx_for_tonal_observation
-                .lock()
-                .expect("lock script context");
-            ctx.check_header("observe_tonal_context", call.call_position())?;
-            ctx.scenario.observe_tonal_context = true;
-            ctx.tonal_observation_position = Some(call.call_position());
-            Ok(())
-        },
-    );
+    #[cfg(feature = "research")]
+    {
+        engine.register_fn(
+            "observe_tonal_context",
+            move |call: NativeCallContext| -> Result<(), Box<EvalAltResult>> {
+                let mut ctx = ctx_for_tonal_observation
+                    .lock()
+                    .expect("lock script context");
+                ctx.check_header("observe_tonal_context", call.call_position())?;
+                ctx.scenario.observe_tonal_context = true;
+                ctx.tonal_observation_position = Some(call.call_position());
+                Ok(())
+            },
+        );
+    }
 
+    #[cfg(feature = "research")]
     let ctx_for_harmonic_observation = ctx.clone();
-    engine.register_fn(
+    #[cfg(feature = "research")]
+    {
+        engine.register_fn(
         "observe_harmonic_relations",
         move |call: NativeCallContext, max_sources: INT| -> Result<(), Box<EvalAltResult>> {
             let mut ctx = ctx_for_harmonic_observation.lock().expect("lock script context");
@@ -226,6 +233,7 @@ pub(super) fn register_timeline(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
             Ok(())
         },
     );
+    }
 
     let ctx_for_temporal_mode = ctx.clone();
     engine.register_fn(
@@ -391,37 +399,41 @@ pub(super) fn register_timeline(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
         ramp.step(sec as f64, call.call_position())
     });
 
+    #[cfg(feature = "research")]
     let ctx_for_profile = ctx.clone();
-    engine.register_fn(
-        "listener_profile",
-        move |call: NativeCallContext, name: &str| -> Result<(), Box<EvalAltResult>> {
-            let mut ctx = ctx_for_profile.lock().expect("lock script context");
-            let position = call.call_position();
-            if ctx.cursor != 0.0
-                || ctx.emitted_any_event
-                || !ctx.scenario.scene_markers.is_empty()
-                || !ctx.scopes.is_empty()
-            {
-                return Err(Box::new(EvalAltResult::ErrorRuntime(
-                    "listener_profile must precede scene actions and scopes".into(),
+    #[cfg(feature = "research")]
+    {
+        engine.register_fn(
+            "listener_profile",
+            move |call: NativeCallContext, name: &str| -> Result<(), Box<EvalAltResult>> {
+                let mut ctx = ctx_for_profile.lock().expect("lock script context");
+                let position = call.call_position();
+                if ctx.cursor != 0.0
+                    || ctx.emitted_any_event
+                    || !ctx.scenario.scene_markers.is_empty()
+                    || !ctx.scopes.is_empty()
+                {
+                    return Err(Box::new(EvalAltResult::ErrorRuntime(
+                        "listener_profile must precede scene actions and scopes".into(),
+                        position,
+                    )));
+                }
+                ctx.listener_profile = parse_enum(
+                    "listener_profile",
+                    name,
                     position,
-                )));
-            }
-            ctx.listener_profile = parse_enum(
-                "listener_profile",
-                name,
-                position,
-                &[("sensory", "sensory"), ("tonal", "tonal")],
-            )?;
-            Ok(())
-        },
-    );
+                    &[("sensory", "sensory"), ("tonal", "tonal")],
+                )?;
+                Ok(())
+            },
+        );
+    }
 
     let ctx_for_section = ctx.clone();
     engine.register_fn(
         "section",
         move |call_ctx: NativeCallContext, name: &str, callback: FnPtr| {
-            let start = {
+            let _start = {
                 let mut ctx = ctx_for_section.lock().expect("lock script context");
                 ctx.push_scene_marker(name, call_ctx.call_position());
                 ctx.push_scope();
@@ -431,9 +443,10 @@ pub(super) fn register_timeline(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
             let mut ctx = ctx_for_section.lock().expect("lock script context");
             ctx.pop_scope(call_ctx.call_position());
             ctx.check_emission()?;
+            #[cfg(feature = "research")]
             if ctx.listener_profile == "tonal" {
                 ctx.profile_section = Some(crate::scenario::expression::Expression {
-                    start,
+                    start: _start,
                     end: ctx.cursor,
                     arch: 1.0,
                     ritard: 1.0,
@@ -445,69 +458,73 @@ pub(super) fn register_timeline(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
         },
     );
 
+    #[cfg(feature = "research")]
     let ctx_for_expression = ctx.clone();
-    engine.register_fn(
-        "expressive_section",
-        move |call_ctx: NativeCallContext,
-              name: &str,
-              arch: Dynamic,
-              ritard: Dynamic,
-              callback: FnPtr| {
-            let start = {
+    #[cfg(feature = "research")]
+    {
+        engine.register_fn(
+            "expressive_section",
+            move |call_ctx: NativeCallContext,
+                  name: &str,
+                  arch: Dynamic,
+                  ritard: Dynamic,
+                  callback: FnPtr| {
+                let start = {
+                    let mut ctx = ctx_for_expression.lock().expect("lock script context");
+                    ctx.explicit_expression = true;
+                    ctx.push_scene_marker(name, call_ctx.call_position());
+                    ctx.push_scope();
+                    ctx.cursor
+                };
+                let result = callback.call_within_context::<Dynamic>(&call_ctx, ());
                 let mut ctx = ctx_for_expression.lock().expect("lock script context");
-                ctx.explicit_expression = true;
-                ctx.push_scene_marker(name, call_ctx.call_position());
-                ctx.push_scope();
-                ctx.cursor
-            };
-            let result = callback.call_within_context::<Dynamic>(&call_ctx, ());
-            let mut ctx = ctx_for_expression.lock().expect("lock script context");
-            ctx.pop_scope(call_ctx.call_position());
-            ctx.check_emission()?;
-            let weight = |value: Dynamic| {
-                value
-                    .as_float()
-                    .ok()
-                    .or_else(|| value.as_int().ok().map(|n| n as f64))
-            };
-            let weights = weight(arch).zip(weight(ritard));
-            let position = call_ctx.call_position();
-            if let Some((arch, ritard)) =
-                weights.filter(|(a, r)| a.is_finite() && r.is_finite() && *a >= 0.0 && *r >= 0.0)
-            {
-                if (arch != 0.0 || ritard != 0.0) && ctx.scenario.end == ScenarioEnd::Open {
+                ctx.pop_scope(call_ctx.call_position());
+                ctx.check_emission()?;
+                let weight = |value: Dynamic| {
+                    value
+                        .as_float()
+                        .ok()
+                        .or_else(|| value.as_int().ok().map(|n| n as f64))
+                };
+                let weights = weight(arch).zip(weight(ritard));
+                let position = call_ctx.call_position();
+                if let Some((arch, ritard)) = weights
+                    .filter(|(a, r)| a.is_finite() && r.is_finite() && *a >= 0.0 && *r >= 0.0)
+                {
+                    if (arch != 0.0 || ritard != 0.0) && ctx.scenario.end == ScenarioEnd::Open {
+                        ctx.warn(
+                            "expression_open",
+                            "expressive_section ignored: requires a finite final section".into(),
+                            position,
+                        );
+                    } else if arch != 0.0 || ritard != 0.0 {
+                        let end = ctx.cursor;
+                        ctx.expression_sections.push((
+                            crate::scenario::expression::Expression {
+                                start,
+                                end,
+                                from_profile: false,
+                                arch: arch.min(1.0),
+                                ritard: ritard.min(1.0),
+                                position: (
+                                    position.line().unwrap_or(0),
+                                    position.position().unwrap_or(0),
+                                ),
+                            },
+                            position,
+                        ));
+                    }
+                } else {
                     ctx.warn(
-                        "expression_open",
-                        "expressive_section ignored: requires a finite final section".into(),
+                        "expression_weights",
+                        "expressive_section ignored: weights must be finite and nonnegative".into(),
                         position,
                     );
-                } else if arch != 0.0 || ritard != 0.0 {
-                    let end = ctx.cursor;
-                    ctx.expression_sections.push((
-                        crate::scenario::expression::Expression {
-                            start,
-                            end,
-                            from_profile: false,
-                            arch: arch.min(1.0),
-                            ritard: ritard.min(1.0),
-                            position: (
-                                position.line().unwrap_or(0),
-                                position.position().unwrap_or(0),
-                            ),
-                        },
-                        position,
-                    ));
                 }
-            } else {
-                ctx.warn(
-                    "expression_weights",
-                    "expressive_section ignored: weights must be finite and nonnegative".into(),
-                    position,
-                );
-            }
-            result.map(|_| ())
-        },
-    );
+                result.map(|_| ())
+            },
+        );
+    }
 
     let ctx_for_play = ctx.clone();
     engine.register_fn(
@@ -669,7 +686,9 @@ pub(super) fn register_director(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
     // soft priors, symmetric to the consonance-field ops). These never
     // schedule a beat: `meter_stability` sets how readily a pulse forms,
     // `temporal_basin` sets the tempo region the pulse gravitates toward.
+    #[cfg(feature = "research")]
     let ctx_for_pitch_set = ctx.clone();
+    #[cfg(feature = "research")]
     let pitch_set_operation = move |call: NativeCallContext, value: f64| {
         let mut ctx = ctx_for_pitch_set.lock().expect("lock script context");
         let position = call.call_position();
@@ -693,11 +712,17 @@ pub(super) fn register_director(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
         ctx.scenario.pitch_set_position = position.line().zip(position.position());
         Ok::<_, Box<EvalAltResult>>(())
     };
-    engine.register_fn("remember_pitch_set", pitch_set_operation.clone());
-    engine.register_fn(
-        "remember_pitch_set",
-        move |call: NativeCallContext, value: INT| pitch_set_operation(call, value as f64),
-    );
+    #[cfg(feature = "research")]
+    {
+        engine.register_fn("remember_pitch_set", pitch_set_operation.clone());
+    }
+    #[cfg(feature = "research")]
+    {
+        engine.register_fn(
+            "remember_pitch_set",
+            move |call: NativeCallContext, value: INT| pitch_set_operation(call, value as f64),
+        );
+    }
     let ctx_for_harmonic = ctx.clone();
     engine.register_fn(
         "harmonic_rhythm",
@@ -948,6 +973,7 @@ pub(super) fn register_director(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
         },
     );
 
+    #[cfg(feature = "research")]
     for (continuation, name) in ["follow_harmonic_relations", "follow_harmonic_continuation"]
         .into_iter()
         .enumerate()
@@ -982,6 +1008,7 @@ pub(super) fn register_director(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
         });
     }
 
+    #[cfg(feature = "research")]
     for (axis, name) in [
         "set_support_focus_preference",
         "set_support_conflict_preference",

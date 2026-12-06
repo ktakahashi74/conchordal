@@ -320,6 +320,7 @@ impl PopulationSpec {
         self.control.pitch.set_move_cost_coeff_clamped(value);
     }
 
+    #[cfg(feature = "research")]
     pub(super) fn set_phrase_boundary(&mut self, value: FLOAT) {
         self.control.phonation.phrase_boundary = if value.is_finite() && value >= 0.0 {
             value
@@ -329,6 +330,7 @@ impl PopulationSpec {
         };
     }
 
+    #[cfg(feature = "research")]
     pub(super) fn set_follow_own_sequence(&mut self, value: FLOAT) {
         self.control.pitch.follow_own_sequence = if value.is_finite() && value >= 0.0 {
             value
@@ -338,6 +340,7 @@ impl PopulationSpec {
         };
     }
 
+    #[cfg(feature = "research")]
     pub(super) fn set_melodic_continuity(&mut self, value: FLOAT) {
         self.control.pitch.melodic_continuity = if value.is_finite() && value >= 0.0 {
             value
@@ -347,6 +350,7 @@ impl PopulationSpec {
         };
     }
 
+    #[cfg(feature = "research")]
     pub(super) fn set_follow_tonal_context(&mut self, value: FLOAT) {
         self.control.pitch.follow_tonal_context = if value.is_finite() && value >= 0.0 {
             value
@@ -356,6 +360,7 @@ impl PopulationSpec {
         };
     }
 
+    #[cfg(feature = "research")]
     pub(super) fn set_dwell(&mut self, value: FLOAT) {
         if !(value as f32).is_finite() || value < 0.0 {
             self.warn(
@@ -459,6 +464,7 @@ impl PopulationSpec {
         self.control.phonation.articulation_persistence = crate::core::float::sanitize01(value);
     }
 
+    #[cfg(feature = "research")]
     pub(super) fn set_tail_roughness_aversion(&mut self, value: f32) {
         if !value.is_finite() || !(0.0..=1.0).contains(&value) {
             self.warn("tail_roughness_aversion() expects a finite weight in [0, 1]; clamped (infinities saturate, NaN becomes 0)".into());

@@ -1,7 +1,6 @@
-use super::candidates::{
-    cents_to_log2, sample_softmax_candidate, sample_softmax_with_relations, top_global_peaks,
-    top_local_peaks,
-};
+use super::candidates::{cents_to_log2, top_global_peaks, top_local_peaks};
+#[cfg(feature = "research")]
+use super::candidates::{sample_softmax_candidate, sample_softmax_with_relations};
 use super::scoring::{
     DEFAULT_LOO_HARMONICS, DEFAULT_MOVE_COST_COEFF, DEFAULT_MOVE_COST_EXP,
     EXACT_LOO_ROUGHNESS_ERB_STEP, ReferenceLooMode, adjusted_pitch_score_impl,
@@ -16,7 +15,9 @@ use crate::core::psycho_state::roughness_ratio_to_state01;
 use crate::core::roughness_kernel::RoughnessKernel;
 use crate::life::adaptation::{AdaptationConfig, AdaptationContext, FeaturesNow};
 use crate::scenario::control::MoveCostTimeScale;
-use rand::{RngExt, SeedableRng, rngs::SmallRng};
+#[cfg(feature = "research")]
+use rand::RngExt;
+use rand::{SeedableRng, rngs::SmallRng};
 use std::sync::Arc;
 
 impl AnyPitchCore {
@@ -174,6 +175,7 @@ fn adjusted_pitch_score_with_loo_harmonics(
     )
 }
 
+#[cfg(feature = "research")]
 fn melodic_snapshot(xs: &[f64]) -> crate::life::melodic_continuity::Snapshot {
     let mut prefix = crate::life::melodic_continuity::Prefix::default();
     for &p in xs {
@@ -188,6 +190,7 @@ fn melodic_snapshot(xs: &[f64]) -> crate::life::melodic_continuity::Snapshot {
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn harmonic_relation_selectors_preserve_zero_and_unknown_rng_states() {
     use crate::temporal_cognition::harmonic_relations::consumer::test_use;
@@ -206,6 +209,7 @@ fn harmonic_relation_selectors_preserve_zero_and_unknown_rng_states() {
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn harmonic_relation_softmax_keeps_native_class_and_conditional_quantile() {
     use crate::temporal_cognition::harmonic_relations::consumer::test_use;
@@ -239,6 +243,7 @@ fn harmonic_relation_softmax_keeps_native_class_and_conditional_quantile() {
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn harmonic_relation_greedy_and_metropolis_use_the_existing_candidates() {
     use crate::temporal_cognition::harmonic_relations::consumer::test_use;
@@ -283,6 +288,7 @@ fn harmonic_relation_greedy_and_metropolis_use_the_existing_candidates() {
     assert!(difference);
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn support_movement_uses_one_loo_reference_and_ignores_mixed_without_loo() {
     use crate::core::harmonic_support::{Geometry, Snapshot};
@@ -387,6 +393,7 @@ fn support_movement_uses_one_loo_reference_and_ignores_mixed_without_loo() {
 }
 
 #[test]
+#[cfg(feature = "research")]
 fn melodic_registered_prefix_contrast_and_f32_margin() {
     let mut core = PitchHillClimbPitchCore::new(200.0, 5.0, 0.0);
     core.set_temperature(0.0);
@@ -427,6 +434,7 @@ fn melodic_registered_prefix_contrast_and_f32_margin() {
     assert_eq!(choices[1], snapshot.bounds.1);
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn melodic_legal_mapping_deduplicates_before_all_scoring() {
     let landscape = Landscape::new(Log2Space::new(20., 2000., 96));
@@ -475,6 +483,7 @@ fn melodic_legal_mapping_deduplicates_before_all_scoring() {
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn integrated_melodic_sequence_records_and_unknown_context_are_independent() {
     let landscape = test_landscape(&[(330., 1.), (440., 0.8)]);
@@ -566,6 +575,7 @@ fn integrated_melodic_sequence_records_and_unknown_context_are_independent() {
     );
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn melodic_native_replacement_and_independent_failures() {
     for with_ps in [false, true] {
@@ -2134,6 +2144,7 @@ fn propose_with_scorer_negated_prefers_different_peak() {
     );
 }
 
+#[cfg(feature = "research")]
 #[test]
 #[ignore = "TC1b-measure lock; builds the complete production probe table"]
 fn tonal_prior_context_changes_choice() {
@@ -2170,6 +2181,7 @@ fn tonal_prior_context_changes_choice() {
     assert_ne!(selected[0], selected[1]);
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn pitch_set_history_changes_choice_and_unknown_tc_keeps_ps() {
     let landscape = test_landscape(&[]);
@@ -2236,6 +2248,7 @@ fn pitch_set_history_changes_choice_and_unknown_tc_keeps_ps() {
     assert_ne!(selected[0], selected[1]);
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn pitch_set_added_unknown_candidate_disables_only_tc() {
     let landscape = test_landscape(&[]);
@@ -2297,6 +2310,7 @@ fn pitch_set_added_unknown_candidate_disables_only_tc() {
     );
 }
 
+#[cfg(feature = "research")]
 #[test]
 #[ignore = "PS1_UNIT: independent continuous histories and candidate acceptance"]
 fn pitch_set_independent_candidate_selection() {
@@ -2391,6 +2405,7 @@ fn pitch_set_independent_candidate_selection() {
     assert!(definite > 0);
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn pitch_set_narrow_range_large_weight_and_shadow_rng() {
     let landscape = test_landscape(&[]);
@@ -2430,6 +2445,7 @@ fn pitch_set_narrow_range_large_weight_and_shadow_rng() {
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn tonal_unknown_preserves_candidate_selection_and_rng() {
     let landscape = test_landscape(&[]);

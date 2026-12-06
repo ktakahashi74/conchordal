@@ -2,15 +2,19 @@
 use super::harmonicity_kernel::HarmonicityKernel;
 use super::log2space::Log2Space;
 use super::roughness_kernel::erb_grid;
+#[cfg(feature = "research")]
 use fearless_simd::{Level, Simd, dispatch, f32x8, f64x8, prelude::*};
 use rustfft::{Fft, FftPlanner, num_complex::Complex64};
 use std::sync::Arc;
 pub(crate) mod body_density;
+#[cfg(feature = "research")]
 pub(crate) mod preview;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg(feature = "research")]
 pub(crate) struct Weights(pub [f64; 3]);
 
+#[cfg(feature = "research")]
 impl Weights {
     pub(crate) fn active(self) -> bool {
         self.0.iter().any(|&w| w != 0.)
@@ -142,6 +146,7 @@ impl Geometry {
 /// One observed reference, with gC, gD and k on its Log2Space.
 #[derive(Clone, Debug)]
 pub(crate) struct Snapshot {
+    #[cfg(feature = "research")]
     errors: preview::Errors,
     pub(crate) geometry: Arc<Geometry>,
     pub(crate) end_sample: u64,
@@ -172,6 +177,7 @@ impl Snapshot {
         let n = geometry.space.n_bins();
         let len = geometry.kernels[0].len();
         Self {
+            #[cfg(feature = "research")]
             errors: preview::Errors::default(),
             end_sample: 0,
             p: vec![0.; geometry.roots],
@@ -279,7 +285,10 @@ impl Snapshot {
                 / g.column_norm[i];
         }
         if sum == 0. {
-            self.errors = preview::Errors::default();
+            #[cfg(feature = "research")]
+            {
+                self.errors = preview::Errors::default();
+            }
             self.focus = 0.;
             self.conflict = 0.;
             self.g_c.fill(0.);
@@ -335,7 +344,10 @@ impl Snapshot {
                 }
             }
         }
-        self.errors = self.representation_errors();
+        #[cfg(feature = "research")]
+        {
+            self.errors = self.representation_errors();
+        }
     }
     /// Integrate first-order fields and related novelty over declared partials.
     pub(crate) fn candidate(&self, q: &[(usize, f32)]) -> [f64; 3] {
@@ -365,6 +377,7 @@ impl Snapshot {
             (index >= 0 && index < self.density.len() as isize).then_some((index as usize, q))
         }))
     }
+    #[cfg(feature = "research")]
     pub(crate) fn joint_density_summary(&self, q: impl Iterator<Item = (usize, f64)>) -> [f64; 3] {
         // Fixed logical width permits vectorization without target-dependent reductions.
         let mut out = [[0.; 3]; 8];
@@ -376,11 +389,13 @@ impl Snapshot {
         }
         std::array::from_fn(|i| out[1..].iter().fold(out[0][i], |sum, row| sum + row[i]))
     }
+    #[cfg(feature = "research")]
     pub(crate) fn joint_density_slice(&self, start: usize, row: &[f64]) -> [f64; 3] {
         dispatch!(Level::new(), simd => self.joint_density_lanes(simd, start, row))
     }
 
     #[inline(always)]
+    #[cfg(feature = "research")]
     fn joint_density_lanes<S: Simd>(&self, simd: S, start: usize, row: &[f64]) -> [f64; 3] {
         let zero = f64x8::splat(simd, 0.);
         let mut sums = [zero; 3];
@@ -408,6 +423,7 @@ impl Snapshot {
     }
 
     #[cfg(test)]
+    #[cfg(feature = "research")]
     pub(crate) fn density_summary(&self, q: impl Iterator<Item = (usize, f32)>) -> [f64; 4] {
         let mut out = [0.; 4];
         for (i, value) in q {
@@ -422,6 +438,7 @@ impl Snapshot {
 
     /// Add into the joint density before evaluating the nonlinear novelty term.
     #[cfg(test)]
+    #[cfg(feature = "research")]
     pub(crate) fn add_template_features(
         &self,
         background: &[f32],
@@ -457,12 +474,14 @@ impl Snapshot {
         ]
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn observed_mass(&self) -> f64 {
         self.sum
     }
 
     #[inline(always)]
     #[allow(clippy::too_many_arguments)]
+    #[cfg(feature = "research")]
     fn update_joint_dense<S: Simd>(
         &self,
         simd: S,
@@ -571,6 +590,7 @@ impl Snapshot {
     }
 
     /// Replace a lane in the joint density; nonlinear novelty uses the merged mass.
+    #[cfg(feature = "research")]
     pub(crate) fn update_joint_density(
         &self,
         row: &mut [f64],
@@ -638,6 +658,7 @@ impl Snapshot {
         summary
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn paired_template_features(
         &self,
         template: &[(isize, f32)],
@@ -662,6 +683,7 @@ impl Snapshot {
         });
         self.partial_features(first.chain(second))
     }
+    #[cfg(feature = "research")]
     fn features_at(&self, log2: f32, template: &[(isize, f32)]) -> [f64; 3] {
         let space = &self.geometry.space;
         let position = (log2 - space.centers_log2[0]) / space.step();
@@ -691,6 +713,7 @@ impl Snapshot {
         };
         result
     }
+    #[cfg(feature = "research")]
     pub(crate) fn template_value(
         &self,
         log2: f32,
@@ -699,6 +722,7 @@ impl Snapshot {
     ) -> f64 {
         weights.value(self.features_at(log2, template))
     }
+    #[cfg(feature = "research")]
     pub(crate) fn single_partial_value(&self, log2: f32, density: f32, weights: Weights) -> f64 {
         self.template_value(log2, &[(0, density)], weights)
     }

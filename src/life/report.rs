@@ -28,7 +28,9 @@ use crate::life::community::{PhonationGateOpenEvent, RuntimeEvent, SpawnReason};
 use crate::life::telemetry::LifeRecord;
 use crate::life::voice::Voice;
 use crate::life::voice::sound_body::SoundBody;
-use crate::scenario::{ScaffoldConfig, SceneMarker};
+use crate::scenario::ScaffoldConfig;
+#[cfg(any(feature = "native", feature = "research"))]
+use crate::scenario::SceneMarker;
 
 #[derive(Debug)]
 pub struct JsonlReporter {
@@ -184,14 +186,17 @@ pub(crate) struct ParticipationOutcomeSample {
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum ReportRecord<'a> {
+    #[cfg(feature = "research")]
     PhraseBoundary {
         #[serde(flatten)]
         boundary: &'a crate::life::phrase_boundary::Boundary,
     },
+    #[cfg(feature = "research")]
     PhraseExecution {
         #[serde(flatten)]
         receipt: &'a crate::life::phrase_boundary::Receipt,
     },
+    #[cfg(feature = "research")]
     MelodicContinuity {
         voice_id: u64,
         generation: u32,
@@ -199,6 +204,7 @@ enum ReportRecord<'a> {
         #[serde(flatten)]
         record: &'a crate::life::melodic_continuity::Decision,
     },
+    #[cfg(feature = "research")]
     MelodicContinuityState {
         voice_id: u64,
         generation: u32,
@@ -207,6 +213,7 @@ enum ReportRecord<'a> {
         resource_stopped: bool,
         reason: Option<&'static str>,
     },
+    #[cfg(feature = "research")]
     PitchSet {
         voice_id: u64,
         generation: u32,
@@ -214,6 +221,7 @@ enum ReportRecord<'a> {
         #[serde(flatten)]
         record: &'a crate::core::tonal_context::pitch_set::Decision,
     },
+    #[cfg(feature = "research")]
     TonalContext {
         voice_id: u64,
         generation: u32,
@@ -221,6 +229,7 @@ enum ReportRecord<'a> {
         #[serde(flatten)]
         record: &'a crate::core::tonal_context::Record,
     },
+    #[cfg(feature = "research")]
     OwnSequenceLearning {
         voice_id: u64,
         generation: u32,
@@ -228,11 +237,13 @@ enum ReportRecord<'a> {
         #[serde(flatten)]
         record: &'a crate::life::own_sequence::SequenceLearning,
     },
+    #[cfg(feature = "research")]
     SelfExecution {
         sample_rate: u32,
         #[serde(flatten)]
         record: &'a crate::life::own_sequence::ExecutionRecord,
     },
+    #[cfg(feature = "research")]
     OwnSequence {
         voice_id: u64,
         generation: u32,
@@ -240,6 +251,7 @@ enum ReportRecord<'a> {
         #[serde(flatten)]
         record: &'a crate::life::own_sequence::SequenceDecision,
     },
+    #[cfg(feature = "research")]
     OwnSequenceState {
         voice_id: u64,
         generation: u32,
@@ -255,6 +267,7 @@ enum ReportRecord<'a> {
         seed: u64,
         hop_timing_scope: &'static str,
     },
+    #[cfg(any(feature = "native", feature = "research"))]
     SceneMarker {
         time_sec: f64,
         order: u64,
@@ -332,6 +345,7 @@ enum ReportRecord<'a> {
         #[serde(flatten)]
         update: &'a crate::life::temporal_participation::ParticipationContextUpdate,
     },
+    #[cfg(feature = "research")]
     Dwell {
         voice_id: u64,
         generation: u32,
@@ -640,6 +654,7 @@ impl JsonlReporter {
         })
     }
 
+    #[cfg(any(feature = "native", feature = "research"))]
     pub fn write_scene_markers(&mut self, markers: &[SceneMarker]) -> Result<(), String> {
         for marker in markers {
             self.write_record(&ReportRecord::SceneMarker {
@@ -846,6 +861,7 @@ impl JsonlReporter {
         })
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn write_pitch_set(
         &mut self,
         voice_id: u64,
@@ -861,6 +877,7 @@ impl JsonlReporter {
         })
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn write_tonal_context(
         &mut self,
         voice_id: u64,
@@ -876,6 +893,7 @@ impl JsonlReporter {
         })
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn write_dwell(
         &mut self,
         voice_id: u64,
@@ -906,6 +924,7 @@ impl JsonlReporter {
         })
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn write_phrase_boundary(
         &mut self,
         boundary: &crate::life::phrase_boundary::Boundary,
@@ -913,6 +932,7 @@ impl JsonlReporter {
         self.write_record(&ReportRecord::PhraseBoundary { boundary })
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn write_phrase_execution(
         &mut self,
         receipt: &crate::life::phrase_boundary::Receipt,
@@ -920,6 +940,7 @@ impl JsonlReporter {
         self.write_record(&ReportRecord::PhraseExecution { receipt })
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn write_melodic_continuity(
         &mut self,
         voice_id: u64,
@@ -958,6 +979,7 @@ impl JsonlReporter {
         Ok(())
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn write_own_sequence(
         &mut self,
         voice_id: u64,

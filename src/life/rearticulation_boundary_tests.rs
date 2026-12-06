@@ -219,6 +219,7 @@ fn rearticulation_reference_is_net_displacement_and_birth_state_is_empty() {
     assert!(out.onsets.is_empty());
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn roughness_view_follows_eligible_off_on_actions() {
     for case in [
@@ -327,6 +328,7 @@ fn roughness_view_follows_eligible_off_on_actions() {
     }
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn tail_roughness_live_patch_changes_next_proposal_without_attacking() {
     let (mut v, land, tb, r, mut out) = fixture();

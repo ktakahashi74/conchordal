@@ -1,4 +1,5 @@
 pub mod control;
+#[cfg(feature = "research")]
 pub(crate) mod expression;
 pub(crate) mod lifecycle;
 
@@ -198,11 +199,15 @@ pub struct Scenario {
     pub(crate) room: Option<crate::config::RoomMode>,
     pub(crate) room_kind: Option<crate::core::room::RoomKind>,
     pub(crate) sites: Vec<Site>,
+    #[cfg(feature = "research")]
     pub(crate) observe_tonal_context: bool,
     #[cfg(feature = "research")]
     pub(crate) observe_felt_beat: bool,
+    #[cfg(feature = "research")]
     pub(crate) harmonic_relation_sources: Option<usize>,
+    #[cfg(feature = "research")]
     pub(crate) expression: Option<expression::Expression>,
+    #[cfg(feature = "research")]
     pub(crate) expression_cursor: Option<f64>,
     pub seed: u64,
     /// Scene playback gain, added to the audio config in dB before output guards.
@@ -215,7 +220,9 @@ pub struct Scenario {
     /// Scene-global shaping of the emergent production meter (composer-set soft
     /// priors: attractor depth + frequency basin). Default = neutral.
     pub harmonic_rhythm: u64,
+    #[cfg(feature = "research")]
     pub remember_pitch_set: f64,
+    #[cfg(feature = "research")]
     pub(crate) pitch_set_position: Option<(usize, usize)>,
     pub meter_shaping: MeterShaping,
     pub scene_markers: Vec<SceneMarker>,
@@ -590,6 +597,15 @@ impl Default for SoundBodyConfig {
 
 // Scenes are represented by SceneMarker and do not own events.
 
+impl VoiceSpec {
+    pub(crate) fn needs_loo_observer(&self) -> bool {
+        let needs_loo = self.control.pitch.leave_self_out || self.lifecycle.selection_environment;
+        #[cfg(feature = "research")]
+        let needs_loo = needs_loo || self.control.pitch.follow_tonal_context > 0.0;
+        needs_loo
+    }
+}
+
 // VoiceSpec -> Voice construction (`spawn`, `spawn_with_landscape`) lives in
 // `src/life/voice.rs`: the domain layer consumes the IR, never the reverse.
 
@@ -832,13 +848,16 @@ pub enum Action {
     SetRoughnessAversion {
         value: f32,
     },
+    #[cfg(feature = "research")]
     SetSupportPreference {
         axis: usize,
         value: f64,
     },
+    #[cfg(feature = "research")]
     FollowHarmonicRelations {
         weight: f64,
     },
+    #[cfg(feature = "research")]
     FollowHarmonicContinuation {
         weight: f64,
     },
@@ -947,12 +966,15 @@ impl fmt::Display for Action {
             Action::SetRoughnessAversion { value } => {
                 write!(f, "SetRoughnessAversion value={:.3}", value)
             }
+            #[cfg(feature = "research")]
             Action::SetSupportPreference { axis, value } => {
                 write!(f, "SetSupportPreference axis={axis} value={value}")
             }
+            #[cfg(feature = "research")]
             Action::FollowHarmonicContinuation { weight } => {
                 write!(f, "FollowHarmonicContinuation weight={weight}")
             }
+            #[cfg(feature = "research")]
             Action::FollowHarmonicRelations { weight } => {
                 write!(f, "FollowHarmonicRelations weight={weight}")
             }

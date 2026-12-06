@@ -1,7 +1,7 @@
 //! Resonator bank using a damped Modified Coupled Form (Hz, sec).
 //! x = r*(x - e*y) + b1*u, y = r*(e*x + y) + b2*u
 
-#[cfg(any(test, feature = "research"))]
+#[cfg(feature = "research")]
 #[path = "resonator/body_probe.rs"]
 mod body_probe;
 
@@ -89,6 +89,7 @@ impl ResonatorBank {
     }
 
     /// Active number of modes.
+    #[cfg(any(test, feature = "research"))]
     pub fn active_len(&self) -> usize {
         self.active_len
     }
@@ -201,6 +202,7 @@ impl ResonatorBank {
     }
 
     /// Read-only `(x, y, r, e, gain)` of one active mode, for forecasts.
+    #[cfg(any(test, feature = "research"))]
     pub(crate) fn mode_state(&self, idx: usize) -> Option<[f32; 5]> {
         (idx < self.active_len).then(|| {
             [

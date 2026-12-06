@@ -1,3 +1,5 @@
+#![cfg(feature = "research")]
+
 use std::{fs, process::Command};
 
 #[test]

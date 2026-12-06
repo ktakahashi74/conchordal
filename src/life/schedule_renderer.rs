@@ -18,21 +18,26 @@ use crate::core::meter::MeterState;
 use crate::core::room::RoomStream;
 use crate::core::temporal_expectation::{AcousticTemporalExpectation, OwnSoundHistory};
 use crate::core::timebase::{Tick, Timebase};
+#[cfg(feature = "research")]
 use crate::life::own_sequence::{ExecutionKind, ExecutionRecord};
 use crate::life::phonation_engine::ToneCmd;
+#[cfg(feature = "research")]
 use crate::life::phrase_boundary::Receipt;
 use crate::life::sound::Tone;
 use crate::life::voice::PhonationBatch;
 use crate::scenario::control::Routing;
+#[cfg(feature = "research")]
 use crate::temporal_cognition::harmonic_relations::{
     self,
     runtime::{Record as RelationRecord, Recorder},
 };
 pub(crate) use room_buses::{RoomStreamCounts, SiteBuses};
+#[cfg(feature = "research")]
 use std::collections::BTreeMap;
 use tracing::debug;
 
 #[derive(Clone, Default)]
+#[cfg(feature = "research")]
 struct PhraseSource {
     sequence: u64,
     latest_on: Option<(u64, u64)>,
@@ -40,6 +45,7 @@ struct PhraseSource {
     overlap_at: Option<Tick>,
 }
 
+#[cfg(feature = "research")]
 impl PhraseSource {
     #[allow(clippy::too_many_arguments)]
     fn receipt(
@@ -275,6 +281,7 @@ impl std::ops::Index<&ToneKey> for TonePool {
 struct RoutedTone {
     site_id: u32,
     support_shape: Option<crate::life::sound::BodySnapshot>,
+    #[cfg(feature = "research")]
     harmonic_sounding: bool,
     tone: Tone,
     routing: Routing,
@@ -285,6 +292,7 @@ struct RoutedTone {
 }
 
 impl RoutedTone {
+    #[cfg(feature = "research")]
     fn record_relation(
         &mut self,
         key: ToneKey,
@@ -379,12 +387,14 @@ pub(crate) struct RoomBuses {
 
 /// Self execution evidence. The renderer collects it before observer delivery.
 #[derive(Default)]
+#[cfg(feature = "research")]
 pub(crate) struct ExecutionLog {
     pub(crate) phrase: Vec<Receipt>,
     relations: Vec<RelationRecord>,
     relation_overflow: u64,
 }
 
+#[cfg(feature = "research")]
 impl ExecutionLog {
     fn record_relation(&mut self, record: RelationRecord) {
         if self.relations.len() < harmonic_relations::UMAX {
@@ -408,12 +418,17 @@ impl ExecutionLog {
 pub struct ScheduleRenderer {
     pub(crate) sites: Option<SiteBuses>,
     pub(crate) room: Option<RoomBuses>,
+    #[cfg(feature = "research")]
     pub(crate) harmonic_recorder: Option<Recorder>,
     #[cfg(test)]
     pub(crate) harmonic_execution: Option<Vec<(Tick, u64, u64, &'static str, f32)>>,
+    #[cfg(feature = "research")]
     phrase_sources: BTreeMap<(u64, u32), PhraseSource>,
+    #[cfg(feature = "research")]
     pub(crate) execution_log: ExecutionLog,
+    #[cfg(feature = "research")]
     expression: Option<crate::scenario::expression::Expression>,
+    #[cfg(feature = "research")]
     expression_gain: Vec<f32>,
     pub(crate) rest_sources: Vec<RestSource>,
     pub(crate) prototype: RenderPrototype,
@@ -435,6 +450,7 @@ pub struct ScheduleRenderer {
 pub type SoundRenderer = ScheduleRenderer;
 
 impl ScheduleRenderer {
+    #[cfg(feature = "research")]
     pub(crate) fn support_body(
         &self,
         id: u64,
@@ -525,12 +541,17 @@ impl ScheduleRenderer {
         Self {
             room: None,
             sites: None,
+            #[cfg(feature = "research")]
             harmonic_recorder: None,
             #[cfg(test)]
             harmonic_execution: None,
+            #[cfg(feature = "research")]
             phrase_sources: BTreeMap::new(),
+            #[cfg(feature = "research")]
             execution_log: ExecutionLog::default(),
+            #[cfg(feature = "research")]
             expression: None,
+            #[cfg(feature = "research")]
             expression_gain: Vec::new(),
             rest_sources: Vec::new(),
             prototype: Default::default(),
@@ -550,9 +571,10 @@ impl ScheduleRenderer {
         }
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn with_expression(
         mut self,
-        expression: Option<crate::scenario::expression::Expression>,
+        #[cfg(feature = "research")] expression: Option<crate::scenario::expression::Expression>,
     ) -> Self {
         self.expression = expression;
         if expression.is_some_and(|e| e.arch > 0.0) {
@@ -567,15 +589,21 @@ impl ScheduleRenderer {
     /// Used by examples/action_prediction.rs; cloning allocates and is not an RT path.
     pub fn fork_source(&self, source_id: u64) -> Self {
         let mut fork = Self::new(self.time);
-        fork = fork.with_expression(self.expression);
+        #[cfg(feature = "research")]
+        {
+            fork = fork.with_expression(self.expression);
+        }
         fork.prototype = self.prototype;
         fork.cutoff_tick = self.cutoff_tick;
-        fork.phrase_sources = self
-            .phrase_sources
-            .iter()
-            .filter(|(key, _)| key.0 == source_id)
-            .map(|(key, source)| (*key, source.clone()))
-            .collect();
+        #[cfg(feature = "research")]
+        {
+            fork.phrase_sources = self
+                .phrase_sources
+                .iter()
+                .filter(|(key, _)| key.0 == source_id)
+                .map(|(key, source)| (*key, source.clone()))
+                .collect();
+        }
         fork.tones.active = self
             .tones
             .iter()
@@ -585,6 +613,7 @@ impl ScheduleRenderer {
                     *key,
                     RoutedTone {
                         support_shape: routed.support_shape.clone(),
+                        #[cfg(feature = "research")]
                         harmonic_sounding: false,
                         tone: routed.tone.clone(),
                         routing: routed.routing,
@@ -835,12 +864,14 @@ impl ScheduleRenderer {
 
         self.update_rest_completion(now);
         self.tones.retain_and_recycle(|_, rt| {
-            // A zero-length tail can finish exactly at this hop boundary.
-            // Keep its first effective Off until the execution pass records it.
-            !rt.tone.is_done(now) || (rt.tone.phrase_on && !rt.tone.phrase_off)
+            let active = !rt.tone.is_done(now);
+            #[cfg(feature = "research")]
+            let active = active || (rt.tone.phrase_on && !rt.tone.phrase_off);
+            active
         });
 
         let end = now.saturating_add(hop as Tick);
+        #[cfg(feature = "research")]
         if let Some(expression) = self.expression.filter(|e| e.arch > 0.0) {
             for (i, gain) in self.expression_gain.iter_mut().enumerate() {
                 *gain = expression.gain((now + i as Tick) as f64 / f64::from(fs));
@@ -899,7 +930,11 @@ impl ScheduleRenderer {
         // Reserve before synthesis from the accepted commands and live tones.
         // Each phrase tone can emit On, Off, Late and one overlap marker,
         // plus at most one validity receipt per queued pitch update.
-        self.execution_log.phrase.clear();
+        #[cfg(feature = "research")]
+        {
+            self.execution_log.phrase.clear();
+        }
+        #[cfg(feature = "research")]
         if !self.phrase_sources.is_empty() {
             let phrase_bound: usize = self
                 .tones
@@ -908,6 +943,7 @@ impl ScheduleRenderer {
                 .sum();
             self.execution_log.phrase.reserve(phrase_bound);
         }
+        #[cfg(feature = "research")]
         if self.harmonic_recorder.is_some() {
             self.execution_log
                 .relations
@@ -924,6 +960,7 @@ impl ScheduleRenderer {
         if use_oracle {
             self.render_sample_major_oracle(now, end, rhythms, sources);
         }
+        #[cfg(feature = "research")]
         if let Some(recorder) = &self.harmonic_recorder {
             self.execution_log.publish_relations(recorder);
         }
@@ -1037,8 +1074,17 @@ impl ScheduleRenderer {
     ) {
         let fs = self.time.fs;
         let dt = 1.0 / fs;
+        #[cfg(feature = "research")]
         let observe_phrase = !self.phrase_sources.is_empty();
-        // Deferred decision 5: the opt-in research feed uses exact Tone controls.
+        #[cfg(all(
+            not(feature = "research"),
+            test,
+            feature = "native",
+            feature = "loo-diagnostic"
+        ))]
+        let observe_phrase = false;
+        // The research feed uses executed Tone controls.
+        #[cfg(feature = "research")]
         let observe_relations = self.harmonic_recorder.is_some();
         let samples = (end - now) as usize;
         let mut sample_rhythms = rhythms;
@@ -1049,7 +1095,10 @@ impl ScheduleRenderer {
         let mut first = now;
         while first < end {
             // Split only at events that can change a phrase reservation or its gain.
-            let mut limit = end;
+            let limit = end;
+            #[cfg(feature = "research")]
+            let mut limit = limit;
+            #[cfg(feature = "research")]
             if observe_phrase {
                 self.execute_phrase_events(first, end);
                 limit = self
@@ -1065,18 +1114,24 @@ impl ScheduleRenderer {
             for (_key, rt) in &mut self.tones {
                 for (idx, sample) in self.scratch_pcm[range.clone()].iter_mut().enumerate() {
                     let tick = first + idx as Tick;
+                    #[cfg(feature = "research")]
                     let relation_before =
                         observe_relations.then(|| rt.tone.harmonic_relation_state(tick));
                     #[cfg(test)]
                     let before = rt.tone.harmonic_execution_state();
+                    #[cfg(not(feature = "research"))]
+                    rt.tone.apply_updates_if_due(tick);
+                    #[cfg(feature = "research")]
                     if rt.tone.phrase.is_none() || !observe_phrase {
                         rt.tone.apply_updates_if_due(tick);
                     }
+                    #[cfg(feature = "research")]
                     let relation_impulse =
                         relation_before.is_some() && rt.tone.harmonic_impulse_due(tick);
                     *sample =
                         rt.tone
                             .render_tick(tick, fs, dt, &self.scratch_rhythms[range.start + idx]);
+                    #[cfg(feature = "research")]
                     if let Some(before) = relation_before
                         && rt.routing.to_habitat
                     {
@@ -1114,6 +1169,7 @@ impl ScheduleRenderer {
                         }
                     }
                 }
+                #[cfg(feature = "research")]
                 if !self.expression_gain.is_empty() {
                     for (sample, gain) in self.scratch_pcm[range.clone()]
                         .iter_mut()
@@ -1212,23 +1268,32 @@ impl ScheduleRenderer {
         let fs = self.time.fs;
         let dt = 1.0 / fs;
         for tick in now..end {
+            #[cfg(feature = "research")]
             if !self.phrase_sources.is_empty() {
                 self.execute_phrase_events(tick, end);
             }
             let idx = (tick - now) as usize;
             let mut acc_presentation = 0.0f32;
             let mut acc_habitat = 0.0f32;
-            for (key, rt) in &mut self.tones {
+            for (_key, rt) in &mut self.tones {
+                #[cfg(feature = "research")]
                 let relation_before = self
                     .harmonic_recorder
                     .as_ref()
                     .map(|_| rt.tone.harmonic_relation_state(tick));
+                #[cfg(not(feature = "research"))]
+                rt.tone.apply_updates_if_due(tick);
+                #[cfg(feature = "research")]
                 if rt.tone.phrase.is_none() {
                     rt.tone.apply_updates_if_due(tick);
                 }
+                #[cfg(feature = "research")]
                 let relation_impulse =
                     relation_before.is_some() && rt.tone.harmonic_impulse_due(tick);
-                let mut sample = rt.tone.render_tick(tick, fs, dt, &rhythms);
+                let sample = rt.tone.render_tick(tick, fs, dt, &rhythms);
+                #[cfg(feature = "research")]
+                let mut sample = sample;
+                #[cfg(feature = "research")]
                 if let Some(before) = relation_before
                     && rt.routing.to_habitat
                 {
@@ -1238,7 +1303,7 @@ impl ScheduleRenderer {
                         | (u8::from(rt.harmonic_sounding && !after.3) * OFFSET);
                     if flags != 0 || (after.3 && tick + 1 == end) {
                         rt.record_relation(
-                            *key,
+                            *_key,
                             if flags != 0 { tick } else { end },
                             flags,
                             after.3,
@@ -1246,6 +1311,7 @@ impl ScheduleRenderer {
                         );
                     }
                 }
+                #[cfg(feature = "research")]
                 if !self.expression_gain.is_empty() {
                     sample *= self.expression_gain[(tick - now) as usize];
                 }
@@ -1286,6 +1352,7 @@ impl ScheduleRenderer {
         }
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn retain_phrase_sources(&mut self, mut active: impl FnMut(u64, u32) -> bool) {
         let tones = &self.tones;
         self.phrase_sources.retain(|key, _| {
@@ -1296,6 +1363,7 @@ impl ScheduleRenderer {
         });
     }
 
+    #[cfg(feature = "research")]
     fn execute_phrase_events(&mut self, at: Tick, available: Tick) {
         // Off and validity changes precede all same-sample On events.
         for (key, rt) in &mut self.tones {
@@ -1524,7 +1592,11 @@ impl ScheduleRenderer {
                             .map(|tone| (spec.body.clone(), tone)),
                         };
                         if let Some((body_shape, mut tone)) = maybe_tone {
-                            tone.phrase = spec.phrase;
+                            #[cfg(feature = "research")]
+                            {
+                                tone.phrase = spec.phrase;
+                            }
+                            #[cfg(feature = "research")]
                             if spec.phrase.is_some() {
                                 self.phrase_sources
                                     .entry((batch.source_id, batch.source_generation))
@@ -1569,6 +1641,7 @@ impl ScheduleRenderer {
                                 key,
                                 RoutedTone {
                                     support_shape: Some(body_shape),
+                                    #[cfg(feature = "research")]
                                     harmonic_sounding: false,
                                     tone,
                                     source_pcm_slot: None,
@@ -1816,6 +1889,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "research")]
     #[test]
     fn expression_modulates_existing_tails_before_every_pcm_branch() {
         use crate::scenario::expression::Expression;
@@ -2042,6 +2116,7 @@ mod tests {
                     spec.tone_id = tone;
                     spec.onset = [127, 63, 64, 17, 13, 0][index];
                     spec.hold_ticks = Some(2500);
+                    #[cfg(feature = "research")]
                     if matches!(index, 1 | 4) {
                         spec.phrase =
                             Some(crate::life::phrase_boundary::PhraseTone { reservation: None });
@@ -2256,6 +2331,7 @@ mod tests {
                         };
                         assert_eq!(error_bits(errors), error_bits(expected));
                     }
+                    #[cfg(feature = "research")]
                     if !actual.execution_log.phrase.is_empty()
                         || !oracle.execution_log.phrase.is_empty()
                     {
@@ -2385,6 +2461,7 @@ mod tests {
         assert!(renderer.tones.values().all(|rt| rt.tone.is_done(now)));
     }
 
+    #[cfg(feature = "research")]
     #[test]
     fn phrase_boundary_renderer_receipts_reservation_and_fork() {
         use crate::life::phrase_boundary::{PhraseBoundary, PhraseTone};
@@ -2527,6 +2604,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "research")]
     #[test]
     fn phrase_boundary_off_is_unique_and_precedes_same_sample_on() {
         use crate::life::phrase_boundary::PhraseTone;
@@ -2582,6 +2660,7 @@ mod tests {
         assert!(renderer.execution_log.phrase.is_empty());
     }
 
+    #[cfg(feature = "research")]
     #[test]
     fn phrase_boundary_overlap_remains_unsupported_after_the_latest_tone_releases() {
         use crate::life::phrase_boundary::PhraseTone;
@@ -2649,6 +2728,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "research")]
     #[test]
     fn harmonic_renderer_keeps_pitch_updates_as_trajectory_and_records_late_offset() {
         use crate::temporal_cognition::harmonic_relations::{
@@ -2715,6 +2795,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "research")]
     #[test]
     fn phrase_boundary_zero_tail_off_survives_hop_cleanup() {
         use crate::life::phrase_boundary::PhraseTone;
@@ -2932,6 +3013,7 @@ mod tests {
                 kick: OnsetKick { strength: 1. },
             }],
             tones: vec![ToneSpec {
+                #[cfg(feature = "research")]
                 phrase: None,
                 participation_onset: false,
                 tone_id: 1,
@@ -3224,6 +3306,7 @@ mod tests {
                         },
                     ],
                     tones: vec![ToneSpec {
+                        #[cfg(feature = "research")]
                         phrase: None,
                         participation_onset: false,
                         tone_id: 1,
@@ -3348,6 +3431,7 @@ mod tests {
                 },
             ],
             tones: vec![ToneSpec {
+                #[cfg(feature = "research")]
                 phrase: None,
                 participation_onset: false,
                 tone_id,
@@ -3498,6 +3582,7 @@ mod tests {
                     kick: OnsetKick { strength: 1.0 },
                 }],
                 tones: vec![ToneSpec {
+                    #[cfg(feature = "research")]
                     phrase: None,
                     participation_onset: false,
                     tone_id: 1,
@@ -3595,6 +3680,7 @@ mod tests {
                 },
             ],
             tones: vec![ToneSpec {
+                #[cfg(feature = "research")]
                 phrase: None,
                 participation_onset: false,
                 tone_id,
@@ -3648,6 +3734,7 @@ mod tests {
                 kick: OnsetKick { strength: 1.0 },
             }],
             tones: vec![ToneSpec {
+                #[cfg(feature = "research")]
                 phrase: None,
                 participation_onset: false,
                 tone_id,
@@ -3924,6 +4011,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "research")]
     #[cfg(feature = "profile-alloc")]
     #[test]
     fn tone_pool_steady_state_onsets_do_not_allocate() {

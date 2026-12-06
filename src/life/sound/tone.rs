@@ -1,5 +1,5 @@
 use crate::core::meter::MeterAdvance;
-#[cfg(any(test, feature = "research"))]
+#[cfg(feature = "research")]
 #[path = "tone/body_probe.rs"]
 mod body_probe;
 
@@ -49,11 +49,17 @@ use prototype::PrototypeTone;
 
 #[derive(Clone)]
 pub struct Tone {
+    #[cfg(feature = "research")]
     pub(crate) phrase: Option<crate::life::phrase_boundary::PhraseTone>,
+    #[cfg(feature = "research")]
     pub(crate) phrase_on: bool,
+    #[cfg(feature = "research")]
     pub(crate) phrase_off: bool,
+    #[cfg(feature = "research")]
     pub(crate) phrase_pitch_changed: bool,
+    #[cfg(feature = "research")]
     pub(crate) phrase_off_origin: &'static str,
+    #[cfg(feature = "research")]
     pub(crate) phrase_gain: f32,
     prototype: PrototypeTone,
     backend: AnyBackend,
@@ -219,11 +225,17 @@ impl Tone {
         let pitch_alpha = smoothing_alpha(sample_dt, pitch_tau_sec);
 
         Some(Self {
+            #[cfg(feature = "research")]
             phrase: None,
+            #[cfg(feature = "research")]
             phrase_on: false,
+            #[cfg(feature = "research")]
             phrase_off: false,
+            #[cfg(feature = "research")]
             phrase_pitch_changed: false,
+            #[cfg(feature = "research")]
             phrase_off_origin: "materialized_duration",
+            #[cfg(feature = "research")]
             phrase_gain: 1.,
             prototype: Default::default(),
             backend,
@@ -278,12 +290,30 @@ impl Tone {
             0.0
         };
         let current_amp = amp.max(0.0);
-        self.phrase = None;
-        self.phrase_on = false;
-        self.phrase_off = false;
-        self.phrase_pitch_changed = false;
-        self.phrase_off_origin = "materialized_duration";
-        self.phrase_gain = 1.;
+        #[cfg(feature = "research")]
+        {
+            self.phrase = None;
+        }
+        #[cfg(feature = "research")]
+        {
+            self.phrase_on = false;
+        }
+        #[cfg(feature = "research")]
+        {
+            self.phrase_off = false;
+        }
+        #[cfg(feature = "research")]
+        {
+            self.phrase_pitch_changed = false;
+        }
+        #[cfg(feature = "research")]
+        {
+            self.phrase_off_origin = "materialized_duration";
+        }
+        #[cfg(feature = "research")]
+        {
+            self.phrase_gain = 1.;
+        }
         self.prototype = Default::default();
         self.backend.reset_state(snapshot);
         self.render_modulator = render_modulator.map(RenderModulator::from_spec);
@@ -334,15 +364,24 @@ impl Tone {
         }
     }
 
+    #[cfg(any(test, feature = "research"))]
     pub(crate) fn supports_self_model(&self) -> bool {
         if self.prototype.enabled() {
             return false;
         }
-        self.phrase.is_none_or(|p| p.reservation.is_none())
+        #[cfg(feature = "research")]
+        {
+            self.phrase.is_none_or(|p| p.reservation.is_none())
+        }
+        #[cfg(not(feature = "research"))]
+        {
+            true
+        }
     }
 
     /// Reuse a recipe-only tone; no PCM, phase draw, or backend allocation occurs here.
     #[allow(clippy::too_many_arguments)]
+    #[cfg(feature = "research")]
     pub(crate) fn preview_new_energy(
         &mut self,
         time: Timebase,
@@ -379,24 +418,30 @@ impl Tone {
     }
 
     pub fn note_off(&mut self, tick: Tick) {
+        #[cfg(feature = "research")]
         if self.phrase.is_some() {
             if self.phrase_off {
                 return;
             }
             if tick <= self.envelope.hold_end {
-                self.phrase_off_origin = "command_off";
+                {
+                    self.phrase_off_origin = "command_off";
+                }
             }
         }
         self.envelope = self.envelope.with_release(tick);
     }
 
     pub(crate) fn release_for_replacement(&mut self, tick: Tick) {
+        #[cfg(feature = "research")]
         if self.phrase.is_some() {
             if self.phrase_off {
                 return;
             }
             if tick <= self.envelope.hold_end {
-                self.phrase_off_origin = "replacement_off";
+                {
+                    self.phrase_off_origin = "replacement_off";
+                }
             }
         }
         self.envelope = self.envelope.with_replacement_release(tick);
@@ -475,6 +520,7 @@ impl Tone {
         }
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn next_phrase_event(&self, at: Tick, end: Tick) -> Tick {
         if self.phrase.is_none() {
             return end;
@@ -499,12 +545,14 @@ impl Tone {
         next.max(at.saturating_add(1)).min(end)
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn phrase_receipt_bound(&self) -> usize {
         // On, Off, late and overlap markers plus validity changes from queued updates.
         self.phrase
             .map_or(0, |_| 4 + self.pending_updates.capacity())
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn phrase_start_due(&self, at: Tick) -> bool {
         if self.prototype.blocked() {
             return false;
@@ -516,6 +564,7 @@ impl Tone {
                 || self.pending_trigger.is_some_and(|t| at >= t.at_tick))
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn phrase_pitch(&self) -> Option<f32> {
         self.backend.is_sine().then_some(self.current_pitch_hz)
     }
@@ -525,6 +574,7 @@ impl Tone {
         (self.started, self.target_pitch_hz)
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn harmonic_relation_state(&self, sample: Tick) -> (bool, f32, f32, bool) {
         (
             self.started,
@@ -534,6 +584,7 @@ impl Tone {
         )
     }
 
+    #[cfg(feature = "research")]
     pub(crate) fn harmonic_impulse_due(&self, sample: Tick) -> bool {
         if self.prototype.blocked() {
             return false;
@@ -546,6 +597,19 @@ impl Tone {
                     .is_some_and(|trigger| sample >= trigger.at_tick))
     }
 
+    #[cfg(any(test, feature = "research"))]
+    fn forecast_gain(&self) -> f32 {
+        #[cfg(feature = "research")]
+        {
+            self.phrase_gain
+        }
+        #[cfg(not(feature = "research"))]
+        {
+            1.0
+        }
+    }
+
+    #[cfg(any(test, feature = "research"))]
     pub(crate) fn phrase_release(&self) -> Tick {
         self.envelope.hold_end
     }
@@ -555,11 +619,11 @@ impl Tone {
             bank.at_tick(tick);
         }
         let sample = self.render_unscaled_tick(tick, dt, rhythms);
-        if self.phrase_gain == 1. {
-            sample
-        } else {
-            sample * self.phrase_gain
+        #[cfg(feature = "research")]
+        if self.phrase_gain != 1. {
+            return sample * self.phrase_gain;
         }
+        sample
     }
 
     fn articulation_signal(&mut self, rhythms: &MeterState, dt: f32) -> ArticulationSignal {
@@ -742,6 +806,7 @@ impl Tone {
         self.current_pitch_hz
     }
 
+    #[cfg(any(test, feature = "research"))]
     pub(crate) fn prediction_sine(&self, now: Tick) -> Option<super::sine_forecast::SineForecast> {
         if !self.supports_self_model() {
             return None;
@@ -792,6 +857,7 @@ impl Tone {
 
     /// Carrier lanes of the harmonic and modal backends under the same static-tone
     /// conditions as `prediction_sine`. Continuous drive is not forecast.
+    #[cfg(any(test, feature = "research"))]
     pub(crate) fn prediction_bank(
         &self,
         now: Tick,
@@ -842,11 +908,14 @@ impl Tone {
                         // Forecast the same excitation gain that the renderer latches at a strike.
                         let control = self.prediction_control(now, rhythms);
                         let amp = control
-                            .amplitude_at(first_sample, self.current_amp * self.phrase_gain)?;
+                            .amplitude_at(first_sample, self.current_amp * self.forecast_gain())?;
                         let gain = control.gain_at(first_sample)?;
                         burst.rms *= (amp * gain) as f32;
                     } else {
-                        burst.rms *= self.phrase_gain;
+                        #[cfg(feature = "research")]
+                        {
+                            burst.rms *= self.phrase_gain;
+                        }
                     }
                 }
                 Some(forecast)
@@ -855,6 +924,7 @@ impl Tone {
         }
     }
 
+    #[cfg(any(test, feature = "research"))]
     pub(crate) fn prediction_control(
         &self,
         now: Tick,
@@ -880,7 +950,7 @@ impl Tone {
             if let Some(target) = pending.update.target_amp.filter(|a| a.is_finite()) {
                 updates.events[updates.len] = AmplitudeUpdate {
                     at_sample: pending.at_tick.max(now),
-                    target: target.max(0.) * self.phrase_gain,
+                    target: target.max(0.) * self.forecast_gain(),
                 };
                 updates.len += 1;
             }
@@ -890,8 +960,8 @@ impl Tone {
             valid_until,
             amplitude_smoothing: (self.current_amp != self.target_amp || updates.len > 0)
                 .then_some(AmplitudeSmoothing {
-                    current: self.current_amp * self.phrase_gain,
-                    target: self.target_amp * self.phrase_gain,
+                    current: self.current_amp * self.forecast_gain(),
+                    target: self.target_amp * self.forecast_gain(),
                     alpha: self.amp_alpha,
                 }),
             amplitude_updates: (updates.len > 0).then_some(updates),
@@ -910,6 +980,7 @@ impl Tone {
         }
     }
 
+    #[cfg(any(test, feature = "research"))]
     pub(crate) fn prediction_parameters(&self, release: Option<Tick>) -> (f32, f32, Envelope) {
         assert!(
             self.supports_self_model(),
@@ -918,7 +989,7 @@ impl Tone {
         let envelope = release.map_or(self.envelope, |at| self.envelope.with_release(at));
         (
             self.current_pitch_hz,
-            self.current_amp * self.phrase_gain,
+            self.current_amp * self.forecast_gain(),
             envelope,
         )
     }
@@ -954,8 +1025,11 @@ impl Tone {
     }
 
     fn apply_update(&mut self, update: &ToneUpdate) {
+        #[cfg(feature = "research")]
         if self.phrase.is_some() && !self.phrase_off && update.target_freq_hz.is_some() {
-            self.phrase_pitch_changed = true;
+            {
+                self.phrase_pitch_changed = true;
+            }
         }
         if let Some(freq_hz) = update.target_freq_hz
             && freq_hz.is_finite()
@@ -1000,6 +1074,7 @@ impl Tone {
 
     /// The pitch an unstarted tone renders: log-domain smoothing rounds a static pitch onto
     /// its own fixed point within a few samples, and a carrier forecast must turn at it.
+    #[cfg(any(test, feature = "research"))]
     fn settled_pitch_hz(&self) -> f32 {
         let mut pitch = self.current_pitch_hz;
         for _ in 0..8 {
@@ -1157,6 +1232,7 @@ pub(crate) fn preview_envelope(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "research")]
     #[test]
     fn support_action_new_onset_uses_prediction_api_and_rejects_native_before_and_after_on() {
         #[cfg(feature = "research")]
@@ -1224,6 +1300,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "research")]
     #[test]
     fn phrase_boundary_gain_survives_updates_clone_reset_and_prediction() {
         use crate::life::tone_energy::ToneEnergy;

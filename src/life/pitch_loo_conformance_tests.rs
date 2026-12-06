@@ -1,12 +1,14 @@
 //! B-1 PCM self-removal reference, ported to the current runtime and three LOO methods.
 //! PCM consumer checks replace the obsolete T-31 score snapshots.
+#[cfg(feature = "research")]
+use super::RearticulationView;
 use super::scoring::test_support::approx_loo_score_scan;
 use super::scoring::{
     ReferenceLooMode, exact_loo_consonance_score_scan, legacy_sample_consonance_score_with_loo,
     loo_score_scan, recompute_loo_score_scan, sample_consonance_score_with_loo,
     sample_ownership_score,
 };
-use super::{LooInput, PitchCore, PitchHillClimbPitchCore, RearticulationView, TargetProposal};
+use super::{LooInput, PitchCore, PitchHillClimbPitchCore, TargetProposal};
 use crate::config::AppConfig;
 use crate::core::consonance_kernel::ConsonanceRepresentationParams;
 use crate::core::landscape::Landscape;
@@ -47,6 +49,7 @@ fn batch(source_id: u64, recipe: &Recipe) -> PhonationBatch {
             kick: OnsetKick { strength: 1.0 },
         }],
         tones: vec![ToneSpec {
+            #[cfg(feature = "research")]
             phrase: None,
             participation_onset: false,
             tone_id: 1,
@@ -509,12 +512,19 @@ fn rendered_loo_conformance() {
                     }
                 }
                 let mut input = LooInput {
+                    #[cfg(feature = "research")]
                     relations: None,
+                    #[cfg(feature = "research")]
                     relation_source: Default::default(),
+                    #[cfg(feature = "research")]
                     support: None,
+                    #[cfg(feature = "research")]
                     support_template: None,
+                    #[cfg(feature = "research")]
                     support_single_density: 0.,
+                    #[cfg(feature = "research")]
                     support_warned: false,
+                    #[cfg(feature = "research")]
                     tonal_context: None,
                     exact_score: Some(candidate.perception().score_scan),
                     own_power_scan: own_power,
@@ -539,9 +549,13 @@ fn rendered_loo_conformance() {
                 for kind in [PitchCoreKind::HillClimb, PitchCoreKind::PeakSampler] {
                     let mut voice = viability_voice(base_hz, kind);
                     *voice.pitch_ctl.loo_input_mut() = LooInput {
+                        #[cfg(feature = "research")]
                         support: None,
+                        #[cfg(feature = "research")]
                         support_template: None,
+                        #[cfg(feature = "research")]
                         support_single_density: 0.,
+                        #[cfg(feature = "research")]
                         support_warned: false,
                         computed_score: None,
                         ..input.clone()
@@ -858,7 +872,14 @@ fn final_scores(
         .copied()
         .zip(scores.iter().copied())
         .collect();
-    hill.select_scored(pitches[3], scores[3], &mut scored, rng, None)
+    hill.select_scored(
+        pitches[3],
+        scores[3],
+        &mut scored,
+        rng,
+        #[cfg(feature = "research")]
+        None,
+    )
 }
 
 fn projected_power(recipe: &Recipe, environment: &Landscape) -> Vec<f32> {
@@ -1234,12 +1255,19 @@ fn flora_ownership_cases(supported: bool, active_timing: bool) {
                         .map(|p| actual.evaluate_pitch_score_log2(*p))
                         .collect();
                     let mut legacy_input = LooInput {
+                        #[cfg(feature = "research")]
                         relations: None,
+                        #[cfg(feature = "research")]
                         relation_source: Default::default(),
+                        #[cfg(feature = "research")]
                         support: None,
+                        #[cfg(feature = "research")]
                         support_template: None,
+                        #[cfg(feature = "research")]
                         support_single_density: 0.,
+                        #[cfg(feature = "research")]
                         support_warned: false,
+                        #[cfg(feature = "research")]
                         tonal_context: None,
                         exact_score: None,
                         own_power_scan: own_power.clone(),
@@ -1479,6 +1507,7 @@ fn flora_ownership_cases(supported: bool, active_timing: bool) {
     );
 }
 
+#[cfg(feature = "research")]
 #[test]
 fn rearticulation_mixed_roughness_matches_independent_pcm() {
     let mut config = AppConfig::default();

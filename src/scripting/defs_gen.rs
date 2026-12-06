@@ -962,7 +962,7 @@ mod tests {
                 assert!(metric.contains(expected), "metric lacks {expected}");
             }
             assert!(reference.contains("`psychoacoustics.habituation.enabled`"));
-            assert!(reference.contains("PPM-Decay"));
+            assert_eq!(reference.contains("PPM-Decay"), cfg!(feature = "research"));
         }
     }
 

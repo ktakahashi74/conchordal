@@ -110,11 +110,12 @@ pub const SELF_EXCLUSION: &[EvidenceDoc] = &[
         ja: "原理：入力となるH/Rの感覚機能。個々の式・定数の原典一致を認定する札ではない（§9.3.56、§9.3.104）。",
     },
     EvidenceDoc {
-        en: "Author rule: self-exclusion. Voice defaults false, Flora true. Voice H/R both exclude self by default; tail_roughness_aversion optionally mixes R for actual Off/On pitch candidates. Environment recovery and Flora retain their contracts (§9.3.95, §9.3.120).",
-        ja: "作者規則：自己除外。Voiceの既定はfalse、Floraはtrue。Voiceは既定ではH/Rの両方から自己を除き、tail_roughness_aversionで実際のOff/On音高候補のRだけを選択的に混合する。environmentの回復とFloraの契約は維持（§9.3.95、§9.3.120）。",
+        en: "Author rule: self-exclusion. Voice defaults false, Flora true. With self-exclusion, Voice H and R read external sound. Research builds can mix R for actual Off/On pitch candidates with tail_roughness_aversion. Environment recovery and Flora retain their contracts (§9.3.95, §9.3.120).",
+        ja: "作者規則：自己除外。Voiceの既定はfalse、Floraはtrue。自己除外時はVoiceのH/Rが外部音を参照する。研究ビルドではtail_roughness_aversionで実際のOff/On音高候補のRを混合できる。environmentの回復とFloraの契約は維持（§9.3.95、§9.3.120）。",
     },
 ];
 
+#[cfg(feature = "research")]
 pub const TAIL_ROUGHNESS: &[EvidenceDoc] = &[EvidenceDoc {
     en: "Author rule: composer-selected aversion to roughness with one's outgoing sound, default 0; sensation is unchanged (DCC §5, §9.3.120).",
     ja: "作者規則：自分の余韻との粗さを音高選択で避ける性向。作曲者が選び、既定値は0。感覚は変えない（DCC §5、§9.3.120）。",
@@ -202,6 +203,7 @@ pub const RESPOND_ONSETS_VOICE: &[EvidenceDoc] = &[
     },
 ];
 
+#[cfg(feature = "research")]
 pub const DWELL: &[EvidenceDoc] = &[
     EvidenceDoc {
         en: "Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).",
@@ -373,6 +375,7 @@ pub const DATA: &[EvidenceDoc] = &[EvidenceDoc {
     ja: "該当なし（観測データ）：凍結した記述子、識別子、取得時の構成。データを認知の定数としない。",
 }];
 
+#[cfg(feature = "research")]
 pub const SEQUENCE: &[EvidenceDoc] = &[
     EvidenceDoc {
         en: "Candidate (PPM-Decay, Harrison et al. 2020): fixed published-analysis model; source fixtures cover distributions, information content and learning state, not R API or RNG equivalence (§9.3.105).",
@@ -384,6 +387,7 @@ pub const SEQUENCE: &[EvidenceDoc] = &[
     },
 ];
 
+#[cfg(feature = "research")]
 pub const PHRASE_BOUNDARY: &[EvidenceDoc] = &[
     EvidenceDoc {
         en: "Candidate (LBDM, Cambouropoulos 2001): local boundary model with pitch/IOI/rest weights .25/.50/.25; implementation checks do not reproduce the original program or corpus results (§9.3.106).",
@@ -679,6 +683,7 @@ pub const CONFIG_DOCS: &[ConfigDoc] = &[
     },
 ];
 
+#[cfg(feature = "research")]
 pub const EXPRESSION: &[EvidenceDoc] = &[
     EvidenceDoc {
         en: "Candidate: Todd (1992) single-layer intensity and Friberg–Sundberg (1999) q=3 timing curve; not a verified brain mechanism.",
@@ -691,10 +696,12 @@ pub const EXPRESSION: &[EvidenceDoc] = &[
 ];
 
 /// A profile selects mechanisms; it supplies no separate evidence claim.
+#[cfg(feature = "research")]
 pub const LISTENER_PROFILE: &[EvidenceDoc] = &[EvidenceDoc {
     en: "Not a mechanism (profile selection): see follow_own_sequence, melodic_continuity, phrase_boundary and expressive_section for candidate models and author rules.",
     ja: "該当なし（型の選択）：候補モデルと作者規則の札は follow_own_sequence、melodic_continuity、phrase_boundary、expressive_section を参照。",
 }];
+#[cfg(feature = "research")]
 pub const MELODIC_CONTINUITY: &[EvidenceDoc] = &[
     EvidenceDoc {
         en: "Candidate: von Hippel (2000), text-consistent AR(1) mean and variance; not an author-approved erratum.",
@@ -706,6 +713,7 @@ pub const MELODIC_CONTINUITY: &[EvidenceDoc] = &[
     },
 ];
 
+#[cfg(feature = "research")]
 pub const TONAL_CONTEXT: &[EvidenceDoc] = &[
     EvidenceDoc {
         en: "Candidate (source matched): IPEM sensory short-term memory, 40-channel ANI, periodicity pitch and 0.1/1.5-second half-lives. This implements a hypothesis, not an established brain mechanism.",
@@ -722,6 +730,7 @@ pub const HARMONIC_RHYTHM: &[EvidenceDoc] = &[EvidenceDoc {
     ja: "作者規則：背景の変化を共有の機会にまとめる。0は中立。Nは作曲者が置く量であり、推定小節長や知覚の定数ではない。",
 }];
 
+#[cfg(feature = "research")]
 pub const PITCH_SET: &[EvidenceDoc] = &[
     EvidenceDoc {
         en: "Author rule: cumulative periodicity experience, continuous-lag adapter, peak proposals and scoring. Zero is neutral (§9.3.114).",
@@ -733,11 +742,13 @@ pub const PITCH_SET: &[EvidenceDoc] = &[
     },
 ];
 
+#[cfg(feature = "research")]
 pub const HARMONIC_SUPPORT: &[EvidenceDoc] = &[EvidenceDoc {
     en: "Author rule: support focus, template conflict and related novelty of candidate density addition. No symbolic harmony; movement requires actual PCM self-exclusion.",
     ja: "作者規則：候補密度の追加による支持の集中、テンプレート間の競合、関連する新規成分。記号的和声は用いず、Voiceの移動には実PCMの自己除外が必要。",
 }];
 
+#[cfg(feature = "research")]
 pub const HARMONIC_RELATIONS: &[EvidenceDoc] = &[EvidenceDoc {
     en: "Author rule: signed relation and continuation consequences learned during the performance add to existing scores. Support is not a root or chord label; no fixed key profile, progression table or corpus prior is used.",
     ja: "作者規則：演奏中に学んだ関係と継続の結果を分け、符号付きの性向で既存scoreへ加算する。支持は根音や和音の札ではなく、固定の調profile・進行表・corpus事前分布を用いない。",

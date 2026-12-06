@@ -369,6 +369,7 @@ fn scenario_dispatch_after_ten_minutes_uses_audio_frame_time() {
         felt: Default::default(),
         end_request: Arc::new(AtomicBool::new(false)),
         duration_tick: None,
+        #[cfg(feature = "research")]
         harmonic_relations: None,
         render_prototype: Default::default(),
         temporal_config: Default::default(),
@@ -392,11 +393,15 @@ fn scenario_dispatch_after_ten_minutes_uses_audio_frame_time() {
         deterministic_analysis: true,
     };
     let scenario = crate::scenario::Scenario {
+        #[cfg(feature = "research")]
         observe_tonal_context: false,
         #[cfg(feature = "research")]
         observe_felt_beat: false,
+        #[cfg(feature = "research")]
         harmonic_relation_sources: None,
+        #[cfg(feature = "research")]
         expression: None,
+        #[cfg(feature = "research")]
         expression_cursor: None,
         temporal_mode: crate::scenario::TemporalMode::Off,
         seed: 1,
@@ -408,7 +413,9 @@ fn scenario_dispatch_after_ten_minutes_uses_audio_frame_time() {
         control_update_mode: Default::default(),
         scaffold: Default::default(),
         harmonic_rhythm: 0,
+        #[cfg(feature = "research")]
         remember_pitch_set: 0.,
+        #[cfg(feature = "research")]
         pitch_set_position: None,
         meter_shaping: Default::default(),
         scene_markers: Vec::new(),
@@ -998,6 +1005,7 @@ fn unified_habitat_meter_publishes_the_same_beat_to_voice_and_flora() {
             felt: Default::default(),
             end_request: Arc::new(AtomicBool::new(false)),
             duration_tick: None,
+            #[cfg(feature = "research")]
             harmonic_relations: None,
             render_prototype: Default::default(),
             temporal_config: super::temporal_ports::TemporalConfig::from_enabled(_continuous),
@@ -1021,11 +1029,15 @@ fn unified_habitat_meter_publishes_the_same_beat_to_voice_and_flora() {
             deterministic_analysis: true,
         };
         let scenario = crate::scenario::Scenario {
+            #[cfg(feature = "research")]
             observe_tonal_context: false,
             #[cfg(feature = "research")]
             observe_felt_beat: false,
+            #[cfg(feature = "research")]
             harmonic_relation_sources: None,
+            #[cfg(feature = "research")]
             expression: None,
+            #[cfg(feature = "research")]
             expression_cursor: None,
             temporal_mode: crate::scenario::TemporalMode::Off,
             seed: 1,
@@ -1037,7 +1049,9 @@ fn unified_habitat_meter_publishes_the_same_beat_to_voice_and_flora() {
             control_update_mode: Default::default(),
             scaffold: Default::default(),
             harmonic_rhythm: 0,
+            #[cfg(feature = "research")]
             remember_pitch_set: 0.,
+            #[cfg(feature = "research")]
             pitch_set_position: None,
             meter_shaping: Default::default(),
             scene_markers: Vec::new(),
@@ -1128,6 +1142,7 @@ fn realtime_listener_update_does_not_block_on_a_full_queue() {
             felt: Default::default(),
             end_request: Arc::new(AtomicBool::new(false)),
             duration_tick: None,
+            #[cfg(feature = "research")]
             harmonic_relations: None,
             render_prototype: Default::default(),
             temporal_config: Default::default(),
@@ -1151,11 +1166,15 @@ fn realtime_listener_update_does_not_block_on_a_full_queue() {
             deterministic_analysis: false,
         };
         let scenario = crate::scenario::Scenario {
+            #[cfg(feature = "research")]
             observe_tonal_context: false,
             #[cfg(feature = "research")]
             observe_felt_beat: false,
+            #[cfg(feature = "research")]
             harmonic_relation_sources: None,
+            #[cfg(feature = "research")]
             expression: None,
+            #[cfg(feature = "research")]
             expression_cursor: None,
             temporal_mode: crate::scenario::TemporalMode::Off,
             seed: 1,
@@ -1167,7 +1186,9 @@ fn realtime_listener_update_does_not_block_on_a_full_queue() {
             control_update_mode: Default::default(),
             scaffold: Default::default(),
             harmonic_rhythm: 0,
+            #[cfg(feature = "research")]
             remember_pitch_set: 0.,
+            #[cfg(feature = "research")]
             pitch_set_position: None,
             meter_shaping: Default::default(),
             scene_markers: Vec::new(),

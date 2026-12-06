@@ -187,19 +187,20 @@ struct Cell {
 #[derive(Clone, Debug)]
 pub(crate) struct FloraHarmonicState {
     #[cfg(feature = "research")]
-    consumer: Option<crate::temporal_cognition::harmonic_relations::consumer::Use>,
-    #[cfg(feature = "research")]
-    cells: Vec<usize>,
+    pub(crate) research: ResearchFloraHarmonicState,
     act_now: bool,
-    #[cfg(feature = "research")]
-    weight: f64,
-    #[cfg(feature = "research")]
-    query_version: u64,
-    #[cfg(feature = "research")]
-    availability: crate::temporal_cognition::harmonic_relations::runtime::Availability,
-    #[cfg(feature = "research")]
-    pub(crate) recorder: Option<crate::temporal_cognition::harmonic_relations::runtime::Recorder>,
     pub(crate) ticks: Option<Vec<u64>>,
+}
+
+#[cfg(feature = "research")]
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ResearchFloraHarmonicState {
+    consumer: Option<crate::temporal_cognition::harmonic_relations::consumer::Use>,
+    cells: Vec<usize>,
+    weight: f64,
+    query_version: u64,
+    availability: crate::temporal_cognition::harmonic_relations::runtime::Availability,
+    pub(crate) recorder: Option<crate::temporal_cognition::harmonic_relations::runtime::Recorder>,
 }
 
 #[derive(Clone, Debug)]
@@ -353,34 +354,33 @@ impl Flora {
             origin: None,
             harmonic: FloraHarmonicState {
                 #[cfg(feature = "research")]
-                consumer: None,
-                #[cfg(feature = "research")]
-                cells: Vec::with_capacity(if landscape.harmonic.support_planned {
-                    landscape.acoustic.space.n_bins()
-                } else {
-                    0
-                }),
+                research: ResearchFloraHarmonicState {
+                    consumer: None,
+                    cells: Vec::with_capacity(if landscape.harmonic.research.support_planned {
+                        landscape.acoustic.space.n_bins()
+                    } else {
+                        0
+                    }),
+                    weight: 0.,
+                    query_version: 0,
+                    availability: Default::default(),
+                    recorder: None,
+                },
+
                 act_now: true,
-                #[cfg(feature = "research")]
-                weight: 0.,
-                #[cfg(feature = "research")]
-                query_version: 0,
-                #[cfg(feature = "research")]
-                availability: Default::default(),
-                #[cfg(feature = "research")]
-                recorder: None,
+
                 ticks: None,
             },
             #[cfg(feature = "research")]
             support: FloraSupportState {
-                choice_scan: if landscape.harmonic.support_planned
+                choice_scan: if landscape.harmonic.research.support_planned
                     || landscape.harmonic.support.is_some()
                 {
                     vec![0.; landscape.acoustic.space.n_bins()]
                 } else {
                     Vec::new()
                 },
-                native_scores: if landscape.harmonic.support_planned
+                native_scores: if landscape.harmonic.research.support_planned
                     || landscape.harmonic.support.is_some()
                 {
                     vec![0.; landscape.acoustic.space.n_bins()]

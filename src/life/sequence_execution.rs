@@ -64,9 +64,9 @@ mod tests {
             }
             voice.tick_phonation_into(&tb, at, &MeterState::default(), 0.8, &mut batch);
             assert_eq!(batch.tones.len(), 1, "producer onset {i}");
-            voice.pitch_ctl.melodic = Some(observer);
+            voice.pitch_ctl.research.melodic = Some(observer);
             voice.consume_sequence_execution(&mut deferred, &batch, &mut 0, &mut 0, at + 512);
-            observer = voice.pitch_ctl.melodic.take().unwrap();
+            observer = voice.pitch_ctl.research.melodic.take().unwrap();
         }
         assert_eq!(observer.prefix.n, intervals.len() + 1);
         observer
@@ -105,11 +105,17 @@ mod tests {
                 )
             };
             let mut old = make(control.clone());
-            control.pitch.melodic_continuity = 1.0;
+            control.pitch.research.melodic_continuity = 1.0;
             let mut learned = make(control.clone());
-            learned.pitch_ctl.melodic.as_mut().unwrap().trace_enabled = true;
+            learned
+                .pitch_ctl
+                .research
+                .melodic
+                .as_mut()
+                .unwrap()
+                .trace_enabled = true;
             let mut causal = make(control);
-            causal.pitch_ctl.melodic = None;
+            causal.pitch_ctl.research.melodic = None;
             let tb = Timebase {
                 fs: 48000.0,
                 hop: 512,
@@ -145,7 +151,7 @@ mod tests {
                         0.8,
                         None,
                         Some(&field.acoustic.space),
-                        Some(&retained),
+                        super::SequenceField(Some(&retained)),
                         batch,
                     );
                 }
@@ -161,7 +167,7 @@ mod tests {
                     }
                 }
             }
-            let me = learned.pitch_ctl.melodic.as_ref().unwrap();
+            let me = learned.pitch_ctl.research.melodic.as_ref().unwrap();
             let records = &me.executions;
             for decision in me.decisions.iter().filter(|d| d.old_terms_replaced) {
                 let previous = records
@@ -227,8 +233,8 @@ mod tests {
             control.pitch.range_oct = 2.;
             control.pitch.pitch_apply_mode = PitchApplyMode::Rearticulate;
             control.pitch.proposal_interval_sec = Some(0.001);
-            control.pitch.melodic_continuity = 1.;
-            control.pitch.follow_own_sequence = if sq_mode > 0 { 1. } else { 0. };
+            control.pitch.research.melodic_continuity = 1.;
+            control.pitch.research.follow_own_sequence = if sq_mode > 0 { 1. } else { 0. };
             control.phonation.spec.timing =
                 crate::scenario::PhonationTiming::Coupled(Default::default());
             control.phonation.spec.sustain_participation = true;
@@ -248,12 +254,13 @@ mod tests {
             if sq_mode == 2 {
                 voice
                     .pitch_ctl
+                    .research
                     .own_sequence
                     .as_mut()
                     .unwrap()
                     .resource_stopped = true;
             }
-            let me = voice.pitch_ctl.melodic.as_mut().unwrap();
+            let me = voice.pitch_ctl.research.melodic.as_mut().unwrap();
             for p in [100., 100., 102., 100.] {
                 me.prefix.push(p);
             }
@@ -262,7 +269,7 @@ mod tests {
             let field = Landscape::default();
             voice.set_control_tick(64);
             voice.tick_control(0.1, &field.rhythm, &field, &[], &[]);
-            assert!(voice.sequence_control.as_ref().unwrap().used > 0);
+            assert!(voice.research.sequence_control.as_ref().unwrap().used > 0);
             control.pitch.range_oct = 1.;
             voice.apply_effective_control(
                 control.clone(),
@@ -270,10 +277,10 @@ mod tests {
                     body: false,
                     pitch: true,
                 },
-                Some(&field),
+                super::SequenceField(Some(&field)),
             );
-            assert_eq!(voice.sequence_control.as_ref().unwrap().used, 0);
-            let me = voice.pitch_ctl.melodic.as_ref().unwrap();
+            assert_eq!(voice.research.sequence_control.as_ref().unwrap().used, 0);
+            let me = voice.pitch_ctl.research.melodic.as_ref().unwrap();
             assert_eq!(me.prefix.n, 0);
             assert_eq!(me.epoch, 1);
             assert!(me.decisions.iter().all(|d| !d.old_terms_replaced));
@@ -284,9 +291,9 @@ mod tests {
                     body: false,
                     pitch: true,
                 },
-                Some(&field),
+                super::SequenceField(Some(&field)),
             );
-            assert_eq!(voice.pitch_ctl.melodic.as_ref().unwrap().epoch, 1);
+            assert_eq!(voice.pitch_ctl.research.melodic.as_ref().unwrap().epoch, 1);
             control.pitch.pitch_apply_mode = PitchApplyMode::Glide;
             voice.apply_effective_control(
                 control.clone(),
@@ -294,9 +301,9 @@ mod tests {
                     body: false,
                     pitch: true,
                 },
-                Some(&field),
+                super::SequenceField(Some(&field)),
             );
-            assert!(!voice.pitch_ctl.melodic.as_ref().unwrap().supported);
+            assert!(!voice.pitch_ctl.research.melodic.as_ref().unwrap().supported);
             control.pitch.pitch_apply_mode = PitchApplyMode::Rearticulate;
             voice.apply_effective_control(
                 control,
@@ -304,9 +311,9 @@ mod tests {
                     body: false,
                     pitch: true,
                 },
-                Some(&field),
+                super::SequenceField(Some(&field)),
             );
-            let me = voice.pitch_ctl.melodic.as_mut().unwrap();
+            let me = voice.pitch_ctl.research.melodic.as_mut().unwrap();
             assert!(me.supported);
             assert_eq!(me.epoch, 3);
             for p in [100., 100., 102., 100.] {
@@ -317,6 +324,7 @@ mod tests {
                 assert!(
                     voice
                         .pitch_ctl
+                        .research
                         .own_sequence
                         .as_ref()
                         .unwrap()
@@ -374,9 +382,9 @@ mod tests {
             }
             voice.tick_phonation_into(&tb, at, &MeterState::default(), 0.8, &mut batch);
             assert_eq!(batch.tones.len(), 1, "producer onset {i}");
-            voice.pitch_ctl.own_sequence = Some(observer);
+            voice.pitch_ctl.research.own_sequence = Some(observer);
             voice.consume_sequence_execution(&mut deferred, &batch, &mut 0, &mut 0, at + 512);
-            observer = voice.pitch_ctl.own_sequence.take().unwrap();
+            observer = voice.pitch_ctl.research.own_sequence.take().unwrap();
         }
         assert_eq!(observer.model.symbols.len(), intervals.len());
         observer
@@ -397,9 +405,9 @@ mod tests {
         let choose = |snapshot, field: [f32; 3]| {
             let mut core = PitchHillClimbPitchCore::new(200.0, current, 0.0);
             core.set_temperature(0.0);
-            core.sequence_enabled = true;
-            core.sequence_trace = true;
-            core.sequence = Some(snapshot);
+            core.research.sequence_enabled = true;
+            core.research.sequence_trace = true;
+            core.research.sequence = Some(snapshot);
             let mut scores: Vec<_> = pitches.into_iter().zip(field).collect();
             let selected = core.select_with_sequence(
                 current,
@@ -408,7 +416,7 @@ mod tests {
                 &mut Vec::new(),
                 &mut rand::rngs::SmallRng::seed_from_u64(42),
             );
-            let record = core.sequence_decision.borrow_mut().take().unwrap();
+            let record = core.research.sequence_decision.borrow_mut().take().unwrap();
             (selected.target_pitch_log2, record)
         };
         let (pa, ra) = choose(sa.clone(), [0.0; 3]);
@@ -478,9 +486,9 @@ mod tests {
         snapshot.weight = 1e-16;
         let current = 440.0f32.log2();
         let mut core = PitchHillClimbPitchCore::new(200.0, current, 0.0);
-        core.sequence_enabled = true;
-        core.sequence_trace = true;
-        core.sequence = Some(snapshot);
+        core.research.sequence_enabled = true;
+        core.research.sequence_trace = true;
+        core.research.sequence = Some(snapshot);
         let mut evidence = Vec::new();
         for (temperature, scores, boundary) in [
             (
@@ -512,7 +520,7 @@ mod tests {
                 &mut Vec::new(),
                 &mut rand::rngs::SmallRng::seed_from_u64(42),
             );
-            let record = core.sequence_decision.borrow_mut().take().unwrap();
+            let record = core.research.sequence_decision.borrow_mut().take().unwrap();
             let audit = record.precision.as_ref().unwrap();
             assert!(
                 match boundary {
@@ -563,16 +571,17 @@ mod tests {
                 )
             };
             let mut old = make(control.clone());
-            control.pitch.follow_own_sequence = 1.0;
+            control.pitch.research.follow_own_sequence = 1.0;
             let mut learned = make(control.clone());
             learned
                 .pitch_ctl
+                .research
                 .own_sequence
                 .as_mut()
                 .unwrap()
                 .trace_enabled = true;
             let mut causal = make(control);
-            causal.pitch_ctl.own_sequence = None;
+            causal.pitch_ctl.research.own_sequence = None;
             let tb = Timebase {
                 fs: 48000.0,
                 hop: 512,
@@ -604,7 +613,7 @@ mod tests {
                         0.8,
                         None,
                         Some(&field.acoustic.space),
-                        Some(&field),
+                        super::SequenceField(Some(&field)),
                         batch,
                     );
                 }
@@ -620,9 +629,16 @@ mod tests {
                     }
                 }
             }
-            let records = &learned.pitch_ctl.own_sequence.as_ref().unwrap().executions;
+            let records = &learned
+                .pitch_ctl
+                .research
+                .own_sequence
+                .as_ref()
+                .unwrap()
+                .executions;
             for decision in learned
                 .pitch_ctl
+                .research
                 .sequence_decisions
                 .iter()
                 .filter(|d| d.active)
@@ -714,7 +730,7 @@ impl DeferredPitch {
 
 impl Voice {
     pub(super) fn flush_sequence_controls(&mut self, field: Option<&Landscape>) {
-        let Some(mut deferred) = self.sequence_control.take() else {
+        let Some(mut deferred) = self.research.sequence_control.take() else {
             return;
         };
         for step in &deferred.steps[..deferred.used] {
@@ -733,18 +749,18 @@ impl Voice {
             }
         }
         deferred.used = 0;
-        self.sequence_control = Some(deferred);
+        self.research.sequence_control = Some(deferred);
     }
 
     pub(crate) fn finish_sequence_execution(&mut self, out: &PhonationBatch, end: Tick) {
-        let Some(mut deferred) = self.sequence_control.take() else {
+        let Some(mut deferred) = self.research.sequence_control.take() else {
             return;
         };
         if deferred.recorded_end != Some(end) {
             self.consume_sequence_execution(&mut deferred, out, &mut 0, &mut 0, end);
             deferred.recorded_end = Some(end);
         }
-        self.sequence_control = Some(deferred);
+        self.research.sequence_control = Some(deferred);
     }
 
     pub(super) fn consume_sequence_execution(
@@ -823,10 +839,10 @@ impl Voice {
         for mut record in deferred.events.drain(..count) {
             record.execution_sequence = deferred.next_execution;
             deferred.next_execution += 1;
-            if let Some(me) = &mut self.pitch_ctl.melodic {
+            if let Some(me) = &mut self.pitch_ctl.research.melodic {
                 me.observe(&record);
             }
-            if let Some(sequence) = &mut self.pitch_ctl.own_sequence {
+            if let Some(sequence) = &mut self.pitch_ctl.research.own_sequence {
                 sequence.observe(record);
             }
         }

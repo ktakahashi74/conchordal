@@ -46,6 +46,14 @@ mod voice_render;
 
 pub(crate) use voice_life::VoiceLife;
 
+#[cfg(feature = "research")]
+#[derive(Clone, Copy, Default)]
+pub(crate) struct SequenceField<'a>(pub(crate) Option<&'a Landscape>);
+
+#[cfg(not(feature = "research"))]
+#[derive(Clone, Copy, Default)]
+pub(crate) struct SequenceField<'a>(std::marker::PhantomData<&'a Landscape>);
+
 pub use pitch_controller::PitchController;
 pub use pitch_core::{
     AnyPitchCore, PitchCore, PitchHillClimbPitchCore, PitchPeakSamplerCore, TargetProposal,
@@ -107,11 +115,9 @@ pub(crate) struct VoiceHarmonicState {
 #[derive(Debug)]
 pub struct Voice {
     #[cfg(feature = "research")]
-    pub(crate) support: VoiceSupportState,
+    pub(crate) research: ResearchVoice,
     pub(crate) harmonic: VoiceHarmonicState,
     pub(crate) birth_tick: Option<Tick>,
-    #[cfg(feature = "research")]
-    pub(super) sequence_control: Option<sequence_execution::DeferredPitch>,
     pub id: u64,
     pub metadata: VoiceMetadata,
     fixed_body_method: BodyMethod,
@@ -140,6 +146,13 @@ pub struct Voice {
     /// `PhonationGate::WhenViable` until perceived consonance reaches the low
     /// bound of the viability window, then never re-closes.
     phonation_gate_open: bool,
+}
+
+#[cfg(feature = "research")]
+#[derive(Debug)]
+pub(crate) struct ResearchVoice {
+    pub(crate) support: VoiceSupportState,
+    pub(super) sequence_control: Option<sequence_execution::DeferredPitch>,
 }
 
 #[derive(Debug)]
@@ -301,17 +314,17 @@ impl Voice {
             metadata.generation,
         );
         #[cfg(feature = "research")]
-        if effective_control.phonation.phrase_boundary > 0.0
+        if effective_control.phonation.research.phrase_boundary > 0.0
             && effective_control.supports_phrase_boundary()
             && let Some(period) = phonation_engine.clock.intrinsic_period_sec()
         {
             // Author mapping: one initial bodily cycle is a quarter note.
-            phonation_engine.phrase_boundary =
+            phonation_engine.research.phrase_boundary =
                 Some(crate::life::phrase_boundary::PhraseBoundary::new(
                     assigned_id,
                     metadata.generation,
                     fs,
-                    effective_control.phonation.phrase_boundary,
+                    effective_control.phonation.research.phrase_boundary,
                     [12., 4. * period, 4. * period],
                 ));
         }
@@ -410,7 +423,7 @@ impl Voice {
         pitch.set_body_ratios(body.snapshot().ratios);
 
         #[cfg(feature = "research")]
-        let initial_dwell = (effective_control.pitch.dwell > 0.0).then(|| {
+        let initial_dwell = (effective_control.pitch.research.dwell > 0.0).then(|| {
             let (level, excluded) = landscape.map_or((0.5, false), |landscape| {
                 pitch.dwell_level(
                     landscape,
@@ -427,7 +440,7 @@ impl Voice {
                 level,
                 source: if excluded { "self_excluded" } else { "mixed" },
                 freq_hz: target_freq,
-                weight: effective_control.pitch.dwell,
+                weight: effective_control.pitch.research.dwell,
             }
         });
         let mut pitch_ctl = PitchController::new(
@@ -440,7 +453,7 @@ impl Voice {
         pitch_ctl.set_adaptation_enabled(effective_control.adaptation.enabled);
         #[cfg(feature = "research")]
         {
-            pitch_ctl.dwell_state = initial_dwell;
+            pitch_ctl.research.dwell_state = initial_dwell;
         }
         let respond = effective_control.pitch.respond_to_onsets;
         if respond.is_finite() && respond > 0.0 {
@@ -450,30 +463,33 @@ impl Voice {
             ));
         }
         #[cfg(feature = "research")]
-        if effective_control.pitch.follow_own_sequence > 0.0
-            && effective_control.supports_own_sequence()
         {
-            let half = effective_control.pitch.range_oct.clamp(0.0, 6.0) * 0.5;
-            pitch_ctl.own_sequence = Some(crate::life::own_sequence::OwnSequence::new(
-                seed_offset,
-                assigned_id,
-                metadata.generation,
-                fs,
-                effective_control.pitch.follow_own_sequence,
-                (target_pitch_log2 - half, target_pitch_log2 + half),
-            ));
-        }
+            if effective_control.pitch.research.follow_own_sequence > 0.0
+                && effective_control.supports_own_sequence()
+            {
+                let half = effective_control.pitch.range_oct.clamp(0.0, 6.0) * 0.5;
+                pitch_ctl.research.own_sequence =
+                    Some(crate::life::own_sequence::OwnSequence::new(
+                        seed_offset,
+                        assigned_id,
+                        metadata.generation,
+                        fs,
+                        effective_control.pitch.research.follow_own_sequence,
+                        (target_pitch_log2 - half, target_pitch_log2 + half),
+                    ));
+            }
 
-        #[cfg(feature = "research")]
-        if effective_control.pitch.melodic_continuity > 0.0
-            && effective_control.supports_own_sequence()
-        {
-            let half = effective_control.pitch.range_oct.clamp(0.0, 6.0) * 0.5;
-            pitch_ctl.melodic = Some(crate::life::melodic_continuity::MelodicContinuity::new(
-                fs,
-                effective_control.pitch.melodic_continuity,
-                (target_pitch_log2 - half, target_pitch_log2 + half),
-            ));
+            if effective_control.pitch.research.melodic_continuity > 0.0
+                && effective_control.supports_own_sequence()
+            {
+                let half = effective_control.pitch.range_oct.clamp(0.0, 6.0) * 0.5;
+                pitch_ctl.research.melodic =
+                    Some(crate::life::melodic_continuity::MelodicContinuity::new(
+                        fs,
+                        effective_control.pitch.research.melodic_continuity,
+                        (target_pitch_log2 - half, target_pitch_log2 + half),
+                    ));
+            }
         }
         let body_envelope = &effective_control.body.envelope;
         let voice_adsr = Some(super::sound::ToneAdsr {
@@ -489,16 +505,23 @@ impl Voice {
         let voice = Voice {
             pending_motion_amount: None,
             #[cfg(feature = "research")]
-            support: VoiceSupportState {
-                body: Default::default(),
-                renderer_phase3: Default::default(),
-                onset: None,
-                held_opportunities: Vec::new(),
-                clock_fs: 0.,
-                clock_step: 1,
-                template: None,
-                template_key: None,
+            research: ResearchVoice {
+                support: VoiceSupportState {
+                    body: Default::default(),
+                    renderer_phase3: Default::default(),
+                    onset: None,
+                    held_opportunities: Vec::new(),
+                    clock_fs: 0.,
+                    clock_step: 1,
+                    template: None,
+                    template_key: None,
+                },
+                sequence_control: ((effective_control.pitch.research.follow_own_sequence > 0.0
+                    || effective_control.pitch.research.melodic_continuity > 0.0)
+                    && effective_control.supports_own_sequence())
+                .then(sequence_execution::DeferredPitch::default),
             },
+
             harmonic: VoiceHarmonicState {
                 member: false,
                 temperature_bonus: 0.0,
@@ -507,11 +530,7 @@ impl Voice {
                 neighbors: Default::default(),
             },
             birth_tick: None,
-            #[cfg(feature = "research")]
-            sequence_control: ((effective_control.pitch.follow_own_sequence > 0.0
-                || effective_control.pitch.melodic_continuity > 0.0)
-                && effective_control.supports_own_sequence())
-            .then(sequence_execution::DeferredPitch::default),
+
             participation_pitch: ParticipationPitchState {
                 steps: Vec::new(),
                 application: pitch_application,
@@ -550,15 +569,23 @@ impl Voice {
             voice_adsr,
             phonation_gate_open,
         };
-        #[cfg(feature = "research")]
-        let mut voice = voice;
-        #[cfg(feature = "research")]
-        if let Some(landscape) = landscape.filter(|l| l.harmonic.support_weights.active())
-            && voice.effective_control.pitch.leave_self_out
+        voice.with_initial_support(landscape)
+    }
+
+    #[cfg(feature = "research")]
+    fn with_initial_support(mut self, landscape: Option<&Landscape>) -> Self {
+        if let Some(landscape) = landscape.filter(|l| l.harmonic.research.support_weights.active())
+            && self.effective_control.pitch.leave_self_out
         {
-            voice.refresh_support_template(landscape);
+            self.refresh_support_template(landscape);
         }
-        voice
+        self
+    }
+
+    #[cfg(not(feature = "research"))]
+    #[inline(always)]
+    fn with_initial_support(self, _: Option<&Landscape>) -> Self {
+        self
     }
 
     pub fn metadata(&self) -> &VoiceMetadata {

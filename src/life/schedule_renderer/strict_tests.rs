@@ -472,15 +472,21 @@ fn onset_tonal_and_hr_consume_the_same_wet_packet_on_the_render_frame() {
             .onset_habituation_state_scan
             .iter()
             .any(|&x| x > 0.);
-        let own = &field.ecology.tonal_observations[0];
-        let shared = &field.ecology.tonal_observations[1];
+        let own = &field.ecology.research.tonal_observations[0];
+        let shared = &field.ecology.research.tonal_observations[1];
         assert!(own.excluded && !own.shared && !shared.excluded && shared.shared);
         if let Some(excluded) = &own.snapshot {
-            let reference = silent_reference.snapshot().ecology.tonal_context.unwrap();
+            let reference = silent_reference
+                .snapshot()
+                .ecology
+                .research
+                .tonal_context
+                .unwrap();
             assert_eq!(excluded.observed, reference.observed);
             assert_eq!(excluded.end, reference.end);
             heard[2] |= field
                 .ecology
+                .research
                 .tonal_context
                 .as_ref()
                 .is_some_and(|mix| mix.observed != reference.observed);

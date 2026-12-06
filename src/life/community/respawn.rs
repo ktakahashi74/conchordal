@@ -1,7 +1,9 @@
+use super::frequency::SpawnCondition;
 use super::{Community, ParentCandidate, RuntimePopulationState, SpawnParams, SpawnReason};
 use crate::core::float::unit_gaussian;
 use crate::core::landscape::Landscape;
 use crate::core::peak_extraction::{PeakExtractConfig, extract_peaks_density};
+use crate::life::relation_choice::RelationChoice;
 use crate::life::voice::SoundBody;
 use crate::scenario::control::{MAX_FREQ_HZ, MIN_FREQ_HZ};
 use crate::scenario::{RespawnPeakBiasConfig, RespawnPolicy, SpawnStrategy};
@@ -155,9 +157,7 @@ fn peak_bias_local_search_frequency(
     min_hz: f32,
     max_hz: f32,
     config: RespawnPeakBiasConfig,
-    #[cfg(feature = "research")] temporal: Option<
-        &crate::temporal_cognition::harmonic_relations::consumer::Use,
-    >,
+    _relations: RelationChoice<'_>,
 ) -> f32 {
     let lo = min_hz.min(max_hz).max(MIN_FREQ_HZ);
     let hi = max_hz.max(min_hz).clamp(lo, MAX_FREQ_HZ);
@@ -199,7 +199,7 @@ fn peak_bias_local_search_frequency(
         cur += step_log2;
     }
     #[cfg(feature = "research")]
-    if let Some(temporal) = temporal.filter(|u| u.active()) {
+    if let Some(temporal) = _relations.temporal.filter(|u| u.active()) {
         let mut cur = min_log2;
         let chosen = temporal.choose_scored(count, best_index, |i| {
             if i == 0 {
@@ -235,9 +235,7 @@ pub(super) fn choose_candidate_by_scene_score<R: Rng + Clone>(
     landscape: &Landscape,
     candidates: &[f32],
     rng: &mut R,
-    #[cfg(feature = "research")] temporal: Option<
-        &crate::temporal_cognition::harmonic_relations::consumer::Use,
-    >,
+    _relations: RelationChoice<'_>,
 ) -> Option<f32> {
     if candidates.is_empty() {
         return None;
@@ -256,7 +254,7 @@ pub(super) fn choose_candidate_by_scene_score<R: Rng + Clone>(
     }
 
     #[cfg(feature = "research")]
-    if let Some(temporal) = temporal.filter(|u| u.active()) {
+    if let Some(temporal) = _relations.temporal.filter(|u| u.active()) {
         let mut weights = [0.; RESPAWN_CANDIDATE_COUNT];
         for (out, weight) in weights.iter_mut().zip(&selection_weights) {
             *out = f64::from(*weight);
@@ -309,19 +307,19 @@ pub(super) fn choose_candidate_by_scene_score<R: Rng + Clone>(
     };
 
     #[cfg(feature = "research")]
-    let chosen_idx = if !sampled && let Some(temporal) = temporal.filter(|u| u.active()) {
+    if !sampled && let Some(temporal) = _relations.temporal.filter(|u| u.active()) {
         let last = candidates.len() - 1;
-        last - temporal.choose_scored(candidates.len(), last - chosen_idx, |i| {
-            (
-                Some(candidates[last - i].log2()),
-                None,
-                f64::from(scene_scores[last - i]),
-                false,
-            )
-        })
-    } else {
-        chosen_idx
-    };
+        let selected = last
+            - temporal.choose_scored(candidates.len(), last - chosen_idx, |i| {
+                (
+                    Some(candidates[last - i].log2()),
+                    None,
+                    f64::from(scene_scores[last - i]),
+                    false,
+                )
+            });
+        return Some(candidates[selected]);
+    }
     Some(candidates[chosen_idx])
 }
 
@@ -341,10 +339,7 @@ impl Community {
                 rng,
                 &[],
                 (linear_idx, population.spawn_count_hint.max(1)),
-                #[cfg(feature = "research")]
-                &population.template.control,
-                #[cfg(feature = "research")]
-                false,
+                super::frequency::SpawnCondition::new(Some(&population.template.control), false),
             )
             .max(MIN_FREQ_HZ)
         } else {
@@ -435,19 +430,11 @@ impl Community {
                 final_weights.clone_from(&scene_weights);
             }
 
-            #[cfg(feature = "research")]
-            let temporal = (landscape.harmonic.relations_weight != 0.
-                || landscape.harmonic.continuation_weight != 0.)
-                && landscape.harmonic.relations.is_some()
-                && self.refresh_spawn_relations(
-                    landscape,
-                    Some(&population.template.control),
-                    self.spawn_body_template(
-                        Some(&population.template.control),
-                        landscape,
-                        (lo * hi).sqrt(),
-                    ),
-                );
+            let temporal = self.prepare_spawn_relations(
+                landscape,
+                SpawnCondition::new(Some(&population.template.control), true),
+                || (lo * hi).sqrt(),
+            );
             #[cfg(feature = "research")]
             if temporal {
                 self.mix_spawn_weights(&centers[..candidate_bins.len()], &mut final_weights, rng);
@@ -462,30 +449,21 @@ impl Community {
                     .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
                     .map(|(idx, _)| idx)
                     .unwrap_or(0);
-                #[cfg(feature = "research")]
-                let baseline = if temporal {
-                    self.choose_spawn_candidate(&centers[..candidate_bins.len()], baseline, |i| {
-                        f64::from(final_weights[i])
-                    })
-                } else {
-                    baseline
-                };
-                baseline
+                self.research.spawn_choice(temporal).choose_spawn_candidate(
+                    &centers[..candidate_bins.len()],
+                    baseline,
+                    |i| f64::from(final_weights[i]),
+                )
             };
             let center_hz =
                 landscape.acoustic.space.centers_hz[candidate_bins[chosen_idx]].clamp(lo, hi);
-            #[cfg(feature = "research")]
-            let active = &self.spawn_support.relations;
-            #[cfg(feature = "research")]
-            let temporal = if temporal { active.as_ref() } else { None };
             peak_bias_local_search_frequency(
                 landscape,
                 center_hz,
                 lo,
                 hi,
                 config,
-                #[cfg(feature = "research")]
-                temporal,
+                self.research.spawn_choice(temporal),
             )
         };
         let chosen_freq = if config.min_separation_cents > 0.0 {
@@ -588,10 +566,10 @@ impl Community {
                         rng,
                         &[],
                         (member_idx + idx, candidate_count),
-                        #[cfg(feature = "research")]
-                        &population.template.control,
-                        #[cfg(feature = "research")]
-                        false,
+                        super::frequency::SpawnCondition::new(
+                            Some(&population.template.control),
+                            false,
+                        ),
                     )
                     .max(MIN_FREQ_HZ),
                 _ => match population.respawn_policy {
@@ -627,37 +605,22 @@ impl Community {
             candidates.push(freq);
         }
 
-        #[cfg(feature = "research")]
-        let temporal = if (landscape.harmonic.relations_weight != 0.
-            || landscape.harmonic.continuation_weight != 0.)
-            && landscape.harmonic.relations.is_some()
-        {
-            let lo = candidates.iter().copied().fold(f32::INFINITY, f32::min);
-            let hi = candidates.iter().copied().fold(0., f32::max);
-            self.refresh_spawn_relations(
-                landscape,
-                Some(&population.template.control),
-                self.spawn_body_template(
-                    Some(&population.template.control),
-                    landscape,
-                    (lo * hi).sqrt(),
-                ),
-            )
-        } else {
-            false
-        };
+        let temporal = self.prepare_spawn_relations(
+            landscape,
+            SpawnCondition::new(Some(&population.template.control), true),
+            || {
+                let lo = candidates.iter().copied().fold(f32::INFINITY, f32::min);
+                let hi = candidates.iter().copied().fold(0., f32::max);
+                (lo * hi).sqrt()
+            },
+        );
         let chosen_freq = match population.respawn_policy {
-            RespawnPolicy::Random => {
-                #[cfg(feature = "research")]
-                let active = &self.spawn_support.relations;
-                choose_candidate_by_scene_score(
-                    landscape,
-                    &candidates,
-                    rng,
-                    #[cfg(feature = "research")]
-                    if temporal { active.as_ref() } else { None },
-                )?
-            }
+            RespawnPolicy::Random => choose_candidate_by_scene_score(
+                landscape,
+                &candidates,
+                rng,
+                self.research.spawn_choice(temporal),
+            )?,
             _ => {
                 let baseline = candidates
                     .iter()
@@ -669,15 +632,12 @@ impl Community {
                             .unwrap_or(std::cmp::Ordering::Equal)
                     })?
                     .0;
-                #[cfg(feature = "research")]
-                let baseline = if temporal {
-                    self.choose_spawn_candidate(&candidates, baseline, |i| {
-                        f64::from(landscape.evaluate_pitch_level(candidates[i]))
-                    })
-                } else {
-                    baseline
-                };
-                candidates[baseline]
+                let selected = self.research.spawn_choice(temporal).choose_spawn_candidate(
+                    &candidates,
+                    baseline,
+                    |i| f64::from(landscape.evaluate_pitch_level(candidates[i])),
+                );
+                candidates[selected]
             }
         };
 
@@ -1442,8 +1402,7 @@ mod tests {
                 &landscape,
                 &candidate_freqs,
                 &mut rng,
-                #[cfg(feature = "research")]
-                None,
+                RelationChoice::default(),
             )
             .expect("candidate should be selected");
             let idx = candidate_freqs
@@ -1516,8 +1475,7 @@ mod tests {
             &landscape,
             &proposals,
             &mut expected_rng,
-            #[cfg(feature = "research")]
-            None,
+            RelationChoice::default(),
         )
         .unwrap();
         assert_eq!(
@@ -1747,8 +1705,7 @@ mod tests {
             3000.0,
             11000.0,
             config,
-            #[cfg(feature = "research")]
-            None,
+            RelationChoice::default(),
         );
         assert_eq!(local, 10000.0);
     }

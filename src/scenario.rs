@@ -200,15 +200,7 @@ pub struct Scenario {
     pub(crate) room_kind: Option<crate::core::room::RoomKind>,
     pub(crate) sites: Vec<Site>,
     #[cfg(feature = "research")]
-    pub(crate) observe_tonal_context: bool,
-    #[cfg(feature = "research")]
-    pub(crate) observe_felt_beat: bool,
-    #[cfg(feature = "research")]
-    pub(crate) harmonic_relation_sources: Option<usize>,
-    #[cfg(feature = "research")]
-    pub(crate) expression: Option<expression::Expression>,
-    #[cfg(feature = "research")]
-    pub(crate) expression_cursor: Option<f64>,
+    pub research: ResearchScenario,
     pub seed: u64,
     /// Scene playback gain, added to the audio config in dB before output guards.
     pub output_gain_db: f32,
@@ -220,14 +212,22 @@ pub struct Scenario {
     /// Scene-global shaping of the emergent production meter (composer-set soft
     /// priors: attractor depth + frequency basin). Default = neutral.
     pub harmonic_rhythm: u64,
-    #[cfg(feature = "research")]
-    pub remember_pitch_set: f64,
-    #[cfg(feature = "research")]
-    pub(crate) pitch_set_position: Option<(usize, usize)>,
     pub meter_shaping: MeterShaping,
     pub scene_markers: Vec<SceneMarker>,
     pub events: Vec<TimedEvent>,
     pub end: ScenarioEnd,
+}
+
+#[cfg(feature = "research")]
+#[derive(Clone, Debug, Default)]
+pub struct ResearchScenario {
+    pub(crate) observe_tonal_context: bool,
+    pub(crate) observe_felt_beat: bool,
+    pub(crate) harmonic_relation_sources: Option<usize>,
+    pub(crate) expression: Option<expression::Expression>,
+    pub(crate) expression_cursor: Option<f64>,
+    pub remember_pitch_set: f64,
+    pub(crate) pitch_set_position: Option<(usize, usize)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -599,10 +599,11 @@ impl Default for SoundBodyConfig {
 
 impl VoiceSpec {
     pub(crate) fn needs_loo_observer(&self) -> bool {
-        let needs_loo = self.control.pitch.leave_self_out || self.lifecycle.selection_environment;
         #[cfg(feature = "research")]
-        let needs_loo = needs_loo || self.control.pitch.follow_tonal_context > 0.0;
-        needs_loo
+        if self.control.pitch.research.follow_tonal_context > 0.0 {
+            return true;
+        }
+        self.control.pitch.leave_self_out || self.lifecycle.selection_environment
     }
 }
 

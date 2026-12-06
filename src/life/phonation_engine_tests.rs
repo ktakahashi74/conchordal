@@ -563,73 +563,12 @@ fn participation_execution_is_independent_of_hop_size_and_shared_phase() {
     }
 }
 
-#[test]
-#[cfg(feature = "research")]
-fn a_footprint_is_representative_only_while_the_comparison_configures_it() {
-    use crate::config::{FootprintSource, TemporalOnsetComparisonConfig};
-    let mut engine = test_engine(
-        OnsetRule::Always { strength: 1.0 },
-        DurationRule::fixed_gate(1),
-    );
-    // An untimed voice compares no onset times and has no recipe to freeze.
-    #[cfg(feature = "research")]
-    assert!(engine.footprint_hold().is_none());
-    engine.clock = PhonationClock::from_config(
-        &PhonationClockConfig::Participation {
-            coupling: 0.8,
-            base_rate_hz: 2.0,
-            flow_depth: 0.0,
-            steady: false,
-        },
-        21,
-    );
-    assert!(
-        engine.footprint_hold().is_none(),
-        "unconfigured asks nothing"
-    );
-    let mut config = TemporalOnsetComparisonConfig {
-        footprint: FootprintSource::Proxy,
-        ..Default::default()
-    };
-    engine.set_onset_comparison(Some(config));
-    let (hold_sec, adsr) = engine.footprint_hold().expect("a proxy recipe");
-    assert_eq!(hold_sec, 0.5);
-    assert!(adsr.is_none());
-    config.footprint = FootprintSource::Body;
-    engine.set_onset_comparison(Some(config));
-    let (hold_sec, adsr) = engine.footprint_hold().expect("a body recipe");
-    assert_eq!(hold_sec, 0.5);
-    assert!(adsr.is_none());
-    engine.set_sound_adsr(Some(crate::life::sound::ToneAdsr {
-        attack_sec: 0.01,
-        decay_sec: 0.0,
-        sustain_level: 1.0,
-        release_sec: 0.1,
-    }));
-    assert!(engine.footprint_hold().unwrap().1.is_some());
-}
-
 fn test_engine(onset_rule: OnsetRule, duration_rule: DurationRule) -> PhonationEngine {
     PhonationEngine {
         felt: Default::default(),
         #[cfg(feature = "research")]
-        support_action: None,
-        #[cfg(feature = "research")]
-        support_held_enabled: false,
-        #[cfg(feature = "research")]
-        held_window: None,
-        #[cfg(feature = "research")]
-        held_next: None,
-        #[cfg(feature = "research")]
-        held_consumed: None,
-        #[cfg(feature = "research")]
-        held_started: false,
-        #[cfg(feature = "research")]
-        held_comparison: None,
-        #[cfg(feature = "research")]
-        phrase_boundary: None,
-        #[cfg(feature = "research")]
-        expression_active: false,
+        research: Default::default(),
+
         participation_activity: 1.0,
         sway_rng: None,
         span: crate::life::time::span::ParticipationSpan::default(),
@@ -651,85 +590,6 @@ fn test_engine(onset_rule: OnsetRule, duration_rule: DurationRule) -> PhonationE
         scratch_merged: Vec::new(),
         scratch_grid: ThetaGrid::default(),
     }
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn support_action_hold_waits_without_consuming_the_onset_latch_and_releases_a_live_tone() {
-    use crate::life::support_action::{Body, tests::fixture};
-    let mut engine = test_engine(
-        OnsetRule::Always { strength: 1. },
-        DurationRule::fixed_gate(1),
-    );
-    engine.mode = PhonationMode::Hold;
-    engine.support_action = Some(fixture());
-    engine.held_next = Some(1024);
-    let mut ctx = CoreTickCtx {
-        now_tick: 512,
-        frame_end: 1024,
-        fs: 48000.,
-        rhythms: Default::default(),
-    };
-    let state = CoreState {
-        is_alive: true,
-        onset_allowed: true,
-    };
-    let (mut commands, mut events, mut onsets) = (Vec::new(), Vec::new(), Vec::new());
-    engine.tick_hold(&ctx, &state, None, &mut commands, &mut events, &mut onsets);
-    assert!(commands.is_empty());
-    assert!(!engine.hold.note_on_sent);
-    assert_eq!(engine.next_tone_id, 0);
-    engine.support_action.as_mut().unwrap().weights.0[0] = -1.;
-    ctx.now_tick += 64;
-    engine.held_window = Some((ctx.now_tick, Some(1024)));
-    engine.tick_hold(&ctx, &state, None, &mut commands, &mut events, &mut onsets);
-    assert_eq!(onsets.len(), 1);
-    assert_eq!(engine.next_tone_id, 1);
-    let mut context = fixture();
-    context.body = Body::One {
-        pitch: context.pitch,
-        energy: context.onset.unwrap(),
-    };
-    engine.support_action = Some(context);
-    commands.clear();
-    events.clear();
-    onsets.clear();
-    ctx.now_tick = 1024;
-    ctx.frame_end = 1536;
-    engine.held_window = Some((1024, Some(1536)));
-    engine.tick_hold(&ctx, &state, None, &mut commands, &mut events, &mut onsets);
-    assert!(matches!(
-        commands.as_slice(),
-        [ToneCmd::Off {
-            tone_id: 0,
-            off_tick: 1024
-        }]
-    ));
-    assert!(onsets.is_empty());
-    assert_eq!(engine.active_notes, 0);
-    assert!(!engine.rearticulate_hold(&ctx, &state, &mut commands, &mut events, &mut onsets));
-    engine.tick_hold(&ctx, &state, None, &mut commands, &mut events, &mut onsets);
-    assert_eq!(
-        commands.len(),
-        1,
-        "a chosen release cannot restart inside the same window"
-    );
-    assert!(onsets.is_empty());
-    engine.support_held_enabled = true;
-    engine.support_action = None;
-    ctx.now_tick = 1536;
-    ctx.frame_end = 2048;
-    commands.clear();
-    engine.tick_hold(&ctx, &state, None, &mut commands, &mut events, &mut onsets);
-    assert!(
-        commands.is_empty(),
-        "missing observation must not reopen a released latch between opportunities"
-    );
-    engine.held_window = Some((2048, Some(3072)));
-    ctx.now_tick = 2048;
-    ctx.frame_end = 2560;
-    engine.tick_hold(&ctx, &state, None, &mut commands, &mut events, &mut onsets);
-    assert!(matches!(commands.as_slice(), [ToneCmd::On { .. }]));
 }
 
 #[test]
@@ -1983,169 +1843,6 @@ fn span_gap_ready_veto_keeps_target_and_initial_hold_obeys_the_block() {
     assert_eq!(engine.span.habituation.as_ref().unwrap().phase, Phase::Span);
 }
 
-#[cfg(feature = "research")]
-#[test]
-fn phrase_boundary_consumes_vetoed_opportunity_without_changing_commands_or_strength() {
-    use crate::life::own_sequence::{ExecutionKind, ExecutionRecord};
-    use crate::life::phrase_boundary::{PhraseBoundary, Receipt};
-    for veto in [false, true] {
-        let mut phrase = PhraseBoundary::new(2, 7, 1000., 1., [12., 4., 4.]);
-        let mut seq = 0;
-        for (i, n) in [0., 1., 2., 6., 7., 8.].into_iter().enumerate() {
-            for kind in if i == 0 {
-                vec![ExecutionKind::On]
-            } else {
-                vec![ExecutionKind::Off, ExecutionKind::On]
-            } {
-                seq += 1;
-                phrase.observe(
-                    &Receipt {
-                        reservation: None,
-                        reaction_applied: false,
-                        interval_supported: true,
-                        record: ExecutionRecord {
-                            voice_id: 2,
-                            generation: 7,
-                            tone_id: if kind == ExecutionKind::On {
-                                i as u64 + 1
-                            } else {
-                                i as u64
-                            },
-                            kind,
-                            sample: i as u64 * 1000,
-                            available_at: i as u64 * 1000 + 16,
-                            execution_sequence: seq,
-                            frequency_hz: Some(220. * 2_f32.powf(n / 12.)),
-                            strength: None,
-                        },
-                        origin: "renderer",
-                        gain: 1.,
-                    },
-                    i as u64 * 1000 + 16,
-                );
-            }
-        }
-        let make = || {
-            test_engine(
-                OnsetRule::Always { strength: 0.7 },
-                DurationRule::Custom(Box::new(|_| DurationPlan::None)),
-            )
-        };
-        let mut baseline = make();
-        let mut active = make();
-        active.phrase_boundary = Some(phrase);
-        let mut outputs = Vec::new();
-        for engine in [&mut baseline, &mut active] {
-            let mut commands = Vec::new();
-            let mut events = Vec::new();
-            let mut onsets = Vec::new();
-            for (at, allowed) in [(5500, !veto), (5600, true)] {
-                engine.process_candidates(
-                    &CoreTickCtx {
-                        now_tick: at,
-                        frame_end: at + 1,
-                        fs: 1000.,
-                        rhythms: MeterState::default(),
-                    },
-                    &[CandidatePoint { tick: at, gate: at }],
-                    &mut ThetaGrid::default(),
-                    &CoreState {
-                        is_alive: true,
-                        onset_allowed: allowed,
-                    },
-                    None,
-                    &mut commands,
-                    &mut events,
-                    &mut onsets,
-                );
-            }
-            let mut life =
-                crate::life::voice::VoiceLife::from_config(&crate::scenario::LifecycleConfig {
-                    attack_cost_fraction: Some(0.2),
-                    attack_recharge_fraction: Some(0.3),
-                    ..Default::default()
-                });
-            life.energy = 0.6;
-            let metabolism = life.metabolism.as_mut().expect("metabolism");
-            metabolism.action_cost_per_attack = 0.2;
-            metabolism.recharge_per_attack = 0.3;
-            for onset in &onsets {
-                life.apply_onset(0.8, onset.strength);
-            }
-            assert!(life.energy > 0.6);
-            outputs.push(serde_json::to_value((&commands, &onsets, life.energy)).unwrap());
-        }
-        assert_eq!(outputs[0], outputs[1]);
-        let phrase = active.phrase_boundary.as_mut().unwrap();
-        assert_eq!(phrase.selected.is_some(), !veto);
-        assert!(phrase.opportunity(5601).is_none());
-    }
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn expression_maps_new_gate_offs_but_preserves_already_reserved_off() {
-    let fs = 48000.0;
-    let e = crate::scenario::expression::Expression {
-        start: 1.0,
-        end: 8.0,
-        arch: 0.0,
-        ritard: 1.0,
-        position: (0, 0),
-        from_profile: false,
-    };
-    let mut engine = PhonationEngine::from_config(
-        &PhonationConfig {
-            clock: PhonationClockConfig::Coupling {
-                coupling: 0.0,
-                base_rate_hz: 2.0,
-                flow_depth: 0.0,
-                microtiming: 0.0,
-            },
-            ..Default::default()
-        },
-        21,
-    );
-    engine.schedule_note_off(77, 60000);
-    let PhonationClock::Coupling(clock) = &mut engine.clock else {
-        panic!()
-    };
-    clock.expression = Some(e);
-    let mut candidates = Vec::new();
-    clock.gather_rhythm(fs, 48000, 96000, &MeterState::default(), &mut candidates);
-    let first = candidates[0];
-    let expected = clock
-        .expression_gate_tick(first.gate as f64 + 2.5, fs)
-        .unwrap();
-    let ctx = CoreTickCtx {
-        now_tick: 48000,
-        frame_end: 96000,
-        fs,
-        rhythms: MeterState::default(),
-    };
-    let off = engine.schedule_hold_theta(
-        OnsetContext {
-            tone_id: 78,
-            tick: first.tick,
-            gate: first.gate,
-        },
-        2.5,
-        &ctx,
-        &mut ThetaGrid::default(),
-        Some(24000.0),
-    );
-    assert_eq!(off, expected);
-    assert_ne!(off, first.tick + 60000);
-    assert!(
-        engine
-            .pending_off
-            .iter()
-            .any(|p| p.0.tone_id == 77 && p.0.off_tick == 60000)
-    );
-    #[cfg(feature = "research")]
-    assert!(engine.footprint_hold().is_none());
-}
-
 #[test]
 fn sway_activity_thins_participation_opportunities() {
     let fs = 48_000u64;
@@ -2195,4 +1892,291 @@ fn sway_activity_thins_participation_opportunities() {
         (full * 35 / 100..=full * 65 / 100).contains(&half),
         "{half} of {full}"
     );
+}
+
+#[cfg(feature = "research")]
+mod research {
+    use super::*;
+
+    #[test]
+    fn a_footprint_is_representative_only_while_the_comparison_configures_it() {
+        use crate::config::{FootprintSource, TemporalOnsetComparisonConfig};
+        let mut engine = test_engine(
+            OnsetRule::Always { strength: 1.0 },
+            DurationRule::fixed_gate(1),
+        );
+        // An untimed voice compares no onset times and has no recipe to freeze.
+        assert!(engine.footprint_hold().is_none());
+        engine.clock = PhonationClock::from_config(
+            &PhonationClockConfig::Participation {
+                coupling: 0.8,
+                base_rate_hz: 2.0,
+                flow_depth: 0.0,
+                steady: false,
+            },
+            21,
+        );
+        assert!(
+            engine.footprint_hold().is_none(),
+            "unconfigured asks nothing"
+        );
+        let mut config = TemporalOnsetComparisonConfig {
+            footprint: FootprintSource::Proxy,
+            ..Default::default()
+        };
+        engine.set_onset_comparison(Some(config));
+        let (hold_sec, adsr) = engine.footprint_hold().expect("a proxy recipe");
+        assert_eq!(hold_sec, 0.5);
+        assert!(adsr.is_none());
+        config.footprint = FootprintSource::Body;
+        engine.set_onset_comparison(Some(config));
+        let (hold_sec, adsr) = engine.footprint_hold().expect("a body recipe");
+        assert_eq!(hold_sec, 0.5);
+        assert!(adsr.is_none());
+        engine.set_sound_adsr(Some(crate::life::sound::ToneAdsr {
+            attack_sec: 0.01,
+            decay_sec: 0.0,
+            sustain_level: 1.0,
+            release_sec: 0.1,
+        }));
+        assert!(engine.footprint_hold().unwrap().1.is_some());
+    }
+
+    #[test]
+    fn support_action_hold_waits_without_consuming_the_onset_latch_and_releases_a_live_tone() {
+        use crate::life::support_action::{Body, tests::fixture};
+        let mut engine = test_engine(
+            OnsetRule::Always { strength: 1. },
+            DurationRule::fixed_gate(1),
+        );
+        engine.mode = PhonationMode::Hold;
+        engine.research.support_action = Some(fixture());
+        engine.research.held_next = Some(1024);
+        let mut ctx = CoreTickCtx {
+            now_tick: 512,
+            frame_end: 1024,
+            fs: 48000.,
+            rhythms: Default::default(),
+        };
+        let state = CoreState {
+            is_alive: true,
+            onset_allowed: true,
+        };
+        let (mut commands, mut events, mut onsets) = (Vec::new(), Vec::new(), Vec::new());
+        engine.tick_hold(&ctx, &state, None, &mut commands, &mut events, &mut onsets);
+        assert!(commands.is_empty());
+        assert!(!engine.hold.note_on_sent);
+        assert_eq!(engine.next_tone_id, 0);
+        engine.research.support_action.as_mut().unwrap().weights.0[0] = -1.;
+        ctx.now_tick += 64;
+        engine.research.held_window = Some((ctx.now_tick, Some(1024)));
+        engine.tick_hold(&ctx, &state, None, &mut commands, &mut events, &mut onsets);
+        assert_eq!(onsets.len(), 1);
+        assert_eq!(engine.next_tone_id, 1);
+        let mut context = fixture();
+        context.body = Body::One {
+            pitch: context.pitch,
+            energy: context.onset.unwrap(),
+        };
+        engine.research.support_action = Some(context);
+        commands.clear();
+        events.clear();
+        onsets.clear();
+        ctx.now_tick = 1024;
+        ctx.frame_end = 1536;
+        engine.research.held_window = Some((1024, Some(1536)));
+        engine.tick_hold(&ctx, &state, None, &mut commands, &mut events, &mut onsets);
+        assert!(matches!(
+            commands.as_slice(),
+            [ToneCmd::Off {
+                tone_id: 0,
+                off_tick: 1024
+            }]
+        ));
+        assert!(onsets.is_empty());
+        assert_eq!(engine.active_notes, 0);
+        assert!(!engine.rearticulate_hold(&ctx, &state, &mut commands, &mut events, &mut onsets));
+        engine.tick_hold(&ctx, &state, None, &mut commands, &mut events, &mut onsets);
+        assert_eq!(
+            commands.len(),
+            1,
+            "a chosen release cannot restart inside the same window"
+        );
+        assert!(onsets.is_empty());
+        engine.research.support_held_enabled = true;
+        engine.research.support_action = None;
+        ctx.now_tick = 1536;
+        ctx.frame_end = 2048;
+        commands.clear();
+        engine.tick_hold(&ctx, &state, None, &mut commands, &mut events, &mut onsets);
+        assert!(
+            commands.is_empty(),
+            "missing observation must not reopen a released latch between opportunities"
+        );
+        engine.research.held_window = Some((2048, Some(3072)));
+        ctx.now_tick = 2048;
+        ctx.frame_end = 2560;
+        engine.tick_hold(&ctx, &state, None, &mut commands, &mut events, &mut onsets);
+        assert!(matches!(commands.as_slice(), [ToneCmd::On { .. }]));
+    }
+
+    #[test]
+    fn phrase_boundary_consumes_vetoed_opportunity_without_changing_commands_or_strength() {
+        use crate::life::own_sequence::{ExecutionKind, ExecutionRecord};
+        use crate::life::phrase_boundary::{PhraseBoundary, Receipt};
+        for veto in [false, true] {
+            let mut phrase = PhraseBoundary::new(2, 7, 1000., 1., [12., 4., 4.]);
+            let mut seq = 0;
+            for (i, n) in [0., 1., 2., 6., 7., 8.].into_iter().enumerate() {
+                for kind in if i == 0 {
+                    vec![ExecutionKind::On]
+                } else {
+                    vec![ExecutionKind::Off, ExecutionKind::On]
+                } {
+                    seq += 1;
+                    phrase.observe(
+                        &Receipt {
+                            reservation: None,
+                            reaction_applied: false,
+                            interval_supported: true,
+                            record: ExecutionRecord {
+                                voice_id: 2,
+                                generation: 7,
+                                tone_id: if kind == ExecutionKind::On {
+                                    i as u64 + 1
+                                } else {
+                                    i as u64
+                                },
+                                kind,
+                                sample: i as u64 * 1000,
+                                available_at: i as u64 * 1000 + 16,
+                                execution_sequence: seq,
+                                frequency_hz: Some(220. * 2_f32.powf(n / 12.)),
+                                strength: None,
+                            },
+                            origin: "renderer",
+                            gain: 1.,
+                        },
+                        i as u64 * 1000 + 16,
+                    );
+                }
+            }
+            let make = || {
+                test_engine(
+                    OnsetRule::Always { strength: 0.7 },
+                    DurationRule::Custom(Box::new(|_| DurationPlan::None)),
+                )
+            };
+            let mut baseline = make();
+            let mut active = make();
+            active.research.phrase_boundary = Some(phrase);
+            let mut outputs = Vec::new();
+            for engine in [&mut baseline, &mut active] {
+                let mut commands = Vec::new();
+                let mut events = Vec::new();
+                let mut onsets = Vec::new();
+                for (at, allowed) in [(5500, !veto), (5600, true)] {
+                    engine.process_candidates(
+                        &CoreTickCtx {
+                            now_tick: at,
+                            frame_end: at + 1,
+                            fs: 1000.,
+                            rhythms: MeterState::default(),
+                        },
+                        &[CandidatePoint { tick: at, gate: at }],
+                        &mut ThetaGrid::default(),
+                        &CoreState {
+                            is_alive: true,
+                            onset_allowed: allowed,
+                        },
+                        None,
+                        &mut commands,
+                        &mut events,
+                        &mut onsets,
+                    );
+                }
+                let mut life =
+                    crate::life::voice::VoiceLife::from_config(&crate::scenario::LifecycleConfig {
+                        attack_cost_fraction: Some(0.2),
+                        attack_recharge_fraction: Some(0.3),
+                        ..Default::default()
+                    });
+                life.energy = 0.6;
+                let metabolism = life.metabolism.as_mut().expect("metabolism");
+                metabolism.action_cost_per_attack = 0.2;
+                metabolism.recharge_per_attack = 0.3;
+                for onset in &onsets {
+                    life.apply_onset(0.8, onset.strength);
+                }
+                assert!(life.energy > 0.6);
+                outputs.push(serde_json::to_value((&commands, &onsets, life.energy)).unwrap());
+            }
+            assert_eq!(outputs[0], outputs[1]);
+            let phrase = active.research.phrase_boundary.as_mut().unwrap();
+            assert_eq!(phrase.selected.is_some(), !veto);
+            assert!(phrase.opportunity(5601).is_none());
+        }
+    }
+
+    #[test]
+    fn expression_maps_new_gate_offs_but_preserves_already_reserved_off() {
+        let fs = 48000.0;
+        let e = crate::scenario::expression::Expression {
+            start: 1.0,
+            end: 8.0,
+            arch: 0.0,
+            ritard: 1.0,
+            position: (0, 0),
+            from_profile: false,
+        };
+        let mut engine = PhonationEngine::from_config(
+            &PhonationConfig {
+                clock: PhonationClockConfig::Coupling {
+                    coupling: 0.0,
+                    base_rate_hz: 2.0,
+                    flow_depth: 0.0,
+                    microtiming: 0.0,
+                },
+                ..Default::default()
+            },
+            21,
+        );
+        engine.schedule_note_off(77, 60000);
+        let PhonationClock::Coupling(clock) = &mut engine.clock else {
+            panic!()
+        };
+        clock.research.expression = Some(e);
+        let mut candidates = Vec::new();
+        clock.gather_rhythm(fs, 48000, 96000, &MeterState::default(), &mut candidates);
+        let first = candidates[0];
+        let expected = clock
+            .expression_gate_tick(first.gate as f64 + 2.5, fs)
+            .unwrap();
+        let ctx = CoreTickCtx {
+            now_tick: 48000,
+            frame_end: 96000,
+            fs,
+            rhythms: MeterState::default(),
+        };
+        let off = engine.schedule_hold_theta(
+            OnsetContext {
+                tone_id: 78,
+                tick: first.tick,
+                gate: first.gate,
+            },
+            2.5,
+            &ctx,
+            &mut ThetaGrid::default(),
+            Some(24000.0),
+        );
+        assert_eq!(off, expected);
+        assert_ne!(off, first.tick + 60000);
+        assert!(
+            engine
+                .pending_off
+                .iter()
+                .any(|p| p.0.tone_id == 77 && p.0.off_tick == 60000)
+        );
+        assert!(engine.footprint_hold().is_none());
+    }
 }

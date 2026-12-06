@@ -7,7 +7,11 @@
 
 use super::*;
 #[cfg(feature = "research")]
-use crate::life::own_sequence::{ExecutionKind, ExecutionRecord};
+#[path = "voice_actuator/sequence/active.rs"]
+mod sequence;
+#[cfg(not(feature = "research"))]
+#[path = "voice_actuator/sequence/inactive.rs"]
+mod sequence;
 use crate::life::shape_policy::Shape;
 
 impl Voice {
@@ -196,36 +200,11 @@ impl Voice {
         target_amp: f32,
         arrival: Option<&crate::life::arrival_cost::ArrivalContext<'_>>,
         space: Option<&Log2Space>,
-        #[cfg(feature = "research")] sequence_field: Option<&Landscape>,
+        sequence_field: SequenceField<'_>,
         out: &mut PhonationBatch,
     ) {
-        #[cfg(feature = "research")]
-        let mut deferred_seq = (self.sequence_control.is_some()
-            && self.effective_control.supports_own_sequence())
-        .then(|| self.sequence_control.take().expect("sequence control"));
-
-        #[cfg(feature = "research")]
-        if let Some(d) = deferred_seq.as_mut()
-            && d.missing
-        {
-            d.events.push(ExecutionRecord {
-                voice_id: self.id,
-                generation: self.metadata.generation,
-                tone_id: 0,
-                kind: ExecutionKind::Missing,
-                sample: ctx.now_tick,
-                available_at: ctx.now_tick,
-                execution_sequence: 0,
-                frequency_hz: None,
-                strength: None,
-            });
-            d.missing = false;
-        }
-
-        #[cfg(feature = "research")]
-        let sequence_active = deferred_seq.is_some();
-        #[cfg(not(feature = "research"))]
-        let sequence_active = false;
+        let mut sequence = sequence::SequenceHop::begin(self, ctx.now_tick);
+        let sequence_active = sequence.active();
         let deferred = self.defers_participation_pitch();
         let bounded = deferred
             && self.participation_pitch.application == PitchApplyMode::Rearticulate
@@ -286,10 +265,6 @@ impl Voice {
 
         let mut on_index = 0;
         let mut m_index = 0;
-        #[cfg(feature = "research")]
-        let mut cmd_cursor = 0;
-        #[cfg(feature = "research")]
-        let mut tone_cursor = 0;
         if !sequence_active {
             self.drain_participation_ons(
                 &mut on_index,
@@ -305,32 +280,14 @@ impl Voice {
         let tau = self.effective_control.pitch.pitch_glide_tau_sec.max(0.0);
         if state.is_alive || sequence_active {
             let mut cursor = ctx.now_tick;
-            #[cfg(feature = "research")]
-            let step_count = deferred_seq
-                .as_ref()
-                .map_or(self.participation_pitch.steps.len(), |d| d.used);
-
-            #[cfg(not(feature = "research"))]
-            let step_count = self.participation_pitch.steps.len();
-            for step_index in 0..step_count {
-                #[cfg(not(feature = "research"))]
-                let (step_at, step_dt, step_target_log2) = {
-                    let s = self.participation_pitch.steps[step_index];
-                    (s.at, s.dt, s.target_log2)
-                };
-                #[cfg(feature = "research")]
-                let (step_at, step_dt, step_target_log2) = match deferred_seq.as_ref() {
-                    Some(d) => {
-                        let s = &d.steps[step_index];
-                        if s.at < ctx.now_tick || s.at >= ctx.frame_end {
-                            continue;
-                        }
-                        (s.at, s.dt, 0.0)
-                    }
-                    None => {
-                        let s = self.participation_pitch.steps[step_index];
-                        (s.at, s.dt, s.target_log2)
-                    }
+            for step_index in 0..sequence.step_count(self.participation_pitch.steps.len()) {
+                let Some((step_at, step_dt, step_target_log2)) =
+                    sequence.step(ctx, step_index, || {
+                        let step = self.participation_pitch.steps[step_index];
+                        (step.at, step.dt, step.target_log2)
+                    })
+                else {
+                    continue;
                 };
 
                 if cursor < step_at {
@@ -366,49 +323,10 @@ impl Voice {
                         use_shape_policy,
                         out,
                     );
-                    #[cfg(feature = "research")]
-                    if let Some(d) = deferred_seq.as_mut() {
-                        self.body.set_pitch_log2(pitch);
-                        {
-                            self.consume_sequence_execution(
-                                d,
-                                out,
-                                &mut cmd_cursor,
-                                &mut tone_cursor,
-                                step_at,
-                            );
-                        }
-                    }
+                    sequence.consume_until(self, out, step_at, Some(pitch));
                 }
 
-                #[cfg(feature = "research")]
-                if let Some(d) = deferred_seq.as_mut() {
-                    let step = &d.steps[step_index];
-                    // The preceding segment has committed every onset strictly before this decision.
-                    if let Some(field) = sequence_field {
-                        self.control_tick = Some(step.at);
-                        let live_pitch = std::mem::replace(
-                            &mut self.effective_control.pitch,
-                            step.pitch.clone(),
-                        );
-                        self.pitch_ctl.apply_control(&step.pitch);
-                        self.decide_pitch_from_frequency(
-                            step.current_freq,
-                            &step.rhythms,
-                            step.dt,
-                            field,
-                            &step.neighbors,
-                            &step.salience,
-                            step.pressure,
-                        );
-                        self.effective_control.pitch = live_pitch;
-                        if let Some(adoption) = self.participation_pitch.rearticulations.last()
-                            && adoption.at == step.at
-                        {
-                            self.participation_pitch.pending = Some(adoption.pitch_log2);
-                        }
-                    }
-                }
+                sequence.decide(self, step_index, sequence_field);
                 if !sequence_active && deferred {
                     while m_index < self.participation_pitch.rearticulations.len()
                         && self.participation_pitch.rearticulations[m_index].at <= step_at
@@ -491,19 +409,7 @@ impl Voice {
                     out,
                 );
                 cursor = step_at.saturating_add(1);
-                #[cfg(feature = "research")]
-                if let Some(d) = deferred_seq.as_mut() {
-                    self.body.set_pitch_log2(pitch);
-                    {
-                        self.consume_sequence_execution(
-                            d,
-                            out,
-                            &mut cmd_cursor,
-                            &mut tone_cursor,
-                            cursor,
-                        );
-                    }
-                }
+                sequence.consume_until(self, out, cursor, Some(pitch));
             }
 
             if cursor < ctx.frame_end {
@@ -548,38 +454,10 @@ impl Voice {
             self.participation_pitch.glide_target = None;
         }
 
-        #[cfg(feature = "research")]
-        if let Some(d) = deferred_seq.as_mut() {
-            {
-                self.consume_sequence_execution(
-                    d,
-                    out,
-                    &mut cmd_cursor,
-                    &mut tone_cursor,
-                    ctx.frame_end,
-                );
-            }
-            self.pitch_ctl.apply_control(&self.effective_control.pitch);
-        }
+        sequence.finish_decisions(self, out, ctx.frame_end);
         self.apply_phonation_onsets(consonance, out);
         self.update_surviving_render_notes(ctx.now_tick, target_amp, out);
-        #[cfg(feature = "research")]
-        if let Some(mut d) = deferred_seq {
-            {
-                self.consume_sequence_execution(
-                    &mut d,
-                    out,
-                    &mut cmd_cursor,
-                    &mut tone_cursor,
-                    ctx.frame_end,
-                );
-            }
-            d.used = 0;
-            d.recorded_end = Some(ctx.frame_end);
-            {
-                self.sequence_control = Some(d);
-            }
-        }
+        sequence.restore(self, out, ctx.frame_end);
         self.finish_participation_batch(out);
     }
 

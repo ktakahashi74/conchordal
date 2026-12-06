@@ -169,10 +169,14 @@ pub(crate) struct Observer {
     power: Option<crate::core::auditory_frontend::PowerObserver>,
     pcm: Vec<f32>,
     #[cfg(feature = "research")]
+    research: ResearchObserver,
+}
+
+#[cfg(feature = "research")]
+#[derive(Default)]
+struct ResearchObserver {
     tonal: Option<crate::core::tonal_context::Context>,
-    #[cfg(feature = "research")]
     tonal_ownership: Option<bool>,
-    #[cfg(feature = "research")]
     tonal_shared: bool,
 }
 
@@ -200,11 +204,7 @@ impl Observer {
             power: None,
             pcm: vec![0.0; hop],
             #[cfg(feature = "research")]
-            tonal: None,
-            #[cfg(feature = "research")]
-            tonal_ownership: None,
-            #[cfg(feature = "research")]
-            tonal_shared: false,
+            research: Default::default(),
         }
     }
 
@@ -228,35 +228,6 @@ impl Observer {
     #[cfg(test)]
     pub(crate) fn is_shared(&self) -> bool {
         self.shared
-    }
-
-    #[cfg(feature = "research")]
-    pub(crate) fn configure_tonal(
-        &mut self,
-        before: &AnalysisStream,
-        ownership: Option<bool>,
-        birth: bool,
-    ) {
-        if ownership == self.tonal_ownership {
-            return;
-        }
-        self.tonal_ownership = ownership;
-        self.tonal_shared = birth && ownership == Some(false);
-        self.tonal = if ownership.is_some() && !self.tonal_shared {
-            before.new_tonal_observer(birth)
-        } else {
-            None
-        };
-    }
-
-    #[cfg(feature = "research")]
-    pub(crate) fn tonal_snapshot(&self) -> Option<TonalObservation> {
-        self.tonal_ownership.map(|excluded| TonalObservation {
-            owner: self.owner,
-            shared: self.tonal_shared,
-            excluded,
-            snapshot: self.tonal.as_ref().and_then(|s| s.snapshot()),
-        })
     }
 
     #[cfg(test)]
@@ -297,8 +268,8 @@ impl Observer {
     )]
     fn process_input(&mut self, mix: &[f32], own: &[f32], shared_stream: Option<&AnalysisStream>) {
         #[cfg(feature = "research")]
-        if let Some(tonal) = &mut self.tonal {
-            tonal.process(if self.tonal_ownership == Some(true) {
+        if let Some(tonal) = &mut self.research.tonal {
+            tonal.process(if self.research.tonal_ownership == Some(true) {
                 &self.pcm
             } else {
                 mix
@@ -345,7 +316,7 @@ impl Observer {
             "split a shared observer before its stream gaps"
         );
         #[cfg(feature = "research")]
-        if let Some(tonal) = &mut self.tonal {
+        if let Some(tonal) = &mut self.research.tonal {
             tonal.invalidate();
         }
         if let Some(power) = &mut self.power {
@@ -362,7 +333,7 @@ impl Observer {
             "split a shared observer before its stream resets"
         );
         #[cfg(feature = "research")]
-        if let Some(tonal) = &mut self.tonal {
+        if let Some(tonal) = &mut self.research.tonal {
             tonal.invalidate();
         }
         if let Some(stream) = &mut self.stream {
@@ -434,6 +405,38 @@ impl Observer {
     pub(crate) fn perception(&self) -> Perception {
         let frame = self.stream.as_ref().unwrap().last();
         perception_of(frame, frame.harmonic.support.clone(), true)
+    }
+}
+
+#[cfg(feature = "research")]
+impl Observer {
+    pub(crate) fn configure_tonal(
+        &mut self,
+        before: &AnalysisStream,
+        ownership: Option<bool>,
+        birth: bool,
+    ) {
+        if ownership == self.research.tonal_ownership {
+            return;
+        }
+        self.research.tonal_ownership = ownership;
+        self.research.tonal_shared = birth && ownership == Some(false);
+        self.research.tonal = if ownership.is_some() && !self.research.tonal_shared {
+            before.new_tonal_observer(birth)
+        } else {
+            None
+        };
+    }
+
+    pub(crate) fn tonal_snapshot(&self) -> Option<TonalObservation> {
+        self.research
+            .tonal_ownership
+            .map(|excluded| TonalObservation {
+                owner: self.owner,
+                shared: self.research.tonal_shared,
+                excluded,
+                snapshot: self.research.tonal.as_ref().and_then(|s| s.snapshot()),
+            })
     }
 }
 

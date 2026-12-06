@@ -45,118 +45,10 @@ impl Voice {
     const PHONATION_AMP_UPDATE_EPS: f32 = 0.01;
     pub(super) const PHONATION_UPDATE_SMOOTH_TAU_SEC: f32 = 0.02;
 
-    #[cfg(feature = "research")]
-    pub(crate) fn refresh_support_template(&mut self, landscape: &Landscape) {
-        let space = &landscape.acoustic.space;
-        let key = (
-            space.fmin,
-            space.fmax,
-            space.bins_per_oct,
-            landscape.harmonic.support_ref_power,
-            landscape.harmonic.support_loudness_exp,
-        );
-        if self.support.template_key == Some(key) {
-            return;
-        }
-        let signal = ArticulationSignal {
-            amplitude: 1.,
-            is_active: true,
-            ..Default::default()
-        };
-        let density = self
-            .body
-            .project_support_density(space, key.3, key.4, &signal);
-        self.support.template = density.map(Into::into);
-        {
-            self.support.template_key = Some(key);
-        }
-    }
-
-    #[cfg(feature = "research")]
-    pub(crate) fn refresh_support_actions(
-        &mut self,
-        landscape: &Landscape,
-        tb: &Timebase,
-        now: Tick,
-    ) {
-        use crate::life::support_action::{Context, active};
-        self.phonation_engine.support_action = None;
-        self.phonation_engine.support_held_enabled = active(landscape.harmonic.support_weights)
-            && self.effective_control.pitch.leave_self_out
-            && self.effective_control.body.routing.to_habitat;
-        if !self.phonation_engine.support_held_enabled {
-            return;
-        }
-        let Some(snapshot) = landscape
-            .ecology
-            .observation(crate::life::owner::voice(self.id, self.metadata.generation))
-            .and_then(|s| s.perception.as_ref())
-            .and_then(|s| s.support.clone())
-        else {
-            return;
-        };
-        self.refresh_support_template(landscape);
-        let shape = self.body_snapshot();
-        let spec = self.drone_sway.spec();
-        if self
-            .support
-            .onset
-            .as_ref()
-            .is_none_or(|(cached, _)| cached != &shape)
-        {
-            self.support.onset = crate::life::sound::Tone::from_parts(
-                *tb,
-                now,
-                Tick::MAX,
-                self.body.base_freq_hz(),
-                self.body.amp(),
-                Some(shape.clone()),
-                Some(spec.clone()),
-                self.voice_adsr,
-            )
-            .map(|tone| (shape.clone(), tone));
-        }
-        let amp = self.compute_target_amp();
-        let onset = self
-            .support
-            .onset
-            .as_mut()
-            .filter(|_| self.phonation_engine.phrase_boundary.is_none())
-            .and_then(|(_, tone)| {
-                tone.preview_new_energy(
-                    *tb,
-                    now,
-                    Tick::MAX,
-                    amp,
-                    shape.amp_scale,
-                    self.voice_adsr,
-                    spec,
-                    &landscape.rhythm,
-                    self.support.renderer_phase3.enabled(),
-                )
-            });
-        self.phonation_engine.support_action = Some(Context {
-            source: Some((self.id, self.metadata.generation)),
-            snapshot,
-            template: self.support.template.clone(),
-            single_density: landscape.support_single_density(self.body.amp()),
-            weights: landscape.harmonic.support_weights,
-            loudness_exp: landscape.harmonic.support_loudness_exp,
-            nominal_amp: self.body.amp(),
-            pitch: self.body.base_freq_hz().log2(),
-            onset,
-            body: self.support.body,
-            retention_bonus: 0.,
-            allow_release: true,
-            replace: self.phonation_engine.mode == PhonationMode::Hold
-                || self.phonation_engine.sustain_participation,
-        });
-    }
-
     pub(super) fn apply_body_runtime(&mut self) {
         #[cfg(feature = "research")]
         {
-            self.support.template_key = None;
+            self.research.support.template_key = None;
         }
         let runtime = BodyRuntime::from_control(&self.effective_control.body);
         self.amp_update_pending |= runtime.amp != self.body.amp();
@@ -327,5 +219,117 @@ impl Voice {
             return;
         }
         self.body.project_spectral_body(amps, space, &signal);
+    }
+}
+
+#[cfg(feature = "research")]
+impl Voice {
+    pub(crate) fn refresh_support_template(&mut self, landscape: &Landscape) {
+        let space = &landscape.acoustic.space;
+        let key = (
+            space.fmin,
+            space.fmax,
+            space.bins_per_oct,
+            landscape.harmonic.support_ref_power,
+            landscape.harmonic.support_loudness_exp,
+        );
+        if self.research.support.template_key == Some(key) {
+            return;
+        }
+        let signal = ArticulationSignal {
+            amplitude: 1.,
+            is_active: true,
+            ..Default::default()
+        };
+        let density = self
+            .body
+            .project_support_density(space, key.3, key.4, &signal);
+        self.research.support.template = density.map(Into::into);
+        {
+            self.research.support.template_key = Some(key);
+        }
+    }
+
+    pub(crate) fn refresh_support_actions(
+        &mut self,
+        landscape: &Landscape,
+        tb: &Timebase,
+        now: Tick,
+    ) {
+        use crate::life::support_action::{Context, active};
+        self.phonation_engine.research.support_action = None;
+        self.phonation_engine.research.support_held_enabled =
+            active(landscape.harmonic.research.support_weights)
+                && self.effective_control.pitch.leave_self_out
+                && self.effective_control.body.routing.to_habitat;
+        if !self.phonation_engine.research.support_held_enabled {
+            return;
+        }
+        let Some(snapshot) = landscape
+            .ecology
+            .observation(crate::life::owner::voice(self.id, self.metadata.generation))
+            .and_then(|s| s.perception.as_ref())
+            .and_then(|s| s.support.clone())
+        else {
+            return;
+        };
+        self.refresh_support_template(landscape);
+        let shape = self.body_snapshot();
+        let spec = self.drone_sway.spec();
+        if self
+            .research
+            .support
+            .onset
+            .as_ref()
+            .is_none_or(|(cached, _)| cached != &shape)
+        {
+            self.research.support.onset = crate::life::sound::Tone::from_parts(
+                *tb,
+                now,
+                Tick::MAX,
+                self.body.base_freq_hz(),
+                self.body.amp(),
+                Some(shape.clone()),
+                Some(spec.clone()),
+                self.voice_adsr,
+            )
+            .map(|tone| (shape.clone(), tone));
+        }
+        let amp = self.compute_target_amp();
+        let onset = self
+            .research
+            .support
+            .onset
+            .as_mut()
+            .filter(|_| self.phonation_engine.research.phrase_boundary.is_none())
+            .and_then(|(_, tone)| {
+                tone.preview_new_energy(
+                    *tb,
+                    now,
+                    Tick::MAX,
+                    amp,
+                    shape.amp_scale,
+                    self.voice_adsr,
+                    spec,
+                    &landscape.rhythm,
+                    self.research.support.renderer_phase3.enabled(),
+                )
+            });
+        self.phonation_engine.research.support_action = Some(Context {
+            source: Some((self.id, self.metadata.generation)),
+            snapshot,
+            template: self.research.support.template.clone(),
+            single_density: landscape.support_single_density(self.body.amp()),
+            weights: landscape.harmonic.research.support_weights,
+            loudness_exp: landscape.harmonic.support_loudness_exp,
+            nominal_amp: self.body.amp(),
+            pitch: self.body.base_freq_hz().log2(),
+            onset,
+            body: self.research.support.body,
+            retention_bonus: 0.,
+            allow_release: true,
+            replace: self.phonation_engine.mode == PhonationMode::Hold
+                || self.phonation_engine.sustain_participation,
+        });
     }
 }

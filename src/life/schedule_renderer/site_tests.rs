@@ -322,7 +322,7 @@ fn routed_sources_keep_placement_through_release_on_both_render_orders() {
                 }
             }
             #[cfg(feature = "research")]
-            assert_eq!(!renderer.phrase_sources.is_empty(), _phrase);
+            assert_eq!(!renderer.research.phrase_sources.is_empty(), _phrase);
         }
         assert_eq!(heard, [true; 3]);
     }

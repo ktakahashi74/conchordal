@@ -49,18 +49,7 @@ use prototype::PrototypeTone;
 
 #[derive(Clone)]
 pub struct Tone {
-    #[cfg(feature = "research")]
-    pub(crate) phrase: Option<crate::life::phrase_boundary::PhraseTone>,
-    #[cfg(feature = "research")]
-    pub(crate) phrase_on: bool,
-    #[cfg(feature = "research")]
-    pub(crate) phrase_off: bool,
-    #[cfg(feature = "research")]
-    pub(crate) phrase_pitch_changed: bool,
-    #[cfg(feature = "research")]
-    pub(crate) phrase_off_origin: &'static str,
-    #[cfg(feature = "research")]
-    pub(crate) phrase_gain: f32,
+    pub(crate) phrase_state: PhraseRenderState,
     prototype: PrototypeTone,
     backend: AnyBackend,
     render_modulator: Option<RenderModulator>,
@@ -83,6 +72,118 @@ pub struct Tone {
     sine_impulse_boost: f32,
     #[cfg(test)]
     radiated_amplitude: f32,
+}
+
+#[cfg(feature = "research")]
+#[derive(Clone)]
+pub(crate) struct PhraseRenderState {
+    pub(crate) phrase: Option<crate::life::phrase_boundary::PhraseTone>,
+    pub(crate) phrase_on: bool,
+    pub(crate) phrase_off: bool,
+    pub(crate) phrase_pitch_changed: bool,
+    pub(crate) phrase_off_origin: &'static str,
+    pub(crate) phrase_gain: f32,
+}
+
+#[cfg(feature = "research")]
+impl Default for PhraseRenderState {
+    fn default() -> Self {
+        Self {
+            phrase: None,
+            phrase_on: false,
+            phrase_off: false,
+            phrase_pitch_changed: false,
+            phrase_off_origin: "materialized_duration",
+            phrase_gain: 1.,
+        }
+    }
+}
+
+#[cfg(not(feature = "research"))]
+#[derive(Clone, Default)]
+pub(crate) struct PhraseRenderState;
+
+#[cfg(feature = "research")]
+impl PhraseRenderState {
+    fn keeps_active(&self) -> bool {
+        self.phrase_on && !self.phrase_off
+    }
+
+    fn release(&mut self, in_hold: bool, origin: &'static str) -> bool {
+        if self.phrase.is_some() {
+            if self.phrase_off {
+                return false;
+            }
+            if in_hold {
+                self.phrase_off_origin = origin;
+            }
+        }
+        true
+    }
+
+    fn pitch_update(&mut self, update: &ToneUpdate) {
+        if self.phrase.is_some() && !self.phrase_off && update.target_freq_hz.is_some() {
+            self.phrase_pitch_changed = true;
+        }
+    }
+
+    fn supports_self_model(&self) -> bool {
+        self.phrase.is_none_or(|p| p.reservation.is_none())
+    }
+
+    fn forecast_gain(&self) -> f32 {
+        self.phrase_gain
+    }
+
+    fn scale_burst(&self, rms: &mut f32) {
+        *rms *= self.phrase_gain;
+    }
+
+    #[inline]
+    fn apply_gain(&self, sample: f32) -> f32 {
+        if self.phrase_gain != 1. {
+            sample * self.phrase_gain
+        } else {
+            sample
+        }
+    }
+}
+
+#[cfg(not(feature = "research"))]
+impl PhraseRenderState {
+    #[inline(always)]
+    fn keeps_active(&self) -> bool {
+        false
+    }
+
+    #[inline(always)]
+    fn release(&mut self, _: bool, _: &'static str) -> bool {
+        true
+    }
+
+    #[inline(always)]
+    fn pitch_update(&mut self, _: &ToneUpdate) {}
+
+    #[cfg(test)]
+    #[inline(always)]
+    fn supports_self_model(&self) -> bool {
+        true
+    }
+
+    #[cfg(test)]
+    #[inline(always)]
+    fn forecast_gain(&self) -> f32 {
+        1.
+    }
+
+    #[cfg(test)]
+    #[inline(always)]
+    fn scale_burst(&self, _: &mut f32) {}
+
+    #[inline(always)]
+    fn apply_gain(&self, sample: f32) -> f32 {
+        sample
+    }
 }
 
 impl std::fmt::Debug for Tone {
@@ -225,18 +326,8 @@ impl Tone {
         let pitch_alpha = smoothing_alpha(sample_dt, pitch_tau_sec);
 
         Some(Self {
-            #[cfg(feature = "research")]
-            phrase: None,
-            #[cfg(feature = "research")]
-            phrase_on: false,
-            #[cfg(feature = "research")]
-            phrase_off: false,
-            #[cfg(feature = "research")]
-            phrase_pitch_changed: false,
-            #[cfg(feature = "research")]
-            phrase_off_origin: "materialized_duration",
-            #[cfg(feature = "research")]
-            phrase_gain: 1.,
+            phrase_state: Default::default(),
+
             prototype: Default::default(),
             backend,
             render_modulator: render_modulator.map(RenderModulator::from_spec),
@@ -290,30 +381,7 @@ impl Tone {
             0.0
         };
         let current_amp = amp.max(0.0);
-        #[cfg(feature = "research")]
-        {
-            self.phrase = None;
-        }
-        #[cfg(feature = "research")]
-        {
-            self.phrase_on = false;
-        }
-        #[cfg(feature = "research")]
-        {
-            self.phrase_off = false;
-        }
-        #[cfg(feature = "research")]
-        {
-            self.phrase_pitch_changed = false;
-        }
-        #[cfg(feature = "research")]
-        {
-            self.phrase_off_origin = "materialized_duration";
-        }
-        #[cfg(feature = "research")]
-        {
-            self.phrase_gain = 1.;
-        }
+        self.phrase_state = Default::default();
         self.prototype = Default::default();
         self.backend.reset_state(snapshot);
         self.render_modulator = render_modulator.map(RenderModulator::from_spec);
@@ -369,80 +437,25 @@ impl Tone {
         if self.prototype.enabled() {
             return false;
         }
-        #[cfg(feature = "research")]
-        {
-            self.phrase.is_none_or(|p| p.reservation.is_none())
-        }
-        #[cfg(not(feature = "research"))]
-        {
-            true
-        }
-    }
-
-    /// Reuse a recipe-only tone; no PCM, phase draw, or backend allocation occurs here.
-    #[allow(clippy::too_many_arguments)]
-    #[cfg(feature = "research")]
-    pub(crate) fn preview_new_energy(
-        &mut self,
-        time: Timebase,
-        onset: Tick,
-        hold: Tick,
-        amp: f32,
-        amp_scale: f32,
-        adsr: Option<ToneAdsr>,
-        modulator: RenderModulatorSpec,
-        rhythms: &MeterState,
-        renderer_phase3: bool,
-    ) -> Option<crate::life::tone_energy::ToneEnergy> {
-        if renderer_phase3 {
-            return None;
-        }
-        if !self.supports_self_model() || hold == 0 {
-            return None;
-        }
-        self.envelope = preview_envelope(time, onset, hold, adsr);
-        self.current_amp = amp * amp_scale.clamp(0., 1.);
-        self.target_amp = self.current_amp;
-        self.render_modulator = Some(RenderModulator::from_spec(modulator));
-        self.note_on(onset);
-        self.arm_onset_trigger(1.);
-        let (_, amplitude, envelope) = self.prediction_parameters(None);
-        Some(crate::life::tone_energy::ToneEnergy {
-            amplitude,
-            envelope,
-            control: Some(self.prediction_control(onset, rhythms)),
-            scheduled_release: None,
-            sine: None,
-            bank: None,
-        })
+        self.phrase_state.supports_self_model()
     }
 
     pub fn note_off(&mut self, tick: Tick) {
-        #[cfg(feature = "research")]
-        if self.phrase.is_some() {
-            if self.phrase_off {
-                return;
-            }
-            if tick <= self.envelope.hold_end {
-                {
-                    self.phrase_off_origin = "command_off";
-                }
-            }
+        if !self
+            .phrase_state
+            .release(tick <= self.envelope.hold_end, "command_off")
+        {
+            return;
         }
         self.envelope = self.envelope.with_release(tick);
     }
 
     pub(crate) fn release_for_replacement(&mut self, tick: Tick) {
-        #[cfg(feature = "research")]
-        if self.phrase.is_some() {
-            if self.phrase_off {
-                return;
-            }
-            if tick <= self.envelope.hold_end {
-                {
-                    self.phrase_off_origin = "replacement_off";
-                }
-            }
+        if !self
+            .phrase_state
+            .release(tick <= self.envelope.hold_end, "replacement_off")
+        {
+            return;
         }
         self.envelope = self.envelope.with_replacement_release(tick);
     }
@@ -520,93 +533,14 @@ impl Tone {
         }
     }
 
-    #[cfg(feature = "research")]
-    pub(crate) fn next_phrase_event(&self, at: Tick, end: Tick) -> Tick {
-        if self.phrase.is_none() {
-            return end;
-        }
-        let mut next = end;
-        if let Some(update) = self.pending_updates.front() {
-            next = next.min(update.at_tick);
-            let clear_at = if self.prototype.enabled() {
-                self.envelope.release_end
-            } else {
-                self.envelope.hold_end
-            };
-            if clear_at > at {
-                next = next.min(clear_at);
-            }
-        }
-        if self.phrase_on && !self.phrase_off {
-            next = next.min(self.phrase_release());
-        } else if !self.phrase_on && self.onset() > at {
-            next = next.min(self.onset());
-        }
-        next.max(at.saturating_add(1)).min(end)
-    }
-
-    #[cfg(feature = "research")]
-    pub(crate) fn phrase_receipt_bound(&self) -> usize {
-        // On, Off, late and overlap markers plus validity changes from queued updates.
-        self.phrase
-            .map_or(0, |_| 4 + self.pending_updates.capacity())
-    }
-
-    #[cfg(feature = "research")]
-    pub(crate) fn phrase_start_due(&self, at: Tick) -> bool {
-        if self.prototype.blocked() {
-            return false;
-        }
-        at >= self.envelope.onset
-            && at < self.envelope.release_end
-            && !self.started
-            && (self.pending_impulse_energy > 0.
-                || self.pending_trigger.is_some_and(|t| at >= t.at_tick))
-    }
-
-    #[cfg(feature = "research")]
-    pub(crate) fn phrase_pitch(&self) -> Option<f32> {
-        self.backend.is_sine().then_some(self.current_pitch_hz)
-    }
-
     #[cfg(test)]
     pub(crate) fn harmonic_execution_state(&self) -> (bool, f32) {
         (self.started, self.target_pitch_hz)
     }
 
-    #[cfg(feature = "research")]
-    pub(crate) fn harmonic_relation_state(&self, sample: Tick) -> (bool, f32, f32, bool) {
-        (
-            self.started,
-            self.current_pitch_hz,
-            self.current_amp,
-            self.started && sample < self.phrase_release(),
-        )
-    }
-
-    #[cfg(feature = "research")]
-    pub(crate) fn harmonic_impulse_due(&self, sample: Tick) -> bool {
-        if self.prototype.blocked() {
-            return false;
-        }
-        sample >= self.envelope.onset
-            && sample < self.envelope.release_end
-            && (self.pending_impulse_energy > 0.
-                || self
-                    .pending_trigger
-                    .is_some_and(|trigger| sample >= trigger.at_tick))
-    }
-
     #[cfg(any(test, feature = "research"))]
     fn forecast_gain(&self) -> f32 {
-        #[cfg(feature = "research")]
-        {
-            self.phrase_gain
-        }
-        #[cfg(not(feature = "research"))]
-        {
-            1.0
-        }
+        self.phrase_state.forecast_gain()
     }
 
     #[cfg(any(test, feature = "research"))]
@@ -619,11 +553,7 @@ impl Tone {
             bank.at_tick(tick);
         }
         let sample = self.render_unscaled_tick(tick, dt, rhythms);
-        #[cfg(feature = "research")]
-        if self.phrase_gain != 1. {
-            return sample * self.phrase_gain;
-        }
-        sample
+        self.phrase_state.apply_gain(sample)
     }
 
     fn articulation_signal(&mut self, rhythms: &MeterState, dt: f32) -> ArticulationSignal {
@@ -912,10 +842,7 @@ impl Tone {
                         let gain = control.gain_at(first_sample)?;
                         burst.rms *= (amp * gain) as f32;
                     } else {
-                        #[cfg(feature = "research")]
-                        {
-                            burst.rms *= self.phrase_gain;
-                        }
+                        self.phrase_state.scale_burst(&mut burst.rms);
                     }
                 }
                 Some(forecast)
@@ -1017,6 +944,11 @@ impl Tone {
         self.envelope.onset
     }
 
+    #[inline]
+    pub(crate) fn active_at(&self, now: Tick) -> bool {
+        !self.is_done(now) || self.phrase_state.keeps_active()
+    }
+
     pub fn is_done(&self, now: Tick) -> bool {
         if let Some(done) = self.prototype.retired() {
             return done;
@@ -1025,12 +957,7 @@ impl Tone {
     }
 
     fn apply_update(&mut self, update: &ToneUpdate) {
-        #[cfg(feature = "research")]
-        if self.phrase.is_some() && !self.phrase_off && update.target_freq_hz.is_some() {
-            {
-                self.phrase_pitch_changed = true;
-            }
-        }
+        self.phrase_state.pitch_update(update);
         if let Some(freq_hz) = update.target_freq_hz
             && freq_hz.is_finite()
             && freq_hz > 0.0
@@ -1100,6 +1027,113 @@ impl Tone {
 
     fn gain_at(&self, tick: Tick) -> f32 {
         self.envelope.gain_at(tick)
+    }
+}
+
+#[cfg(feature = "research")]
+impl Tone {
+    /// Reuse a recipe-only tone; no PCM, phase draw, or backend allocation occurs here.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn preview_new_energy(
+        &mut self,
+        time: Timebase,
+        onset: Tick,
+        hold: Tick,
+        amp: f32,
+        amp_scale: f32,
+        adsr: Option<ToneAdsr>,
+        modulator: RenderModulatorSpec,
+        rhythms: &MeterState,
+        renderer_phase3: bool,
+    ) -> Option<crate::life::tone_energy::ToneEnergy> {
+        if renderer_phase3 {
+            return None;
+        }
+        if !self.supports_self_model() || hold == 0 {
+            return None;
+        }
+        self.envelope = preview_envelope(time, onset, hold, adsr);
+        self.current_amp = amp * amp_scale.clamp(0., 1.);
+        self.target_amp = self.current_amp;
+        self.render_modulator = Some(RenderModulator::from_spec(modulator));
+        self.note_on(onset);
+        self.arm_onset_trigger(1.);
+        let (_, amplitude, envelope) = self.prediction_parameters(None);
+        Some(crate::life::tone_energy::ToneEnergy {
+            amplitude,
+            envelope,
+            control: Some(self.prediction_control(onset, rhythms)),
+            scheduled_release: None,
+            sine: None,
+            bank: None,
+        })
+    }
+
+    pub(crate) fn next_phrase_event(&self, at: Tick, end: Tick) -> Tick {
+        if self.phrase_state.phrase.is_none() {
+            return end;
+        }
+        let mut next = end;
+        if let Some(update) = self.pending_updates.front() {
+            next = next.min(update.at_tick);
+            let clear_at = if self.prototype.enabled() {
+                self.envelope.release_end
+            } else {
+                self.envelope.hold_end
+            };
+            if clear_at > at {
+                next = next.min(clear_at);
+            }
+        }
+        if self.phrase_state.phrase_on && !self.phrase_state.phrase_off {
+            next = next.min(self.phrase_release());
+        } else if !self.phrase_state.phrase_on && self.onset() > at {
+            next = next.min(self.onset());
+        }
+        next.max(at.saturating_add(1)).min(end)
+    }
+
+    pub(crate) fn phrase_receipt_bound(&self) -> usize {
+        // On, Off, late and overlap markers plus validity changes from queued updates.
+        self.phrase_state
+            .phrase
+            .map_or(0, |_| 4 + self.pending_updates.capacity())
+    }
+
+    pub(crate) fn phrase_start_due(&self, at: Tick) -> bool {
+        if self.prototype.blocked() {
+            return false;
+        }
+        at >= self.envelope.onset
+            && at < self.envelope.release_end
+            && !self.started
+            && (self.pending_impulse_energy > 0.
+                || self.pending_trigger.is_some_and(|t| at >= t.at_tick))
+    }
+
+    pub(crate) fn phrase_pitch(&self) -> Option<f32> {
+        self.backend.is_sine().then_some(self.current_pitch_hz)
+    }
+
+    pub(crate) fn harmonic_relation_state(&self, sample: Tick) -> (bool, f32, f32, bool) {
+        (
+            self.started,
+            self.current_pitch_hz,
+            self.current_amp,
+            self.started && sample < self.phrase_release(),
+        )
+    }
+
+    pub(crate) fn harmonic_impulse_due(&self, sample: Tick) -> bool {
+        if self.prototype.blocked() {
+            return false;
+        }
+        sample >= self.envelope.onset
+            && sample < self.envelope.release_end
+            && (self.pending_impulse_energy > 0.
+                || self
+                    .pending_trigger
+                    .is_some_and(|trigger| sample >= trigger.at_tick))
     }
 }
 
@@ -1233,636 +1267,651 @@ pub(crate) fn preview_envelope(
 #[cfg(test)]
 mod tests {
     #[cfg(feature = "research")]
-    #[test]
-    fn support_action_new_onset_uses_prediction_api_and_rejects_native_before_and_after_on() {
-        #[cfg(feature = "research")]
-        use crate::life::support_action::{Action, Body, tests::fixture};
-        let tb = Timebase {
-            fs: 48000.,
-            hop: 512,
-        };
-        let rhythms = MeterState::default();
-        let spec = RenderModulatorSpec::Unmodulated;
-        let mut tone = Tone::from_parts(
-            tb,
-            512,
-            Tick::MAX,
-            220.,
-            0.2,
-            None,
-            Some(spec.clone()),
-            None,
-        )
-        .unwrap();
-        let known = tone
-            .preview_new_energy(
+    mod research {
+        use super::*;
+
+        #[test]
+        fn support_action_new_onset_uses_prediction_api_and_rejects_native_before_and_after_on() {
+            use crate::life::support_action::{Action, Body, tests::fixture};
+            let tb = Timebase {
+                fs: 48000.,
+                hop: 512,
+            };
+            let rhythms = MeterState::default();
+            let spec = RenderModulatorSpec::Unmodulated;
+            let mut tone = Tone::from_parts(
                 tb,
                 512,
                 Tick::MAX,
+                220.,
                 0.2,
-                1.,
                 None,
-                spec.clone(),
-                &rhythms,
-                false,
+                Some(spec.clone()),
+                None,
             )
             .unwrap();
-        assert_eq!(known.control.unwrap().starts_at, Some(512));
-        assert_eq!(known.at(511, None), Some(0.));
-        assert!(known.at(1024, None).unwrap() > 0.);
-        #[cfg(feature = "research")]
-        {
-            let mut context = fixture();
-            context.body = Body::Silent;
-            context.onset = tone.preview_new_energy(
-                tb,
-                512,
-                Tick::MAX,
-                0.2,
-                1.,
-                None,
-                spec.clone(),
-                &rhythms,
-                true,
-            );
-            assert!(context.onset.is_none());
-            assert_eq!(context.choose(512, 2048, Action::Onset), Action::Onset);
-            tone.enable_phase3();
-            tone.render_tick(512, tb.fs, 1. / tb.fs, &rhythms);
-            context.body = Body::Unknown;
-            context.onset =
-                tone.preview_new_energy(tb, 1024, Tick::MAX, 0.2, 1., None, spec, &rhythms, true);
-            assert!(context.onset.is_none());
-            assert_eq!(
-                context.choose(1024, 2048, Action::Continue),
-                Action::Continue
-            );
-        }
-    }
-
-    #[cfg(feature = "research")]
-    #[test]
-    fn phrase_boundary_gain_survives_updates_clone_reset_and_prediction() {
-        use crate::life::tone_energy::ToneEnergy;
-        let time = Timebase { fs: 8000., hop: 64 };
-        let mut plain = Tone::from_parts(
-            time,
-            0,
-            4000,
-            293.,
-            0.2,
-            None,
-            Some(RenderModulatorSpec::Unmodulated),
-            Some(ToneAdsr {
-                attack_sec: 0.,
-                decay_sec: 0.,
-                sustain_level: 1.,
-                release_sec: 0.1,
-            }),
-        )
-        .unwrap();
-        plain.arm_onset_trigger(1.);
-        let mut soft = plain.clone();
-        soft.phrase_gain = 0.8;
-        let mut probe = plain.clone();
-        probe.reset_representative(&soft, 293.);
-        assert_eq!(probe.phrase_gain, 0.8);
-        let rhythms = MeterState::default();
-        for tone in [&mut plain, &mut soft] {
-            tone.set_smoothing_tau_sec(0.05);
-            tone.schedule_update(
-                600,
-                ToneUpdate {
-                    target_amp: Some(0.4),
-                    ..Default::default()
-                },
-            );
-        }
-        let mut forecast = None;
-        let mut power = [0_f64; 2];
-        for tick in 0..4800 {
-            if tick == 512 {
-                let (_, amplitude, envelope) = soft.prediction_parameters(None);
-                forecast = Some(ToneEnergy {
-                    amplitude,
-                    envelope,
-                    control: Some(soft.prediction_control(tick, &rhythms)),
-                    sine: soft.prediction_sine(tick),
-                    bank: soft.prediction_bank(tick, &rhythms),
-                    scheduled_release: None,
-                });
-                assert!(forecast.as_ref().unwrap().sine.is_some());
-            }
-            for tone in [&mut plain, &mut soft] {
-                tone.apply_updates_if_due(tick);
-            }
-            let a = plain.render_tick(tick, time.fs, 1. / time.fs, &rhythms);
-            let b = soft.render_tick(tick, time.fs, 1. / time.fs, &rhythms);
-            assert_eq!(b, a * 0.8);
-            power[0] += f64::from(a).powi(2);
-            power[1] += f64::from(b).powi(2);
-            if let Some(f) = &forecast {
-                let predicted = f.sine_point(tick, None).unwrap().0[1];
-                assert!((predicted - f64::from(b)).abs() < 0.002);
+            let known = tone
+                .preview_new_energy(
+                    tb,
+                    512,
+                    Tick::MAX,
+                    0.2,
+                    1.,
+                    None,
+                    spec.clone(),
+                    &rhythms,
+                    false,
+                )
+                .unwrap();
+            assert_eq!(known.control.unwrap().starts_at, Some(512));
+            assert_eq!(known.at(511, None), Some(0.));
+            assert!(known.at(1024, None).unwrap() > 0.);
+            {
+                let mut context = fixture();
+                context.body = Body::Silent;
+                context.onset = tone.preview_new_energy(
+                    tb,
+                    512,
+                    Tick::MAX,
+                    0.2,
+                    1.,
+                    None,
+                    spec.clone(),
+                    &rhythms,
+                    true,
+                );
+                assert!(context.onset.is_none());
+                assert_eq!(context.choose(512, 2048, Action::Onset), Action::Onset);
+                tone.enable_phase3();
+                tone.render_tick(512, tb.fs, 1. / tb.fs, &rhythms);
+                context.body = Body::Unknown;
+                context.onset = tone.preview_new_energy(
+                    tb,
+                    1024,
+                    Tick::MAX,
+                    0.2,
+                    1.,
+                    None,
+                    spec,
+                    &rhythms,
+                    true,
+                );
+                assert!(context.onset.is_none());
+                assert_eq!(
+                    context.choose(1024, 2048, Action::Continue),
+                    Action::Continue
+                );
             }
         }
-        assert!(power[0] > 0.);
-        assert!((power[1] / power[0] - 0.64).abs() < 1e-6);
-        let mut pending = plain.clone();
-        pending.phrase = Some(crate::life::phrase_boundary::PhraseTone {
-            reservation: Some(crate::life::phrase_boundary::Reservation {
-                voice: 2,
-                generation: 7,
-                tone: 7,
-                confirming_seq: 11,
-                confirming_tone: 6,
-                known: 0,
-                expires: 100,
-                gain: 0.8,
-            }),
-        });
-        assert!(!pending.supports_self_model());
-        assert!(pending.prediction_sine(0).is_none());
-        assert!(pending.prediction_bank(0, &rhythms).is_none());
-    }
 
-    use super::*;
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn phase3_flat_unit_hold_matches_legacy_pcm_without_changing_release_rules() {
-        let time = Timebase {
-            fs: 48_000.0,
-            hop: 64,
-        };
-        let rhythms = MeterState::default();
-        for kind in [BodyKind::Sine, BodyKind::Harmonic] {
-            let hold = time.sec_to_tick(0.25);
-            let mut legacy = Tone::from_parts(
+        #[test]
+        fn phrase_boundary_gain_survives_updates_clone_reset_and_prediction() {
+            use crate::life::tone_energy::ToneEnergy;
+            let time = Timebase { fs: 8000., hop: 64 };
+            let mut plain = Tone::from_parts(
                 time,
                 0,
-                hold,
-                220.0,
-                1.0,
-                Some(BodySnapshot {
-                    kind,
-                    brightness: 0.7,
-                    ..default_body_snapshot()
-                }),
+                4000,
+                293.,
+                0.2,
+                None,
                 Some(RenderModulatorSpec::Unmodulated),
                 Some(ToneAdsr {
-                    attack_sec: 0.0,
-                    decay_sec: 0.0,
-                    sustain_level: 1.0,
-                    release_sec: 0.05,
+                    attack_sec: 0.,
+                    decay_sec: 0.,
+                    sustain_level: 1.,
+                    release_sec: 0.1,
                 }),
             )
             .unwrap();
-            legacy.seed_modal_phases(73);
-            legacy.arm_onset_trigger(1.0);
-            let mut native = legacy.clone();
-            native.enable_phase3();
-            let mut release_differences = 0;
-            let mut maximum = 0.0_f32;
-            for tick in 0..native.envelope.release_end + 1 {
-                let a = legacy.render_tick(tick, time.fs, 1.0 / time.fs, &rhythms);
-                let b = native.render_tick(tick, time.fs, 1.0 / time.fs, &rhythms);
-                if tick < hold {
-                    assert_eq!(a.to_bits(), b.to_bits(), "{kind:?} hold tick={tick}");
-                } else {
-                    release_differences += usize::from(a.to_bits() != b.to_bits());
-                    maximum = maximum.max((a - b).abs());
+            plain.arm_onset_trigger(1.);
+            let mut soft = plain.clone();
+            soft.phrase_state.phrase_gain = 0.8;
+            let mut probe = plain.clone();
+            probe.reset_representative(&soft, 293.);
+            assert_eq!(probe.phrase_state.phrase_gain, 0.8);
+            let rhythms = MeterState::default();
+            for tone in [&mut plain, &mut soft] {
+                tone.set_smoothing_tau_sec(0.05);
+                tone.schedule_update(
+                    600,
+                    ToneUpdate {
+                        target_amp: Some(0.4),
+                        ..Default::default()
+                    },
+                );
+            }
+            let mut forecast = None;
+            let mut power = [0_f64; 2];
+            for tick in 0..4800 {
+                if tick == 512 {
+                    let (_, amplitude, envelope) = soft.prediction_parameters(None);
+                    forecast = Some(ToneEnergy {
+                        amplitude,
+                        envelope,
+                        control: Some(soft.prediction_control(tick, &rhythms)),
+                        sine: soft.prediction_sine(tick),
+                        bank: soft.prediction_bank(tick, &rhythms),
+                        scheduled_release: None,
+                    });
+                    assert!(forecast.as_ref().unwrap().sine.is_some());
+                }
+                for tone in [&mut plain, &mut soft] {
+                    tone.apply_updates_if_due(tick);
+                }
+                let a = plain.render_tick(tick, time.fs, 1. / time.fs, &rhythms);
+                let b = soft.render_tick(tick, time.fs, 1. / time.fs, &rhythms);
+                assert_eq!(b, a * 0.8);
+                power[0] += f64::from(a).powi(2);
+                power[1] += f64::from(b).powi(2);
+                if let Some(f) = &forecast {
+                    let predicted = f.sine_point(tick, None).unwrap().0[1];
+                    assert!((predicted - f64::from(b)).abs() < 0.002);
                 }
             }
-            println!(
-                "OSCILLATOR_PCM_SCOPE {}",
-                serde_json::json!({
-                    "body": format!("{kind:?}"), "hold_bit_identical_frames": hold, "hold_first_tick": 0,
-                    "release_different_frames": release_differences,
-                    "release_max_absolute_difference": maximum,
-                })
-            );
+            assert!(power[0] > 0.);
+            assert!((power[1] / power[0] - 0.64).abs() < 1e-6);
+            let mut pending = plain.clone();
+            pending.phrase_state.phrase = Some(crate::life::phrase_boundary::PhraseTone {
+                reservation: Some(crate::life::phrase_boundary::Reservation {
+                    voice: 2,
+                    generation: 7,
+                    tone: 7,
+                    confirming_seq: 11,
+                    confirming_tone: 6,
+                    known: 0,
+                    expires: 100,
+                    gain: 0.8,
+                }),
+            });
+            assert!(!pending.supports_self_model());
+            assert!(pending.prediction_sine(0).is_none());
+            assert!(pending.prediction_bank(0, &rhythms).is_none());
         }
-    }
 
-    #[test]
-    #[cfg(feature = "research")]
-    fn phase3_oscillator_amplitudes_match_legacy() {
-        let time = Timebase {
-            fs: 48_000.0,
-            hop: 64,
-        };
-        let rhythms = MeterState::default();
-        let mut cases = Vec::new();
-        for attack in [0.0, 0.005, 0.010, 0.024, 0.2] {
-            for release in [0.0, 0.01, 0.1, 0.26, 2.5] {
-                for rekick in [false, true] {
-                    for drive in [0.0, 1.25] {
-                        cases.push((attack, release, rekick, drive, 0.55));
-                    }
-                }
-            }
-        }
-        // Preserve the earlier isolated release definition, with steady level A.
-        for release in [0.0, 0.01, 0.1, 0.26, 2.5] {
-            cases.push((0.0, release, false, 0.0, 1.0));
-        }
-        for kind in [BodyKind::Sine, BodyKind::Harmonic] {
-            for &(attack, release, rekick, drive, sustain) in &cases {
-                let hold = time.sec_to_tick(1.2);
-                let mut old = Tone::from_parts(
+        #[test]
+        fn phase3_flat_unit_hold_matches_legacy_pcm_without_changing_release_rules() {
+            let time = Timebase {
+                fs: 48_000.0,
+                hop: 64,
+            };
+            let rhythms = MeterState::default();
+            for kind in [BodyKind::Sine, BodyKind::Harmonic] {
+                let hold = time.sec_to_tick(0.25);
+                let mut legacy = Tone::from_parts(
                     time,
                     0,
                     hold,
                     220.0,
-                    0.2,
+                    1.0,
                     Some(BodySnapshot {
                         kind,
                         brightness: 0.7,
                         ..default_body_snapshot()
                     }),
-                    None,
+                    Some(RenderModulatorSpec::Unmodulated),
                     Some(ToneAdsr {
-                        attack_sec: attack,
-                        decay_sec: 0.1,
-                        sustain_level: sustain,
-                        release_sec: release,
+                        attack_sec: 0.0,
+                        decay_sec: 0.0,
+                        sustain_level: 1.0,
+                        release_sec: 0.05,
                     }),
                 )
                 .unwrap();
-                old.seed_modal_phases(73);
-                old.set_continuous_drive(drive);
-                old.arm_onset_trigger(1.0);
-                let mut new = old.clone();
-                new.enable_phase3();
-                let off = new.envelope.release_end;
-                let decay_start = new.envelope.attack_ticks;
-                let mut max_difference = 0.0_f32;
-                let mut pcm_differences = 0_u64;
-                let mut pcm_max_difference = 0.0_f32;
-                let mut peak80 = [0.0_f32; 2];
-                let mut peak_onset = [0.0_f32; 2];
-                let mut minus60 = [None; 2];
-                let mut decay90 = [None; 2];
-                let mut decay10 = [None; 2];
-                let mut decay_end_amplitude = [0.0; 2];
-                for tick in 0..off + 4800 {
-                    if rekick && tick == time.sec_to_tick(0.24) {
-                        // Exercise additive Sine saturation and Harmonic drive saturation.
-                        old.trigger_impulse(6.0);
-                        new.trigger_impulse(6.0);
-                    }
-                    let pcm = [
-                        old.render_tick(tick, time.fs, 1.0 / time.fs, &rhythms),
-                        new.render_tick(tick, time.fs, 1.0 / time.fs, &rhythms),
-                    ];
-                    pcm_differences += u64::from(pcm[0].to_bits() != pcm[1].to_bits());
-                    pcm_max_difference = pcm_max_difference.max((pcm[0] - pcm[1]).abs());
-                    let amplitudes = [old.radiated_amplitude, new.radiated_amplitude];
-                    assert!(pcm.iter().chain(amplitudes.iter()).all(|v| v.is_finite()));
-                    max_difference = max_difference.max((amplitudes[0] - amplitudes[1]).abs());
-                    for i in 0..2 {
-                        if tick < 3840 {
-                            peak80[i] = peak80[i].max(pcm[i].abs());
-                        }
-                        if tick < decay_start + 3840 {
-                            peak_onset[i] = peak_onset[i].max(pcm[i].abs());
-                        }
-                        if tick >= hold
-                            && minus60[i].is_none()
-                            && f64::from(amplitudes[i]) <= 0.2 / 1000.0
-                        {
-                            minus60[i] = Some(tick - hold);
-                        }
-                        if sustain < 1.0 && tick >= decay_start {
-                            let excess = (f64::from(amplitudes[i]) - 0.2 * f64::from(sustain))
-                                / (0.2 * (1.0 - f64::from(sustain)));
-                            if decay90[i].is_none() && excess <= 0.9 {
-                                decay90[i] = Some(tick - decay_start);
-                            }
-                            if decay10[i].is_none() && excess <= 0.1 {
-                                decay10[i] = Some(tick - decay_start);
-                            }
-                        }
-                        if tick == decay_start + new.envelope.decay_ticks {
-                            decay_end_amplitude[i] = amplitudes[i];
-                        }
-                    }
-                    if tick >= off {
-                        assert_eq!(pcm[1], 0.0, "oscillator radiated after Off");
-                        assert_eq!(new.residual_bound(tick), Some(0.0));
-                        assert!(!new.is_done(tick), "Off implicitly disposed the handle");
+                legacy.seed_modal_phases(73);
+                legacy.arm_onset_trigger(1.0);
+                let mut native = legacy.clone();
+                native.enable_phase3();
+                let mut release_differences = 0;
+                let mut maximum = 0.0_f32;
+                for tick in 0..native.envelope.release_end + 1 {
+                    let a = legacy.render_tick(tick, time.fs, 1.0 / time.fs, &rhythms);
+                    let b = native.render_tick(tick, time.fs, 1.0 / time.fs, &rhythms);
+                    if tick < hold {
+                        assert_eq!(a.to_bits(), b.to_bits(), "{kind:?} hold tick={tick}");
+                    } else {
+                        release_differences += usize::from(a.to_bits() != b.to_bits());
+                        maximum = maximum.max((a - b).abs());
                     }
                 }
-                assert_eq!(
-                    max_difference, 0.0,
-                    "{kind:?} attack={attack} release={release}"
-                );
-                assert_eq!(minus60[0], minus60[1]);
-                assert_eq!(decay90[0], decay90[1]);
-                assert_eq!(decay10[0], decay10[1]);
-                new.retire_phase3();
-                assert!(new.is_done(off + 4800));
                 println!(
-                    "OSCILLATOR_AMPLITUDE {}",
+                    "OSCILLATOR_PCM_SCOPE {}",
                     serde_json::json!({
-                        "body": format!("{kind:?}"), "attack": attack, "release": release,
-                        "sustain": sustain, "rekick": rekick, "drive": drive,
-                        "max_amplitude_difference": max_difference, "frames": off + 4800,
-                        "pcm_different_frames": pcm_differences, "pcm_max_absolute_difference": pcm_max_difference,
-                        "release_minus60_samples": minus60, "decay90_samples": decay90,
-                        "decay10_samples": decay10, "decay_end_amplitude": decay_end_amplitude,
-                        "peak80": peak80, "peak_onset": peak_onset,
+                        "body": format!("{kind:?}"), "hold_bit_identical_frames": hold, "hold_first_tick": 0,
+                        "release_different_frames": release_differences,
+                        "release_max_absolute_difference": maximum,
                     })
                 );
             }
         }
-    }
 
-    #[test]
-    #[cfg(feature = "research")]
-    fn phase3_harmonic_spectral_burst_matches_legacy_and_freezes_at_off() {
-        let time = Timebase {
-            fs: 48_000.0,
-            hop: 64,
-        };
-        let rhythms = MeterState::default();
-        for attack_sec in [0.0, 0.005, 0.010, 0.024, 0.2] {
-            for continuous_drive in [0.0, 1.25] {
-                let mut old = Tone::from_parts(
+        #[test]
+        fn phase3_oscillator_amplitudes_match_legacy() {
+            let time = Timebase {
+                fs: 48_000.0,
+                hop: 64,
+            };
+            let rhythms = MeterState::default();
+            let mut cases = Vec::new();
+            for attack in [0.0, 0.005, 0.010, 0.024, 0.2] {
+                for release in [0.0, 0.01, 0.1, 0.26, 2.5] {
+                    for rekick in [false, true] {
+                        for drive in [0.0, 1.25] {
+                            cases.push((attack, release, rekick, drive, 0.55));
+                        }
+                    }
+                }
+            }
+            // Preserve the earlier isolated release definition, with steady level A.
+            for release in [0.0, 0.01, 0.1, 0.26, 2.5] {
+                cases.push((0.0, release, false, 0.0, 1.0));
+            }
+            for kind in [BodyKind::Sine, BodyKind::Harmonic] {
+                for &(attack, release, rekick, drive, sustain) in &cases {
+                    let hold = time.sec_to_tick(1.2);
+                    let mut old = Tone::from_parts(
+                        time,
+                        0,
+                        hold,
+                        220.0,
+                        0.2,
+                        Some(BodySnapshot {
+                            kind,
+                            brightness: 0.7,
+                            ..default_body_snapshot()
+                        }),
+                        None,
+                        Some(ToneAdsr {
+                            attack_sec: attack,
+                            decay_sec: 0.1,
+                            sustain_level: sustain,
+                            release_sec: release,
+                        }),
+                    )
+                    .unwrap();
+                    old.seed_modal_phases(73);
+                    old.set_continuous_drive(drive);
+                    old.arm_onset_trigger(1.0);
+                    let mut new = old.clone();
+                    new.enable_phase3();
+                    let off = new.envelope.release_end;
+                    let decay_start = new.envelope.attack_ticks;
+                    let mut max_difference = 0.0_f32;
+                    let mut pcm_differences = 0_u64;
+                    let mut pcm_max_difference = 0.0_f32;
+                    let mut peak80 = [0.0_f32; 2];
+                    let mut peak_onset = [0.0_f32; 2];
+                    let mut minus60 = [None; 2];
+                    let mut decay90 = [None; 2];
+                    let mut decay10 = [None; 2];
+                    let mut decay_end_amplitude = [0.0; 2];
+                    for tick in 0..off + 4800 {
+                        if rekick && tick == time.sec_to_tick(0.24) {
+                            // Exercise additive Sine saturation and Harmonic drive saturation.
+                            old.trigger_impulse(6.0);
+                            new.trigger_impulse(6.0);
+                        }
+                        let pcm = [
+                            old.render_tick(tick, time.fs, 1.0 / time.fs, &rhythms),
+                            new.render_tick(tick, time.fs, 1.0 / time.fs, &rhythms),
+                        ];
+                        pcm_differences += u64::from(pcm[0].to_bits() != pcm[1].to_bits());
+                        pcm_max_difference = pcm_max_difference.max((pcm[0] - pcm[1]).abs());
+                        let amplitudes = [old.radiated_amplitude, new.radiated_amplitude];
+                        assert!(pcm.iter().chain(amplitudes.iter()).all(|v| v.is_finite()));
+                        max_difference = max_difference.max((amplitudes[0] - amplitudes[1]).abs());
+                        for i in 0..2 {
+                            if tick < 3840 {
+                                peak80[i] = peak80[i].max(pcm[i].abs());
+                            }
+                            if tick < decay_start + 3840 {
+                                peak_onset[i] = peak_onset[i].max(pcm[i].abs());
+                            }
+                            if tick >= hold
+                                && minus60[i].is_none()
+                                && f64::from(amplitudes[i]) <= 0.2 / 1000.0
+                            {
+                                minus60[i] = Some(tick - hold);
+                            }
+                            if sustain < 1.0 && tick >= decay_start {
+                                let excess = (f64::from(amplitudes[i]) - 0.2 * f64::from(sustain))
+                                    / (0.2 * (1.0 - f64::from(sustain)));
+                                if decay90[i].is_none() && excess <= 0.9 {
+                                    decay90[i] = Some(tick - decay_start);
+                                }
+                                if decay10[i].is_none() && excess <= 0.1 {
+                                    decay10[i] = Some(tick - decay_start);
+                                }
+                            }
+                            if tick == decay_start + new.envelope.decay_ticks {
+                                decay_end_amplitude[i] = amplitudes[i];
+                            }
+                        }
+                        if tick >= off {
+                            assert_eq!(pcm[1], 0.0, "oscillator radiated after Off");
+                            assert_eq!(new.residual_bound(tick), Some(0.0));
+                            assert!(!new.is_done(tick), "Off implicitly disposed the handle");
+                        }
+                    }
+                    assert_eq!(
+                        max_difference, 0.0,
+                        "{kind:?} attack={attack} release={release}"
+                    );
+                    assert_eq!(minus60[0], minus60[1]);
+                    assert_eq!(decay90[0], decay90[1]);
+                    assert_eq!(decay10[0], decay10[1]);
+                    new.retire_phase3();
+                    assert!(new.is_done(off + 4800));
+                    println!(
+                        "OSCILLATOR_AMPLITUDE {}",
+                        serde_json::json!({
+                            "body": format!("{kind:?}"), "attack": attack, "release": release,
+                            "sustain": sustain, "rekick": rekick, "drive": drive,
+                            "max_amplitude_difference": max_difference, "frames": off + 4800,
+                            "pcm_different_frames": pcm_differences, "pcm_max_absolute_difference": pcm_max_difference,
+                            "release_minus60_samples": minus60, "decay90_samples": decay90,
+                            "decay10_samples": decay10, "decay_end_amplitude": decay_end_amplitude,
+                            "peak80": peak80, "peak_onset": peak_onset,
+                        })
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn phase3_harmonic_spectral_burst_matches_legacy_and_freezes_at_off() {
+            let time = Timebase {
+                fs: 48_000.0,
+                hop: 64,
+            };
+            let rhythms = MeterState::default();
+            for attack_sec in [0.0, 0.005, 0.010, 0.024, 0.2] {
+                for continuous_drive in [0.0, 1.25] {
+                    let mut old = Tone::from_parts(
+                        time,
+                        0,
+                        time.sec_to_tick(0.4),
+                        220.0,
+                        0.2,
+                        Some(BodySnapshot {
+                            kind: BodyKind::Harmonic,
+                            brightness: 0.7,
+                            ..default_body_snapshot()
+                        }),
+                        None,
+                        Some(ToneAdsr {
+                            attack_sec,
+                            decay_sec: 0.1,
+                            sustain_level: 0.55,
+                            release_sec: 0.1,
+                        }),
+                    )
+                    .unwrap();
+                    old.set_continuous_drive(continuous_drive);
+                    old.seed_modal_phases(73);
+                    old.arm_onset_trigger(1.0);
+                    let mut new = old.clone();
+                    new.enable_phase3();
+                    let off = new.envelope.release_end;
+                    let mut frozen = None;
+                    let mut checkpoints = Vec::new();
+                    let mut frozen_gains = Vec::new();
+                    let mut tail_peak = 0.0_f32;
+                    for tick in 0..off + time.sec_to_tick(0.1) {
+                        // The driven case also checks an independent later spectral burst.
+                        if continuous_drive > 0.0 && tick == time.sec_to_tick(0.24) {
+                            old.trigger_impulse(0.4);
+                            new.trigger_impulse(0.4);
+                        }
+                        if tick == off + 1 {
+                            new.trigger_impulse(1.0);
+                        }
+                        let old_pcm = old.render_tick(tick, time.fs, 1.0 / time.fs, &rhythms);
+                        let new_pcm = new.render_tick(tick, time.fs, 1.0 / time.fs, &rhythms);
+                        assert!(old_pcm.is_finite() && new_pcm.is_finite());
+                        let AnyBackend::Oscillator(old_bank) = &old.backend else {
+                            unreachable!()
+                        };
+                        let AnyBackend::Oscillator(new_bank) = &new.backend else {
+                            unreachable!()
+                        };
+                        let (old_env, _) = old_bank.spectral_state_for_test();
+                        let (new_env, new_gains) = new_bank.spectral_state_for_test();
+                        if tick < off {
+                            assert_eq!(old_env, new_env, "spectral state at tick {tick}");
+                            if tick == 0 {
+                                assert_eq!(new_env, 1.0, "ADSR suppressed the onset burst");
+                            }
+                            if tick == off - 1 {
+                                frozen = Some(new_env);
+                                frozen_gains.extend_from_slice(new_gains);
+                            }
+                        } else {
+                            assert_eq!(Some(new_env), frozen, "Off changed spectral state");
+                            assert_eq!(new_gains, frozen_gains, "Off changed partial gains");
+                            tail_peak = tail_peak.max(new_pcm.abs());
+                        }
+                        if [0, 3840, 9600, off - 1, off, off + 4799].contains(&tick) {
+                            checkpoints.push(serde_json::json!({
+                                "tick": tick, "old_env": old_env, "new_env": new_env,
+                            }));
+                        }
+                    }
+                    assert_eq!(tail_peak, 0.0, "oscillator radiated after Off");
+                    println!(
+                        "M3R_SPECTRAL {}",
+                        serde_json::json!({
+                            "attack_sec": attack_sec, "continuous_drive": continuous_drive,
+                            "open_samples": off,
+                            "closed_samples": 4800, "open_max_abs_difference": 0.0,
+                            "closed_max_abs_state_change": 0.0,
+                            "closed_max_abs_gain_change": 0.0, "checkpoints": checkpoints,
+                        })
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn phase3_preserves_explicit_motion_and_has_no_implicit_motion() {
+            let time = Timebase {
+                fs: 48_000.0,
+                hop: 64,
+            };
+            let adsr = ToneAdsr {
+                attack_sec: 0.0,
+                decay_sec: 0.0,
+                sustain_level: 1.0,
+                release_sec: 0.1,
+            };
+            let make = |motion| {
+                let mut tone = Tone::from_parts(
                     time,
                     0,
-                    time.sec_to_tick(0.4),
+                    Tick::MAX,
                     220.0,
                     0.2,
                     Some(BodySnapshot {
                         kind: BodyKind::Harmonic,
-                        brightness: 0.7,
+                        motion,
                         ..default_body_snapshot()
                     }),
                     None,
-                    Some(ToneAdsr {
-                        attack_sec,
-                        decay_sec: 0.1,
-                        sustain_level: 0.55,
-                        release_sec: 0.1,
-                    }),
+                    Some(adsr),
                 )
                 .unwrap();
-                old.set_continuous_drive(continuous_drive);
-                old.seed_modal_phases(73);
-                old.arm_onset_trigger(1.0);
-                let mut new = old.clone();
-                new.enable_phase3();
-                let off = new.envelope.release_end;
-                let mut frozen = None;
-                let mut checkpoints = Vec::new();
-                let mut frozen_gains = Vec::new();
-                let mut tail_peak = 0.0_f32;
-                for tick in 0..off + time.sec_to_tick(0.1) {
-                    // The driven case also checks an independent later spectral burst.
-                    if continuous_drive > 0.0 && tick == time.sec_to_tick(0.24) {
-                        old.trigger_impulse(0.4);
-                        new.trigger_impulse(0.4);
-                    }
-                    if tick == off + 1 {
-                        new.trigger_impulse(1.0);
-                    }
-                    let old_pcm = old.render_tick(tick, time.fs, 1.0 / time.fs, &rhythms);
-                    let new_pcm = new.render_tick(tick, time.fs, 1.0 / time.fs, &rhythms);
-                    assert!(old_pcm.is_finite() && new_pcm.is_finite());
-                    let AnyBackend::Oscillator(old_bank) = &old.backend else {
-                        unreachable!()
-                    };
-                    let AnyBackend::Oscillator(new_bank) = &new.backend else {
-                        unreachable!()
-                    };
-                    let (old_env, _) = old_bank.spectral_state_for_test();
-                    let (new_env, new_gains) = new_bank.spectral_state_for_test();
-                    if tick < off {
-                        assert_eq!(old_env, new_env, "spectral state at tick {tick}");
-                        if tick == 0 {
-                            assert_eq!(new_env, 1.0, "ADSR suppressed the onset burst");
-                        }
-                        if tick == off - 1 {
-                            frozen = Some(new_env);
-                            frozen_gains.extend_from_slice(new_gains);
-                        }
-                    } else {
-                        assert_eq!(Some(new_env), frozen, "Off changed spectral state");
-                        assert_eq!(new_gains, frozen_gains, "Off changed partial gains");
-                        tail_peak = tail_peak.max(new_pcm.abs());
-                    }
-                    if [0, 3840, 9600, off - 1, off, off + 4799].contains(&tick) {
-                        checkpoints.push(serde_json::json!({
-                            "tick": tick, "old_env": old_env, "new_env": new_env,
-                        }));
-                    }
-                }
-                assert_eq!(tail_peak, 0.0, "oscillator radiated after Off");
-                println!(
-                    "M3R_SPECTRAL {}",
-                    serde_json::json!({
-                        "attack_sec": attack_sec, "continuous_drive": continuous_drive,
-                        "open_samples": off,
-                        "closed_samples": 4800, "open_max_abs_difference": 0.0,
-                        "closed_max_abs_state_change": 0.0,
-                        "closed_max_abs_gain_change": 0.0, "checkpoints": checkpoints,
-                    })
-                );
-            }
-        }
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn phase3_preserves_explicit_motion_and_has_no_implicit_motion() {
-        let time = Timebase {
-            fs: 48_000.0,
-            hop: 64,
-        };
-        let adsr = ToneAdsr {
-            attack_sec: 0.0,
-            decay_sec: 0.0,
-            sustain_level: 1.0,
-            release_sec: 0.1,
-        };
-        let make = |motion| {
-            let mut tone = Tone::from_parts(
-                time,
-                0,
-                Tick::MAX,
-                220.0,
-                0.2,
-                Some(BodySnapshot {
-                    kind: BodyKind::Harmonic,
-                    motion,
-                    ..default_body_snapshot()
-                }),
-                None,
-                Some(adsr),
-            )
-            .unwrap();
-            tone.enable_phase3();
-            tone.seed_modal_phases(73);
-            tone.arm_onset_trigger(1.0);
-            tone
-        };
-        let motion = crate::scenario::control::TimbreControl::default().motion;
-        assert_eq!(motion, 0.0);
-        let mut default = make(motion);
-        let mut zero = make(0.0);
-        let mut explicit = make(0.2);
-        let mut differs = false;
-        for tick in 0..24_000 {
-            let rhythms = MeterState::default();
-            let sample = default.render_tick(tick, time.fs, 1.0 / time.fs, &rhythms);
-            assert_eq!(
-                sample,
-                zero.render_tick(tick, time.fs, 1.0 / time.fs, &rhythms)
-            );
-            differs |= sample != explicit.render_tick(tick, time.fs, 1.0 / time.fs, &rhythms);
-        }
-        assert!(differs, "explicit composer motion was erased");
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn phase3_hold_release_pitch_and_future_residual_are_separate() {
-        for fs in [44_100.0, 48_000.0, 96_000.0] {
-            for kind in [BodyKind::Sine, BodyKind::Harmonic, BodyKind::Modal] {
-                let time = Timebase { fs, hop: 64 };
-                let body = BodySnapshot {
-                    kind,
-                    motion: 0.2,
-                    ..default_body_snapshot()
-                };
-                let adsr = ToneAdsr {
-                    attack_sec: 0.001,
-                    decay_sec: 0.0,
-                    sustain_level: 1.0,
-                    release_sec: 0.005,
-                };
-                let mut tone =
-                    Tone::from_parts(time, 0, Tick::MAX, 220.0, 0.2, Some(body), None, Some(adsr))
-                        .unwrap();
                 tone.enable_phase3();
                 tone.seed_modal_phases(73);
                 tone.arm_onset_trigger(1.0);
-                let close_request = time.sec_to_tick(0.2);
-                let mut hold_peak = 0.0_f32;
-                for tick in 0..close_request {
-                    if tick == close_request / 2 {
-                        assert!(tone.schedule_update(
-                            tick,
-                            ToneUpdate {
-                                target_freq_hz: Some(330.0),
-                                ..Default::default()
-                            }
-                        ));
-                    }
-                    tone.apply_updates_if_due(tick);
-                    let y = tone.render_tick(tick, fs, 1.0 / fs, &MeterState::default());
-                    if tick > close_request / 2 {
-                        hold_peak = hold_peak.max(y.abs());
-                    }
-                }
-                assert!(hold_peak > 1e-4, "{kind:?} sustained/struck voice vanished");
-                assert_eq!(tone.debug_current_freq_hz(), 330.0);
-                tone.note_off(close_request);
-                let close = tone.envelope.release_end;
-                // A release-ramp Update is still an open-handle operation.
-                assert!(tone.schedule_update(
-                    close - 1,
-                    ToneUpdate {
-                        target_freq_hz: Some(440.0),
-                        ..Default::default()
-                    }
-                ));
-                for tick in close_request..=close {
-                    tone.apply_updates_if_due(tick);
-                    tone.render_tick(tick, fs, 1.0 / fs, &MeterState::default());
-                }
-                assert_eq!(tone.debug_current_freq_hz(), 440.0);
-                assert!(!tone.is_done(close));
-                let bound = tone.residual_bound(close + 1).unwrap();
-                if kind == BodyKind::Modal {
-                    assert!(
-                        bound.is_finite() && bound > f64::from(crate::life::voice::Voice::AMP_EPS)
-                    );
-                } else {
-                    assert_eq!(bound, 0.0);
-                }
-                let mut control = tone.clone();
-                assert!(!tone.schedule_update(
-                    close + 1,
-                    ToneUpdate {
-                        target_freq_hz: Some(880.0),
-                        target_amp: Some(0.0),
-                        continuous_drive: Some(10.0)
-                    }
-                ));
-                tone.trigger_impulse(10.0);
-                let mut tail_peak = 0.0_f32;
-                for tick in close + 1..close + time.sec_to_tick(1.3) {
-                    tone.apply_updates_if_due(tick);
-                    let y = tone.render_tick(tick, fs, 1.0 / fs, &MeterState::default());
-                    let expected = control.render_tick(tick, fs, 1.0 / fs, &MeterState::default());
-                    assert_eq!(y.to_bits(), expected.to_bits());
-                    assert!(
-                        f64::from(y.abs()) <= bound,
-                        "future PCM exceeded {kind:?} bound"
-                    );
-                    tail_peak = tail_peak.max(y.abs());
-                }
-                if kind == BodyKind::Modal {
-                    assert!(tail_peak > 1e-6, "Modal lost its free tail");
-                } else {
-                    assert_eq!(tail_peak, 0.0);
-                }
-                tone.retire_phase3();
-                assert!(tone.is_done(close + time.sec_to_tick(1.3)));
-                assert_eq!(tone.debug_current_freq_hz(), 440.0);
-                assert!(
-                    tone.residual_bound(close + time.sec_to_tick(1.3)).unwrap()
-                        < f64::from(crate::life::voice::Voice::AMP_EPS)
+                tone
+            };
+            let motion = crate::scenario::control::TimbreControl::default().motion;
+            assert_eq!(motion, 0.0);
+            let mut default = make(motion);
+            let mut zero = make(0.0);
+            let mut explicit = make(0.2);
+            let mut differs = false;
+            for tick in 0..24_000 {
+                let rhythms = MeterState::default();
+                let sample = default.render_tick(tick, time.fs, 1.0 / time.fs, &rhythms);
+                assert_eq!(
+                    sample,
+                    zero.render_tick(tick, time.fs, 1.0 / time.fs, &rhythms)
                 );
-                assert!(!tone.supports_self_model());
-                assert!(tone.prediction_sine(close).is_none());
-                assert!(
-                    tone.prediction_bank(close, &MeterState::default())
-                        .is_none()
-                );
+                differs |= sample != explicit.render_tick(tick, time.fs, 1.0 / time.fs, &rhythms);
             }
+            assert!(differs, "explicit composer motion was erased");
+        }
+
+        #[test]
+        fn phase3_hold_release_pitch_and_future_residual_are_separate() {
+            for fs in [44_100.0, 48_000.0, 96_000.0] {
+                for kind in [BodyKind::Sine, BodyKind::Harmonic, BodyKind::Modal] {
+                    let time = Timebase { fs, hop: 64 };
+                    let body = BodySnapshot {
+                        kind,
+                        motion: 0.2,
+                        ..default_body_snapshot()
+                    };
+                    let adsr = ToneAdsr {
+                        attack_sec: 0.001,
+                        decay_sec: 0.0,
+                        sustain_level: 1.0,
+                        release_sec: 0.005,
+                    };
+                    let mut tone = Tone::from_parts(
+                        time,
+                        0,
+                        Tick::MAX,
+                        220.0,
+                        0.2,
+                        Some(body),
+                        None,
+                        Some(adsr),
+                    )
+                    .unwrap();
+                    tone.enable_phase3();
+                    tone.seed_modal_phases(73);
+                    tone.arm_onset_trigger(1.0);
+                    let close_request = time.sec_to_tick(0.2);
+                    let mut hold_peak = 0.0_f32;
+                    for tick in 0..close_request {
+                        if tick == close_request / 2 {
+                            assert!(tone.schedule_update(
+                                tick,
+                                ToneUpdate {
+                                    target_freq_hz: Some(330.0),
+                                    ..Default::default()
+                                }
+                            ));
+                        }
+                        tone.apply_updates_if_due(tick);
+                        let y = tone.render_tick(tick, fs, 1.0 / fs, &MeterState::default());
+                        if tick > close_request / 2 {
+                            hold_peak = hold_peak.max(y.abs());
+                        }
+                    }
+                    assert!(hold_peak > 1e-4, "{kind:?} sustained/struck voice vanished");
+                    assert_eq!(tone.debug_current_freq_hz(), 330.0);
+                    tone.note_off(close_request);
+                    let close = tone.envelope.release_end;
+                    // A release-ramp Update is still an open-handle operation.
+                    assert!(tone.schedule_update(
+                        close - 1,
+                        ToneUpdate {
+                            target_freq_hz: Some(440.0),
+                            ..Default::default()
+                        }
+                    ));
+                    for tick in close_request..=close {
+                        tone.apply_updates_if_due(tick);
+                        tone.render_tick(tick, fs, 1.0 / fs, &MeterState::default());
+                    }
+                    assert_eq!(tone.debug_current_freq_hz(), 440.0);
+                    assert!(!tone.is_done(close));
+                    let bound = tone.residual_bound(close + 1).unwrap();
+                    if kind == BodyKind::Modal {
+                        assert!(
+                            bound.is_finite()
+                                && bound > f64::from(crate::life::voice::Voice::AMP_EPS)
+                        );
+                    } else {
+                        assert_eq!(bound, 0.0);
+                    }
+                    let mut control = tone.clone();
+                    assert!(!tone.schedule_update(
+                        close + 1,
+                        ToneUpdate {
+                            target_freq_hz: Some(880.0),
+                            target_amp: Some(0.0),
+                            continuous_drive: Some(10.0)
+                        }
+                    ));
+                    tone.trigger_impulse(10.0);
+                    let mut tail_peak = 0.0_f32;
+                    for tick in close + 1..close + time.sec_to_tick(1.3) {
+                        tone.apply_updates_if_due(tick);
+                        let y = tone.render_tick(tick, fs, 1.0 / fs, &MeterState::default());
+                        let expected =
+                            control.render_tick(tick, fs, 1.0 / fs, &MeterState::default());
+                        assert_eq!(y.to_bits(), expected.to_bits());
+                        assert!(
+                            f64::from(y.abs()) <= bound,
+                            "future PCM exceeded {kind:?} bound"
+                        );
+                        tail_peak = tail_peak.max(y.abs());
+                    }
+                    if kind == BodyKind::Modal {
+                        assert!(tail_peak > 1e-6, "Modal lost its free tail");
+                    } else {
+                        assert_eq!(tail_peak, 0.0);
+                    }
+                    tone.retire_phase3();
+                    assert!(tone.is_done(close + time.sec_to_tick(1.3)));
+                    assert_eq!(tone.debug_current_freq_hz(), 440.0);
+                    assert!(
+                        tone.residual_bound(close + time.sec_to_tick(1.3)).unwrap()
+                            < f64::from(crate::life::voice::Voice::AMP_EPS)
+                    );
+                    assert!(!tone.supports_self_model());
+                    assert!(tone.prediction_sine(close).is_none());
+                    assert!(
+                        tone.prediction_bank(close, &MeterState::default())
+                            .is_none()
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn phase3_rejects_entire_invalid_update_and_prevents_old_energy_prior() {
+            let time = Timebase {
+                fs: 48_000.0,
+                hop: 64,
+            };
+            let mut tone =
+                Tone::from_parts(time, 0, Tick::MAX, 220.0, 0.2, None, None, None).unwrap();
+            tone.enable_phase3();
+            assert!(!tone.schedule_update(
+                0,
+                ToneUpdate {
+                    target_freq_hz: Some(440.0),
+                    target_amp: Some(f32::NAN),
+                    continuous_drive: None
+                }
+            ));
+            tone.apply_updates_if_due(0);
+            assert_eq!(tone.debug_target_freq_hz(), 220.0);
+            assert!(
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+                    || tone.prediction_parameters(None)
+                ))
+                .is_err()
+            );
         }
     }
 
-    #[test]
-    #[cfg(feature = "research")]
-    fn phase3_rejects_entire_invalid_update_and_prevents_old_energy_prior() {
-        let time = Timebase {
-            fs: 48_000.0,
-            hop: 64,
-        };
-        let mut tone = Tone::from_parts(time, 0, Tick::MAX, 220.0, 0.2, None, None, None).unwrap();
-        tone.enable_phase3();
-        assert!(!tone.schedule_update(
-            0,
-            ToneUpdate {
-                target_freq_hz: Some(440.0),
-                target_amp: Some(f32::NAN),
-                continuous_drive: None
-            }
-        ));
-        tone.apply_updates_if_due(0);
-        assert_eq!(tone.debug_target_freq_hz(), 220.0);
-        assert!(
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-                || tone.prediction_parameters(None)
-            ))
-            .is_err()
-        );
-    }
+    use super::*;
 
     #[test]
     fn issued_envelope_preserves_attack_tail_and_snapshot_identity() {

@@ -74,7 +74,7 @@ impl Conductor {
         let end = s.end.duration_sec();
         Self {
             #[cfg(feature = "research")]
-            expression: s.expression,
+            expression: s.research.expression,
             #[cfg(feature = "native")]
             score: None,
             #[cfg(feature = "native")]

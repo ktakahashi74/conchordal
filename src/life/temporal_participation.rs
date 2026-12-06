@@ -766,148 +766,720 @@ impl TemporalParticipation {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    #[test]
     #[cfg(feature = "research")]
-    fn steady_preserves_private_grid_with_one_candidate_and_no_adoption_offer() {
-        for fs in [48_000, 48_001] {
-            for rate in [(1.0 / 2.128) as f32, 2.0, 200.0] {
-                let mut policy = TemporalParticipation::new(fs, rate, 0.8, 0, 21, 512);
-                policy.set_steady(true);
-                policy.set_onset_comparison(Some(Default::default()));
-                policy.set_decision_trace(true);
-                let origin = policy.due_frame;
-                let period = f64::from(fs) / f64::from(rate);
-                let mut now = 0;
-                let mut grid_cycle = 0;
-                for cycle in 0..64 {
-                    policy.update_reference(now, None);
-                    let due = policy.due_frame;
-                    let earliest = policy.last_onset.map_or(now, |last| {
-                        now.max(last + (f64::from(fs) / 200.0).ceil() as u64)
-                    });
-                    while origin + f64::from(grid_cycle) * period < earliest as f64 {
-                        grid_cycle += 1;
-                    }
-                    let tick = policy
-                        .candidate_with_adoption(
-                            now,
-                            now + 10 * u64::from(fs),
-                            true,
-                            None,
-                            None,
-                            Some(due.round() as u64 + 1),
-                        )
-                        .unwrap();
-                    assert_eq!(
-                        tick,
-                        (origin + f64::from(grid_cycle) * period).round() as u64
-                    );
-                    let decision = policy.drain_decisions().next().unwrap();
-                    assert_eq!(decision.candidates.iter().flatten().count(), 1);
-                    assert_eq!(decision.selected_offset, 0);
-                    assert!(decision.selected_at >= due);
-                    let last = policy.last_onset;
-                    let contexts = policy.pending_contexts.len();
-                    let sounded = cycle % 2 == 0;
-                    policy.resolve(tick, sounded);
-                    if sounded {
-                        assert_eq!(policy.last_onset, Some(tick));
-                    } else {
-                        assert_eq!(policy.last_onset, last);
-                        assert_eq!(policy.pending_contexts.len(), contexts);
-                    }
-                    assert_eq!(policy.period_frames, period);
-                    assert!(policy.memory.is_none());
-                    now = tick + 1;
-                    grid_cycle += 1;
-                }
-            }
-        }
-    }
+    mod research {
+        use super::*;
 
-    #[test]
-    #[cfg(feature = "research")]
-    fn steady_accounts_for_cost_skips_and_legality_without_arrival_changing_sound() {
-        use crate::config::TemporalOnsetComparisonConfig;
-        let snapshot = crate::life::arrival_cost::tests::fixture();
-        let arrival = ArrivalContext::new(ArrivalEvidence {
-            snapshot: &snapshot,
-            self_group: None,
-            self_group_state: "binding_absent",
-            binding: None,
-            habitat_routed: true,
-            body_record: None,
-            owner: (0, 0, None),
-        });
-        let occupied = TemporalForecast::energy_fixture(48_000, 0, |_| [10.0, 0.0, 0.0]);
-        for coupling in [0.0, 0.8] {
-            let mut reference = None;
-            for arrival_weight in [None, Some(0.0), Some(4.0)] {
-                let mut policy = TemporalParticipation::new(48_000, 2.0, coupling, 0, 21, 512);
-                policy.set_steady(true);
-                policy.due_frame = 24_000.0;
-                policy.set_overlap(0.8, [1.0, 0.0, 0.0]);
-                policy.set_onset_comparison(Some(TemporalOnsetComparisonConfig {
-                    arrival: true,
-                    arrival_weight,
-                    ..Default::default()
-                }));
-                policy.set_decision_trace(true);
-                let mut sounded = 0;
-                let mut skipped = 0;
-                let mut suppressed = 0;
-                let mut ticks = Vec::new();
-                for cycle in 1..=5 {
-                    let now = cycle * 24_000;
-                    let allowed = cycle != 4;
-                    if let Some(tick) =
-                        policy.candidate(now, now + 1, allowed, Some(&occupied), Some(&arrival))
-                    {
-                        assert_eq!(tick, now);
-                        policy.resolve(tick, allowed);
-                        if allowed {
-                            sounded += 1;
-                            ticks.push(tick);
-                        } else {
-                            suppressed += 1;
+        #[test]
+        fn steady_preserves_private_grid_with_one_candidate_and_no_adoption_offer() {
+            for fs in [48_000, 48_001] {
+                for rate in [(1.0 / 2.128) as f32, 2.0, 200.0] {
+                    let mut policy = TemporalParticipation::new(fs, rate, 0.8, 0, 21, 512);
+                    policy.set_steady(true);
+                    policy.set_onset_comparison(Some(Default::default()));
+                    policy.set_decision_trace(true);
+                    let origin = policy.due_frame;
+                    let period = f64::from(fs) / f64::from(rate);
+                    let mut now = 0;
+                    let mut grid_cycle = 0;
+                    for cycle in 0..64 {
+                        policy.update_reference(now, None);
+                        let due = policy.due_frame;
+                        let earliest = policy.last_onset.map_or(now, |last| {
+                            now.max(last + (f64::from(fs) / 200.0).ceil() as u64)
+                        });
+                        while origin + f64::from(grid_cycle) * period < earliest as f64 {
+                            grid_cycle += 1;
                         }
-                    }
-                    for decision in policy.drain_decisions() {
+                        let tick = policy
+                            .candidate_with_adoption(
+                                now,
+                                now + 10 * u64::from(fs),
+                                true,
+                                None,
+                                None,
+                                Some(due.round() as u64 + 1),
+                            )
+                            .unwrap();
+                        assert_eq!(
+                            tick,
+                            (origin + f64::from(grid_cycle) * period).round() as u64
+                        );
+                        let decision = policy.drain_decisions().next().unwrap();
                         assert_eq!(decision.candidates.iter().flatten().count(), 1);
                         assert_eq!(decision.selected_offset, 0);
-                        skipped += usize::from(decision.skipped);
+                        assert!(decision.selected_at >= due);
+                        let last = policy.last_onset;
+                        let contexts = policy.pending_contexts.len();
+                        let sounded = cycle % 2 == 0;
+                        policy.resolve(tick, sounded);
+                        if sounded {
+                            assert_eq!(policy.last_onset, Some(tick));
+                        } else {
+                            assert_eq!(policy.last_onset, last);
+                            assert_eq!(policy.pending_contexts.len(), contexts);
+                        }
+                        assert_eq!(policy.period_frames, period);
+                        assert!(policy.memory.is_none());
+                        now = tick + 1;
+                        grid_cycle += 1;
                     }
                 }
-                assert_eq!(5, sounded + skipped + suppressed);
-                assert_eq!(policy.pending_contexts.len(), sounded);
-                assert_eq!(policy.due_frame, 144_000.0);
-                if coupling == 0.0 {
-                    assert_eq!(skipped, 0);
-                } else {
-                    assert!(skipped > 0);
-                }
-                let outcome = (ticks, sounded, skipped, suppressed);
-                if let Some(reference) = &reference {
-                    assert_eq!(&outcome, reference);
-                }
-                reference = Some(outcome);
             }
         }
 
-        // Even an expired reservation and the maximum-rate guard advance whole cycles.
-        let mut policy = TemporalParticipation::new(48_001, 200.0, 0.0, 0, 21, 512);
-        policy.set_steady(true);
-        policy.due_frame = 0.0;
-        policy.last_onset = Some(0);
-        let period = policy.period_frames;
-        let tick = policy.candidate(0, 1000, true, None, None).unwrap();
-        assert_eq!(tick, (2.0 * period).round() as u64);
-        let next = policy.candidate(1000, 2000, true, None, None).unwrap();
-        assert_eq!(next, (5.0 * period).round() as u64);
-        assert!(policy.memory.is_none() && policy.pending_contexts.is_empty());
+        #[test]
+        fn steady_accounts_for_cost_skips_and_legality_without_arrival_changing_sound() {
+            use crate::config::TemporalOnsetComparisonConfig;
+            let snapshot = crate::life::arrival_cost::tests::fixture();
+            let arrival = ArrivalContext::new(ArrivalEvidence {
+                snapshot: &snapshot,
+                self_group: None,
+                self_group_state: "binding_absent",
+                binding: None,
+                habitat_routed: true,
+                body_record: None,
+                owner: (0, 0, None),
+            });
+            let occupied = TemporalForecast::energy_fixture(48_000, 0, |_| [10.0, 0.0, 0.0]);
+            for coupling in [0.0, 0.8] {
+                let mut reference = None;
+                for arrival_weight in [None, Some(0.0), Some(4.0)] {
+                    let mut policy = TemporalParticipation::new(48_000, 2.0, coupling, 0, 21, 512);
+                    policy.set_steady(true);
+                    policy.due_frame = 24_000.0;
+                    policy.set_overlap(0.8, [1.0, 0.0, 0.0]);
+                    policy.set_onset_comparison(Some(TemporalOnsetComparisonConfig {
+                        arrival: true,
+                        arrival_weight,
+                        ..Default::default()
+                    }));
+                    policy.set_decision_trace(true);
+                    let mut sounded = 0;
+                    let mut skipped = 0;
+                    let mut suppressed = 0;
+                    let mut ticks = Vec::new();
+                    for cycle in 1..=5 {
+                        let now = cycle * 24_000;
+                        let allowed = cycle != 4;
+                        if let Some(tick) =
+                            policy.candidate(now, now + 1, allowed, Some(&occupied), Some(&arrival))
+                        {
+                            assert_eq!(tick, now);
+                            policy.resolve(tick, allowed);
+                            if allowed {
+                                sounded += 1;
+                                ticks.push(tick);
+                            } else {
+                                suppressed += 1;
+                            }
+                        }
+                        for decision in policy.drain_decisions() {
+                            assert_eq!(decision.candidates.iter().flatten().count(), 1);
+                            assert_eq!(decision.selected_offset, 0);
+                            skipped += usize::from(decision.skipped);
+                        }
+                    }
+                    assert_eq!(5, sounded + skipped + suppressed);
+                    assert_eq!(policy.pending_contexts.len(), sounded);
+                    assert_eq!(policy.due_frame, 144_000.0);
+                    if coupling == 0.0 {
+                        assert_eq!(skipped, 0);
+                    } else {
+                        assert!(skipped > 0);
+                    }
+                    let outcome = (ticks, sounded, skipped, suppressed);
+                    if let Some(reference) = &reference {
+                        assert_eq!(&outcome, reference);
+                    }
+                    reference = Some(outcome);
+                }
+            }
+
+            // Even an expired reservation and the maximum-rate guard advance whole cycles.
+            let mut policy = TemporalParticipation::new(48_001, 200.0, 0.0, 0, 21, 512);
+            policy.set_steady(true);
+            policy.due_frame = 0.0;
+            policy.last_onset = Some(0);
+            let period = policy.period_frames;
+            let tick = policy.candidate(0, 1000, true, None, None).unwrap();
+            assert_eq!(tick, (2.0 * period).round() as u64);
+            let next = policy.candidate(1000, 2000, true, None, None).unwrap();
+            assert_eq!(next, (5.0 * period).round() as u64);
+            assert!(policy.memory.is_none() && policy.pending_contexts.is_empty());
+        }
+
+        #[test]
+        fn omitted_arrival_weight_uses_unit_cost_and_disabled_weights_are_inert() {
+            use crate::config::TemporalOnsetComparisonConfig;
+            let omitted: TemporalOnsetComparisonConfig =
+                toml::from_str("footprint = \"proxy\"\narrival = true\n").unwrap();
+            let snapshot = crate::life::arrival_cost::tests::fixture();
+            let context = ArrivalContext::new(ArrivalEvidence {
+                snapshot: &snapshot,
+                self_group: None,
+                self_group_state: "binding_absent",
+                binding: None,
+                habitat_routed: true,
+                body_record: None,
+                owner: (0, 0, None),
+            });
+            let mut choices = Vec::new();
+            for arrival in [true, false] {
+                let mut costs = Vec::new();
+                for weight in [None, Some(1.0), Some(4.0)] {
+                    let mut policy = TemporalParticipation::new(48_000, 2.0, 1.0, 0, 17, 48_000);
+                    policy.due_frame = 24_000.0;
+                    policy.set_onset_comparison(Some(TemporalOnsetComparisonConfig {
+                        arrival,
+                        arrival_weight: weight,
+                        ..omitted
+                    }));
+                    policy.set_decision_trace(true);
+                    choices.push(policy.candidate(0, 60_000, true, None, Some(&context)));
+                    let decision = policy.drain_decisions().next().unwrap();
+                    if arrival && weight.is_none() {
+                        assert_eq!(decision.arrival_weight, Some(1.0));
+                        assert_eq!(decision.candidates[2].unwrap().cost, 1.0);
+                    }
+                    costs.push(
+                        decision
+                            .candidates
+                            .map(|candidate| candidate.map(|c| c.cost.to_bits())),
+                    );
+                }
+                assert_eq!(costs[0], costs[1]);
+                if !arrival {
+                    assert_eq!(costs[0], costs[2]);
+                }
+            }
+            assert_eq!(choices[..3], [Some(26_400); 3]);
+            assert_eq!(choices[3..], [Some(24_000); 3]);
+        }
+
+        #[test]
+        fn arrival_moves_choice_but_missing_group_remains_unknown() {
+            use crate::config::{FootprintSource, TemporalOnsetComparisonConfig};
+            let comparison = TemporalOnsetComparisonConfig {
+                footprint: FootprintSource::Proxy,
+                arrival: true,
+                arrival_weight: Some(4.0),
+            };
+            let snapshot = crate::life::arrival_cost::tests::fixture();
+            let context = ArrivalContext::new(ArrivalEvidence {
+                snapshot: &snapshot,
+                self_group: None,
+                self_group_state: "binding_absent",
+                binding: None,
+                habitat_routed: true,
+                body_record: None,
+                owner: (0, 0, None),
+            });
+            let mut policy = TemporalParticipation::new(48_000, 2.0, 1.0, 0, 17, 48_000);
+            policy.due_frame = 24_000.0;
+            policy.set_onset_comparison(Some(comparison));
+            policy.set_decision_trace(true);
+            assert_eq!(
+                policy.candidate(0, 60_000, true, None, Some(&context)),
+                Some(26_400)
+            );
+            let decision = policy.drain_decisions().next().unwrap();
+            assert_eq!(decision.arrival_state, Some("known"));
+            assert_eq!(decision.arrival_self_group_state, Some("binding_absent"));
+            assert_eq!(decision.arrival_groups, Some(1));
+            assert_eq!(
+                decision.candidates[2].unwrap().arrival_probability,
+                Some(0.0)
+            );
+            assert_eq!(
+                decision.candidates[4].unwrap().arrival_probability,
+                Some(1.0)
+            );
+
+            let mut unknown = TemporalParticipation::new(48_000, 2.0, 1.0, 0, 17, 48_000);
+            unknown.due_frame = 24_000.0;
+            unknown.set_onset_comparison(Some(comparison));
+            unknown.set_decision_trace(true);
+            assert_eq!(unknown.candidate(0, 60_000, true, None, None), Some(24_000));
+            let decision = unknown.drain_decisions().next().unwrap();
+            assert_eq!(decision.arrival_state, Some("no_snapshot"));
+            assert_eq!(decision.candidates[2].unwrap().arrival_probability, None);
+        }
+
+        #[test]
+        fn skip_uses_minimum_base_cost_even_when_arrival_selects_expensive_candidate() {
+            use crate::config::{FootprintSource, TemporalOnsetComparisonConfig};
+            let mut snapshot = crate::life::arrival_cost::tests::fixture();
+            snapshot.period.as_mut().unwrap().groups[0]
+                .as_mut()
+                .unwrap()
+                .arrival
+                .as_mut()
+                .unwrap()
+                .next_at = 49_920.;
+            let context = ArrivalContext::new(ArrivalEvidence {
+                snapshot: &snapshot,
+                self_group: None,
+                self_group_state: "binding_absent",
+                binding: None,
+                habitat_routed: true,
+                body_record: None,
+                owner: (0, 0, None),
+            });
+            let forecast = TemporalForecast::energy_fixture(48_000, 0, |_| [0.01; 3]);
+            let mut policy = TemporalParticipation::new(48_000, 2.0, 1.0, 0, 17, 48_000);
+            policy.due_frame = 24_000.0;
+            policy.set_overlap(1.0, [1.0; 3]);
+            policy.set_onset_comparison(Some(TemporalOnsetComparisonConfig {
+                footprint: FootprintSource::Proxy,
+                arrival: true,
+                arrival_weight: Some(4.0),
+            }));
+            policy.set_decision_trace(true);
+            assert_eq!(
+                policy.candidate(0, 60_000, true, Some(&forecast), Some(&context)),
+                Some(48_000)
+            );
+            let decision = policy.drain_decisions().next().unwrap();
+            assert!(!decision.skipped);
+            assert!(decision.selected_cost_without_arrival.unwrap() > 1.0);
+            assert!(decision.minimum_cost_without_arrival.unwrap() < 1.0);
+        }
+
+        #[test]
+        fn bounded_proxy_footprint_scores_sixteen_bins() {
+            use crate::config::{FootprintSource, TemporalOnsetComparisonConfig};
+            let forecast = bounded_forecast();
+            let config = TemporalOnsetComparisonConfig {
+                footprint: FootprintSource::Proxy,
+                ..Default::default()
+            };
+            let mut policy = bounded_policy(Some(config));
+            let tick = policy
+                .candidate(0, 1200, true, Some(&forecast), None)
+                .unwrap();
+            let mut repeat = bounded_policy(Some(config));
+            assert_eq!(
+                repeat.candidate(0, 1200, true, Some(&forecast), None),
+                Some(tick)
+            );
+
+            let (at, context) = policy.planned.unwrap();
+            let context = context.unwrap();
+            assert_eq!(context.footprint_bins, 16);
+            assert_eq!(context.footprint_source, "proxy(setting)");
+            assert!(!context.footprint_truncated);
+            assert_eq!(context.onset_frame, tick);
+
+            let mut mass = 0.0f32;
+            let mut overlap = 0.0f32;
+            for k in 0..16 {
+                let (delay, power) = bounded_proxy_power(k, bounded_proxy_span());
+                mass += power;
+                if let Some(energy) = forecast.sustained_energy_at(at + delay) {
+                    for (own, other) in BOUNDED_OWN.into_iter().zip(energy) {
+                        let own = own * power;
+                        overlap += own * other / (own + other + 1e-12);
+                    }
+                }
+            }
+            let displacement = (at - policy.due_frame) / policy.period_frames;
+            let own_total: f32 = BOUNDED_OWN.iter().sum();
+            let expected = (displacement * displacement) as f32
+                + 6.0 * 0.8 * overlap / (own_total * mass).max(1e-12);
+            assert!(
+                (context.selected_cost - expected).abs() <= 1e-6 * expected.abs().max(1.0),
+                "selected cost {} vs recomputed {expected}",
+                context.selected_cost
+            );
+            assert!(context.reference_cost.is_finite());
+
+            // The unconfigured path keeps the 64-point proxy and reports it as such.
+            let mut legacy = bounded_policy(None);
+            legacy
+                .candidate(0, 1200, true, Some(&forecast), None)
+                .unwrap();
+            let legacy = legacy.planned.unwrap().1.unwrap();
+            assert_eq!(legacy.footprint_bins, 64);
+            assert_eq!(legacy.footprint_source, "none");
+            assert!(!legacy.footprint_truncated);
+        }
+
+        #[test]
+        fn body_footprint_replaces_proxy_power_and_reports_its_source() {
+            use crate::config::{FootprintSource, TemporalOnsetComparisonConfig};
+            let forecast = bounded_forecast();
+            let config = TemporalOnsetComparisonConfig {
+                footprint: FootprintSource::Body,
+                ..Default::default()
+            };
+            let mut absent = bounded_policy(Some(config));
+            absent.set_body_footprint(None);
+            absent
+                .candidate(0, 1200, true, Some(&forecast), None)
+                .unwrap();
+            let absent_context = absent.planned.unwrap().1.unwrap();
+            assert_eq!(absent_context.footprint_source, "proxy(absent)");
+            assert_eq!(absent_context.footprint_bins, 16);
+
+            let mut body = bounded_policy(Some(config));
+            body.set_body_footprint(Some(BodyFootprint {
+                identity: footprint::Identity {
+                    source_id: 0,
+                    body_generation: 0,
+                    recipe_hash: [0; 32],
+                },
+                d_samples: 300,
+                power: [0.0; 16],
+                truncated: false,
+                state: FootprintState::Body,
+                requested_at: 0,
+                received_at: 0,
+            }));
+            body.candidate(0, 1200, true, Some(&forecast), None)
+                .unwrap();
+            let (at, context) = body.planned.unwrap();
+            let context = context.unwrap();
+            assert_eq!(context.footprint_source, "body");
+            assert_eq!(context.footprint_bins, 16);
+            assert!(!context.footprint_truncated);
+            // Silent power removes the overlap term, leaving the displacement alone.
+            assert_eq!(at, body.due_frame);
+            assert_eq!(context.selected_offset, 0);
+            assert_eq!(context.selected_cost, 0.0);
+            assert_eq!(context.reference_cost, 0.0);
+        }
+
+        #[test]
+        fn a_traced_decision_restates_the_selection_it_made() {
+            let forecast = bounded_forecast();
+            let recipe = bounded_recipe(220.0);
+            let identity = footprint::Identity::new(3, 1, &recipe);
+            let power: [f64; 16] = std::array::from_fn(|k| 1.0 - k as f64 / 32.0);
+            let mut tracker = FootprintTracker::default();
+            tracker.hop(identity, 10, &recipe, |_| true);
+            tracker.receive(&bounded_record(
+                identity,
+                footprint::State::Body,
+                power,
+                300,
+            ));
+
+            let mut policy = bounded_policy(Some(bounded_body_config()));
+            policy.set_body_footprint(tracker.selected());
+            policy.set_current_identity(tracker.identity());
+            policy.set_decision_trace(true);
+            policy
+                .candidate(100, 1300, true, Some(&forecast), None)
+                .unwrap();
+            let (at, context) = policy.planned.unwrap();
+            let context = context.unwrap();
+            let decisions: Vec<_> = policy.drain_decisions().collect();
+            assert_eq!(decisions.len(), 1);
+            let decision = &decisions[0];
+            assert!(!decision.skipped);
+            assert_eq!(decision.selected_at, at);
+            assert_eq!(decision.selected_offset, context.selected_offset);
+            assert_eq!(decision.selected_cost, context.selected_cost);
+            assert_eq!(decision.reference_cost, context.reference_cost);
+            assert_eq!(decision.footprint_source, "body");
+            assert_eq!(decision.footprint_identity, Some(identity));
+            assert_eq!(decision.current_identity, Some(identity));
+            assert_eq!(decision.footprint_received_at, Some(80));
+            assert_eq!(decision.footprint_d_samples, 300.0);
+            assert_eq!(decision.footprint_power, power.map(|p| p as f32));
+            // The selection is the first minimum in grid order, and offset 0 is the reference.
+            let scored: Vec<_> = decision.candidates.iter().flatten().collect();
+            assert!(scored.iter().all(|c| c.overlap.is_some()));
+            let best = scored
+                .iter()
+                .fold(None::<&&CandidateTerms>, |best, c| match best {
+                    Some(b) if b.cost <= c.cost => Some(b),
+                    _ => Some(c),
+                })
+                .unwrap();
+            assert_eq!(best.offset, decision.selected_offset);
+            assert_eq!(best.cost, decision.selected_cost);
+            let reference = scored.iter().find(|c| c.offset == 0).unwrap();
+            assert_eq!(reference.cost, decision.reference_cost);
+            assert_eq!(reference.at, decision.due_frame.max(decision.earliest));
+
+            // Untraced, or on the unconfigured path, nothing is kept.
+            let mut quiet = bounded_policy(Some(bounded_body_config()));
+            quiet
+                .candidate(100, 1300, true, Some(&forecast), None)
+                .unwrap();
+            assert_eq!(quiet.drain_decisions().count(), 0);
+            let mut legacy = bounded_policy(None);
+            legacy.set_decision_trace(true);
+            legacy
+                .candidate(100, 1300, true, Some(&forecast), None)
+                .unwrap();
+            assert_eq!(legacy.drain_decisions().count(), 0);
+        }
+
+        #[test]
+        fn a_dropped_reply_releases_the_request_and_the_next_hop_resends_it() {
+            let recipe = bounded_recipe(220.0);
+            let identity = footprint::Identity::new(13, 1, &recipe);
+            let other = footprint::Identity::new(13, 1, &bounded_recipe(330.0));
+            let mut tracker = FootprintTracker::default();
+            let mut sent = 0;
+            assert!(!tracker.hop(identity, 10, &recipe, |_| {
+                sent += 1;
+                true
+            }));
+            // An outstanding request is not repeated.
+            assert!(!tracker.hop(identity, 20, &recipe, |_| {
+                sent += 1;
+                true
+            }));
+            assert_eq!(sent, 1);
+            // Only the identity the Voice is waiting for is released, once.
+            assert!(!tracker.release(other));
+            assert!(tracker.release(identity));
+            assert!(!tracker.release(identity));
+            // The next hop resends it and reports the resend.
+            assert!(tracker.hop(identity, 30, &recipe, |_| {
+                sent += 1;
+                true
+            }));
+            assert_eq!(sent, 2);
+            assert_eq!(tracker.selected(), None);
+        }
+
+        #[test]
+        fn footprint_state_walks_from_absent_through_body_and_stale_back_to_body() {
+            let forecast = bounded_forecast();
+            let (first, second) = (bounded_recipe(220.0), bounded_recipe(220.0001));
+            let (id_a, id_b) = (
+                footprint::Identity::new(3, 1, &first),
+                footprint::Identity::new(3, 1, &second),
+            );
+            assert_ne!(id_a, id_b);
+            let power_a: [f64; 16] = std::array::from_fn(|k| 1.0 - k as f64 / 32.0);
+            let power_b: [f64; 16] = std::array::from_fn(|k| (k as f64 + 1.0) / 16.0);
+            let span = 240;
+            let mut tracker = FootprintTracker::default();
+
+            // Nothing has returned yet: the proxy carries the decision.
+            let mut sent = Vec::new();
+            assert!(!tracker.hop(id_a, 10, &first, |request| {
+                sent.push(request.identity);
+                true
+            }));
+            assert_eq!(sent, vec![id_a]);
+            let (_, _, _, absent) = bounded_decision(&tracker, &forecast);
+            assert_eq!(absent.footprint_source, "proxy(absent)");
+            assert_eq!(absent.footprint_requested_at, None);
+            assert_eq!(absent.footprint_received_at, None);
+
+            // The record for the current identity supplies the powers themselves.
+            let record_a = bounded_record(id_a, footprint::State::Body, power_a, span);
+            assert!(!tracker.receive(&record_a));
+            let (at, due, period, body) = bounded_decision(&tracker, &forecast);
+            assert_eq!(body.footprint_source, "body");
+            assert_eq!(body.footprint_bins, 16);
+            assert_eq!(body.footprint_requested_at, Some(40));
+            assert_eq!(body.footprint_received_at, Some(80));
+            let expected = bounded_expected_cost(
+                at,
+                due,
+                period,
+                std::array::from_fn(|k| ((k as f64 + 0.5) * span as f64 / 16.0, power_a[k] as f32)),
+                &forecast,
+            );
+            assert!(
+                (body.selected_cost - expected).abs() <= 1e-6 * expected.abs().max(1.0),
+                "selected cost {} vs recomputed {expected}",
+                body.selected_cost
+            );
+
+            // A new recipe expires the record; only its span survives into the proxy.
+            assert!(!tracker.hop(id_b, 200, &second, |_| true));
+            let (at, due, period, stale) = bounded_decision(&tracker, &forecast);
+            assert_eq!(stale.footprint_source, "proxy(stale)");
+            let expected = bounded_expected_cost(
+                at,
+                due,
+                period,
+                std::array::from_fn(|k| bounded_proxy_power(k, span as f64)),
+                &forecast,
+            );
+            assert!(
+                (stale.selected_cost - expected).abs() <= 1e-6 * expected.abs().max(1.0),
+                "selected cost {} vs recomputed {expected}",
+                stale.selected_cost
+            );
+
+            let record_b = bounded_record(id_b, footprint::State::Body, power_b, span);
+            assert!(!tracker.receive(&record_b));
+            let (at, due, period, body) = bounded_decision(&tracker, &forecast);
+            assert_eq!(body.footprint_source, "body");
+            let expected = bounded_expected_cost(
+                at,
+                due,
+                period,
+                std::array::from_fn(|k| ((k as f64 + 0.5) * span as f64 / 16.0, power_b[k] as f32)),
+                &forecast,
+            );
+            assert!(
+                (body.selected_cost - expected).abs() <= 1e-6 * expected.abs().max(1.0),
+                "selected cost {} vs recomputed {expected}",
+                body.selected_cost
+            );
+        }
+
+        #[test]
+        fn a_superseded_request_is_discarded_and_resent_with_the_current_identity() {
+            let (first, second) = (bounded_recipe(220.0), bounded_recipe(330.0));
+            let (id_a, id_b) = (
+                footprint::Identity::new(5, 2, &first),
+                footprint::Identity::new(5, 2, &second),
+            );
+            let mut tracker = FootprintTracker::default();
+            assert!(!tracker.hop(id_a, 10, &first, |_| true));
+            // One outstanding request per Voice: the new identity waits for the reply.
+            assert!(!tracker.hop(id_b, 20, &second, |_| panic!("second outstanding request")));
+            let record_a = bounded_record(id_a, footprint::State::Body, [0.5; 16], 240);
+            assert!(
+                tracker.receive(&record_a),
+                "superseded records are discarded"
+            );
+            assert_eq!(tracker.selected(), None);
+
+            let mut sent = Vec::new();
+            assert!(!tracker.hop(id_b, 30, &second, |request| {
+                sent.push(request.identity);
+                true
+            }));
+            assert_eq!(sent, vec![id_b]);
+            let record_b = bounded_record(id_b, footprint::State::Body, [0.25; 16], 480);
+            assert!(!tracker.receive(&record_b));
+            let held = tracker.selected().unwrap();
+            assert_eq!(held.state, FootprintState::Body);
+            assert_eq!(held.d_samples, 480);
+            assert_eq!(held.power, [0.25; 16]);
+        }
+
+        #[test]
+        fn a_refused_request_is_resent_and_its_record_arrives_at_the_draining_hop() {
+            use crate::life::onset_footprint::Worker;
+            let recipe = bounded_recipe(220.0);
+            let identity = footprint::Identity::new(7, 4, &recipe);
+            let mut tracker = FootprintTracker::default();
+
+            // A closed queue stands in for a full one: the refusal is counted, not held.
+            let mut refusing = Worker::new();
+            refusing.finish();
+            assert!(!tracker.hop(identity, 10, &recipe, |request| {
+                refusing.request_footprint(request)
+            }));
+            assert_eq!(refusing.stats.footprint_requested, 0);
+            assert_eq!(refusing.stats.footprint_dropped, 1);
+
+            let mut worker = Worker::new();
+            assert!(
+                tracker.hop(identity, 20, &recipe, |request| worker
+                    .request_footprint(request)),
+                "the next hop re-sends the refused identity"
+            );
+            worker.finish();
+            assert_eq!(worker.stats.footprint_requested, 1);
+            assert_eq!(worker.stats.footprint_completed, 1);
+            // I11-1 §5.3: a record is stamped with the hop that drained it, never a later one.
+            let records: Vec<_> = worker.drain_footprints(600).collect();
+            assert_eq!(records.len(), 1);
+            assert_eq!(records[0].received_at, Some(600));
+            assert_eq!(records[0].identity, identity);
+            assert!(!tracker.receive(&records[0]));
+            let held = tracker.selected().unwrap();
+            assert_eq!(held.state, FootprintState::Body);
+            assert_eq!(held.received_at, 600);
+            assert!(held.d_samples > 0);
+        }
+
+        #[test]
+        fn an_unsupported_record_falls_back_to_the_proxy_and_a_silent_body_does_not() {
+            let forecast = bounded_forecast();
+            let recipe = bounded_recipe(220.0);
+            let identity = footprint::Identity::new(9, 1, &recipe);
+            let mut tracker = FootprintTracker::default();
+            assert!(!tracker.hop(identity, 10, &recipe, |_| true));
+            let unsupported = bounded_record(
+                identity,
+                footprint::State::Unsupported("coherent"),
+                [0.0; 16],
+                240,
+            );
+            assert!(!tracker.receive(&unsupported));
+            let (at, due, period, context) = bounded_decision(&tracker, &forecast);
+            assert_eq!(context.footprint_source, "proxy(unsupported)");
+            // An unsupported record lends no span either; the duration proxy stands in.
+            let expected = bounded_expected_cost(
+                at,
+                due,
+                period,
+                std::array::from_fn(|k| bounded_proxy_power(k, bounded_proxy_span())),
+                &forecast,
+            );
+            assert!(
+                (context.selected_cost - expected).abs() <= 1e-6 * expected.abs().max(1.0),
+                "selected cost {} vs recomputed {expected}",
+                context.selected_cost
+            );
+
+            // Known silence is a body record: no overlap term, only the displacement.
+            let mut silent = FootprintTracker::default();
+            assert!(!silent.hop(identity, 10, &recipe, |_| true));
+            assert!(!silent.receive(&bounded_record(
+                identity,
+                footprint::State::BodySilent,
+                [0.0; 16],
+                240,
+            )));
+            let (at, due, _, context) = bounded_decision(&silent, &forecast);
+            assert_eq!(context.footprint_source, "body");
+            assert_eq!(at, due);
+            assert_eq!(context.selected_cost, 0.0);
+        }
+
+        #[test]
+        fn a_reservation_keeps_the_footprint_state_it_was_selected_with() {
+            let forecast = bounded_forecast();
+            let recipe = bounded_recipe(220.0);
+            let identity = footprint::Identity::new(11, 1, &recipe);
+            let mut policy = bounded_policy(Some(bounded_body_config()));
+            policy.set_body_footprint(None);
+            let planned = policy
+                .candidate(100, 1300, true, Some(&forecast), None)
+                .unwrap();
+            assert_eq!(
+                policy.planned.unwrap().1.unwrap().footprint_source,
+                "proxy(absent)"
+            );
+
+            // I11-1 §4.8: a record that arrives after the reservation waits for the next cycle.
+            let mut tracker = FootprintTracker::default();
+            assert!(!tracker.hop(identity, 10, &recipe, |_| true));
+            assert!(!tracker.receive(&bounded_record(
+                identity,
+                footprint::State::Body,
+                [1.0; 16],
+                240,
+            )));
+            policy.set_body_footprint(tracker.selected());
+            assert_eq!(
+                policy.candidate(100, 1300, true, Some(&forecast), None),
+                Some(planned)
+            );
+            let context = policy.planned.unwrap().1.unwrap();
+            assert_eq!(context.footprint_source, "proxy(absent)");
+            assert_eq!(context.footprint_requested_at, None);
+        }
     }
+
+    use super::*;
 
     #[test]
     fn intrinsic_rate_keeps_bodily_scale_while_acoustic_recurrence_adapts_period() {
@@ -970,146 +1542,6 @@ mod tests {
         }
     }
     use crate::core::temporal_expectation::AcousticTemporalExpectation;
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn omitted_arrival_weight_uses_unit_cost_and_disabled_weights_are_inert() {
-        use crate::config::TemporalOnsetComparisonConfig;
-        let omitted: TemporalOnsetComparisonConfig =
-            toml::from_str("footprint = \"proxy\"\narrival = true\n").unwrap();
-        let snapshot = crate::life::arrival_cost::tests::fixture();
-        let context = ArrivalContext::new(ArrivalEvidence {
-            snapshot: &snapshot,
-            self_group: None,
-            self_group_state: "binding_absent",
-            binding: None,
-            habitat_routed: true,
-            body_record: None,
-            owner: (0, 0, None),
-        });
-        let mut choices = Vec::new();
-        for arrival in [true, false] {
-            let mut costs = Vec::new();
-            for weight in [None, Some(1.0), Some(4.0)] {
-                let mut policy = TemporalParticipation::new(48_000, 2.0, 1.0, 0, 17, 48_000);
-                policy.due_frame = 24_000.0;
-                policy.set_onset_comparison(Some(TemporalOnsetComparisonConfig {
-                    arrival,
-                    arrival_weight: weight,
-                    ..omitted
-                }));
-                policy.set_decision_trace(true);
-                choices.push(policy.candidate(0, 60_000, true, None, Some(&context)));
-                let decision = policy.drain_decisions().next().unwrap();
-                if arrival && weight.is_none() {
-                    assert_eq!(decision.arrival_weight, Some(1.0));
-                    assert_eq!(decision.candidates[2].unwrap().cost, 1.0);
-                }
-                costs.push(
-                    decision
-                        .candidates
-                        .map(|candidate| candidate.map(|c| c.cost.to_bits())),
-                );
-            }
-            assert_eq!(costs[0], costs[1]);
-            if !arrival {
-                assert_eq!(costs[0], costs[2]);
-            }
-        }
-        assert_eq!(choices[..3], [Some(26_400); 3]);
-        assert_eq!(choices[3..], [Some(24_000); 3]);
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn arrival_moves_choice_but_missing_group_remains_unknown() {
-        use crate::config::{FootprintSource, TemporalOnsetComparisonConfig};
-        let comparison = TemporalOnsetComparisonConfig {
-            footprint: FootprintSource::Proxy,
-            arrival: true,
-            arrival_weight: Some(4.0),
-        };
-        let snapshot = crate::life::arrival_cost::tests::fixture();
-        let context = ArrivalContext::new(ArrivalEvidence {
-            snapshot: &snapshot,
-            self_group: None,
-            self_group_state: "binding_absent",
-            binding: None,
-            habitat_routed: true,
-            body_record: None,
-            owner: (0, 0, None),
-        });
-        let mut policy = TemporalParticipation::new(48_000, 2.0, 1.0, 0, 17, 48_000);
-        policy.due_frame = 24_000.0;
-        policy.set_onset_comparison(Some(comparison));
-        policy.set_decision_trace(true);
-        assert_eq!(
-            policy.candidate(0, 60_000, true, None, Some(&context)),
-            Some(26_400)
-        );
-        let decision = policy.drain_decisions().next().unwrap();
-        assert_eq!(decision.arrival_state, Some("known"));
-        assert_eq!(decision.arrival_self_group_state, Some("binding_absent"));
-        assert_eq!(decision.arrival_groups, Some(1));
-        assert_eq!(
-            decision.candidates[2].unwrap().arrival_probability,
-            Some(0.0)
-        );
-        assert_eq!(
-            decision.candidates[4].unwrap().arrival_probability,
-            Some(1.0)
-        );
-
-        let mut unknown = TemporalParticipation::new(48_000, 2.0, 1.0, 0, 17, 48_000);
-        unknown.due_frame = 24_000.0;
-        unknown.set_onset_comparison(Some(comparison));
-        unknown.set_decision_trace(true);
-        assert_eq!(unknown.candidate(0, 60_000, true, None, None), Some(24_000));
-        let decision = unknown.drain_decisions().next().unwrap();
-        assert_eq!(decision.arrival_state, Some("no_snapshot"));
-        assert_eq!(decision.candidates[2].unwrap().arrival_probability, None);
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn skip_uses_minimum_base_cost_even_when_arrival_selects_expensive_candidate() {
-        use crate::config::{FootprintSource, TemporalOnsetComparisonConfig};
-        let mut snapshot = crate::life::arrival_cost::tests::fixture();
-        snapshot.period.as_mut().unwrap().groups[0]
-            .as_mut()
-            .unwrap()
-            .arrival
-            .as_mut()
-            .unwrap()
-            .next_at = 49_920.;
-        let context = ArrivalContext::new(ArrivalEvidence {
-            snapshot: &snapshot,
-            self_group: None,
-            self_group_state: "binding_absent",
-            binding: None,
-            habitat_routed: true,
-            body_record: None,
-            owner: (0, 0, None),
-        });
-        let forecast = TemporalForecast::energy_fixture(48_000, 0, |_| [0.01; 3]);
-        let mut policy = TemporalParticipation::new(48_000, 2.0, 1.0, 0, 17, 48_000);
-        policy.due_frame = 24_000.0;
-        policy.set_overlap(1.0, [1.0; 3]);
-        policy.set_onset_comparison(Some(TemporalOnsetComparisonConfig {
-            footprint: FootprintSource::Proxy,
-            arrival: true,
-            arrival_weight: Some(4.0),
-        }));
-        policy.set_decision_trace(true);
-        assert_eq!(
-            policy.candidate(0, 60_000, true, Some(&forecast), Some(&context)),
-            Some(48_000)
-        );
-        let decision = policy.drain_decisions().next().unwrap();
-        assert!(!decision.skipped);
-        assert!(decision.selected_cost_without_arrival.unwrap() > 1.0);
-        assert!(decision.minimum_cost_without_arrival.unwrap() < 1.0);
-    }
 
     #[cfg(feature = "research")]
     const BOUNDED_FS: u32 = 1000;
@@ -1174,112 +1606,6 @@ mod tests {
     #[cfg(feature = "research")]
     fn bounded_proxy_span() -> f64 {
         f64::from((BOUNDED_HOLD_SEC + BOUNDED_ADSR.release_sec).min(4.0)) * f64::from(BOUNDED_FS)
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn bounded_proxy_footprint_scores_sixteen_bins() {
-        use crate::config::{FootprintSource, TemporalOnsetComparisonConfig};
-        let forecast = bounded_forecast();
-        let config = TemporalOnsetComparisonConfig {
-            footprint: FootprintSource::Proxy,
-            ..Default::default()
-        };
-        let mut policy = bounded_policy(Some(config));
-        let tick = policy
-            .candidate(0, 1200, true, Some(&forecast), None)
-            .unwrap();
-        let mut repeat = bounded_policy(Some(config));
-        assert_eq!(
-            repeat.candidate(0, 1200, true, Some(&forecast), None),
-            Some(tick)
-        );
-
-        let (at, context) = policy.planned.unwrap();
-        let context = context.unwrap();
-        assert_eq!(context.footprint_bins, 16);
-        assert_eq!(context.footprint_source, "proxy(setting)");
-        assert!(!context.footprint_truncated);
-        assert_eq!(context.onset_frame, tick);
-
-        let mut mass = 0.0f32;
-        let mut overlap = 0.0f32;
-        for k in 0..16 {
-            let (delay, power) = bounded_proxy_power(k, bounded_proxy_span());
-            mass += power;
-            if let Some(energy) = forecast.sustained_energy_at(at + delay) {
-                for (own, other) in BOUNDED_OWN.into_iter().zip(energy) {
-                    let own = own * power;
-                    overlap += own * other / (own + other + 1e-12);
-                }
-            }
-        }
-        let displacement = (at - policy.due_frame) / policy.period_frames;
-        let own_total: f32 = BOUNDED_OWN.iter().sum();
-        let expected = (displacement * displacement) as f32
-            + 6.0 * 0.8 * overlap / (own_total * mass).max(1e-12);
-        assert!(
-            (context.selected_cost - expected).abs() <= 1e-6 * expected.abs().max(1.0),
-            "selected cost {} vs recomputed {expected}",
-            context.selected_cost
-        );
-        assert!(context.reference_cost.is_finite());
-
-        // The unconfigured path keeps the 64-point proxy and reports it as such.
-        let mut legacy = bounded_policy(None);
-        legacy
-            .candidate(0, 1200, true, Some(&forecast), None)
-            .unwrap();
-        let legacy = legacy.planned.unwrap().1.unwrap();
-        assert_eq!(legacy.footprint_bins, 64);
-        assert_eq!(legacy.footprint_source, "none");
-        assert!(!legacy.footprint_truncated);
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn body_footprint_replaces_proxy_power_and_reports_its_source() {
-        use crate::config::{FootprintSource, TemporalOnsetComparisonConfig};
-        let forecast = bounded_forecast();
-        let config = TemporalOnsetComparisonConfig {
-            footprint: FootprintSource::Body,
-            ..Default::default()
-        };
-        let mut absent = bounded_policy(Some(config));
-        absent.set_body_footprint(None);
-        absent
-            .candidate(0, 1200, true, Some(&forecast), None)
-            .unwrap();
-        let absent_context = absent.planned.unwrap().1.unwrap();
-        assert_eq!(absent_context.footprint_source, "proxy(absent)");
-        assert_eq!(absent_context.footprint_bins, 16);
-
-        let mut body = bounded_policy(Some(config));
-        body.set_body_footprint(Some(BodyFootprint {
-            identity: footprint::Identity {
-                source_id: 0,
-                body_generation: 0,
-                recipe_hash: [0; 32],
-            },
-            d_samples: 300,
-            power: [0.0; 16],
-            truncated: false,
-            state: FootprintState::Body,
-            requested_at: 0,
-            received_at: 0,
-        }));
-        body.candidate(0, 1200, true, Some(&forecast), None)
-            .unwrap();
-        let (at, context) = body.planned.unwrap();
-        let context = context.unwrap();
-        assert_eq!(context.footprint_source, "body");
-        assert_eq!(context.footprint_bins, 16);
-        assert!(!context.footprint_truncated);
-        // Silent power removes the overlap term, leaving the displacement alone.
-        assert_eq!(at, body.due_frame);
-        assert_eq!(context.selected_offset, 0);
-        assert_eq!(context.selected_cost, 0.0);
-        assert_eq!(context.reference_cost, 0.0);
     }
 
     #[cfg(feature = "research")]
@@ -1379,341 +1705,6 @@ mod tests {
             .unwrap();
         let (at, context) = policy.planned.unwrap();
         (at, policy.due_frame, policy.period_frames, context.unwrap())
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn a_traced_decision_restates_the_selection_it_made() {
-        let forecast = bounded_forecast();
-        let recipe = bounded_recipe(220.0);
-        let identity = footprint::Identity::new(3, 1, &recipe);
-        let power: [f64; 16] = std::array::from_fn(|k| 1.0 - k as f64 / 32.0);
-        let mut tracker = FootprintTracker::default();
-        tracker.hop(identity, 10, &recipe, |_| true);
-        tracker.receive(&bounded_record(
-            identity,
-            footprint::State::Body,
-            power,
-            300,
-        ));
-
-        let mut policy = bounded_policy(Some(bounded_body_config()));
-        policy.set_body_footprint(tracker.selected());
-        policy.set_current_identity(tracker.identity());
-        policy.set_decision_trace(true);
-        policy
-            .candidate(100, 1300, true, Some(&forecast), None)
-            .unwrap();
-        let (at, context) = policy.planned.unwrap();
-        let context = context.unwrap();
-        let decisions: Vec<_> = policy.drain_decisions().collect();
-        assert_eq!(decisions.len(), 1);
-        let decision = &decisions[0];
-        assert!(!decision.skipped);
-        assert_eq!(decision.selected_at, at);
-        assert_eq!(decision.selected_offset, context.selected_offset);
-        assert_eq!(decision.selected_cost, context.selected_cost);
-        assert_eq!(decision.reference_cost, context.reference_cost);
-        assert_eq!(decision.footprint_source, "body");
-        assert_eq!(decision.footprint_identity, Some(identity));
-        assert_eq!(decision.current_identity, Some(identity));
-        assert_eq!(decision.footprint_received_at, Some(80));
-        assert_eq!(decision.footprint_d_samples, 300.0);
-        assert_eq!(decision.footprint_power, power.map(|p| p as f32));
-        // The selection is the first minimum in grid order, and offset 0 is the reference.
-        let scored: Vec<_> = decision.candidates.iter().flatten().collect();
-        assert!(scored.iter().all(|c| c.overlap.is_some()));
-        let best = scored
-            .iter()
-            .fold(None::<&&CandidateTerms>, |best, c| match best {
-                Some(b) if b.cost <= c.cost => Some(b),
-                _ => Some(c),
-            })
-            .unwrap();
-        assert_eq!(best.offset, decision.selected_offset);
-        assert_eq!(best.cost, decision.selected_cost);
-        let reference = scored.iter().find(|c| c.offset == 0).unwrap();
-        assert_eq!(reference.cost, decision.reference_cost);
-        assert_eq!(reference.at, decision.due_frame.max(decision.earliest));
-
-        // Untraced, or on the unconfigured path, nothing is kept.
-        let mut quiet = bounded_policy(Some(bounded_body_config()));
-        quiet
-            .candidate(100, 1300, true, Some(&forecast), None)
-            .unwrap();
-        assert_eq!(quiet.drain_decisions().count(), 0);
-        let mut legacy = bounded_policy(None);
-        legacy.set_decision_trace(true);
-        legacy
-            .candidate(100, 1300, true, Some(&forecast), None)
-            .unwrap();
-        assert_eq!(legacy.drain_decisions().count(), 0);
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn a_dropped_reply_releases_the_request_and_the_next_hop_resends_it() {
-        let recipe = bounded_recipe(220.0);
-        let identity = footprint::Identity::new(13, 1, &recipe);
-        let other = footprint::Identity::new(13, 1, &bounded_recipe(330.0));
-        let mut tracker = FootprintTracker::default();
-        let mut sent = 0;
-        assert!(!tracker.hop(identity, 10, &recipe, |_| {
-            sent += 1;
-            true
-        }));
-        // An outstanding request is not repeated.
-        assert!(!tracker.hop(identity, 20, &recipe, |_| {
-            sent += 1;
-            true
-        }));
-        assert_eq!(sent, 1);
-        // Only the identity the Voice is waiting for is released, once.
-        assert!(!tracker.release(other));
-        assert!(tracker.release(identity));
-        assert!(!tracker.release(identity));
-        // The next hop resends it and reports the resend.
-        assert!(tracker.hop(identity, 30, &recipe, |_| {
-            sent += 1;
-            true
-        }));
-        assert_eq!(sent, 2);
-        assert_eq!(tracker.selected(), None);
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn footprint_state_walks_from_absent_through_body_and_stale_back_to_body() {
-        let forecast = bounded_forecast();
-        let (first, second) = (bounded_recipe(220.0), bounded_recipe(220.0001));
-        let (id_a, id_b) = (
-            footprint::Identity::new(3, 1, &first),
-            footprint::Identity::new(3, 1, &second),
-        );
-        assert_ne!(id_a, id_b);
-        let power_a: [f64; 16] = std::array::from_fn(|k| 1.0 - k as f64 / 32.0);
-        let power_b: [f64; 16] = std::array::from_fn(|k| (k as f64 + 1.0) / 16.0);
-        let span = 240;
-        let mut tracker = FootprintTracker::default();
-
-        // Nothing has returned yet: the proxy carries the decision.
-        let mut sent = Vec::new();
-        assert!(!tracker.hop(id_a, 10, &first, |request| {
-            sent.push(request.identity);
-            true
-        }));
-        assert_eq!(sent, vec![id_a]);
-        let (_, _, _, absent) = bounded_decision(&tracker, &forecast);
-        assert_eq!(absent.footprint_source, "proxy(absent)");
-        assert_eq!(absent.footprint_requested_at, None);
-        assert_eq!(absent.footprint_received_at, None);
-
-        // The record for the current identity supplies the powers themselves.
-        let record_a = bounded_record(id_a, footprint::State::Body, power_a, span);
-        assert!(!tracker.receive(&record_a));
-        let (at, due, period, body) = bounded_decision(&tracker, &forecast);
-        assert_eq!(body.footprint_source, "body");
-        assert_eq!(body.footprint_bins, 16);
-        assert_eq!(body.footprint_requested_at, Some(40));
-        assert_eq!(body.footprint_received_at, Some(80));
-        let expected = bounded_expected_cost(
-            at,
-            due,
-            period,
-            std::array::from_fn(|k| ((k as f64 + 0.5) * span as f64 / 16.0, power_a[k] as f32)),
-            &forecast,
-        );
-        assert!(
-            (body.selected_cost - expected).abs() <= 1e-6 * expected.abs().max(1.0),
-            "selected cost {} vs recomputed {expected}",
-            body.selected_cost
-        );
-
-        // A new recipe expires the record; only its span survives into the proxy.
-        assert!(!tracker.hop(id_b, 200, &second, |_| true));
-        let (at, due, period, stale) = bounded_decision(&tracker, &forecast);
-        assert_eq!(stale.footprint_source, "proxy(stale)");
-        let expected = bounded_expected_cost(
-            at,
-            due,
-            period,
-            std::array::from_fn(|k| bounded_proxy_power(k, span as f64)),
-            &forecast,
-        );
-        assert!(
-            (stale.selected_cost - expected).abs() <= 1e-6 * expected.abs().max(1.0),
-            "selected cost {} vs recomputed {expected}",
-            stale.selected_cost
-        );
-
-        let record_b = bounded_record(id_b, footprint::State::Body, power_b, span);
-        assert!(!tracker.receive(&record_b));
-        let (at, due, period, body) = bounded_decision(&tracker, &forecast);
-        assert_eq!(body.footprint_source, "body");
-        let expected = bounded_expected_cost(
-            at,
-            due,
-            period,
-            std::array::from_fn(|k| ((k as f64 + 0.5) * span as f64 / 16.0, power_b[k] as f32)),
-            &forecast,
-        );
-        assert!(
-            (body.selected_cost - expected).abs() <= 1e-6 * expected.abs().max(1.0),
-            "selected cost {} vs recomputed {expected}",
-            body.selected_cost
-        );
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn a_superseded_request_is_discarded_and_resent_with_the_current_identity() {
-        let (first, second) = (bounded_recipe(220.0), bounded_recipe(330.0));
-        let (id_a, id_b) = (
-            footprint::Identity::new(5, 2, &first),
-            footprint::Identity::new(5, 2, &second),
-        );
-        let mut tracker = FootprintTracker::default();
-        assert!(!tracker.hop(id_a, 10, &first, |_| true));
-        // One outstanding request per Voice: the new identity waits for the reply.
-        assert!(!tracker.hop(id_b, 20, &second, |_| panic!("second outstanding request")));
-        let record_a = bounded_record(id_a, footprint::State::Body, [0.5; 16], 240);
-        assert!(
-            tracker.receive(&record_a),
-            "superseded records are discarded"
-        );
-        assert_eq!(tracker.selected(), None);
-
-        let mut sent = Vec::new();
-        assert!(!tracker.hop(id_b, 30, &second, |request| {
-            sent.push(request.identity);
-            true
-        }));
-        assert_eq!(sent, vec![id_b]);
-        let record_b = bounded_record(id_b, footprint::State::Body, [0.25; 16], 480);
-        assert!(!tracker.receive(&record_b));
-        let held = tracker.selected().unwrap();
-        assert_eq!(held.state, FootprintState::Body);
-        assert_eq!(held.d_samples, 480);
-        assert_eq!(held.power, [0.25; 16]);
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn a_refused_request_is_resent_and_its_record_arrives_at_the_draining_hop() {
-        use crate::life::onset_footprint::Worker;
-        let recipe = bounded_recipe(220.0);
-        let identity = footprint::Identity::new(7, 4, &recipe);
-        let mut tracker = FootprintTracker::default();
-
-        // A closed queue stands in for a full one: the refusal is counted, not held.
-        let mut refusing = Worker::new();
-        refusing.finish();
-        assert!(!tracker.hop(identity, 10, &recipe, |request| {
-            refusing.request_footprint(request)
-        }));
-        assert_eq!(refusing.stats.footprint_requested, 0);
-        assert_eq!(refusing.stats.footprint_dropped, 1);
-
-        let mut worker = Worker::new();
-        assert!(
-            tracker.hop(identity, 20, &recipe, |request| worker
-                .request_footprint(request)),
-            "the next hop re-sends the refused identity"
-        );
-        worker.finish();
-        assert_eq!(worker.stats.footprint_requested, 1);
-        assert_eq!(worker.stats.footprint_completed, 1);
-        // I11-1 §5.3: a record is stamped with the hop that drained it, never a later one.
-        let records: Vec<_> = worker.drain_footprints(600).collect();
-        assert_eq!(records.len(), 1);
-        assert_eq!(records[0].received_at, Some(600));
-        assert_eq!(records[0].identity, identity);
-        assert!(!tracker.receive(&records[0]));
-        let held = tracker.selected().unwrap();
-        assert_eq!(held.state, FootprintState::Body);
-        assert_eq!(held.received_at, 600);
-        assert!(held.d_samples > 0);
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn an_unsupported_record_falls_back_to_the_proxy_and_a_silent_body_does_not() {
-        let forecast = bounded_forecast();
-        let recipe = bounded_recipe(220.0);
-        let identity = footprint::Identity::new(9, 1, &recipe);
-        let mut tracker = FootprintTracker::default();
-        assert!(!tracker.hop(identity, 10, &recipe, |_| true));
-        let unsupported = bounded_record(
-            identity,
-            footprint::State::Unsupported("coherent"),
-            [0.0; 16],
-            240,
-        );
-        assert!(!tracker.receive(&unsupported));
-        let (at, due, period, context) = bounded_decision(&tracker, &forecast);
-        assert_eq!(context.footprint_source, "proxy(unsupported)");
-        // An unsupported record lends no span either; the duration proxy stands in.
-        let expected = bounded_expected_cost(
-            at,
-            due,
-            period,
-            std::array::from_fn(|k| bounded_proxy_power(k, bounded_proxy_span())),
-            &forecast,
-        );
-        assert!(
-            (context.selected_cost - expected).abs() <= 1e-6 * expected.abs().max(1.0),
-            "selected cost {} vs recomputed {expected}",
-            context.selected_cost
-        );
-
-        // Known silence is a body record: no overlap term, only the displacement.
-        let mut silent = FootprintTracker::default();
-        assert!(!silent.hop(identity, 10, &recipe, |_| true));
-        assert!(!silent.receive(&bounded_record(
-            identity,
-            footprint::State::BodySilent,
-            [0.0; 16],
-            240,
-        )));
-        let (at, due, _, context) = bounded_decision(&silent, &forecast);
-        assert_eq!(context.footprint_source, "body");
-        assert_eq!(at, due);
-        assert_eq!(context.selected_cost, 0.0);
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn a_reservation_keeps_the_footprint_state_it_was_selected_with() {
-        let forecast = bounded_forecast();
-        let recipe = bounded_recipe(220.0);
-        let identity = footprint::Identity::new(11, 1, &recipe);
-        let mut policy = bounded_policy(Some(bounded_body_config()));
-        policy.set_body_footprint(None);
-        let planned = policy
-            .candidate(100, 1300, true, Some(&forecast), None)
-            .unwrap();
-        assert_eq!(
-            policy.planned.unwrap().1.unwrap().footprint_source,
-            "proxy(absent)"
-        );
-
-        // I11-1 §4.8: a record that arrives after the reservation waits for the next cycle.
-        let mut tracker = FootprintTracker::default();
-        assert!(!tracker.hop(identity, 10, &recipe, |_| true));
-        assert!(!tracker.receive(&bounded_record(
-            identity,
-            footprint::State::Body,
-            [1.0; 16],
-            240,
-        )));
-        policy.set_body_footprint(tracker.selected());
-        assert_eq!(
-            policy.candidate(100, 1300, true, Some(&forecast), None),
-            Some(planned)
-        );
-        let context = policy.planned.unwrap().1.unwrap();
-        assert_eq!(context.footprint_source, "proxy(absent)");
-        assert_eq!(context.footprint_requested_at, None);
     }
 
     #[test]

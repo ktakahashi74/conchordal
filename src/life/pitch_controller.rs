@@ -149,31 +149,16 @@ pub struct PitchController {
     #[cfg(any(test, feature = "research"))]
     pub(crate) harmonic_next_tick: Option<u64>,
     pub(crate) harmonic_evaluated: bool,
-    #[cfg(test)]
     #[cfg(feature = "research")]
-    pub(crate) trace_owner: Option<(u64, u32)>,
+    pub(crate) research: ResearchPitchController,
     core: AnyPitchCore,
-    #[cfg(feature = "research")]
-    pub(crate) melodic: Option<crate::life::melodic_continuity::MelodicContinuity>,
-    #[cfg(feature = "research")]
-    pub(crate) own_sequence: Option<crate::life::own_sequence::OwnSequence>,
-    #[cfg(feature = "research")]
-    pub(crate) sequence_decisions: Vec<crate::life::own_sequence::SequenceDecision>,
     adaptation: AdaptationContext,
     target_pitch_log2: f32,
     integration_window: f32,
     accumulated_time: f32,
     proposal_phase: f32,
-    #[cfg(feature = "research")]
-    pub(crate) dwell_state: Option<DwellRecord>,
-    #[cfg(feature = "research")]
-    pub(crate) dwell_trace: Vec<DwellRecord>,
     pub(crate) respond: Option<OnsetResponse>,
     pub(crate) respond_trace: Vec<RespondRecord>,
-    #[cfg(feature = "research")]
-    pub(crate) tonal_trace: Vec<crate::core::tonal_context::Record>,
-    #[cfg(feature = "research")]
-    pub(crate) pitch_set_trace: Vec<crate::core::tonal_context::pitch_set::Decision>,
     pub(crate) dwell_trace_enabled: bool,
     pub(crate) control_tick: Option<u64>,
     last_theta_phase: f32,
@@ -185,7 +170,64 @@ pub struct PitchController {
     occupancy_scan: Vec<f32>,
 }
 
+#[cfg(feature = "research")]
+#[derive(Debug, Default)]
+pub(crate) struct ResearchPitchController {
+    #[cfg(test)]
+    pub(crate) trace_owner: Option<(u64, u32)>,
+    pub(crate) melodic: Option<crate::life::melodic_continuity::MelodicContinuity>,
+    pub(crate) own_sequence: Option<crate::life::own_sequence::OwnSequence>,
+    pub(crate) sequence_decisions: Vec<crate::life::own_sequence::SequenceDecision>,
+    pub(crate) dwell_state: Option<DwellRecord>,
+    pub(crate) dwell_trace: Vec<DwellRecord>,
+    pub(crate) tonal_trace: Vec<crate::core::tonal_context::Record>,
+    pub(crate) pitch_set_trace: Vec<crate::core::tonal_context::pitch_set::Decision>,
+}
+
 impl PitchController {
+    #[cfg(feature = "research")]
+    fn advance_dwell(
+        &mut self,
+        pitch: &PitchControl,
+        landscape: &Landscape,
+        current_freq: f32,
+        dt_sec: f32,
+        spend: f32,
+    ) -> bool {
+        let weight = pitch.research.dwell;
+        if weight <= 0.0 || weight.is_nan() {
+            return false;
+        }
+        let (level, excluded) =
+            self.core
+                .dwell_level(landscape, current_freq, pitch.leave_self_out);
+        // Retain a finite pending phase at extreme weights.
+        self.proposal_phase = (self.proposal_phase
+            + dt_sec * (1.0 + weight * (1.0 - 2.0 * level)).max(0.0))
+        .min(f32::MAX);
+        if spend > 0.0 {
+            self.proposal_phase = (self.proposal_phase + spend).min(f32::MAX);
+        }
+        self.research.dwell_state = Some(DwellRecord {
+            at: self.control_tick,
+            event: "state",
+            elapsed_sec: self.accumulated_time,
+            phase: self.proposal_phase,
+            remainder: self.proposal_phase,
+            level,
+            source: if excluded { "self_excluded" } else { "mixed" },
+            freq_hz: current_freq,
+            weight,
+        });
+        true
+    }
+
+    #[cfg(not(feature = "research"))]
+    #[inline(always)]
+    fn advance_dwell(&mut self, _: &PitchControl, _: &Landscape, _: f32, _: f32, _: f32) -> bool {
+        false
+    }
+
     #[cfg(test)]
     pub(crate) fn rng_state_for_test(&self) -> String {
         format!("{:?}", self.rng)
@@ -225,7 +267,7 @@ impl PitchController {
             return self.harmonic_next_tick.filter(|&next| next > at);
         }
         #[cfg(feature = "research")]
-        if pitch.dwell > 0. {
+        if pitch.research.dwell > 0. {
             return None;
         }
         if self.respond.is_some() || !fs.is_finite() || fs <= 0. {
@@ -272,31 +314,20 @@ impl PitchController {
             #[cfg(any(test, feature = "research"))]
             harmonic_next_tick: None,
             harmonic_evaluated: false,
-            #[cfg(test)]
             #[cfg(feature = "research")]
-            trace_owner: None,
+            research: Default::default(),
+
             core,
-            #[cfg(feature = "research")]
-            own_sequence: None,
-            #[cfg(feature = "research")]
-            melodic: None,
-            #[cfg(feature = "research")]
-            sequence_decisions: Vec::new(),
+
             adaptation,
             target_pitch_log2,
             integration_window,
             accumulated_time: 0.0,
             proposal_phase: 0.0,
-            #[cfg(feature = "research")]
-            dwell_state: None,
-            #[cfg(feature = "research")]
-            dwell_trace: Vec::new(),
+
             respond: None,
             respond_trace: Vec::new(),
-            #[cfg(feature = "research")]
-            tonal_trace: Vec::new(),
-            #[cfg(feature = "research")]
-            pitch_set_trace: Vec::new(),
+
             dwell_trace_enabled: false,
             control_tick: None,
             last_theta_phase: 0.0,
@@ -365,7 +396,7 @@ impl PitchController {
         self.accumulated_time = 0.0;
         self.proposal_phase = 0.0;
         #[cfg(feature = "research")]
-        if let Some(state) = &mut self.dwell_state {
+        if let Some(state) = &mut self.research.dwell_state {
             state.phase = 0.0;
             state.remainder = 0.0;
             state.elapsed_sec = 0.0;
@@ -446,7 +477,7 @@ impl PitchController {
         };
         #[cfg(feature = "research")]
         if let AnyPitchCore::PitchHillClimb(core) = &mut self.core {
-            if landscape.ecology.pitch_set_weight > 0. {
+            if landscape.ecology.research.pitch_set_weight > 0. {
                 let (lo, hi) = landscape.acoustic.space.voice_pitch_bounds_log2();
                 let center = if pitch.freq.is_finite() && pitch.freq > 0. {
                     pitch.freq.log2()
@@ -455,14 +486,15 @@ impl PitchController {
                 };
                 let half = pitch.range_oct.clamp(0., 6.) * 0.5;
                 let bounds = ((center - half).max(lo), (center + half).min(hi));
-                core.pitch_set =
+                core.research.pitch_set =
                     (bounds.0 <= bounds.1).then(|| crate::core::tonal_context::pitch_set::Use {
                         snapshot: landscape
                             .ecology
+                            .research
                             .pitch_set
                             .clone()
                             .filter(|s| self.control_tick.is_some_and(|at| s.available_at <= at)),
-                        weight: landscape.ecology.pitch_set_weight,
+                        weight: landscape.ecology.research.pitch_set_weight,
                         bounds,
                         trace: self.dwell_trace_enabled,
                         decision: Default::default(),
@@ -470,11 +502,12 @@ impl PitchController {
                         tc_failed_added: Default::default(),
                     });
             } else {
-                core.pitch_set = None;
+                core.research.pitch_set = None;
             }
-            if pitch.follow_tonal_context > 0. {
+            if pitch.research.follow_tonal_context > 0. {
                 let snapshot = core
                     .loo_input
+                    .research
                     .tonal_context
                     .clone()
                     .filter(|s| self.control_tick.is_some_and(|at| s.end <= at));
@@ -491,17 +524,16 @@ impl PitchController {
                 } else {
                     (fmin, fmax)
                 };
-                core.tonal
+                core.research
+                    .tonal
                     .get_or_insert_with(crate::core::tonal_context::Use::new)
-                    .pin(snapshot, pitch.follow_tonal_context, bounds);
+                    .pin(snapshot, pitch.research.follow_tonal_context, bounds);
             } else {
-                core.tonal = None;
+                core.research.tonal = None;
             }
         }
         self.integration_window = Self::integration_window_for_freq(current_freq);
         self.accumulated_time += dt_sec;
-        #[cfg(feature = "research")]
-        let dwelling = pitch.dwell > 0.0;
         let spend = match &mut self.respond {
             Some(response) => {
                 let (lo, hi) = Self::target_bounds(pitch, current_pitch_log2, landscape);
@@ -533,37 +565,9 @@ impl PitchController {
             }
             None => 0.0,
         };
-        let phased = self.respond.is_some();
-        #[cfg(feature = "research")]
-        let phased = dwelling || phased;
-        #[cfg(feature = "research")]
-        if dwelling {
-            let (level, excluded) =
-                self.core
-                    .dwell_level(landscape, current_freq, pitch.leave_self_out);
-            // At extreme weights, retain a finite pending phase instead of overflowing.
-            self.proposal_phase = (self.proposal_phase
-                + dt_sec * (1.0 + pitch.dwell * (1.0 - 2.0 * level)).max(0.0))
-            .min(f32::MAX);
-            if spend > 0.0 {
-                self.proposal_phase = (self.proposal_phase + spend).min(f32::MAX);
-            }
-            self.dwell_state = Some(DwellRecord {
-                at: self.control_tick,
-                event: "state",
-                elapsed_sec: self.accumulated_time,
-                phase: self.proposal_phase,
-                remainder: self.proposal_phase,
-                level,
-                source: if excluded { "self_excluded" } else { "mixed" },
-                freq_hz: current_freq,
-                weight: pitch.dwell,
-            });
-        } else if phased {
-            self.proposal_phase = (self.proposal_phase + dt_sec + spend).min(f32::MAX);
-        }
-        #[cfg(not(feature = "research"))]
-        if phased {
+        let dwelling = self.advance_dwell(pitch, landscape, current_freq, dt_sec, spend);
+        let phased = dwelling || self.respond.is_some();
+        if !dwelling && phased {
             self.proposal_phase = (self.proposal_phase + dt_sec + spend).min(f32::MAX);
         }
         let proposal_clock = if phased {
@@ -638,13 +642,14 @@ impl PitchController {
             #[cfg(feature = "research")]
             if dwelling {
                 let state = self
+                    .research
                     .dwell_state
                     .as_mut()
                     .expect("positive dwell has a state");
                 state.event = "proposal";
                 state.remainder = self.proposal_phase;
                 if self.dwell_trace_enabled {
-                    self.dwell_trace.push(*state);
+                    self.research.dwell_trace.push(*state);
                 }
                 state.event = "state";
                 state.phase = self.proposal_phase;
@@ -653,60 +658,61 @@ impl PitchController {
             self.accumulated_time = proposal_interval_sec
                 .map_or(0.0, |interval| (self.accumulated_time - interval).max(0.0));
             #[cfg(feature = "research")]
-            if dwelling {
-                self.accumulated_time = 0.0;
-            }
-            #[cfg(feature = "research")]
-            if !dwelling && self.dwell_trace_enabled {
-                let (level, excluded) =
-                    self.core
-                        .dwell_level(landscape, current_freq, pitch.leave_self_out);
-                self.dwell_trace.push(DwellRecord {
-                    at: self.control_tick,
-                    event: "proposal",
-                    elapsed_sec: elapsed,
-                    phase: proposal_clock,
-                    remainder: self.accumulated_time,
-                    level,
-                    source: if excluded { "self_excluded" } else { "mixed" },
-                    freq_hz: current_freq,
-                    weight: 0.0,
-                });
-            }
-            #[cfg(feature = "research")]
-            if landscape.harmonic.relations_weight != 0.
-                || landscape.harmonic.continuation_weight != 0.
             {
-                let sample = self.control_tick.unwrap_or(landscape.harmonic.now_sample);
-                let input = self.core.loo_input_mut();
-                crate::temporal_cognition::harmonic_relations::runtime::record_opportunity(
-                    landscape,
-                    Some(input.relation_source),
-                    sample,
-                );
-                if let Some(relations) = &input.relations {
-                    relations.set_sample(sample);
-                    // A future adaptive gate is unknown until its owning clock publishes it.
-                    let next = if self.harmonic_gate.is_some() {
-                        self.harmonic_next_tick.unwrap_or(sample)
-                    } else if phased {
-                        sample
-                    } else if has_rhythm && proposal_interval_sec.is_none() {
-                        if rhythms.subdivision.freq_hz.is_finite()
-                            && rhythms.subdivision.freq_hz > 0.
-                        {
-                            relations.sample_after(f64::from(rhythms.subdivision.freq_hz.recip()))
-                        } else {
+                if dwelling {
+                    self.accumulated_time = 0.0;
+                }
+                if !dwelling && self.dwell_trace_enabled {
+                    let (level, excluded) =
+                        self.core
+                            .dwell_level(landscape, current_freq, pitch.leave_self_out);
+                    self.research.dwell_trace.push(DwellRecord {
+                        at: self.control_tick,
+                        event: "proposal",
+                        elapsed_sec: elapsed,
+                        phase: proposal_clock,
+                        remainder: self.accumulated_time,
+                        level,
+                        source: if excluded { "self_excluded" } else { "mixed" },
+                        freq_hz: current_freq,
+                        weight: 0.0,
+                    });
+                }
+                if landscape.harmonic.research.relations_weight != 0.
+                    || landscape.harmonic.research.continuation_weight != 0.
+                {
+                    let sample = self.control_tick.unwrap_or(landscape.harmonic.now_sample);
+                    let input = self.core.loo_input_mut();
+                    crate::temporal_cognition::harmonic_relations::runtime::record_opportunity(
+                        landscape,
+                        Some(input.research.relation_source),
+                        sample,
+                    );
+                    if let Some(relations) = &input.research.relations {
+                        relations.set_sample(sample);
+                        // A future adaptive gate is unknown until its owning clock publishes it.
+                        let next = if self.harmonic_gate.is_some() {
+                            self.harmonic_next_tick.unwrap_or(sample)
+                        } else if phased {
                             sample
+                        } else if has_rhythm && proposal_interval_sec.is_none() {
+                            if rhythms.subdivision.freq_hz.is_finite()
+                                && rhythms.subdivision.freq_hz > 0.
+                            {
+                                relations
+                                    .sample_after(f64::from(rhythms.subdivision.freq_hz.recip()))
+                            } else {
+                                sample
+                            }
+                        } else {
+                            relations.sample_after(f64::from(
+                                proposal_interval_sec.unwrap_or(self.integration_window),
+                            ))
+                        };
+                        if !relations.allow_now(next) {
+                            self.harmonic_evaluated = false;
+                            return false;
                         }
-                    } else {
-                        relations.sample_after(f64::from(
-                            proposal_interval_sec.unwrap_or(self.integration_window),
-                        ))
-                    };
-                    if !relations.allow_now(next) {
-                        self.harmonic_evaluated = false;
-                        return false;
                     }
                 }
             }
@@ -726,15 +732,26 @@ impl PitchController {
             self.adaptation.ensure_len(features.density.len());
             #[cfg(feature = "research")]
             if let AnyPitchCore::PitchHillClimb(core) = &mut self.core {
-                core.melodic = self
+                core.research.melodic = self
                     .control_tick
-                    .and_then(|at| self.melodic.as_mut().and_then(|me| me.predict(at)));
-                core.melodic_trace = self.melodic.as_ref().is_some_and(|me| me.trace_enabled);
-                core.sequence_enabled = self.own_sequence.is_some();
-                core.sequence_trace = self.own_sequence.as_ref().is_some_and(|s| s.trace_enabled);
-                core.sequence = self
-                    .control_tick
-                    .and_then(|at| self.own_sequence.as_mut().and_then(|seq| seq.predict(at)));
+                    .and_then(|at| self.research.melodic.as_mut().and_then(|me| me.predict(at)));
+                core.research.melodic_trace = self
+                    .research
+                    .melodic
+                    .as_ref()
+                    .is_some_and(|me| me.trace_enabled);
+                core.research.sequence_enabled = self.research.own_sequence.is_some();
+                core.research.sequence_trace = self
+                    .research
+                    .own_sequence
+                    .as_ref()
+                    .is_some_and(|s| s.trace_enabled);
+                core.research.sequence = self.control_tick.and_then(|at| {
+                    self.research
+                        .own_sequence
+                        .as_mut()
+                        .and_then(|seq| seq.predict(at))
+                });
             }
             #[cfg(feature = "loo-diagnostic")]
             super::pitch_core::diagnostic::replay(
@@ -763,37 +780,38 @@ impl PitchController {
                 &mut self.rng,
             );
             #[cfg(feature = "research")]
-            if let AnyPitchCore::PitchHillClimb(core) = &self.core
-                && let Some(mut record) = core.sequence_decision.borrow_mut().take()
             {
-                record.at = self.control_tick.unwrap_or(0);
-                if let Some(seq) = &mut self.own_sequence {
-                    if let Some(reason) = record.reason {
-                        seq.reason = Some(reason);
-                    }
-                    if record.reason == Some("candidate_resource_limit") {
-                        seq.resource_stopped = true;
-                    }
-                    if seq.trace_enabled {
-                        self.sequence_decisions.push(record);
+                if let AnyPitchCore::PitchHillClimb(core) = &self.core
+                    && let Some(mut record) = core.research.sequence_decision.borrow_mut().take()
+                {
+                    record.at = self.control_tick.unwrap_or(0);
+                    if let Some(seq) = &mut self.research.own_sequence {
+                        if let Some(reason) = record.reason {
+                            seq.reason = Some(reason);
+                        }
+                        if record.reason == Some("candidate_resource_limit") {
+                            seq.resource_stopped = true;
+                        }
+                        if seq.trace_enabled {
+                            self.research.sequence_decisions.push(record);
+                        }
                     }
                 }
-            }
-            #[cfg(feature = "research")]
-            if let AnyPitchCore::PitchHillClimb(core) = &self.core
-                && let Some(me) = &mut self.melodic
-            {
-                let record = core.melodic_decision.borrow_mut().take();
-                if let Some(mut record) = record {
-                    record.at = self.control_tick.unwrap_or(0);
-                    if record.reason == Some("candidate_resource_limit") {
-                        me.stop("candidate_resource_limit");
-                    }
-                    if record.snapshot.is_none() {
-                        record.reason = me.reason;
-                    }
-                    if me.trace_enabled {
-                        me.decisions.push(record);
+                if let AnyPitchCore::PitchHillClimb(core) = &self.core
+                    && let Some(me) = &mut self.research.melodic
+                {
+                    let record = core.research.melodic_decision.borrow_mut().take();
+                    if let Some(mut record) = record {
+                        record.at = self.control_tick.unwrap_or(0);
+                        if record.reason == Some("candidate_resource_limit") {
+                            me.stop("candidate_resource_limit");
+                        }
+                        if record.snapshot.is_none() {
+                            record.reason = me.reason;
+                        }
+                        if me.trace_enabled {
+                            me.decisions.push(record);
+                        }
                     }
                 }
             }
@@ -832,7 +850,11 @@ impl PitchController {
         target_pitch_log2 = clamped;
         #[cfg(feature = "research")]
         if should_propose
-            && let Some(record) = self.melodic.as_mut().and_then(|me| me.decisions.last_mut())
+            && let Some(record) = self
+                .research
+                .melodic
+                .as_mut()
+                .and_then(|me| me.decisions.last_mut())
             && Some(record.at) == self.control_tick
         {
             record.selected_log2 = clamped;
@@ -846,35 +868,36 @@ impl PitchController {
         }
         self.target_pitch_log2 = target_pitch_log2;
         #[cfg(feature = "research")]
-        if should_propose
-            && let AnyPitchCore::PitchHillClimb(core) = &self.core
-            && let Some(ps) = &core.pitch_set
-            && let Some(mut record) = ps.decision.borrow_mut().take()
         {
-            record.at = self.control_tick;
-            self.pitch_set_trace.push(record);
-        }
-        #[cfg(feature = "research")]
-        if self.dwell_trace_enabled
-            && let AnyPitchCore::PitchHillClimb(core) = &self.core
-            && let Some(tonal) = &core.tonal
-        {
-            self.tonal_trace.push(tonal.record(
-                self.control_tick,
-                current_freq,
-                target_pitch_log2.exp2(),
-            ));
-        }
-        #[cfg(feature = "research")]
-        if should_propose
-            && previous_target > 0.0
-            && target_pitch_log2 != previous_target
-            && let (Some(sequence), Some(at)) = (&mut self.own_sequence, self.control_tick)
-        {
-            sequence.bind_target(at, target_pitch_log2);
+            if should_propose
+                && let AnyPitchCore::PitchHillClimb(core) = &self.core
+                && let Some(ps) = &core.research.pitch_set
+                && let Some(mut record) = ps.decision.borrow_mut().take()
+            {
+                record.at = self.control_tick;
+                self.research.pitch_set_trace.push(record);
+            }
+            if self.dwell_trace_enabled
+                && let AnyPitchCore::PitchHillClimb(core) = &self.core
+                && let Some(tonal) = &core.research.tonal
+            {
+                self.research.tonal_trace.push(tonal.record(
+                    self.control_tick,
+                    current_freq,
+                    target_pitch_log2.exp2(),
+                ));
+            }
+            if should_propose
+                && previous_target > 0.0
+                && target_pitch_log2 != previous_target
+                && let (Some(sequence), Some(at)) =
+                    (&mut self.research.own_sequence, self.control_tick)
+            {
+                sequence.bind_target(at, target_pitch_log2);
+            }
         }
         #[cfg(all(test, feature = "research"))]
-        if should_propose && let Some(owner) = self.trace_owner {
+        if should_propose && let Some(owner) = self.research.trace_owner {
             crate::life::body_metabolism::assay::log_move(owner, target_pitch_log2);
         }
         should_propose && previous_target > 0.0 && target_pitch_log2 != previous_target
@@ -929,8 +952,13 @@ mod dwell_tests {
         };
         let (landscape, _) = test_landscape(1., true);
         let mut ctl = controller(&pitch, &landscape.acoustic.space);
-        ctl.loo_input_mut().relations = Some(test_use(1., true).0);
-        ctl.loo_input_mut().relations.as_mut().unwrap().continuation = 1.;
+        ctl.loo_input_mut().research.relations = Some(test_use(1., true).0);
+        ctl.loo_input_mut()
+            .research
+            .relations
+            .as_mut()
+            .unwrap()
+            .continuation = 1.;
         ctl.harmonic_gate = Some(true);
         ctl.harmonic_next_tick = Some(48000);
         ctl.control_tick = Some(512);
@@ -979,7 +1007,11 @@ mod dwell_tests {
         for branch in 0..3 {
             for changing in [false, true] {
                 let pitch = PitchControl {
-                    dwell: 0.75,
+                    research: crate::scenario::control::ResearchPitchControl {
+                        dwell: 0.75,
+                        ..Default::default()
+                    },
+
                     proposal_interval_sec: (branch == 0).then_some(0.31),
                     ..Default::default()
                 };
@@ -1005,15 +1037,15 @@ mod dwell_tests {
                         .unwrap_or(PitchController::integration_window_for_freq(220.0));
                     let expected = phase >= f64::from(threshold)
                         && (branch != 1 || (step > 0 && theta < previous_phase));
-                    let before = ctl.dwell_trace.len();
+                    let before = ctl.research.dwell_trace.len();
                     ctl.update_pitch_target(220.0, &rhythms, dt, &landscape, &pitch, &[], &[], 0.0);
                     assert_eq!(
-                        ctl.dwell_trace.len() > before,
+                        ctl.research.dwell_trace.len() > before,
                         expected,
                         "branch={branch} step={step}"
                     );
                     if expected {
-                        let record = ctl.dwell_trace.last().unwrap();
+                        let record = ctl.research.dwell_trace.last().unwrap();
                         assert!((record.elapsed_sec - elapsed).abs() < 1e-5);
                         assert!((f64::from(record.phase) - phase).abs() < 1e-5);
                         phase = if branch == 0 {
@@ -1036,7 +1068,11 @@ mod dwell_tests {
     #[test]
     fn dwell_adaptation_receives_real_seconds_and_cost_window_is_unchanged() {
         let pitch = PitchControl {
-            dwell: 1.0,
+            research: crate::scenario::control::ResearchPitchControl {
+                dwell: 1.0,
+                ..Default::default()
+            },
+
             proposal_interval_sec: Some(0.4),
             ..Default::default()
         };
@@ -1059,7 +1095,7 @@ mod dwell_tests {
         let mut real = 0.0;
         for _ in 0..100 {
             real += 0.13;
-            let before = ctl.dwell_trace.len();
+            let before = ctl.research.dwell_trace.len();
             ctl.update_pitch_target(
                 220.0,
                 &MeterState::default(),
@@ -1070,7 +1106,7 @@ mod dwell_tests {
                 &[],
                 0.0,
             );
-            if ctl.dwell_trace.len() > before {
+            if ctl.research.dwell_trace.len() > before {
                 reference.update(&features, real);
                 real = 0.0;
                 for i in 0..landscape.acoustic.space.n_bins() {
@@ -1086,14 +1122,18 @@ mod dwell_tests {
             );
             assert_eq!(ctl.core.proposal_interval_sec_for_test(), Some(0.4));
         }
-        assert!(!ctl.dwell_trace.is_empty());
+        assert!(!ctl.research.dwell_trace.is_empty());
     }
 
     #[test]
     fn dwell_stops_resumes_resets_and_reporting_does_not_change_rng() {
         use rand::Rng;
         let pitch = PitchControl {
-            dwell: 1.0,
+            research: crate::scenario::control::ResearchPitchControl {
+                dwell: 1.0,
+                ..Default::default()
+            },
+
             proposal_interval_sec: Some(0.25),
             ..Default::default()
         };
@@ -1122,11 +1162,11 @@ mod dwell_tests {
             assert_eq!(traced.proposal_phase, quiet.proposal_phase);
             if step < 40 {
                 assert_eq!(traced.proposal_phase, 0.0);
-                assert!(traced.dwell_trace.is_empty());
+                assert!(traced.research.dwell_trace.is_empty());
             }
         }
-        assert!(!traced.dwell_trace.is_empty());
-        assert!(quiet.dwell_trace.is_empty());
+        assert!(!traced.research.dwell_trace.is_empty());
+        assert!(quiet.research.dwell_trace.is_empty());
         assert_eq!(traced.rng.next_u64(), quiet.rng.next_u64());
         traced.force_set_target_pitch_log2(330.0_f32.log2());
         assert_eq!((traced.proposal_phase, traced.accumulated_time), (0.0, 0.0));
@@ -1136,7 +1176,11 @@ mod dwell_tests {
     fn dwell_large_weights_stop_accelerate_and_keep_phase_finite() {
         for weight in [4.0, f32::MAX] {
             let pitch = PitchControl {
-                dwell: weight,
+                research: crate::scenario::control::ResearchPitchControl {
+                    dwell: weight,
+                    ..Default::default()
+                },
+
                 proposal_interval_sec: Some(f32::MAX),
                 ..Default::default()
             };
@@ -1171,7 +1215,11 @@ mod dwell_tests {
     #[test]
     fn dwell_reads_pitch_ownership_then_erodes_and_converts_interpolated_score() {
         let pitch = PitchControl {
-            dwell: 1.0,
+            research: crate::scenario::control::ResearchPitchControl {
+                dwell: 1.0,
+                ..Default::default()
+            },
+
             ..Default::default()
         };
         let mut landscape = Landscape::new(Log2Space::new(55.0, 8000.0, 96));

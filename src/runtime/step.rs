@@ -86,15 +86,21 @@ impl StepEngine {
         super::temporal_ports::TemporalConfig::validate_step(&config, &scenario)
             .map_err(|message| error(message.into()))?;
         #[cfg(feature = "research")]
-        if scenario.harmonic_relation_sources.is_some()
+        if scenario.research.harmonic_relation_sources.is_some()
             || scenario.events.iter().flat_map(|e| &e.actions).any(|a| {
                 let active = |w: f64| w.is_finite() && w != 0. && (-1. ..=1.).contains(&w);
                 match a {
                     Action::FollowHarmonicRelations { weight }
                     | Action::FollowHarmonicContinuation { weight } => active(*weight),
                     Action::UpdateLandscape { update } => {
-                        update.harmonic_relations_weight.is_some_and(active)
-                            || update.harmonic_continuation_weight.is_some_and(active)
+                        update
+                            .research
+                            .harmonic_relations_weight
+                            .is_some_and(active)
+                            || update
+                                .research
+                                .harmonic_continuation_weight
+                                .is_some_and(active)
                     }
                     _ => false,
                 }

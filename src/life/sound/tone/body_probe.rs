@@ -10,12 +10,12 @@ impl Tone {
         assert!(!template.started && template.pending_updates.is_empty());
         #[cfg(feature = "research")]
         {
-            self.phrase = template.phrase;
-            self.phrase_on = template.phrase_on;
-            self.phrase_off = template.phrase_off;
-            self.phrase_pitch_changed = template.phrase_pitch_changed;
-            self.phrase_off_origin = template.phrase_off_origin;
-            self.phrase_gain = template.phrase_gain;
+            self.phrase_state.phrase = template.phrase_state.phrase;
+            self.phrase_state.phrase_on = template.phrase_state.phrase_on;
+            self.phrase_state.phrase_off = template.phrase_state.phrase_off;
+            self.phrase_state.phrase_pitch_changed = template.phrase_state.phrase_pitch_changed;
+            self.phrase_state.phrase_off_origin = template.phrase_state.phrase_off_origin;
+            self.phrase_state.phrase_gain = template.phrase_state.phrase_gain;
         }
         self.backend.reset_representative();
         self.prototype = template.prototype.clone();

@@ -2,6 +2,7 @@ use super::{Community, Voice};
 use crate::core::float::unit_gaussian;
 use crate::core::landscape::Landscape;
 use crate::life::voice::SoundBody;
+use crate::scenario::control::VoiceControl;
 use crate::scenario::{FieldSampling, FieldTarget, SpawnStrategy};
 use rand::{Rng, RngExt, distr::Distribution, distr::weighted::WeightedIndex};
 #[cfg(feature = "research")]
@@ -95,164 +96,31 @@ pub(crate) fn field_target_mass(
     }
 }
 
+#[cfg(feature = "research")]
+#[derive(Clone, Copy)]
+pub(super) struct SpawnCondition<'a> {
+    control: Option<&'a VoiceControl>,
+    temporal: bool,
+}
+
+#[cfg(not(feature = "research"))]
+#[derive(Clone, Copy)]
+pub(super) struct SpawnCondition<'a>(std::marker::PhantomData<&'a VoiceControl>);
+
+impl<'a> SpawnCondition<'a> {
+    #[cfg(feature = "research")]
+    pub(super) fn new(control: Option<&'a VoiceControl>, temporal: bool) -> Self {
+        Self { control, temporal }
+    }
+
+    #[cfg(not(feature = "research"))]
+    #[inline(always)]
+    pub(super) fn new(_: Option<&'a VoiceControl>, _: bool) -> Self {
+        Self(std::marker::PhantomData)
+    }
+}
+
 impl Community {
-    #[cfg(feature = "research")]
-    pub(super) fn spawn_body_template(
-        &self,
-        #[cfg(feature = "research")] control: Option<&crate::scenario::control::VoiceControl>,
-        landscape: &Landscape,
-        nominal_hz: f32,
-    ) -> Option<Arc<[(isize, f32)]>> {
-        control.and_then(|control| {
-            use rand::SeedableRng;
-            let mut preview_rng = rand::rngs::SmallRng::seed_from_u64(self.seed);
-            let mut body = crate::life::voice::sound_body::build_sound_body_from_control(
-                control,
-                nominal_hz,
-                self.time.fs,
-                Some(landscape),
-                &mut preview_rng,
-            );
-            let signal = crate::life::voice::ArticulationSignal {
-                amplitude: 1.,
-                is_active: true,
-                ..Default::default()
-            };
-            body.project_support_density(
-                &landscape.acoustic.space,
-                landscape.harmonic.support_ref_power,
-                landscape.harmonic.support_loudness_exp,
-                &signal,
-            )
-            .map(Arc::from)
-        })
-    }
-
-    #[cfg(feature = "research")]
-    pub(super) fn refresh_spawn_relations(
-        &mut self,
-        landscape: &Landscape,
-        #[cfg(feature = "research")] control: Option<&crate::scenario::control::VoiceControl>,
-        template: Option<Arc<[(isize, f32)]>>,
-    ) -> bool {
-        if landscape.harmonic.relations_weight == 0. && landscape.harmonic.continuation_weight == 0.
-        {
-            return false;
-        }
-        let density = landscape.support_single_density(
-            control.map_or(crate::scenario::control::BodyControl::default().amp, |c| {
-                c.body.amp
-            }),
-        );
-        let slot = &mut self.spawn_support.relations;
-        crate::temporal_cognition::harmonic_relations::consumer::Use::refresh(
-            slot,
-            landscape,
-            None,
-            crate::core::harmonic_support::preview::Observer::Mixed,
-            landscape.harmonic.support.clone(),
-            template,
-            density,
-            self.time.fs,
-            landscape.harmonic.now_sample,
-        );
-        slot.as_ref().is_some_and(|u| u.active())
-    }
-
-    #[cfg(feature = "research")]
-    pub(super) fn harmonic_spawn_allowed(
-        &mut self,
-        landscape: &Landscape,
-        #[cfg(feature = "research")] control: &crate::scenario::control::VoiceControl,
-        frequency: f32,
-    ) -> bool {
-        let temporal_allowed = (|| {
-            if landscape.harmonic.relations_weight == 0.
-                && landscape.harmonic.continuation_weight == 0.
-            {
-                return true;
-            }
-            crate::temporal_cognition::harmonic_relations::runtime::record_opportunity(
-                landscape,
-                None,
-                landscape.harmonic.now_sample,
-            );
-            if landscape.harmonic.relations.is_none() {
-                return true;
-            }
-            let template = self.spawn_body_template(Some(control), landscape, frequency);
-            if !self.refresh_spawn_relations(landscape, Some(control), template) {
-                return true;
-            }
-            self.spawn_support
-                .relations
-                .as_ref()
-                .unwrap()
-                .choose_scored(2, 0, |i| {
-                    ((i == 0).then_some(frequency.log2()), None, 0., i != 0)
-                })
-                == 0
-        })();
-        // Birth has no issued onset/participation plan yet. Its first hop cannot
-        // stand in for the later sound; C/N remains neutral until that opportunity.
-        temporal_allowed
-    }
-
-    #[cfg(feature = "research")]
-    pub(super) fn mix_spawn_weights<R: Rng + Clone>(
-        &mut self,
-        frequencies: &[f32],
-        weights: &mut [f32],
-        rng: &R,
-    ) {
-        let active = &self.spawn_support.relations;
-        let Some(active) = active.as_ref().filter(|u| u.active()) else {
-            return;
-        };
-        let scratch = &mut self.spawn_support.weights;
-        scratch.resize(weights.len(), 0.);
-        for (out, weight) in scratch.iter_mut().zip(weights.iter()) {
-            *out = f64::from(*weight);
-        }
-        let baseline = WeightedIndex::new(&*weights).map_or_else(
-            |_| {
-                weights
-                    .iter()
-                    .enumerate()
-                    .max_by(|a, b| a.1.total_cmp(b.1))
-                    .map_or(0, |(i, _)| i)
-            },
-            |dist| dist.sample(&mut rng.clone()),
-        );
-        active.mix(scratch, baseline, |i| Some(frequencies[i].log2()));
-        for (out, weight) in weights.iter_mut().zip(scratch.iter()) {
-            *out = *weight as f32;
-        }
-    }
-
-    #[cfg(feature = "research")]
-    pub(super) fn choose_spawn_candidate(
-        &self,
-        frequencies: &[f32],
-        baseline: usize,
-        mut score: impl FnMut(usize) -> f64,
-    ) -> usize {
-        let active = &self.spawn_support.relations;
-        let Some(active) = active.as_ref().filter(|u| u.active()) else {
-            return baseline;
-        };
-        let last = frequencies.len() - 1;
-        // Respawn's max_by keeps the last candidate on a tie.
-        last - active.choose_scored(frequencies.len(), last - baseline, |i| {
-            (
-                Some(frequencies[last - i].log2()),
-                None,
-                score(last - i),
-                false,
-            )
-        })
-    }
-
     #[cfg(test)]
     pub(crate) fn aud_m1_range_mass(landscape: &Landscape, range: (f32, f32)) -> Vec<f32> {
         let lo = landscape.acoustic.space.nearest_index(range.0);
@@ -315,18 +183,38 @@ impl Community {
         landscape: &Landscape,
         rng: &mut R,
         reserved: &[f32],
-        #[cfg(feature = "research")] control: Option<&crate::scenario::control::VoiceControl>,
+        condition: SpawnCondition<'_>,
     ) -> f32 {
-        self.decide_frequency_with_relations(
-            strategy,
-            landscape,
-            rng,
-            reserved,
-            #[cfg(feature = "research")]
-            control,
-            #[cfg(feature = "research")]
-            true,
-        )
+        self.decide_frequency_with_relations(strategy, landscape, rng, reserved, condition)
+    }
+
+    #[cfg(feature = "research")]
+    pub(super) fn prepare_spawn_relations(
+        &mut self,
+        landscape: &Landscape,
+        condition: SpawnCondition<'_>,
+        nominal_hz: impl FnOnce() -> f32,
+    ) -> bool {
+        condition.temporal
+            && (landscape.harmonic.research.relations_weight != 0.
+                || landscape.harmonic.research.continuation_weight != 0.)
+            && landscape.harmonic.research.relations.is_some()
+            && self.refresh_spawn_relations(
+                landscape,
+                condition.control,
+                self.spawn_body_template(condition.control, landscape, nominal_hz()),
+            )
+    }
+
+    #[cfg(not(feature = "research"))]
+    #[inline(always)]
+    pub(super) fn prepare_spawn_relations(
+        &mut self,
+        _: &Landscape,
+        _: SpawnCondition<'_>,
+        _: impl FnOnce() -> f32,
+    ) -> bool {
+        false
     }
 
     fn decide_frequency_with_relations<R: Rng + Clone>(
@@ -335,8 +223,7 @@ impl Community {
         landscape: &Landscape,
         rng: &mut R,
         reserved: &[f32],
-        #[cfg(feature = "research")] control: Option<&crate::scenario::control::VoiceControl>,
-        #[cfg(feature = "research")] condition_temporal: bool,
+        _condition: SpawnCondition<'_>,
     ) -> f32 {
         let space = &landscape.acoustic.space;
         let n_bins = space.n_bins();
@@ -345,7 +232,7 @@ impl Community {
         let (min_freq, max_freq) = (min_freq.min(max_freq), min_freq.max(max_freq));
         let min_dist_erb = strategy.min_dist_erb();
         #[cfg(feature = "research")]
-        if landscape.harmonic.support_weights.active()
+        if landscape.harmonic.research.support_weights.active()
             && landscape.harmonic.support.is_some()
             && matches!(strategy, SpawnStrategy::Field { target, .. } if *target != FieldTarget::Uniform)
             && min_freq <= voice_max
@@ -356,8 +243,8 @@ impl Community {
                 landscape,
                 rng,
                 reserved,
-                control,
-                condition_temporal,
+                _condition.control,
+                _condition.temporal,
             );
         }
 
@@ -397,20 +284,8 @@ impl Community {
         let idx_min = space.nearest_index(min_freq);
         let idx_max = space.nearest_index(max_freq);
         let bin_freq = |idx| space.freq_of_index(idx).clamp(min_freq, max_freq);
-        #[cfg(feature = "research")]
-        let temporal = if condition_temporal
-            && (landscape.harmonic.relations_weight != 0.
-                || landscape.harmonic.continuation_weight != 0.)
-            && landscape.harmonic.relations.is_some()
-        {
-            self.refresh_spawn_relations(
-                landscape,
-                control,
-                self.spawn_body_template(control, landscape, (min_freq * max_freq).sqrt()),
-            )
-        } else {
-            false
-        };
+        let _temporal =
+            self.prepare_spawn_relations(landscape, _condition, || (min_freq * max_freq).sqrt());
 
         // Tension (Consonance only): aim at a metastable step below the strongest
         // peak — target = L_max - tension*(L_max - L_min) in field_score over the
@@ -514,9 +389,9 @@ impl Community {
                 }
                 let baseline = best_free.unwrap_or(best_any).0;
                 #[cfg(feature = "research")]
-                if temporal {
+                if _temporal {
                     let has_free = best_free.is_some();
-                    let candidates = &mut self.spawn_support.candidates;
+                    let candidates = &mut self.research.spawn_support.candidates;
                     candidates.clear();
                     candidates.extend((idx_min..=idx_max).filter(|&i| {
                         !has_free
@@ -529,6 +404,7 @@ impl Community {
                     }));
                     let baseline = candidates.iter().position(|&i| i == baseline).unwrap();
                     let chosen = self
+                        .research
                         .spawn_support
                         .relations
                         .as_ref()
@@ -600,8 +476,8 @@ impl Community {
                     }
                 }
                 #[cfg(feature = "research")]
-                if temporal {
-                    let conditioned = &mut self.spawn_support.weights;
+                if _temporal {
+                    let conditioned = &mut self.research.spawn_support.weights;
                     conditioned.resize(weights.len(), 0.);
                     for (out, (weight, _)) in conditioned.iter_mut().zip(&weights) {
                         *out = f64::from(*weight);
@@ -609,7 +485,7 @@ impl Community {
                     let mut shadow = rng.clone();
                     let baseline = WeightedIndex::new(weights.iter().map(|(w, _)| *w))
                         .map_or_else(|_| 0, |d| d.sample(&mut shadow));
-                    self.spawn_support.relations.as_ref().unwrap().mix(
+                    self.research.spawn_support.relations.as_ref().unwrap().mix(
                         conditioned,
                         baseline,
                         |i| Some(bin_freq(idx_min + i).log2()),
@@ -631,15 +507,178 @@ impl Community {
         jitter_free_bin(pick_idx, rng)
     }
 
-    #[cfg(feature = "research")]
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn resolve_strategy_frequency<R: Rng + Clone>(
+        &mut self,
+        strategy: &SpawnStrategy,
+        landscape: &Landscape,
+        rng: &mut R,
+        reserved: &[f32],
+        members: (usize, usize),
+        condition: SpawnCondition<'_>,
+    ) -> f32 {
+        let (member_idx, member_count) = members;
+        match strategy {
+            SpawnStrategy::Linear {
+                start_freq,
+                end_freq,
+            } => {
+                if member_count <= 1 {
+                    *start_freq
+                } else {
+                    let t = member_idx as f32 / (member_count - 1) as f32;
+                    start_freq + (end_freq - start_freq) * t
+                }
+            }
+            _ => {
+                self.decide_frequency_with_relations(strategy, landscape, rng, reserved, condition)
+            }
+        }
+    }
+}
+
+#[cfg(feature = "research")]
+impl Community {
+    pub(super) fn spawn_body_template(
+        &self,
+        control: Option<&VoiceControl>,
+        landscape: &Landscape,
+        nominal_hz: f32,
+    ) -> Option<Arc<[(isize, f32)]>> {
+        control.and_then(|control| {
+            use rand::SeedableRng;
+            let mut preview_rng = rand::rngs::SmallRng::seed_from_u64(self.seed);
+            let mut body = crate::life::voice::sound_body::build_sound_body_from_control(
+                control,
+                nominal_hz,
+                self.time.fs,
+                Some(landscape),
+                &mut preview_rng,
+            );
+            let signal = crate::life::voice::ArticulationSignal {
+                amplitude: 1.,
+                is_active: true,
+                ..Default::default()
+            };
+            body.project_support_density(
+                &landscape.acoustic.space,
+                landscape.harmonic.support_ref_power,
+                landscape.harmonic.support_loudness_exp,
+                &signal,
+            )
+            .map(Arc::from)
+        })
+    }
+
+    pub(super) fn refresh_spawn_relations(
+        &mut self,
+        landscape: &Landscape,
+        control: Option<&VoiceControl>,
+        template: Option<Arc<[(isize, f32)]>>,
+    ) -> bool {
+        if landscape.harmonic.research.relations_weight == 0.
+            && landscape.harmonic.research.continuation_weight == 0.
+        {
+            return false;
+        }
+        let density = landscape.support_single_density(
+            control.map_or(crate::scenario::control::BodyControl::default().amp, |c| {
+                c.body.amp
+            }),
+        );
+        let slot = &mut self.research.spawn_support.relations;
+        crate::temporal_cognition::harmonic_relations::consumer::Use::refresh(
+            slot,
+            landscape,
+            None,
+            crate::core::harmonic_support::preview::Observer::Mixed,
+            landscape.harmonic.support.clone(),
+            template,
+            density,
+            self.time.fs,
+            landscape.harmonic.now_sample,
+        );
+        slot.as_ref().is_some_and(|u| u.active())
+    }
+
+    pub(super) fn harmonic_spawn_allowed(
+        &mut self,
+        landscape: &Landscape,
+        control: &VoiceControl,
+        frequency: f32,
+    ) -> bool {
+        let temporal_allowed = (|| {
+            if landscape.harmonic.research.relations_weight == 0.
+                && landscape.harmonic.research.continuation_weight == 0.
+            {
+                return true;
+            }
+            crate::temporal_cognition::harmonic_relations::runtime::record_opportunity(
+                landscape,
+                None,
+                landscape.harmonic.now_sample,
+            );
+            if landscape.harmonic.research.relations.is_none() {
+                return true;
+            }
+            let template = self.spawn_body_template(Some(control), landscape, frequency);
+            if !self.refresh_spawn_relations(landscape, Some(control), template) {
+                return true;
+            }
+            self.research
+                .spawn_support
+                .relations
+                .as_ref()
+                .unwrap()
+                .choose_scored(2, 0, |i| {
+                    ((i == 0).then_some(frequency.log2()), None, 0., i != 0)
+                })
+                == 0
+        })();
+        // Birth has no issued onset/participation plan yet. Its first hop cannot
+        // stand in for the later sound; C/N remains neutral until that opportunity.
+        temporal_allowed
+    }
+
+    pub(super) fn mix_spawn_weights<R: Rng + Clone>(
+        &mut self,
+        frequencies: &[f32],
+        weights: &mut [f32],
+        rng: &R,
+    ) {
+        let active = &self.research.spawn_support.relations;
+        let Some(active) = active.as_ref().filter(|u| u.active()) else {
+            return;
+        };
+        let scratch = &mut self.research.spawn_support.weights;
+        scratch.resize(weights.len(), 0.);
+        for (out, weight) in scratch.iter_mut().zip(weights.iter()) {
+            *out = f64::from(*weight);
+        }
+        let baseline = WeightedIndex::new(&*weights).map_or_else(
+            |_| {
+                weights
+                    .iter()
+                    .enumerate()
+                    .max_by(|a, b| a.1.total_cmp(b.1))
+                    .map_or(0, |(i, _)| i)
+            },
+            |dist| dist.sample(&mut rng.clone()),
+        );
+        active.mix(scratch, baseline, |i| Some(frequencies[i].log2()));
+        for (out, weight) in weights.iter_mut().zip(scratch.iter()) {
+            *out = *weight as f32;
+        }
+    }
+
     fn decide_support_frequency<R: Rng + Clone>(
         &mut self,
         strategy: &SpawnStrategy,
         landscape: &Landscape,
         rng: &mut R,
         reserved: &[f32],
-        #[cfg(feature = "research")] control: Option<&crate::scenario::control::VoiceControl>,
-        #[cfg(feature = "research")] condition_temporal: bool,
+        control: Option<&VoiceControl>,
+        condition_temporal: bool,
     ) -> f32 {
         let SpawnStrategy::Field {
             target,
@@ -664,16 +703,16 @@ impl Community {
             }),
         );
         assert_eq!(
-            self.spawn_support.scores_and_masses[0].len(),
+            self.research.spawn_support.scores_and_masses[0].len(),
             space.n_bins(),
             "support spawn scratch must be prepared before running"
         );
-        let weights = landscape.harmonic.support_weights;
+        let weights = landscape.harmonic.research.support_weights;
         // Prepare one self-reported body before scanning candidate positions.
         let template = self.spawn_body_template(control, landscape, (lo_hz * hi_hz).sqrt());
         let temporal = condition_temporal
             && self.refresh_spawn_relations(landscape, control, template.clone());
-        let [scores, masses] = &mut self.spawn_support.scores_and_masses;
+        let [scores, masses] = &mut self.research.spawn_support.scores_and_masses;
         let mut minimum = f64::MAX;
         let mut maximum = -f64::MAX;
         let gap_ref = landscape.acoustic.subjective_intensity[lo..=hi]
@@ -735,11 +774,12 @@ impl Community {
                 .max_by(|&a, &b| scores[a].total_cmp(&scores[b]).then(b.cmp(&a)))
                 .unwrap();
             if temporal {
-                let candidates = &mut self.spawn_support.candidates;
+                let candidates = &mut self.research.spawn_support.candidates;
                 candidates.clear();
                 candidates.extend((lo..=hi).filter(|&i| !has_free || free(i)));
                 let baseline = candidates.iter().position(|&i| i == baseline).unwrap();
                 let chosen = self
+                    .research
                     .spawn_support
                     .relations
                     .as_ref()
@@ -782,7 +822,7 @@ impl Community {
                     })
                     .unwrap_or(hi)
                     - lo;
-                self.spawn_support.relations.as_ref().unwrap().mix(
+                self.research.spawn_support.relations.as_ref().unwrap().mix(
                     &mut masses[lo..=hi],
                     baseline,
                     |i| Some(space.centers_log2[lo + i]),
@@ -835,338 +875,351 @@ impl Community {
         }
         space.freq_of_index(selected).clamp(lo_hz, hi_hz)
     }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn resolve_strategy_frequency<R: Rng + Clone>(
-        &mut self,
-        strategy: &SpawnStrategy,
-        landscape: &Landscape,
-        rng: &mut R,
-        reserved: &[f32],
-        members: (usize, usize),
-        #[cfg(feature = "research")] control: &crate::scenario::control::VoiceControl,
-        #[cfg(feature = "research")] condition_temporal: bool,
-    ) -> f32 {
-        let (member_idx, member_count) = members;
-        match strategy {
-            SpawnStrategy::Linear {
-                start_freq,
-                end_freq,
-            } => {
-                if member_count <= 1 {
-                    *start_freq
-                } else {
-                    let t = member_idx as f32 / (member_count - 1) as f32;
-                    start_freq + (end_freq - start_freq) * t
-                }
-            }
-            _ => self.decide_frequency_with_relations(
-                strategy,
-                landscape,
-                rng,
-                reserved,
-                #[cfg(feature = "research")]
-                Some(control),
-                #[cfg(feature = "research")]
-                condition_temporal,
-            ),
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "research")]
+    mod research {
+        use super::*;
+
+        #[test]
+        fn support_body_partials_change_peak_density_and_tension_choices() {
+            use crate::core::harmonic_support::{Geometry, Snapshot};
+            use crate::core::harmonicity_kernel::{HarmonicityKernel, HarmonicityParams};
+            use crate::scenario::control::{BodyMethod, VoiceControl};
+            let space = Log2Space::new(55., 3520., 24);
+            let mut landscape = Landscape::new(space.clone());
+            landscape.acoustic.consonance_density_mass_eff.fill(1.);
+            let mut pop = test_pop();
+            pop.prepare_support(space.n_bins());
+            let geometry = Geometry::new(
+                &space,
+                &HarmonicityKernel::new(&space, HarmonicityParams::default()),
+            );
+            let mut snapshot = Snapshot::new(geometry);
+            let mut e = vec![0.; space.n_bins()];
+            e[60] = 1.;
+            e[84] = 0.7;
+            snapshot.observe(&e, 1e-12, 512);
+            landscape.harmonic.support = Some(std::sync::Arc::new(snapshot));
+            for method in [BodyMethod::Sine, BodyMethod::Harmonic, BodyMethod::Modal] {
+                let mut control = VoiceControl::default();
+                control.body.method = method;
+                control.body.amp = 0.2;
+                for (sampling, tension) in [
+                    (FieldSampling::Peak, 0.),
+                    (FieldSampling::Density, 0.),
+                    (FieldSampling::Peak, 0.75),
+                ] {
+                    let strategy = SpawnStrategy::Field {
+                        target: FieldTarget::Consonance,
+                        sampling,
+                        min_freq: 110.,
+                        max_freq: 880.,
+                        min_dist_erb: 0.,
+                        tension,
+                    };
+                    let mut different = false;
+                    for seed in 0..8 {
+                        let mut a = rand::rngs::SmallRng::seed_from_u64(seed);
+                        let mut b = rand::rngs::SmallRng::seed_from_u64(seed);
+                        landscape.harmonic.research.support_weights.0 = [1000., 0., 0.];
+                        let positive = pop.decide_frequency(
+                            &strategy,
+                            &landscape,
+                            &mut a,
+                            &[],
+                            SpawnCondition::new(Some(&control), true),
+                        );
+                        landscape.harmonic.research.support_weights.0 = [-1000., 0., 0.];
+                        let negative = pop.decide_frequency(
+                            &strategy,
+                            &landscape,
+                            &mut b,
+                            &[],
+                            SpawnCondition::new(Some(&control), true),
+                        );
+                        different |= space.nearest_index(positive) != space.nearest_index(negative);
+                    }
+                    assert!(different, "{method:?} {sampling:?} tension={tension}");
+                }
+            }
+        }
+
+        #[test]
+        fn support_spawn_zero_preserves_rng_and_each_axis_changes_peak_choice() {
+            use crate::core::harmonic_support::{Geometry, Snapshot};
+            use crate::core::harmonicity_kernel::{HarmonicityKernel, HarmonicityParams};
+            let space = Log2Space::new(55., 1760., 24);
+            let mut landscape = Landscape::new(space.clone());
+            landscape.acoustic.consonance_density_mass_eff.fill(1.);
+            let mut pop = test_pop();
+            pop.prepare_support(space.n_bins());
+            let geometry = Geometry::new(
+                &space,
+                &HarmonicityKernel::new(&space, HarmonicityParams::default()),
+            );
+            let mut snapshot = Snapshot::new(geometry);
+            let mut density = vec![0.; space.n_bins()];
+            density[72] = 1.;
+            snapshot.observe(&density, 1e-12, 512);
+            let mut strategy = SpawnStrategy::Field {
+                target: FieldTarget::Consonance,
+                sampling: FieldSampling::Density,
+                min_freq: space.fmin,
+                max_freq: space.fmax,
+                min_dist_erb: 0.,
+                tension: 0.,
+            };
+            let mut a = rand::rngs::SmallRng::seed_from_u64(735);
+            let mut b = rand::rngs::SmallRng::seed_from_u64(735);
+            let original = pop.decide_frequency(
+                &strategy,
+                &landscape,
+                &mut a,
+                &[],
+                SpawnCondition::new(None, true),
+            );
+            landscape.harmonic.support = Some(std::sync::Arc::new(snapshot));
+            assert_eq!(
+                original.to_bits(),
+                pop.decide_frequency(
+                    &strategy,
+                    &landscape,
+                    &mut b,
+                    &[],
+                    SpawnCondition::new(None, true)
+                )
+                .to_bits()
+            );
+            assert_eq!(a.random::<u64>(), b.random::<u64>());
+            if let SpawnStrategy::Field { sampling, .. } = &mut strategy {
+                *sampling = FieldSampling::Peak;
+            }
+            for axis in 0..3 {
+                landscape.harmonic.research.support_weights = Default::default();
+                let mut a = rand::rngs::SmallRng::seed_from_u64(735);
+                let mut b = rand::rngs::SmallRng::seed_from_u64(735);
+                let neutral = pop.decide_frequency(
+                    &strategy,
+                    &landscape,
+                    &mut a,
+                    &[],
+                    SpawnCondition::new(None, true),
+                );
+                landscape.harmonic.research.support_weights.set(axis, 1.);
+                let changed = pop.decide_frequency(
+                    &strategy,
+                    &landscape,
+                    &mut b,
+                    &[],
+                    SpawnCondition::new(None, true),
+                );
+                assert_ne!(
+                    space.nearest_index(neutral),
+                    space.nearest_index(changed),
+                    "axis {axis}"
+                );
+            }
+            landscape.harmonic.research.support_weights.0 = [f64::MAX; 3];
+            if let SpawnStrategy::Field { sampling, .. } = &mut strategy {
+                *sampling = FieldSampling::Density;
+            }
+            let only = 60;
+            landscape.acoustic.consonance_density_mass_eff.fill(0.);
+            landscape.acoustic.consonance_density_mass_eff[only] = 1.;
+            let mut rng = rand::rngs::SmallRng::seed_from_u64(10);
+            for _ in 0..16 {
+                assert_eq!(
+                    space.nearest_index(pop.decide_frequency(
+                        &strategy,
+                        &landscape,
+                        &mut rng,
+                        &[],
+                        SpawnCondition::new(None, true)
+                    )),
+                    only
+                );
+            }
+        }
+
+        #[test]
+        fn harmonic_relations_spawn_conditions_peak_density_and_no_birth() {
+            use crate::core::harmonic_support::preview::{Observer, Preview};
+            use crate::temporal_cognition::harmonic_relations::{Acoustic, Bin, Value, consumer};
+            let (mut landscape, pitches) = consumer::test_landscape(1., false);
+            let mut pop = test_pop();
+            pop.prepare_support(landscape.acoustic.space.n_bins());
+            landscape.acoustic.consonance_field_level_eff.fill(0.);
+            landscape.acoustic.consonance_field_level_eff[80] = 0.1;
+            landscape.acoustic.consonance_density_mass_eff.fill(0.);
+            landscape.acoustic.consonance_density_mass_eff[20] = 1.;
+            landscape.acoustic.consonance_density_mass_eff[80] = 1.;
+            let mut preview = Preview::new(landscape.harmonic.support.as_ref().unwrap());
+            let density = landscape
+                .support_single_density(crate::scenario::control::BodyControl::default().amp);
+            landscape.harmonic.support.as_ref().unwrap().preview(
+                Observer::Mixed,
+                pitches[0],
+                &[(0, density)],
+                &mut preview,
+            );
+            let mut strategy = SpawnStrategy::Field {
+                target: FieldTarget::Consonance,
+                sampling: FieldSampling::Peak,
+                min_freq: 2.0f32.powf(pitches[0]),
+                max_freq: 2.0f32.powf(pitches[1]),
+                min_dist_erb: 0.,
+                tension: 0.,
+            };
+            let mut baseline_rng = rand::rngs::SmallRng::seed_from_u64(7);
+            let baseline = pop.decide_frequency(
+                &strategy,
+                &landscape,
+                &mut baseline_rng,
+                &[],
+                SpawnCondition::new(None, true),
+            );
+            assert_eq!(landscape.acoustic.space.nearest_index(baseline), 80);
+            let decision = Arc::make_mut(landscape.harmonic.research.relations.as_mut().unwrap());
+            decision.prediction.unknown = 0.;
+            decision.prediction.len = 1;
+            let atom = &mut decision.prediction.atoms[0];
+            atom.weight = 1.;
+            atom.acoustic = Acoustic {
+                mass: Value::exact(preview.mass),
+                focus: Value::exact(preview.focus),
+                competition: Value::exact(preview.conflict),
+                ..Default::default()
+            };
+            atom.shape_valid = true;
+            atom.bins = preview
+                .p
+                .iter()
+                .enumerate()
+                .filter_map(|(index, &p)| {
+                    (p > 0.).then_some(Bin {
+                        index,
+                        mass: p as f32,
+                    })
+                })
+                .collect();
+            let chosen = pop.decide_frequency(
+                &strategy,
+                &landscape,
+                &mut baseline_rng,
+                &[],
+                SpawnCondition::new(None, true),
+            );
+            assert_eq!(landscape.acoustic.space.nearest_index(chosen), 20);
+            if let SpawnStrategy::Field { sampling, .. } = &mut strategy {
+                *sampling = FieldSampling::Density;
+            }
+            let mut changed = false;
+            for seed in 0..32 {
+                let mut a = rand::rngs::SmallRng::seed_from_u64(seed);
+                let mut b = rand::rngs::SmallRng::seed_from_u64(seed);
+                let old = pop.decide_frequency_with_relations(
+                    &strategy,
+                    &landscape,
+                    &mut a,
+                    &[],
+                    SpawnCondition::new(None, false),
+                );
+                let conditioned = pop.decide_frequency(
+                    &strategy,
+                    &landscape,
+                    &mut b,
+                    &[],
+                    SpawnCondition::new(None, true),
+                );
+                changed |= old.to_bits() != conditioned.to_bits();
+                assert_eq!(a.random::<u64>(), b.random::<u64>());
+            }
+            assert!(changed);
+            let decision = Arc::make_mut(landscape.harmonic.research.relations.as_mut().unwrap());
+            decision.prediction.atoms[0].shape_valid = false;
+            decision.prediction.atoms[0].acoustic = Acoustic {
+                mass: Value::exact(landscape.harmonic.support.as_ref().unwrap().mass),
+                ..Default::default()
+            };
+            let control = crate::scenario::control::VoiceControl::default();
+            assert!(pop.harmonic_spawn_allowed(&landscape, &control, baseline));
+            landscape.harmonic.research.continuation_weight = 1.;
+            assert!(!pop.harmonic_spawn_allowed(&landscape, &control, baseline));
+            landscape.harmonic.research.relations_weight = 0.;
+            landscape.harmonic.research.continuation_weight = 0.;
+            assert!(pop.harmonic_spawn_allowed(&landscape, &control, baseline));
+        }
+
+        #[test]
+        fn harmonic_relations_zero_preserves_spawn_choice_and_rng_with_vertical_axes() {
+            use crate::core::harmonic_support::{Geometry, Snapshot};
+            use crate::core::harmonicity_kernel::{HarmonicityKernel, HarmonicityParams};
+            use crate::scenario::control::VoiceControl;
+            let space = Log2Space::new(55., 1760., 24);
+            let mut landscape = Landscape::new(space.clone());
+            landscape.acoustic.consonance_density_mass_eff.fill(1.);
+            let geometry = Geometry::new(
+                &space,
+                &HarmonicityKernel::new(&space, HarmonicityParams::default()),
+            );
+            let mut snapshot = Snapshot::new(geometry);
+            let mut density = vec![0.; space.n_bins()];
+            density[72] = 1.;
+            snapshot.observe(&density, 1e-12, 512);
+            landscape.harmonic.support = Some(Arc::new(snapshot));
+            let mut pop = test_pop();
+            pop.prepare_support(space.n_bins());
+            let control = VoiceControl::default();
+            for weights in [[0.; 3], [0.3, 0.2, 0.4]] {
+                landscape.harmonic.research.support_weights.0 = weights;
+                for (sampling, tension) in [
+                    (FieldSampling::Density, 0.),
+                    (FieldSampling::Peak, 0.),
+                    (FieldSampling::Peak, 0.75),
+                ] {
+                    let strategy = SpawnStrategy::Field {
+                        target: FieldTarget::Consonance,
+                        sampling,
+                        min_freq: 110.,
+                        max_freq: 880.,
+                        min_dist_erb: 0.,
+                        tension,
+                    };
+                    for seed in 0..8 {
+                        let mut a = rand::rngs::SmallRng::seed_from_u64(seed);
+                        let mut b = rand::rngs::SmallRng::seed_from_u64(seed);
+                        let old = pop.decide_frequency_with_relations(
+                            &strategy,
+                            &landscape,
+                            &mut a,
+                            &[],
+                            SpawnCondition::new(Some(&control), false),
+                        );
+                        let zero = pop.decide_frequency_with_relations(
+                            &strategy,
+                            &landscape,
+                            &mut b,
+                            &[],
+                            SpawnCondition::new(Some(&control), true),
+                        );
+                        assert_eq!(old.to_bits(), zero.to_bits());
+                        assert!(pop.harmonic_spawn_allowed(&landscape, &control, zero));
+                        assert_eq!(a.random::<u64>(), b.random::<u64>());
+                        assert!(pop.research.spawn_support.relations.is_none());
+                    }
+                }
+            }
+        }
+    }
+
     use super::super::tests::test_pop;
     use super::*;
     use crate::core::log2space::Log2Space;
     use rand::SeedableRng;
     use std::collections::HashSet;
-
-    #[cfg(feature = "research")]
-    #[test]
-    fn support_body_partials_change_peak_density_and_tension_choices() {
-        use crate::core::harmonic_support::{Geometry, Snapshot};
-        use crate::core::harmonicity_kernel::{HarmonicityKernel, HarmonicityParams};
-        use crate::scenario::control::{BodyMethod, VoiceControl};
-        let space = Log2Space::new(55., 3520., 24);
-        let mut landscape = Landscape::new(space.clone());
-        landscape.acoustic.consonance_density_mass_eff.fill(1.);
-        let mut pop = test_pop();
-        pop.prepare_support(space.n_bins());
-        let geometry = Geometry::new(
-            &space,
-            &HarmonicityKernel::new(&space, HarmonicityParams::default()),
-        );
-        let mut snapshot = Snapshot::new(geometry);
-        let mut e = vec![0.; space.n_bins()];
-        e[60] = 1.;
-        e[84] = 0.7;
-        snapshot.observe(&e, 1e-12, 512);
-        landscape.harmonic.support = Some(std::sync::Arc::new(snapshot));
-        for method in [BodyMethod::Sine, BodyMethod::Harmonic, BodyMethod::Modal] {
-            let mut control = VoiceControl::default();
-            control.body.method = method;
-            control.body.amp = 0.2;
-            for (sampling, tension) in [
-                (FieldSampling::Peak, 0.),
-                (FieldSampling::Density, 0.),
-                (FieldSampling::Peak, 0.75),
-            ] {
-                let strategy = SpawnStrategy::Field {
-                    target: FieldTarget::Consonance,
-                    sampling,
-                    min_freq: 110.,
-                    max_freq: 880.,
-                    min_dist_erb: 0.,
-                    tension,
-                };
-                let mut different = false;
-                for seed in 0..8 {
-                    let mut a = rand::rngs::SmallRng::seed_from_u64(seed);
-                    let mut b = rand::rngs::SmallRng::seed_from_u64(seed);
-                    landscape.harmonic.support_weights.0 = [1000., 0., 0.];
-                    let positive =
-                        pop.decide_frequency(&strategy, &landscape, &mut a, &[], Some(&control));
-                    landscape.harmonic.support_weights.0 = [-1000., 0., 0.];
-                    let negative =
-                        pop.decide_frequency(&strategy, &landscape, &mut b, &[], Some(&control));
-                    different |= space.nearest_index(positive) != space.nearest_index(negative);
-                }
-                assert!(different, "{method:?} {sampling:?} tension={tension}");
-            }
-        }
-    }
-
-    #[cfg(feature = "research")]
-    #[test]
-    fn support_spawn_zero_preserves_rng_and_each_axis_changes_peak_choice() {
-        use crate::core::harmonic_support::{Geometry, Snapshot};
-        use crate::core::harmonicity_kernel::{HarmonicityKernel, HarmonicityParams};
-        let space = Log2Space::new(55., 1760., 24);
-        let mut landscape = Landscape::new(space.clone());
-        landscape.acoustic.consonance_density_mass_eff.fill(1.);
-        let mut pop = test_pop();
-        pop.prepare_support(space.n_bins());
-        let geometry = Geometry::new(
-            &space,
-            &HarmonicityKernel::new(&space, HarmonicityParams::default()),
-        );
-        let mut snapshot = Snapshot::new(geometry);
-        let mut density = vec![0.; space.n_bins()];
-        density[72] = 1.;
-        snapshot.observe(&density, 1e-12, 512);
-        let mut strategy = SpawnStrategy::Field {
-            target: FieldTarget::Consonance,
-            sampling: FieldSampling::Density,
-            min_freq: space.fmin,
-            max_freq: space.fmax,
-            min_dist_erb: 0.,
-            tension: 0.,
-        };
-        let mut a = rand::rngs::SmallRng::seed_from_u64(735);
-        let mut b = rand::rngs::SmallRng::seed_from_u64(735);
-        let original = pop.decide_frequency(&strategy, &landscape, &mut a, &[], None);
-        landscape.harmonic.support = Some(std::sync::Arc::new(snapshot));
-        assert_eq!(
-            original.to_bits(),
-            pop.decide_frequency(&strategy, &landscape, &mut b, &[], None)
-                .to_bits()
-        );
-        assert_eq!(a.random::<u64>(), b.random::<u64>());
-        if let SpawnStrategy::Field { sampling, .. } = &mut strategy {
-            *sampling = FieldSampling::Peak;
-        }
-        for axis in 0..3 {
-            landscape.harmonic.support_weights = Default::default();
-            let mut a = rand::rngs::SmallRng::seed_from_u64(735);
-            let mut b = rand::rngs::SmallRng::seed_from_u64(735);
-            let neutral = pop.decide_frequency(&strategy, &landscape, &mut a, &[], None);
-            landscape.harmonic.support_weights.set(axis, 1.);
-            let changed = pop.decide_frequency(&strategy, &landscape, &mut b, &[], None);
-            assert_ne!(
-                space.nearest_index(neutral),
-                space.nearest_index(changed),
-                "axis {axis}"
-            );
-        }
-        landscape.harmonic.support_weights.0 = [f64::MAX; 3];
-        if let SpawnStrategy::Field { sampling, .. } = &mut strategy {
-            *sampling = FieldSampling::Density;
-        }
-        let only = 60;
-        landscape.acoustic.consonance_density_mass_eff.fill(0.);
-        landscape.acoustic.consonance_density_mass_eff[only] = 1.;
-        let mut rng = rand::rngs::SmallRng::seed_from_u64(10);
-        for _ in 0..16 {
-            assert_eq!(
-                space.nearest_index(pop.decide_frequency(
-                    &strategy,
-                    &landscape,
-                    &mut rng,
-                    &[],
-                    None
-                )),
-                only
-            );
-        }
-    }
-
-    #[cfg(feature = "research")]
-    #[test]
-    fn harmonic_relations_spawn_conditions_peak_density_and_no_birth() {
-        use crate::core::harmonic_support::preview::{Observer, Preview};
-        use crate::temporal_cognition::harmonic_relations::{Acoustic, Bin, Value, consumer};
-        let (mut landscape, pitches) = consumer::test_landscape(1., false);
-        let mut pop = test_pop();
-        pop.prepare_support(landscape.acoustic.space.n_bins());
-        landscape.acoustic.consonance_field_level_eff.fill(0.);
-        landscape.acoustic.consonance_field_level_eff[80] = 0.1;
-        landscape.acoustic.consonance_density_mass_eff.fill(0.);
-        landscape.acoustic.consonance_density_mass_eff[20] = 1.;
-        landscape.acoustic.consonance_density_mass_eff[80] = 1.;
-        let mut preview = Preview::new(landscape.harmonic.support.as_ref().unwrap());
-        let density =
-            landscape.support_single_density(crate::scenario::control::BodyControl::default().amp);
-        landscape.harmonic.support.as_ref().unwrap().preview(
-            Observer::Mixed,
-            pitches[0],
-            &[(0, density)],
-            &mut preview,
-        );
-        let mut strategy = SpawnStrategy::Field {
-            target: FieldTarget::Consonance,
-            sampling: FieldSampling::Peak,
-            min_freq: 2.0f32.powf(pitches[0]),
-            max_freq: 2.0f32.powf(pitches[1]),
-            min_dist_erb: 0.,
-            tension: 0.,
-        };
-        let mut baseline_rng = rand::rngs::SmallRng::seed_from_u64(7);
-        let baseline = pop.decide_frequency(&strategy, &landscape, &mut baseline_rng, &[], None);
-        assert_eq!(landscape.acoustic.space.nearest_index(baseline), 80);
-        let decision = Arc::make_mut(landscape.harmonic.relations.as_mut().unwrap());
-        decision.prediction.unknown = 0.;
-        decision.prediction.len = 1;
-        let atom = &mut decision.prediction.atoms[0];
-        atom.weight = 1.;
-        atom.acoustic = Acoustic {
-            mass: Value::exact(preview.mass),
-            focus: Value::exact(preview.focus),
-            competition: Value::exact(preview.conflict),
-            ..Default::default()
-        };
-        atom.shape_valid = true;
-        atom.bins = preview
-            .p
-            .iter()
-            .enumerate()
-            .filter_map(|(index, &p)| {
-                (p > 0.).then_some(Bin {
-                    index,
-                    mass: p as f32,
-                })
-            })
-            .collect();
-        let chosen = pop.decide_frequency(&strategy, &landscape, &mut baseline_rng, &[], None);
-        assert_eq!(landscape.acoustic.space.nearest_index(chosen), 20);
-        if let SpawnStrategy::Field { sampling, .. } = &mut strategy {
-            *sampling = FieldSampling::Density;
-        }
-        let mut changed = false;
-        for seed in 0..32 {
-            let mut a = rand::rngs::SmallRng::seed_from_u64(seed);
-            let mut b = rand::rngs::SmallRng::seed_from_u64(seed);
-            let old = pop.decide_frequency_with_relations(
-                &strategy,
-                &landscape,
-                &mut a,
-                &[],
-                None,
-                false,
-            );
-            let conditioned = pop.decide_frequency(&strategy, &landscape, &mut b, &[], None);
-            changed |= old.to_bits() != conditioned.to_bits();
-            assert_eq!(a.random::<u64>(), b.random::<u64>());
-        }
-        assert!(changed);
-        let decision = Arc::make_mut(landscape.harmonic.relations.as_mut().unwrap());
-        decision.prediction.atoms[0].shape_valid = false;
-        decision.prediction.atoms[0].acoustic = Acoustic {
-            mass: Value::exact(landscape.harmonic.support.as_ref().unwrap().mass),
-            ..Default::default()
-        };
-        let control = crate::scenario::control::VoiceControl::default();
-        assert!(pop.harmonic_spawn_allowed(&landscape, &control, baseline));
-        landscape.harmonic.continuation_weight = 1.;
-        assert!(!pop.harmonic_spawn_allowed(&landscape, &control, baseline));
-        landscape.harmonic.relations_weight = 0.;
-        landscape.harmonic.continuation_weight = 0.;
-        assert!(pop.harmonic_spawn_allowed(&landscape, &control, baseline));
-    }
-
-    #[cfg(feature = "research")]
-    #[test]
-    fn harmonic_relations_zero_preserves_spawn_choice_and_rng_with_vertical_axes() {
-        use crate::core::harmonic_support::{Geometry, Snapshot};
-        use crate::core::harmonicity_kernel::{HarmonicityKernel, HarmonicityParams};
-        use crate::scenario::control::VoiceControl;
-        let space = Log2Space::new(55., 1760., 24);
-        let mut landscape = Landscape::new(space.clone());
-        landscape.acoustic.consonance_density_mass_eff.fill(1.);
-        let geometry = Geometry::new(
-            &space,
-            &HarmonicityKernel::new(&space, HarmonicityParams::default()),
-        );
-        let mut snapshot = Snapshot::new(geometry);
-        let mut density = vec![0.; space.n_bins()];
-        density[72] = 1.;
-        snapshot.observe(&density, 1e-12, 512);
-        landscape.harmonic.support = Some(Arc::new(snapshot));
-        let mut pop = test_pop();
-        pop.prepare_support(space.n_bins());
-        let control = VoiceControl::default();
-        for weights in [[0.; 3], [0.3, 0.2, 0.4]] {
-            landscape.harmonic.support_weights.0 = weights;
-            for (sampling, tension) in [
-                (FieldSampling::Density, 0.),
-                (FieldSampling::Peak, 0.),
-                (FieldSampling::Peak, 0.75),
-            ] {
-                let strategy = SpawnStrategy::Field {
-                    target: FieldTarget::Consonance,
-                    sampling,
-                    min_freq: 110.,
-                    max_freq: 880.,
-                    min_dist_erb: 0.,
-                    tension,
-                };
-                for seed in 0..8 {
-                    let mut a = rand::rngs::SmallRng::seed_from_u64(seed);
-                    let mut b = rand::rngs::SmallRng::seed_from_u64(seed);
-                    let old = pop.decide_frequency_with_relations(
-                        &strategy,
-                        &landscape,
-                        &mut a,
-                        &[],
-                        Some(&control),
-                        false,
-                    );
-                    let zero = pop.decide_frequency_with_relations(
-                        &strategy,
-                        &landscape,
-                        &mut b,
-                        &[],
-                        Some(&control),
-                        true,
-                    );
-                    assert_eq!(old.to_bits(), zero.to_bits());
-                    assert!(pop.harmonic_spawn_allowed(&landscape, &control, zero));
-                    assert_eq!(a.random::<u64>(), b.random::<u64>());
-                    assert!(pop.spawn_support.relations.is_none());
-                }
-            }
-        }
-    }
 
     #[test]
     fn field_placement_keeps_narrow_and_clipped_ranges_in_hz() {
@@ -1206,8 +1259,7 @@ mod tests {
                                 &landscape,
                                 &mut rng,
                                 &[lo],
-                                #[cfg(feature = "research")]
-                                None,
+                                SpawnCondition::new(None, true),
                             );
                             assert!(
                                 (lo..=hi).contains(&freq),
@@ -1250,8 +1302,7 @@ mod tests {
                         &landscape,
                         &mut rng,
                         &[],
-                        #[cfg(feature = "research")]
-                        None,
+                        SpawnCondition::new(None, true),
                     );
                     assert!((lo..=hi).contains(&freq), "{target:?}: {freq} Hz");
                     seen.insert(freq.to_bits());
@@ -1289,8 +1340,7 @@ mod tests {
                     &landscape,
                     &mut rng,
                     &[min_freq],
-                    #[cfg(feature = "research")]
-                    None,
+                    SpawnCondition::new(None, true),
                 );
                 assert!((min_freq..=next_freq).contains(&freq));
                 assert_eq!(space.nearest_index(freq), idx_min + 1);
@@ -1335,8 +1385,7 @@ mod tests {
             &landscape,
             &mut rng,
             &[],
-            #[cfg(feature = "research")]
-            None,
+            SpawnCondition::new(None, true),
         );
         let picked_idx = space.index_of_freq(freq).expect("picked idx");
         assert_eq!(picked_idx, idx_high);
@@ -1369,8 +1418,7 @@ mod tests {
                 &landscape,
                 &mut rng,
                 &[],
-                #[cfg(feature = "research")]
-                None,
+                SpawnCondition::new(None, true),
             );
             let picked_idx = space.index_of_freq(freq).expect("picked idx");
             assert_eq!(picked_idx, idx_target);
@@ -1415,8 +1463,7 @@ mod tests {
             &landscape,
             &mut rng,
             &[],
-            #[cfg(feature = "research")]
-            None,
+            SpawnCondition::new(None, true),
         );
         assert_eq!(space.index_of_freq(f_mid).expect("idx"), idx_mid);
         let f_weak = pop.decide_frequency(
@@ -1424,8 +1471,7 @@ mod tests {
             &landscape,
             &mut rng,
             &[],
-            #[cfg(feature = "research")]
-            None,
+            SpawnCondition::new(None, true),
         );
         assert_eq!(space.index_of_freq(f_weak).expect("idx"), idx_weak);
     }
@@ -1462,8 +1508,7 @@ mod tests {
                 &landscape,
                 &mut rng,
                 &[],
-                #[cfg(feature = "research")]
-                None,
+                SpawnCondition::new(None, true),
             );
             assert!((space.freq_of_index(idx_min)..=space.freq_of_index(idx_max)).contains(&freq));
             let picked_idx = space.index_of_freq(freq).expect("picked idx");
@@ -1510,8 +1555,7 @@ mod tests {
                 &landscape,
                 &mut rng,
                 &reserved,
-                #[cfg(feature = "research")]
-                None,
+                SpawnCondition::new(None, true),
             );
             assert!((space.freq_of_index(idx_min)..=space.freq_of_index(idx_max)).contains(&freq));
             let picked_idx = space.index_of_freq(freq).expect("picked idx");
@@ -1551,8 +1595,7 @@ mod tests {
                 &landscape,
                 &mut rng,
                 &reserved,
-                #[cfg(feature = "research")]
-                None,
+                SpawnCondition::new(None, true),
             );
             let picked_idx = space.index_of_freq(freq).expect("picked idx");
             assert!(
@@ -1599,8 +1642,7 @@ mod tests {
                 &landscape,
                 &mut rng,
                 &reserved,
-                #[cfg(feature = "research")]
-                None,
+                SpawnCondition::new(None, true),
             );
             let picked_idx = space.index_of_freq(freq).expect("picked idx");
             assert!(
@@ -1645,8 +1687,7 @@ mod tests {
                 &landscape,
                 &mut rng,
                 &[],
-                #[cfg(feature = "research")]
-                None,
+                SpawnCondition::new(None, true),
             );
             let picked_idx = space.index_of_freq(freq).expect("picked idx");
             assert!(
@@ -1684,8 +1725,7 @@ mod tests {
                         &landscape,
                         &mut rng,
                         &[],
-                        #[cfg(feature = "research")]
-                        None,
+                        SpawnCondition::new(None, true),
                     );
                     assert!((lo..=8000.0).contains(&hz), "{hz}");
                 }
@@ -1703,8 +1743,7 @@ mod tests {
                     &landscape,
                     &mut rng,
                     &[],
-                    #[cfg(feature = "research")]
-                    None,
+                    SpawnCondition::new(None, true),
                 );
                 assert!((lo..=hi).contains(&hz));
                 above |= hz > 8000.0;

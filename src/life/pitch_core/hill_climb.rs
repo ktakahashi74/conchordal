@@ -53,27 +53,24 @@ pub struct PitchHillClimbPitchCore {
     pub(in crate::life::voice) loo_input: LooInput,
     #[cfg(feature = "loo-diagnostic")]
     pub(super) diagnostic_variant: Option<&'static str>,
-    #[cfg(feature = "research")]
+    pub(crate) research: ResearchPitchHillClimbPitchCore,
+    pub(super) scratch: std::cell::RefCell<ProposalScratch>,
+}
+
+#[cfg(feature = "research")]
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ResearchPitchHillClimbPitchCore {
     pub(crate) melodic: Option<crate::life::melodic_continuity::Snapshot>,
-    #[cfg(feature = "research")]
     pub(crate) melodic_trace: bool,
-    #[cfg(feature = "research")]
     pub(crate) melodic_decision:
         std::cell::RefCell<Option<crate::life::melodic_continuity::Decision>>,
-    #[cfg(feature = "research")]
     pub(crate) sequence: Option<crate::life::own_sequence::SequenceSnapshot>,
-    #[cfg(feature = "research")]
     pub(crate) sequence_enabled: bool,
-    #[cfg(feature = "research")]
     pub(crate) tonal: Option<crate::core::tonal_context::Use>,
-    #[cfg(feature = "research")]
     pub(crate) pitch_set: Option<crate::core::tonal_context::pitch_set::Use>,
-    #[cfg(feature = "research")]
     pub(crate) sequence_trace: bool,
-    #[cfg(feature = "research")]
     pub(crate) sequence_decision:
         std::cell::RefCell<Option<crate::life::own_sequence::SequenceDecision>>,
-    pub(super) scratch: std::cell::RefCell<ProposalScratch>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -82,8 +79,257 @@ pub(super) struct ProposalScratch {
     peaks: Vec<(f32, f32)>,
     pub(super) scored: Vec<(f32, f32)>,
     ratios: Vec<f32>,
-    #[cfg(feature = "research")]
-    counterfactual: Vec<(f32, f32)>,
+    comparison: ProposalComparison,
+}
+
+#[cfg(not(feature = "research"))]
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ResearchPitchHillClimbPitchCore;
+
+#[cfg(feature = "research")]
+#[derive(Debug, Clone, Default)]
+struct ProposalComparison(Vec<(f32, f32)>);
+
+#[cfg(not(feature = "research"))]
+#[derive(Debug, Clone, Default)]
+struct ProposalComparison;
+
+#[cfg(feature = "research")]
+#[derive(Clone, Copy, Default)]
+pub(super) struct MelodicScoring {
+    snapshot: Option<crate::life::melodic_continuity::Snapshot>,
+    bounds: Option<(f32, f32)>,
+}
+
+#[cfg(not(feature = "research"))]
+#[derive(Clone, Copy, Default)]
+pub(super) struct MelodicScoring;
+
+#[cfg(feature = "research")]
+impl MelodicScoring {
+    pub(super) fn new(snapshot: Option<crate::life::melodic_continuity::Snapshot>) -> Self {
+        Self {
+            snapshot,
+            bounds: None,
+        }
+    }
+
+    fn restrict(mut self, fmin: f32, fmax: f32) -> Result<Self, &'static str> {
+        self.bounds = self
+            .snapshot
+            .map(|m| (m.bounds.0.max(fmin), m.bounds.1.min(fmax)));
+        if self.bounds.is_some_and(|(lo, hi)| lo > hi) {
+            return Err("empty_legal_range");
+        }
+        Ok(self)
+    }
+
+    #[inline]
+    fn clamp(self, pitch: f32) -> f32 {
+        self.bounds.map_or(pitch, |(lo, hi)| pitch.clamp(lo, hi))
+    }
+
+    #[inline]
+    fn active(self) -> bool {
+        self.snapshot.is_some()
+    }
+}
+
+#[cfg(not(feature = "research"))]
+impl MelodicScoring {
+    #[inline(always)]
+    fn restrict(self, _: f32, _: f32) -> Result<Self, &'static str> {
+        Ok(self)
+    }
+
+    #[inline(always)]
+    fn clamp(self, pitch: f32) -> f32 {
+        pitch
+    }
+
+    #[inline(always)]
+    fn active(self) -> bool {
+        false
+    }
+}
+
+#[cfg(feature = "research")]
+impl ResearchPitchHillClimbPitchCore {
+    fn extend_pitch_set(&self, candidates: &mut Vec<f32>, current_target_log2: f32) {
+        if let Some(ps) = &self.pitch_set {
+            ps.added.borrow_mut().clear();
+            ps.tc_failed_added.set(false);
+            for candidate in candidates.iter_mut() {
+                *candidate = candidate.clamp(ps.bounds.0, ps.bounds.1);
+            }
+            candidates.dedup_by(|a, b| a.exp2().to_bits() == b.exp2().to_bits());
+            if let Some(memory) = &ps.snapshot {
+                for candidate in memory
+                    .candidates(current_target_log2, ps.bounds)
+                    .into_iter()
+                    .flatten()
+                {
+                    if !candidates
+                        .iter()
+                        .any(|p| p.exp2().to_bits() == candidate.exp2().to_bits())
+                    {
+                        candidates.push(candidate);
+                        if ps.trace {
+                            ps.added.borrow_mut().push(candidate);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn clamp_sequence(&self, pitch: f32, fmin: f32, fmax: f32) -> f32 {
+        self.sequence
+            .as_ref()
+            .filter(|s| s.bounds_log2.0.max(fmin) <= s.bounds_log2.1.min(fmax))
+            .map_or(pitch, |snapshot| {
+                pitch.clamp(
+                    snapshot.bounds_log2.0.max(fmin),
+                    snapshot.bounds_log2.1.min(fmax),
+                )
+            })
+    }
+
+    fn clamp_baseline(&self, pitch: f32) -> f32 {
+        self.pitch_set
+            .as_ref()
+            .map_or(pitch, |ps| pitch.clamp(ps.bounds.0, ps.bounds.1))
+    }
+
+    fn pitch_set_contains(&self, scored: &[(f32, f32)], pitch: f32) -> bool {
+        self.pitch_set.is_some()
+            && scored
+                .iter()
+                .any(|&(x, _)| x.exp2().to_bits() == pitch.exp2().to_bits())
+    }
+}
+
+#[cfg(not(feature = "research"))]
+impl ResearchPitchHillClimbPitchCore {
+    #[inline(always)]
+    fn extend_pitch_set(&self, _: &mut Vec<f32>, _: f32) {}
+
+    #[inline(always)]
+    fn clamp_sequence(&self, pitch: f32, _: f32, _: f32) -> f32 {
+        pitch
+    }
+
+    #[inline(always)]
+    fn clamp_baseline(&self, pitch: f32) -> f32 {
+        pitch
+    }
+
+    #[inline(always)]
+    fn pitch_set_contains(&self, _: &[(f32, f32)], _: f32) -> bool {
+        false
+    }
+}
+
+#[cfg(feature = "research")]
+impl PitchHillClimbPitchCore {
+    #[allow(clippy::too_many_arguments)]
+    fn finish_proposal<R: Rng + Clone>(
+        &self,
+        mut current_target_log2: f32,
+        mut current_adjusted: f32,
+        scored: &mut Vec<(f32, f32)>,
+        comparison: &mut ProposalComparison,
+        melodic: MelodicScoring,
+        mut scorer: impl FnMut(f32) -> f32,
+        rng: &mut R,
+    ) -> Result<TargetProposal, &'static str> {
+        let counterfactual = &mut comparison.0;
+        if let Some(tonal) = &self.research.tonal {
+            counterfactual.clear();
+            let baseline = current_target_log2.clamp(tonal.bounds.0, tonal.bounds.1);
+            let mut known = tonal.query(baseline.exp2());
+            for &(candidate, _) in scored.iter() {
+                let candidate = candidate.clamp(tonal.bounds.0, tonal.bounds.1);
+                if let Some(q) = tonal.query(candidate.exp2()) {
+                    counterfactual.push((candidate, tonal.score(scorer(candidate), q)));
+                } else {
+                    if known.is_some()
+                        && let Some(ps) = &self.research.pitch_set
+                    {
+                        ps.tc_failed_added.set(
+                            ps.added
+                                .borrow()
+                                .iter()
+                                .any(|p| p.exp2().to_bits() == candidate.exp2().to_bits()),
+                        );
+                    }
+                    known = None;
+                    break;
+                }
+            }
+            tonal.selection_known.set(Some(known.is_some()));
+            if let Some(q) = known {
+                current_target_log2 = baseline;
+                current_adjusted = tonal.score(scorer(baseline), q);
+                scored.copy_from_slice(counterfactual);
+            }
+        }
+        if let Some(snapshot) = melodic.snapshot {
+            if scored.len()
+                > if self.research.pitch_set.is_some() {
+                    66
+                } else {
+                    64
+                }
+            {
+                return Err("candidate_resource_limit");
+            }
+            if !current_adjusted.is_finite() {
+                return Err("nonfinite_melodic_score");
+            }
+            for (pitch, score) in scored.iter_mut() {
+                let term = snapshot
+                    .contribution(*pitch, current_target_log2)
+                    .ok_or("nonfinite_melodic_score")?;
+                let combined = (*score as f64 + term) as f32;
+                if !combined.is_finite() {
+                    return Err("nonfinite_melodic_score");
+                }
+                *score = combined;
+            }
+        }
+        Ok(self.select_with_sequence(
+            current_target_log2,
+            current_adjusted,
+            scored,
+            counterfactual,
+            rng,
+        ))
+    }
+}
+
+#[cfg(not(feature = "research"))]
+impl PitchHillClimbPitchCore {
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn finish_proposal<R: Rng + Clone>(
+        &self,
+        current_target_log2: f32,
+        current_adjusted: f32,
+        scored: &mut Vec<(f32, f32)>,
+        _: &mut ProposalComparison,
+        _: MelodicScoring,
+        _: impl FnMut(f32) -> f32,
+        rng: &mut R,
+    ) -> Result<TargetProposal, &'static str> {
+        Ok(self.select_scored(
+            current_target_log2,
+            current_adjusted,
+            scored,
+            rng,
+            Default::default(),
+        ))
+    }
 }
 
 impl PitchHillClimbPitchCore {
@@ -118,24 +364,8 @@ impl PitchHillClimbPitchCore {
             loo_input: LooInput::default(),
             #[cfg(feature = "loo-diagnostic")]
             diagnostic_variant: None,
-            #[cfg(feature = "research")]
-            melodic: None,
-            #[cfg(feature = "research")]
-            melodic_trace: false,
-            #[cfg(feature = "research")]
-            melodic_decision: Default::default(),
-            #[cfg(feature = "research")]
-            sequence: None,
-            #[cfg(feature = "research")]
-            sequence_enabled: false,
-            #[cfg(feature = "research")]
-            tonal: None,
-            #[cfg(feature = "research")]
-            pitch_set: None,
-            #[cfg(feature = "research")]
-            sequence_trace: false,
-            #[cfg(feature = "research")]
-            sequence_decision: Default::default(),
+            research: Default::default(),
+
             scratch: Default::default(),
         }
     }
@@ -266,8 +496,7 @@ impl PitchHillClimbPitchCore {
             landscape,
             neighbor_pitch_log2,
             rng,
-            #[cfg(feature = "research")]
-            None,
+            Default::default(),
             &mut scorer,
         )
         .expect("legacy scorer is infallible")
@@ -281,17 +510,12 @@ impl PitchHillClimbPitchCore {
         landscape: &Landscape,
         neighbor_pitch_log2: &[f32],
         rng: &mut R,
-        #[cfg(feature = "research")] melodic: Option<crate::life::melodic_continuity::Snapshot>,
+        melodic: MelodicScoring,
         mut scorer: impl FnMut(f32) -> f32,
     ) -> Result<TargetProposal, &'static str> {
         let (fmin, fmax) = landscape.acoustic.space.voice_pitch_bounds_log2();
         let current_target_log2 = current_target_log2.clamp(fmin, fmax);
-        #[cfg(feature = "research")]
-        let melodic_bounds = melodic.map(|m| (m.bounds.0.max(fmin), m.bounds.1.min(fmax)));
-        #[cfg(feature = "research")]
-        if melodic_bounds.is_some_and(|(lo, hi)| lo > hi) {
-            return Err("empty_legal_range");
-        }
+        let melodic = melodic.restrict(fmin, fmax)?;
 
         #[cfg(feature = "loo-diagnostic")]
         let _ = scorer(current_pitch_log2);
@@ -304,8 +528,7 @@ impl PitchHillClimbPitchCore {
             peaks,
             scored,
             ratios,
-            #[cfg(feature = "research")]
-            counterfactual,
+            comparison,
         } = &mut *scratch;
         candidates.clear();
         candidates.extend(seed_step_candidates(
@@ -354,66 +577,23 @@ impl PitchHillClimbPitchCore {
         );
         candidates.retain(|x| x.is_finite());
         dedupe_log2_by_cents(candidates, 1.0);
-        #[cfg(feature = "research")]
-        if let Some(ps) = &self.pitch_set {
-            ps.added.borrow_mut().clear();
-            ps.tc_failed_added.set(false);
-            for candidate in candidates.iter_mut() {
-                *candidate = candidate.clamp(ps.bounds.0, ps.bounds.1);
-            }
-            candidates.dedup_by(|a, b| a.exp2().to_bits() == b.exp2().to_bits());
-            if let Some(memory) = &ps.snapshot {
-                for candidate in memory
-                    .candidates(current_target_log2, ps.bounds)
-                    .into_iter()
-                    .flatten()
-                {
-                    if !candidates
-                        .iter()
-                        .any(|p| p.exp2().to_bits() == candidate.exp2().to_bits())
-                    {
-                        candidates.push(candidate);
-                        if ps.trace {
-                            ps.added.borrow_mut().push(candidate);
-                        }
-                    }
-                }
-            }
-        }
+        self.research
+            .extend_pitch_set(candidates, current_target_log2);
         #[cfg(all(test, feature = "native", feature = "loo-diagnostic"))]
         diagnostic::restore_room_candidates(candidates);
         scored.clear();
         for &candidate in candidates.iter() {
-            let pitch = candidate.clamp(fmin, fmax);
-            #[cfg(feature = "research")]
-            let mut pitch = pitch;
-            #[cfg(feature = "research")]
-            if let Some(snapshot) = self
-                .sequence
-                .as_ref()
-                .filter(|s| s.bounds_log2.0.max(fmin) <= s.bounds_log2.1.min(fmax))
-            {
-                pitch = pitch.clamp(
-                    snapshot.bounds_log2.0.max(fmin),
-                    snapshot.bounds_log2.1.min(fmax),
-                );
-            }
-            #[cfg(feature = "research")]
-            if let Some((lo, hi)) = melodic_bounds {
-                pitch = pitch.clamp(lo, hi);
-            }
-            #[cfg(feature = "research")]
-            if (melodic.is_some() && scored.last().is_some_and(|&(x, _)| x == pitch))
-                || (self.pitch_set.is_some()
-                    && scored
-                        .iter()
-                        .any(|&(x, _)| x.exp2().to_bits() == pitch.exp2().to_bits()))
+            let pitch = self
+                .research
+                .clamp_sequence(candidate.clamp(fmin, fmax), fmin, fmax);
+            let pitch = melodic.clamp(pitch);
+            if (melodic.active() && scored.last().is_some_and(|&(x, _)| x == pitch))
+                || self.research.pitch_set_contains(scored, pitch)
             {
                 continue;
             }
             let score = scorer(pitch);
-            #[cfg(feature = "research")]
-            if melodic.is_some() && !score.is_finite() {
+            if melodic.active() && !score.is_finite() {
                 return Err("nonfinite_melodic_score");
             }
             if score.is_finite() {
@@ -421,8 +601,7 @@ impl PitchHillClimbPitchCore {
             }
         }
         if scored.is_empty() {
-            #[cfg(feature = "research")]
-            if melodic.is_some() {
+            if melodic.active() {
                 return Err("empty_candidates");
             }
             return Ok(TargetProposal {
@@ -433,25 +612,13 @@ impl PitchHillClimbPitchCore {
 
         #[cfg(feature = "loo-diagnostic")]
         diagnostic::record_candidates(scored);
-        #[cfg(feature = "research")]
-        let current_target_log2 = self
-            .sequence
-            .as_ref()
-            .filter(|s| s.bounds_log2.0.max(fmin) <= s.bounds_log2.1.min(fmax))
-            .map_or(current_target_log2, |snapshot| {
-                current_target_log2.clamp(
-                    snapshot.bounds_log2.0.max(fmin),
-                    snapshot.bounds_log2.1.min(fmax),
-                )
-            });
-        #[cfg(feature = "research")]
-        let current_target_log2 = melodic_bounds.map_or(current_target_log2, |(lo, hi)| {
-            current_target_log2.clamp(lo, hi)
-        });
-        #[cfg(feature = "research")]
-        let current_target_log2 = self.pitch_set.as_ref().map_or(current_target_log2, |ps| {
-            current_target_log2.clamp(ps.bounds.0, ps.bounds.1)
-        });
+        let current_target_log2 =
+            self.research
+                .clamp_baseline(melodic.clamp(self.research.clamp_sequence(
+                    current_target_log2,
+                    fmin,
+                    fmax,
+                )));
         let current_adjusted = scorer(current_target_log2);
         #[cfg(feature = "research")]
         #[cfg(test)]
@@ -470,71 +637,15 @@ impl PitchHillClimbPitchCore {
             landscape.acoustic.consonance_representation,
             self.leave_self_out,
         );
-        #[cfg(feature = "research")]
-        let mut current_target_log2 = current_target_log2;
-        #[cfg(feature = "research")]
-        let mut current_adjusted = current_adjusted;
-        #[cfg(feature = "research")]
-        if let Some(tonal) = &self.tonal {
-            counterfactual.clear();
-            let baseline = current_target_log2.clamp(tonal.bounds.0, tonal.bounds.1);
-            let mut known = tonal.query(baseline.exp2());
-            for &(candidate, _) in scored.iter() {
-                let candidate = candidate.clamp(tonal.bounds.0, tonal.bounds.1);
-                if let Some(q) = tonal.query(candidate.exp2()) {
-                    counterfactual.push((candidate, tonal.score(scorer(candidate), q)));
-                } else {
-                    if known.is_some()
-                        && let Some(ps) = &self.pitch_set
-                    {
-                        ps.tc_failed_added.set(
-                            ps.added
-                                .borrow()
-                                .iter()
-                                .any(|p| p.exp2().to_bits() == candidate.exp2().to_bits()),
-                        );
-                    }
-                    known = None;
-                    break;
-                }
-            }
-            tonal.selection_known.set(Some(known.is_some()));
-            if let Some(q) = known {
-                current_target_log2 = baseline;
-                current_adjusted = tonal.score(scorer(baseline), q);
-                scored.copy_from_slice(counterfactual);
-            }
-        }
-        #[cfg(feature = "research")]
-        if let Some(snapshot) = melodic {
-            if scored.len() > if self.pitch_set.is_some() { 66 } else { 64 } {
-                return Err("candidate_resource_limit");
-            }
-            if !current_adjusted.is_finite() {
-                return Err("nonfinite_melodic_score");
-            }
-            for (pitch, score) in scored.iter_mut() {
-                let term = snapshot
-                    .contribution(*pitch, current_target_log2)
-                    .ok_or("nonfinite_melodic_score")?;
-                let combined = (*score as f64 + term) as f32;
-                if !combined.is_finite() {
-                    return Err("nonfinite_melodic_score");
-                }
-                *score = combined;
-            }
-        }
-        #[cfg(feature = "research")]
-        let proposal = self.select_with_sequence(
+        self.finish_proposal(
             current_target_log2,
             current_adjusted,
             scored,
-            counterfactual,
+            comparison,
+            melodic,
+            scorer,
             rng,
-        );
-        #[cfg(not(feature = "research"))]
-        let proposal = self.select_scored(current_target_log2, current_adjusted, scored, rng);
-        Ok(proposal)
+        )
     }
 }
 
@@ -627,22 +738,13 @@ impl PitchCore for PitchHillClimbPitchCore {
         } else {
             loo_scan
         };
-        #[cfg(feature = "research")]
-        let support = self
-            .loo_input
-            .support
-            .clone()
-            .filter(|_| leave_self_out && landscape.harmonic.support_weights.active());
-        #[cfg(feature = "research")]
-        let single_density = self.loo_input.support_single_density;
-        #[cfg(feature = "research")]
-        let support_template = self.loo_input.support_template.clone();
+        let support = self.loo_input.support_scorer(landscape, leave_self_out);
         let scorer = |pitch_log2, replace| {
-            let scan = loo_scan.as_deref();
-            #[cfg(feature = "research")]
-            let scan = self
-                .loo_input
-                .candidate_scan(&landscape.acoustic.space, pitch_log2, scan);
+            let scan = self.loo_input.candidate_scan(
+                &landscape.acoustic.space,
+                pitch_log2,
+                loo_scan.as_deref(),
+            );
             let base = adjusted_pitch_score_impl(
                 pitch_log2,
                 current_pitch_log2,
@@ -664,28 +766,7 @@ impl PitchCore for PitchHillClimbPitchCore {
                 neighbor_pitch_log2,
                 neighbor_salience,
             );
-            #[cfg(feature = "research")]
-            let base = support.as_ref().map_or(base, |s| {
-                (f64::from(base)
-                    + support_template.as_ref().map_or_else(
-                        || {
-                            s.single_partial_value(
-                                pitch_log2,
-                                single_density,
-                                landscape.harmonic.support_weights,
-                            )
-                        },
-                        |template| {
-                            s.template_value(
-                                pitch_log2,
-                                template,
-                                landscape.harmonic.support_weights,
-                            )
-                        },
-                    ))
-                .clamp(-f64::from(f32::MAX), f64::from(f32::MAX)) as f32
-            });
-            base
+            support.score(pitch_log2, base)
         };
         #[cfg(not(feature = "research"))]
         {
@@ -700,7 +781,7 @@ impl PitchCore for PitchHillClimbPitchCore {
         }
         #[cfg(feature = "research")]
         {
-            let snapshot = self.melodic;
+            let snapshot = self.research.melodic;
             let original_rng = snapshot.map(|_| rng.clone());
             let attempt = self.propose_with_melodic_scorer(
                 current_pitch_log2,
@@ -708,7 +789,7 @@ impl PitchCore for PitchHillClimbPitchCore {
                 landscape,
                 neighbor_pitch_log2,
                 rng,
-                snapshot,
+                MelodicScoring::new(snapshot),
                 |p| scorer(p, snapshot.is_some()),
             );
             let reason = attempt.as_ref().err().copied();
@@ -727,16 +808,21 @@ impl PitchCore for PitchHillClimbPitchCore {
                 }
             };
             let mut without = proposal.target_pitch_log2;
-            if self.melodic_trace
+            if self.research.melodic_trace
                 && reason.is_none()
                 && let Some(mut counter_rng) = original_rng
             {
                 let ps_record = self
+                    .research
                     .pitch_set
                     .as_ref()
                     .and_then(|p| p.decision.borrow_mut().take());
-                let sequence_record = self.sequence_decision.borrow_mut().take();
-                let tonal_known = self.tonal.as_ref().and_then(|t| t.selection_known.get());
+                let sequence_record = self.research.sequence_decision.borrow_mut().take();
+                let tonal_known = self
+                    .research
+                    .tonal
+                    .as_ref()
+                    .and_then(|t| t.selection_known.get());
                 without = self
                     .propose_with_scorer(
                         current_pitch_log2,
@@ -747,16 +833,16 @@ impl PitchCore for PitchHillClimbPitchCore {
                         |p| scorer(p, false),
                     )
                     .target_pitch_log2;
-                *self.sequence_decision.borrow_mut() = sequence_record;
-                if let Some(ps) = &self.pitch_set {
+                *self.research.sequence_decision.borrow_mut() = sequence_record;
+                if let Some(ps) = &self.research.pitch_set {
                     *ps.decision.borrow_mut() = ps_record;
                 }
-                if let Some(tonal) = &self.tonal {
+                if let Some(tonal) = &self.research.tonal {
                     tonal.selection_known.set(tonal_known);
                 }
             }
-            if snapshot.is_some() || self.melodic_trace {
-                *self.melodic_decision.borrow_mut() =
+            if snapshot.is_some() || self.research.melodic_trace {
+                *self.research.melodic_decision.borrow_mut() =
                     Some(crate::life::melodic_continuity::Decision {
                         at: 0,
                         snapshot,
@@ -767,7 +853,7 @@ impl PitchCore for PitchHillClimbPitchCore {
                         changed: proposal.target_pitch_log2.to_bits() != without.to_bits(),
                     });
             } else {
-                *self.melodic_decision.borrow_mut() = None;
+                *self.research.melodic_decision.borrow_mut() = None;
             }
             proposal
         }

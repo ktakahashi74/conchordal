@@ -16,8 +16,13 @@ struct ExpressionClock {
 pub struct CouplingClock {
     pub(crate) beat: BeatClock,
     #[cfg(feature = "research")]
+    pub(crate) research: ResearchCouplingClock,
+}
+
+#[cfg(feature = "research")]
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ResearchCouplingClock {
     pub(crate) expression: Option<crate::scenario::expression::Expression>,
-    #[cfg(feature = "research")]
     expression_clock: Option<ExpressionClock>,
 }
 
@@ -32,9 +37,7 @@ impl CouplingClock {
         Self {
             beat: BeatClock::new(coupling, base_rate_hz, flow_depth, microtiming, seed),
             #[cfg(feature = "research")]
-            expression: None,
-            #[cfg(feature = "research")]
-            expression_clock: None,
+            research: Default::default(),
         }
     }
 
@@ -68,8 +71,8 @@ impl CouplingClock {
 
     #[cfg(feature = "research")]
     pub(crate) fn expression_gate_tick(&self, gate: f64, fs: f32) -> Option<Tick> {
-        let expression = self.expression?;
-        let clock = self.expression_clock.as_ref()?;
+        let expression = self.research.expression?;
+        let clock = self.research.expression_clock.as_ref()?;
         let cycles = clock.first_phase + gate - clock.first_gate as f64 - clock.phase;
         Some(
             (expression.performance(clock.score + cycles / clock.rate) * f64::from(fs)).round()
@@ -92,7 +95,7 @@ impl CouplingClock {
         #[cfg(feature = "research")]
         {
             let mut subdivisions = subdivisions;
-            let Some(expression) = self.expression else {
+            let Some(expression) = self.research.expression else {
                 return self
                     .beat
                     .gather_subdivided(fs, interval, beat, out, subdivisions);
@@ -119,8 +122,8 @@ impl CouplingClock {
             if end <= start {
                 return;
             }
-            if self.expression_clock.is_none() {
-                self.expression_clock = Some(ExpressionClock {
+            if self.research.expression_clock.is_none() {
+                self.research.expression_clock = Some(ExpressionClock {
                     rate: f64::from(
                         self.beat
                             .last_phase_dot
@@ -144,7 +147,11 @@ impl CouplingClock {
                 });
             }
             if let Some((ratio, points)) = &mut subdivisions {
-                let clock = self.expression_clock.as_ref().expect("frozen score clock");
+                let clock = self
+                    .research
+                    .expression_clock
+                    .as_ref()
+                    .expect("frozen score clock");
                 let phase = clock.phase
                     + clock.rate * (expression.score(start as f64 / f64::from(fs)) - clock.score);
                 let coordinate = clock.first_gate as f64 + phase - clock.first_phase;
@@ -184,7 +191,11 @@ impl CouplingClock {
                     out.push(CandidatePoint { tick, gate });
                 }
             }
-            let clock = self.expression_clock.as_ref().expect("frozen score clock");
+            let clock = self
+                .research
+                .expression_clock
+                .as_ref()
+                .expect("frozen score clock");
             self.beat.phase = clock.phase
                 + clock.rate * (expression.score(end as f64 / f64::from(fs)) - clock.score);
         }
@@ -444,7 +455,7 @@ mod expression_tests {
     #[test]
     fn expression_rounds_a_positive_half_sample_up() {
         let mut clock = CouplingClock::new(1.0, 2.0, 0.0, 0.0, 21);
-        clock.expression = Some(Expression {
+        clock.research.expression = Some(Expression {
             start: 0.0,
             end: 1.0,
             arch: 0.0,
@@ -452,7 +463,7 @@ mod expression_tests {
             position: (0, 0),
             from_profile: false,
         });
-        clock.expression_clock = Some(ExpressionClock {
+        clock.research.expression_clock = Some(ExpressionClock {
             rate: 2.0,
             score: 0.5 / 48000.0,
             phase: 0.0,
@@ -470,7 +481,7 @@ mod expression_tests {
         clock.beat.last_cross_phase = Some(1.0);
         clock.beat.has_gate = true;
         clock.beat.gate_index = 1;
-        clock.expression = Some(Expression {
+        clock.research.expression = Some(Expression {
             start: 1.0,
             end: 2.0,
             arch: 0.0,
@@ -499,7 +510,7 @@ mod expression_tests {
             from_profile: false,
         };
         let mut clock = CouplingClock::new(1.0, 2.0, 0.8, 0.0, 21);
-        clock.expression = Some(e);
+        clock.research.expression = Some(e);
         clock.beat.phase = 0.25;
         clock.beat.last_phase_dot = Some(2.5);
         let mut points = Vec::new();
@@ -526,7 +537,7 @@ mod expression_tests {
             );
         }
         assert_eq!(clock.beat.intrinsic_rate_hz, frozen_intrinsic);
-        assert_eq!(clock.expression_clock.as_ref().unwrap().rate, 2.5);
+        assert_eq!(clock.research.expression_clock.as_ref().unwrap().rate, 2.5);
     }
 
     #[test]
@@ -542,7 +553,7 @@ mod expression_tests {
         let mut clock = CouplingClock::new(0.9, 2.0, 0.8, 0.2, 21);
         let rate = clock.beat.intrinsic_rate_hz;
         let phase = clock.beat.phase;
-        clock.expression = Some(e);
+        clock.research.expression = Some(e);
         clock.gather_rhythm(
             48000.0,
             48000,
@@ -550,7 +561,7 @@ mod expression_tests {
             &MeterState::default(),
             &mut Vec::new(),
         );
-        let frozen = clock.expression_clock.as_ref().unwrap();
+        let frozen = clock.research.expression_clock.as_ref().unwrap();
         assert_eq!(frozen.rate, f64::from(rate));
         assert_eq!(frozen.phase, phase);
         assert_eq!(frozen.score, e.score(1.0));

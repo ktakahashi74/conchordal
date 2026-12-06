@@ -30,7 +30,12 @@ pub(super) fn rescore(
     let menu: Vec<f32> = serde_json::from_value(native["candidates"].clone()).unwrap();
     assert_eq!(hill.temperature, 0.);
     #[cfg(feature = "research")]
-    assert!(hill.loo_input.rearticulation.is_none_or(|r| r.weight == 0.));
+    assert!(
+        hill.loo_input
+            .research
+            .rearticulation
+            .is_none_or(|r| r.weight == 0.)
+    );
     let mut ls = landscape.clone();
     FIXED.with_borrow_mut(|v| *v = Some(menu.clone()));
     let mut rows = serde_json::Map::new();
@@ -43,7 +48,7 @@ pub(super) fn rescore(
         shadow.diagnostic_variant = Some("corrected");
         #[cfg(feature = "research")]
         {
-            shadow.melodic_trace = false;
+            shadow.research.melodic_trace = false;
         }
         shadow.loo_input.exact_score = Some(score);
         ls.acoustic.perc_habituation_state_scan = h;

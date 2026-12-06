@@ -26,80 +26,6 @@ fn options() -> WiringOptions {
     }
 }
 
-#[cfg(feature = "research")]
-#[test]
-#[ignore = "TC1b-render lock; TC1B_CAPTURE, TC1B_SCENE and TC1B_OUTPUT required"]
-fn tc1b_capture() {
-    use std::io::Write;
-    assert!(std::env::var_os("TC1B_CAPTURE").is_some());
-    let path = std::env::var("TC1B_SCENE").unwrap();
-    let directory = std::path::PathBuf::from(std::env::var("TC1B_OUTPUT").unwrap());
-    std::fs::create_dir_all(&directory).unwrap();
-    let config = AppConfig::default();
-    crate::life::modal::register_modal();
-    let (label, scenario, score) = super::scenario_load::load_scenario(
-        Path::new(&path),
-        Some(21),
-        None,
-        &AtomicBool::new(false),
-        &AtomicBool::new(false),
-    )
-    .unwrap();
-    // The bounded compatibility case retains the original 106-second prefix.
-    let end = std::env::var("TC1B_END")
-        .unwrap_or_else(|_| "130".into())
-        .parse::<f32>()
-        .unwrap();
-    let mut pcm_file =
-        std::io::BufWriter::new(std::fs::File::create(directory.join("habitat.bin")).unwrap());
-    let mut decisions =
-        std::io::BufWriter::new(std::fs::File::create(directory.join("decisions.jsonl")).unwrap());
-    let stop = Arc::new(AtomicBool::new(false));
-    let stop_at_end = stop.clone();
-    let mut opts = options();
-    opts.score = score;
-    opts.listener_forced = true;
-    opts.offline_body_probe = Some(Box::new(move |state, tick, _, pcm| {
-        if tick >= (end as f64 * 48000.) as u64 {
-            stop_at_end.store(true, Ordering::Relaxed);
-        }
-        pcm_file.write_all(&tick.to_le_bytes()).unwrap();
-        let sources: Vec<_> = state
-            .schedule_renderer
-            .loo_pcm
-            .iter()
-            .filter(|s| s.owner.namespace == crate::life::owner::VOICE)
-            .collect();
-        pcm_file
-            .write_all(&(sources.len() as u32).to_le_bytes())
-            .unwrap();
-        for x in pcm[0] {
-            pcm_file.write_all(&x.to_le_bytes()).unwrap();
-        }
-        for source in sources {
-            pcm_file.write_all(&source.owner.id.to_le_bytes()).unwrap();
-            pcm_file
-                .write_all(&source.owner.generation.to_le_bytes())
-                .unwrap();
-            for x in &source.habitat {
-                pcm_file.write_all(&x.to_le_bytes()).unwrap();
-            }
-        }
-        let rows = crate::core::tonal_context::acquisition::take(
-            state
-                .listener
-                .last_analysis_frame
-                .map_or(0, |n| (n + 1) * 512),
-        );
-        for row in rows {
-            writeln!(decisions, "{}", serde_json::to_string(&row).unwrap()).unwrap();
-        }
-        decisions.flush().unwrap();
-    }));
-    let wiring = wire_runtime(&config, 48000, label, scenario, stop, opts).unwrap();
-    join(wiring).unwrap();
-}
-
 #[test]
 #[ignore = "L-1 acquisition requires the machine timing lock"]
 fn l1_sample_acquisition() {
@@ -307,9 +233,6 @@ fn fixture(
     #[cfg(feature = "research")]
     {
         config.render_prototype = true;
-    }
-    #[cfg(feature = "research")]
-    {
         config.temporal_onset_comparison = Some(Default::default());
     }
     if opts.reporter.is_none() {
@@ -691,55 +614,6 @@ fn renderer_tail_does_not_bypass_ui_rate_limit_before_finish() {
 }
 
 #[test]
-#[cfg(feature = "research")]
-fn private_body_worker_panic_fails_the_run_after_final_report_flush() {
-    let mut opts = options();
-    opts.listener_forced = true;
-    let mut injected = false;
-    opts.offline_body_probe = Some(Box::new(move |state, _, _, _| {
-        if injected {
-            return;
-        }
-        injected = true;
-        let mut config = AppConfig::default();
-        config.analysis.nfft = 2048;
-        let core = build_analysis_runtime_core(&config, 48_000);
-        let mut capture = crate::temporal_cognition::body::Capture::spawn(
-            core.geometry,
-            48_000,
-            crate::config::TemporalBodyConfig {
-                means: [0.; 6],
-                deviations: [1.; 6],
-                accent_means: [0.; 2],
-                accent_deviations: [1.; 2],
-            },
-            false,
-            None,
-        );
-        capture.inject_worker_panic();
-        state.temporal.observation.body_snapshot = Some(Box::new(capture.snapshot()));
-        state.schedule_renderer.body_capture =
-            crate::temporal_cognition::capture::BodyCapture::new(Some(capture));
-    }));
-    let (wiring, _, dir, _output) = fixture(opts, "seed(21); wait(0.03);");
-    let result = join(wiring).unwrap_err();
-    assert!(
-        result.contains("private body analysis worker failed"),
-        "{result}"
-    );
-    let report = std::fs::read_to_string(dir.join("run.jsonl")).unwrap();
-    assert!(report.contains("listener_confidence_summary"));
-    let rows: Vec<serde_json::Value> = report
-        .lines()
-        .map(|row| serde_json::from_str(row).unwrap())
-        .collect();
-    assert!(
-        rows.iter()
-            .any(|row| row["type"] == "body_observation" && row["state"] == "failed")
-    );
-}
-
-#[test]
 fn counted_audio_callback_error_during_playback_does_not_fail_the_worker() {
     let counters = Arc::new(crate::audio::telemetry::AudioCallbackCounters::default());
     let counter = Arc::clone(&counters);
@@ -828,45 +702,6 @@ fn unsupported_recovery_after_finalization_fails_the_worker_result() {
         result.contains("audio stream configuration unsupported during recovery"),
         "{result}"
     );
-}
-
-#[test]
-#[cfg(feature = "research")]
-fn final_ui_snapshot_is_retried_after_a_full_channel_becomes_available() {
-    use crate::temporal_cognition::observation::ObservationState;
-    let (tx, rx) = bounded(UI_CHANNEL_CAPACITY);
-    for _ in 0..UI_CHANNEL_CAPACITY {
-        tx.try_send(UiFrame::default()).unwrap();
-    }
-    let mut opts = options();
-    opts.ui_tx = Some(tx);
-    opts.wait_user_exit = true;
-    opts.listener_forced = true;
-    let (wiring, stop, dir, _output) =
-        fixture(opts, "temporal_mode(\"observe\"); seed(21); wait(0.03);");
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !std::fs::read_to_string(dir.join("run.jsonl"))
-        .unwrap()
-        .contains("listener_confidence_summary")
-    {
-        assert!(Instant::now() < deadline);
-        thread::sleep(Duration::from_millis(5));
-    }
-    assert!(!wiring.worker_handle.is_finished());
-    for _ in 0..UI_CHANNEL_CAPACITY {
-        assert_eq!(
-            rx.try_recv().unwrap().meta.playback_state,
-            PlaybackState::NotStarted
-        );
-    }
-    let frame = rx.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert_eq!(frame.meta.playback_state, PlaybackState::Finished);
-    for observer in frame.observation.temporal.iter() {
-        assert_eq!(observer.state, ObservationState::Finished);
-        assert!(observer.received_frames > 0);
-    }
-    stop.store(true, Ordering::SeqCst);
-    join(wiring).unwrap();
 }
 
 #[test]
@@ -1032,139 +867,6 @@ fn auditory_listener_clocks_and_device_rate_validation() {
         println!("AUD_M2_LISTENER_CLOCK deterministic={deterministic} rows={rows:?}");
     }
     std::fs::remove_file(script).unwrap();
-}
-
-#[cfg(feature = "research")]
-#[test]
-#[ignore = "PH-1 offline acquisition requires PH1_SCENE and PH1_OUTPUT"]
-fn ph1_offline_acquisition() {
-    use std::io::Write;
-    let path = std::env::var("PH1_SCENE").unwrap();
-    let directory = std::path::PathBuf::from(std::env::var("PH1_OUTPUT").unwrap());
-    std::fs::create_dir_all(&directory).unwrap();
-    let mut config = std::env::var("PH1_CONFIG").map_or_else(
-        |_| AppConfig::default(),
-        |path| AppConfig::load_or_default(Some(&path)).unwrap(),
-    );
-    crate::life::modal::register_modal();
-    let (label, scenario, score) = super::scenario_load::load_scenario(
-        std::path::Path::new(&path),
-        Some(21),
-        None,
-        &AtomicBool::new(false),
-        &AtomicBool::new(false),
-    )
-    .unwrap();
-    let gain = resolve_effective_room(&mut config, &scenario, &path)
-        .unwrap()
-        .output_gain;
-    let mut reporter =
-        JsonlReporter::create(directory.join("report.jsonl").to_str().unwrap()).unwrap();
-    reporter.write_meta(scenario.seed).unwrap();
-    if scenario.expression.is_none() {
-        reporter
-            .write_scene_markers(&scenario.scene_markers)
-            .unwrap();
-    }
-    let mut evidence =
-        std::io::BufWriter::new(std::fs::File::create(directory.join("commands.jsonl")).unwrap());
-    let mut load = std::env::var_os("PH1_LOAD").map(|_| {
-        std::io::BufWriter::new(std::fs::File::create(directory.join("load.jsonl")).unwrap())
-    });
-    let mut opts = options();
-    opts.score = score;
-    opts.reporter = Some(reporter);
-    opts.listener_forced = true;
-    if let Ok(path) = std::env::var("PH1_PROFILE") {
-        opts.profile = Some(
-            RunProfile::create(
-                &path,
-                scenario.seed,
-                true,
-                config.dcc.coupling_strength,
-                true,
-                48000,
-                config.analysis.hop_size,
-                None,
-            )
-            .unwrap(),
-        );
-    }
-    let mut execution = std::env::var_os("HRY_EXECUTION").map(|_| {
-        std::io::BufWriter::new(std::fs::File::create(directory.join("execution.jsonl")).unwrap())
-    });
-    // Profiling follows the ordinary reporter path without command-probe overhead.
-    if opts.profile.is_none() {
-        opts.offline_body_probe = Some(Box::new(move |state, tick, count, pcm| {
-            assert!(pcm.into_iter().flatten().all(|x| x.is_finite()));
-            if let (Some(writer), Some(trace)) = (
-                &mut execution,
-                &mut state.schedule_renderer.harmonic_execution,
-            ) {
-                for record in trace.drain(..) {
-                    writeln!(writer, "{}", serde_json::to_string(&record).unwrap()).unwrap();
-                }
-            }
-            if let Some(load) = load.as_mut() {
-                writeln!(
-                    load,
-                    "{}",
-                    serde_json::json!({
-                        "tick": tick,
-                        "voices_including_retiring": state.pop.voices.len(),
-                        "tones": state.schedule_renderer.active_tone_count(),
-                        "loo_sources": state.schedule_renderer.loo_pcm.len(),
-                    })
-                )
-                .unwrap();
-            }
-            let batches: Vec<_> = state.phonation_batches_buf[..count]
-                .iter()
-                .map(|batch| {
-                    serde_json::json!({
-                        "source_id":batch.source_id,"commands":batch.cmds,"tones":batch.tones,
-                    })
-                })
-                .collect();
-            let sources:Vec<_>=state.schedule_renderer.loo_pcm.iter().map(|source|serde_json::json!({
-            "id":source.owner.id,"generation":source.owner.generation,"namespace":source.owner.namespace,
-            "nonzero_samples":source.habitat.iter().filter(|&&x|x!=0.0).count(),
-        })).collect();
-            writeln!(
-                evidence,
-                "{}",
-                serde_json::json!({"tick":tick,"batches":batches,"sources":sources,
-                    "habitat_nonzero_samples":pcm[0].iter().filter(|&&x|x!=0.0).count(),
-                    "presentation_nonzero_samples":pcm[1].iter().filter(|&&x|x!=0.0).count(),
-                })
-            )
-            .unwrap();
-        }));
-    }
-    let (tx, rx) = bounded::<Arc<[f32]>>(16);
-    let guard = Some(Arc::new(LimiterMeter::default()));
-    let wav = crate::audio::writer::WavOutput::run(
-        rx,
-        directory.join("audio.wav").to_string_lossy().into_owned(),
-        48000,
-        config.output_channels(),
-        super::wiring::resolve_limiter_mode(&config),
-        guard.clone(),
-        gain,
-    );
-    opts.wav_tx = Some(tx);
-    opts.guard_meter = guard;
-    let wiring = wire_runtime(
-        &config,
-        48000,
-        label,
-        scenario,
-        Arc::new(AtomicBool::new(false)),
-        opts,
-    )
-    .unwrap();
-    join(wiring).unwrap();
-    wav.join().unwrap().unwrap();
 }
 
 #[test]
@@ -1413,121 +1115,6 @@ fn voice_respond_to_onsets_reserves_history_at_run_start_and_reports_only_when_p
         }
         assert_eq!(runs[0], runs[1], "reporting must not change Tone commands");
     }
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn dwell_reporting_preserves_real_tone_commands_and_records_stopped_end_state() {
-    use std::sync::Mutex;
-    let root = std::env::temp_dir().join(format!(
-        "conchordal-dwell-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    let _directory = super::test_output_directory::TestOutputDirectory::new(root.clone());
-    for stopped in [false, true] {
-        let mut runs = Vec::new();
-        for reporting in [false, true] {
-            let script = root.join(format!("{stopped}-{reporting}.rhai"));
-            std::fs::write(&script, "place(sine().sustain().metric().seek_consonance().dwell(1).proposal_interval(0.1).reattack_above(50).rest_on_habituation(0.25).leave_self_out(true),at(330)); wait(3.0);").unwrap();
-            let scenario = compile_scenario_from_script(&script, Some(21)).unwrap();
-            let report = root.join(format!("{stopped}.jsonl"));
-            let capture = Arc::new(Mutex::new(Vec::new()));
-            let copy = capture.clone();
-            let mut opts = options();
-            opts.listener_forced = true;
-            if reporting {
-                opts.reporter = Some(JsonlReporter::create(report.to_str().unwrap()).unwrap());
-            }
-            opts.offline_body_probe = Some(Box::new(move |state, tick, count, _| {
-                for batch in &state.phonation_batches_buf[..count] {
-                    copy.lock().unwrap().push(
-                        serde_json::to_string(&(tick, batch.source_id, &batch.cmds, &batch.tones))
-                            .unwrap(),
-                    );
-                }
-            }));
-            let mut config = AppConfig::default();
-            if stopped {
-                config.psychoacoustics.consonance.field.level.theta = -100.0;
-                config.psychoacoustics.habituation.enabled = false;
-            }
-            let wiring = wire_runtime(
-                &config,
-                48000,
-                script.to_string_lossy().into_owned(),
-                scenario,
-                Arc::new(AtomicBool::new(false)),
-                opts,
-            )
-            .unwrap();
-            join(wiring).unwrap();
-            runs.push(capture.lock().unwrap().clone());
-            if reporting {
-                let records: Vec<serde_json::Value> = std::fs::read_to_string(report)
-                    .unwrap()
-                    .lines()
-                    .map(|s| serde_json::from_str(s).unwrap())
-                    .filter(|r: &serde_json::Value| r["type"] == "dwell")
-                    .collect();
-                assert_eq!(records.iter().filter(|r| r["event"] == "end").count(), 1);
-                if stopped {
-                    assert!(records.iter().all(|r| r["event"] != "proposal"));
-                    assert_eq!(records.last().unwrap()["phase"], 0.0);
-                    assert_eq!(records.last().unwrap()["level"], 1.0);
-                } else {
-                    assert!(records.iter().any(|r| r["event"] == "proposal"));
-                }
-            }
-        }
-        assert_eq!(runs[0], runs[1], "reporting must not change Tone commands");
-    }
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn dwell_proposals_are_reported_before_an_early_stop() {
-    let root = std::env::temp_dir().join(format!(
-        "conchordal-dwell-abort-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    let _directory = super::test_output_directory::TestOutputDirectory::new(root.clone());
-    let script = root.join("scene.rhai");
-    std::fs::write(&script, "place(sine().sustain().seek_consonance().dwell(0.5).proposal_interval(0.001),at(330)); wait(3.0);").unwrap();
-    let scenario = compile_scenario_from_script(&script, Some(21)).unwrap();
-    let report = root.join("report.jsonl");
-    let stop = Arc::new(AtomicBool::new(false));
-    let signal = stop.clone();
-    let mut opts = options();
-    opts.reporter = Some(JsonlReporter::create(report.to_str().unwrap()).unwrap());
-    opts.offline_body_probe = Some(Box::new(move |_, _, _, _| {
-        signal.store(true, Ordering::Release);
-    }));
-    let wiring = wire_runtime(
-        &AppConfig::default(),
-        48000,
-        script.to_string_lossy().into_owned(),
-        scenario,
-        stop,
-        opts,
-    )
-    .unwrap();
-    join(wiring).unwrap();
-    let records: Vec<serde_json::Value> = std::fs::read_to_string(report)
-        .unwrap()
-        .lines()
-        .map(|s| serde_json::from_str(s).unwrap())
-        .filter(|r: &serde_json::Value| r["type"] == "dwell")
-        .collect();
-    assert!(records.iter().any(|r| r["event"] == "proposal"));
-    assert_eq!(records.iter().filter(|r| r["event"] == "end").count(), 1);
 }
 
 #[test]
@@ -1950,131 +1537,6 @@ fn numerical_reference_on_bundled_sample_histories() {
     }
 }
 
-#[cfg(feature = "research")]
-#[test]
-fn endless_harmonic_history_starts_before_future_consumers() {
-    for temporal in [false, true] {
-        let reached = Arc::new(AtomicBool::new(false));
-        let observed = reached.clone();
-        let mut opts = options();
-        opts.duration_sec = Some(0.6);
-        opts.offline_body_probe = Some(Box::new(move |state, tick, _, _| {
-            if tick == 20 * 512 {
-                let support = state
-                    .current_landscape
-                    .harmonic
-                    .support
-                    .as_ref()
-                    .expect("reserved support scan");
-                assert!(support.end_sample > 0);
-                assert!(!state.current_landscape.harmonic.support_weights.active());
-                assert_eq!(state.current_landscape.harmonic.relations_weight, 0.);
-                assert_eq!(state.temporal.harmonic_relations.is_some(), temporal);
-                if let Some(relations) = &state.temporal.harmonic_relations {
-                    assert_eq!(relations.sources, 36);
-                    assert!(relations.observations.load(Ordering::Relaxed) > 0);
-                }
-                observed.store(true, Ordering::SeqCst);
-            }
-        }));
-        let declaration = if temporal {
-            "observe_harmonic_relations(36);"
-        } else {
-            ""
-        };
-        let control = if temporal {
-            "follow_harmonic_relations(1);"
-        } else {
-            "set_support_focus_preference(1);"
-        };
-        let source = format!(
-            "endless(); {declaration} place(sine().sustain(),at(440)); wait(0.5); {control} wait(1);"
-        );
-        let (wiring, _, _, _output) = fixture(opts, &source);
-        join(wiring).unwrap();
-        assert!(reached.load(Ordering::SeqCst));
-    }
-}
-
-#[cfg(feature = "research")]
-#[test]
-#[cfg(feature = "profile-alloc")]
-#[ignore = "HV-INT observer cost acquisition requires the timing lock and HVINT_COST_OUTPUT"]
-fn harmonic_observer_reservation_cost() {
-    use std::collections::BTreeMap;
-    type SourceKey = crate::core::stream::loo::OwnerKey;
-    type Input = (Vec<f32>, Vec<(SourceKey, Vec<f32>)>);
-    let inputs = Arc::new(std::sync::Mutex::new(Vec::<Input>::new()));
-    let captured = inputs.clone();
-    let mut opts = options();
-    opts.offline_body_probe = Some(Box::new(move |state, _, _, pcm| {
-        let own = state
-            .schedule_renderer
-            .loo_pcm
-            .iter()
-            .filter(|s| s.request.hr)
-            .map(|s| (s.owner, s.habitat.clone()))
-            .collect();
-        captured.lock().unwrap().push((pcm[0].to_vec(), own));
-    }));
-    let source = std::fs::read_to_string("tests/research/harmonic_relations_load.rhai")
-        .unwrap()
-        .replace(
-            "follow_harmonic_relations(0.8)",
-            "follow_harmonic_relations(0)",
-        );
-    let (wiring, _, _dir, _output) = fixture(opts, &source);
-    join(wiring).unwrap();
-    let inputs = Arc::try_unwrap(inputs).unwrap().into_inner().unwrap();
-    let max_own = inputs.iter().map(|(_, s)| s.len()).max().unwrap();
-    assert_eq!(max_own, 4, "two Voice and two Flora H/R observers");
-    let mut results = Vec::new();
-    for support in [false, true, true, false] {
-        let initial_heap = crate::runtime_profile::heap_live_bytes();
-        let core = build_analysis_runtime_core(&AppConfig::default(), 48000);
-        let mut mixed = AnalysisStream::new(core.lparams.clone(), core.geometry).with_power(true);
-        if support {
-            let geometry = crate::core::harmonic_support::Geometry::new(
-                &mixed.last().acoustic.space,
-                &core.lparams.harmonicity_kernel,
-            );
-            mixed.enable_support(geometry, true);
-        }
-        let mut own = BTreeMap::<SourceKey, AnalysisStream>::new();
-        let mut scratch = vec![0.; 512];
-        let mut times = Vec::with_capacity(inputs.len());
-        let mut heap_peak = 0;
-        for (pcm, sources) in &inputs {
-            own.retain(|key, _| sources.iter().any(|(k, _)| key == k));
-            for (key, _) in sources {
-                own.entry(*key)
-                    .or_insert_with(|| mixed.voice_observer(false));
-            }
-            let start = Instant::now();
-            std::hint::black_box(mixed.process(pcm));
-            for (key, self_pcm) in sources {
-                for ((dst, mix), source) in scratch.iter_mut().zip(pcm).zip(self_pcm) {
-                    *dst = mix - source;
-                }
-                std::hint::black_box(own.get_mut(key).unwrap().process(&scratch));
-            }
-            times.push(start.elapsed().as_secs_f64() * 1000.);
-            heap_peak = heap_peak
-                .max(crate::runtime_profile::heap_live_bytes().saturating_sub(initial_heap));
-        }
-        results.push(
-            serde_json::json!({"support":support,"heap_peak_bytes":heap_peak,"hop_ms":times}),
-        );
-    }
-    let output = std::env::var("HVINT_COST_OUTPUT").unwrap();
-    std::fs::write(output, serde_json::to_vec_pretty(&serde_json::json!({
-        "sample_rate":48000,"hop":512,"hops":inputs.len(),"maximum_self_observers":max_own,
-        "source":"tests/research/harmonic_relations_load.rhai; temporal weight zero; actual habitat and own PCM",
-        "scope":"auditory mixed plus actual Voice/Flora self-subtracted H/R streams; excludes publication, resource-only Flora FFT, consumer and background work",
-        "windows":results
-    })).unwrap()).unwrap();
-}
-
 #[test]
 fn listener_prediction_is_invariant_to_hidden_habitat_and_hidden_id_renaming() {
     let script = std::env::temp_dir().join(format!(
@@ -2281,47 +1743,6 @@ fn room_checks_device_rate_before_starting_workers() {
     }
 }
 
-#[cfg(feature = "research")]
-#[test]
-fn remember_pitch_set_checks_the_runtime_sample_rate() {
-    let directory =
-        std::env::temp_dir().join(format!("conchordal-pitch-set-rate-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
-    let path = directory.join("pitch_set.rhai");
-    std::fs::write(
-        &path,
-        "remember_pitch_set(1.0);\nplace(sine(), at(220));\nwait(0.1);\n",
-    )
-    .unwrap();
-    let mut config = AppConfig::default();
-    config.audio.sample_rate = 44_100;
-    let loaded = super::scenario_load::load_scenario(
-        &path,
-        Some(1),
-        None,
-        &AtomicBool::new(false),
-        &AtomicBool::new(false),
-    );
-    std::fs::remove_dir_all(&directory).unwrap();
-    // The configured rate is not the runtime rate: a 48 kHz device may still run it.
-    let (label, scenario, _) = loaded.unwrap();
-    let Err(message) = super::wiring::prepare_runtime(
-        &config,
-        44_100,
-        label,
-        super::wiring::prepare_score(&config, 44_100, scenario, false).unwrap(),
-        Arc::new(AtomicBool::new(false)),
-        options(),
-        false,
-    ) else {
-        panic!("44.1 kHz runtime must reject remember_pitch_set");
-    };
-    assert!(
-        message.starts_with("pitch_set:1:") && message.contains("requires 48000 Hz"),
-        "{message}"
-    );
-}
-
 #[test]
 fn strict_exhaustion_joins_waiting_worker_and_discards_the_failed_hop() {
     let dir = std::env::temp_dir().join(format!("conchordal-room-failure-{}", std::process::id()));
@@ -2508,5 +1929,599 @@ fn wet_finish_follows_the_actual_dry_release_of_each_body() {
         let pcm = final_pcm.unwrap();
         assert!(pcm[..valid].iter().any(|&x| x != 0.));
         assert!(pcm[valid..].iter().all(|&x| x.to_bits() == 0));
+    }
+}
+
+#[cfg(feature = "research")]
+mod research {
+    use super::*;
+
+    #[test]
+    #[ignore = "TC1b-render lock; TC1B_CAPTURE, TC1B_SCENE and TC1B_OUTPUT required"]
+    fn tc1b_capture() {
+        use std::io::Write;
+        assert!(std::env::var_os("TC1B_CAPTURE").is_some());
+        let path = std::env::var("TC1B_SCENE").unwrap();
+        let directory = std::path::PathBuf::from(std::env::var("TC1B_OUTPUT").unwrap());
+        std::fs::create_dir_all(&directory).unwrap();
+        let config = AppConfig::default();
+        crate::life::modal::register_modal();
+        let (label, scenario, score) = super::super::scenario_load::load_scenario(
+            Path::new(&path),
+            Some(21),
+            None,
+            &AtomicBool::new(false),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        // The bounded compatibility case retains the original 106-second prefix.
+        let end = std::env::var("TC1B_END")
+            .unwrap_or_else(|_| "130".into())
+            .parse::<f32>()
+            .unwrap();
+        let mut pcm_file =
+            std::io::BufWriter::new(std::fs::File::create(directory.join("habitat.bin")).unwrap());
+        let mut decisions = std::io::BufWriter::new(
+            std::fs::File::create(directory.join("decisions.jsonl")).unwrap(),
+        );
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_at_end = stop.clone();
+        let mut opts = options();
+        opts.score = score;
+        opts.listener_forced = true;
+        opts.offline_body_probe = Some(Box::new(move |state, tick, _, pcm| {
+            if tick >= (end as f64 * 48000.) as u64 {
+                stop_at_end.store(true, Ordering::Relaxed);
+            }
+            pcm_file.write_all(&tick.to_le_bytes()).unwrap();
+            let sources: Vec<_> = state
+                .schedule_renderer
+                .loo_pcm
+                .iter()
+                .filter(|s| s.owner.namespace == crate::life::owner::VOICE)
+                .collect();
+            pcm_file
+                .write_all(&(sources.len() as u32).to_le_bytes())
+                .unwrap();
+            for x in pcm[0] {
+                pcm_file.write_all(&x.to_le_bytes()).unwrap();
+            }
+            for source in sources {
+                pcm_file.write_all(&source.owner.id.to_le_bytes()).unwrap();
+                pcm_file
+                    .write_all(&source.owner.generation.to_le_bytes())
+                    .unwrap();
+                for x in &source.habitat {
+                    pcm_file.write_all(&x.to_le_bytes()).unwrap();
+                }
+            }
+            let rows = crate::core::tonal_context::acquisition::take(
+                state
+                    .listener
+                    .last_analysis_frame
+                    .map_or(0, |n| (n + 1) * 512),
+            );
+            for row in rows {
+                writeln!(decisions, "{}", serde_json::to_string(&row).unwrap()).unwrap();
+            }
+            decisions.flush().unwrap();
+        }));
+        let wiring = wire_runtime(&config, 48000, label, scenario, stop, opts).unwrap();
+        join(wiring).unwrap();
+    }
+
+    #[test]
+    fn private_body_worker_panic_fails_the_run_after_final_report_flush() {
+        let mut opts = options();
+        opts.listener_forced = true;
+        let mut injected = false;
+        opts.offline_body_probe = Some(Box::new(move |state, _, _, _| {
+            if injected {
+                return;
+            }
+            injected = true;
+            let mut config = AppConfig::default();
+            config.analysis.nfft = 2048;
+            let core = build_analysis_runtime_core(&config, 48_000);
+            let mut capture = crate::temporal_cognition::body::Capture::spawn(
+                core.geometry,
+                48_000,
+                crate::config::TemporalBodyConfig {
+                    means: [0.; 6],
+                    deviations: [1.; 6],
+                    accent_means: [0.; 2],
+                    accent_deviations: [1.; 2],
+                },
+                false,
+                None,
+            );
+            capture.inject_worker_panic();
+            state.temporal.observation.body_snapshot = Some(Box::new(capture.snapshot()));
+            state.schedule_renderer.body_capture =
+                crate::temporal_cognition::capture::BodyCapture::new(Some(capture));
+        }));
+        let (wiring, _, dir, _output) = fixture(opts, "seed(21); wait(0.03);");
+        let result = join(wiring).unwrap_err();
+        assert!(
+            result.contains("private body analysis worker failed"),
+            "{result}"
+        );
+        let report = std::fs::read_to_string(dir.join("run.jsonl")).unwrap();
+        assert!(report.contains("listener_confidence_summary"));
+        let rows: Vec<serde_json::Value> = report
+            .lines()
+            .map(|row| serde_json::from_str(row).unwrap())
+            .collect();
+        assert!(
+            rows.iter()
+                .any(|row| row["type"] == "body_observation" && row["state"] == "failed")
+        );
+    }
+
+    #[test]
+    fn final_ui_snapshot_is_retried_after_a_full_channel_becomes_available() {
+        use crate::temporal_cognition::observation::ObservationState;
+        let (tx, rx) = bounded(UI_CHANNEL_CAPACITY);
+        for _ in 0..UI_CHANNEL_CAPACITY {
+            tx.try_send(UiFrame::default()).unwrap();
+        }
+        let mut opts = options();
+        opts.ui_tx = Some(tx);
+        opts.wait_user_exit = true;
+        opts.listener_forced = true;
+        let (wiring, stop, dir, _output) =
+            fixture(opts, "temporal_mode(\"observe\"); seed(21); wait(0.03);");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !std::fs::read_to_string(dir.join("run.jsonl"))
+            .unwrap()
+            .contains("listener_confidence_summary")
+        {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!wiring.worker_handle.is_finished());
+        for _ in 0..UI_CHANNEL_CAPACITY {
+            assert_eq!(
+                rx.try_recv().unwrap().meta.playback_state,
+                PlaybackState::NotStarted
+            );
+        }
+        let frame = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(frame.meta.playback_state, PlaybackState::Finished);
+        for observer in frame.observation.temporal.iter() {
+            assert_eq!(observer.state, ObservationState::Finished);
+            assert!(observer.received_frames > 0);
+        }
+        stop.store(true, Ordering::SeqCst);
+        join(wiring).unwrap();
+    }
+
+    #[test]
+    #[ignore = "PH-1 offline acquisition requires PH1_SCENE and PH1_OUTPUT"]
+    fn ph1_offline_acquisition() {
+        use std::io::Write;
+        let path = std::env::var("PH1_SCENE").unwrap();
+        let directory = std::path::PathBuf::from(std::env::var("PH1_OUTPUT").unwrap());
+        std::fs::create_dir_all(&directory).unwrap();
+        let mut config = std::env::var("PH1_CONFIG").map_or_else(
+            |_| AppConfig::default(),
+            |path| AppConfig::load_or_default(Some(&path)).unwrap(),
+        );
+        crate::life::modal::register_modal();
+        let (label, scenario, score) = super::super::scenario_load::load_scenario(
+            std::path::Path::new(&path),
+            Some(21),
+            None,
+            &AtomicBool::new(false),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        let gain = resolve_effective_room(&mut config, &scenario, &path)
+            .unwrap()
+            .output_gain;
+        let mut reporter =
+            JsonlReporter::create(directory.join("report.jsonl").to_str().unwrap()).unwrap();
+        reporter.write_meta(scenario.seed).unwrap();
+        if scenario.research.expression.is_none() {
+            reporter
+                .write_scene_markers(&scenario.scene_markers)
+                .unwrap();
+        }
+        let mut evidence = std::io::BufWriter::new(
+            std::fs::File::create(directory.join("commands.jsonl")).unwrap(),
+        );
+        let mut load = std::env::var_os("PH1_LOAD").map(|_| {
+            std::io::BufWriter::new(std::fs::File::create(directory.join("load.jsonl")).unwrap())
+        });
+        let mut opts = options();
+        opts.score = score;
+        opts.reporter = Some(reporter);
+        opts.listener_forced = true;
+        if let Ok(path) = std::env::var("PH1_PROFILE") {
+            opts.profile = Some(
+                RunProfile::create(
+                    &path,
+                    scenario.seed,
+                    true,
+                    config.dcc.coupling_strength,
+                    true,
+                    48000,
+                    config.analysis.hop_size,
+                    None,
+                )
+                .unwrap(),
+            );
+        }
+        let mut execution = std::env::var_os("HRY_EXECUTION").map(|_| {
+            std::io::BufWriter::new(
+                std::fs::File::create(directory.join("execution.jsonl")).unwrap(),
+            )
+        });
+        // Profiling follows the ordinary reporter path without command-probe overhead.
+        if opts.profile.is_none() {
+            opts.offline_body_probe = Some(Box::new(move |state, tick, count, pcm| {
+                assert!(pcm.into_iter().flatten().all(|x| x.is_finite()));
+                if let (Some(writer), Some(trace)) = (
+                    &mut execution,
+                    &mut state.schedule_renderer.harmonic_execution,
+                ) {
+                    for record in trace.drain(..) {
+                        writeln!(writer, "{}", serde_json::to_string(&record).unwrap()).unwrap();
+                    }
+                }
+                if let Some(load) = load.as_mut() {
+                    writeln!(
+                        load,
+                        "{}",
+                        serde_json::json!({
+                            "tick": tick,
+                            "voices_including_retiring": state.pop.voices.len(),
+                            "tones": state.schedule_renderer.active_tone_count(),
+                            "loo_sources": state.schedule_renderer.loo_pcm.len(),
+                        })
+                    )
+                    .unwrap();
+                }
+                let batches: Vec<_> = state.phonation_batches_buf[..count]
+                    .iter()
+                    .map(|batch| {
+                        serde_json::json!({
+                            "source_id":batch.source_id,"commands":batch.cmds,"tones":batch.tones,
+                        })
+                    })
+                    .collect();
+                let sources:Vec<_>=state.schedule_renderer.loo_pcm.iter().map(|source|serde_json::json!({
+                "id":source.owner.id,"generation":source.owner.generation,"namespace":source.owner.namespace,
+                "nonzero_samples":source.habitat.iter().filter(|&&x|x!=0.0).count(),
+            })).collect();
+                writeln!(
+                    evidence,
+                    "{}",
+                    serde_json::json!({"tick":tick,"batches":batches,"sources":sources,
+                        "habitat_nonzero_samples":pcm[0].iter().filter(|&&x|x!=0.0).count(),
+                        "presentation_nonzero_samples":pcm[1].iter().filter(|&&x|x!=0.0).count(),
+                    })
+                )
+                .unwrap();
+            }));
+        }
+        let (tx, rx) = bounded::<Arc<[f32]>>(16);
+        let guard = Some(Arc::new(LimiterMeter::default()));
+        let wav = crate::audio::writer::WavOutput::run(
+            rx,
+            directory.join("audio.wav").to_string_lossy().into_owned(),
+            48000,
+            config.output_channels(),
+            super::super::wiring::resolve_limiter_mode(&config),
+            guard.clone(),
+            gain,
+        );
+        opts.wav_tx = Some(tx);
+        opts.guard_meter = guard;
+        let wiring = wire_runtime(
+            &config,
+            48000,
+            label,
+            scenario,
+            Arc::new(AtomicBool::new(false)),
+            opts,
+        )
+        .unwrap();
+        join(wiring).unwrap();
+        wav.join().unwrap().unwrap();
+    }
+
+    #[test]
+    fn dwell_reporting_preserves_real_tone_commands_and_records_stopped_end_state() {
+        use std::sync::Mutex;
+        let root = std::env::temp_dir().join(format!(
+            "conchordal-dwell-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _directory =
+            super::super::test_output_directory::TestOutputDirectory::new(root.clone());
+        for stopped in [false, true] {
+            let mut runs = Vec::new();
+            for reporting in [false, true] {
+                let script = root.join(format!("{stopped}-{reporting}.rhai"));
+                std::fs::write(&script, "place(sine().sustain().metric().seek_consonance().dwell(1).proposal_interval(0.1).reattack_above(50).rest_on_habituation(0.25).leave_self_out(true),at(330)); wait(3.0);").unwrap();
+                let scenario = compile_scenario_from_script(&script, Some(21)).unwrap();
+                let report = root.join(format!("{stopped}.jsonl"));
+                let capture = Arc::new(Mutex::new(Vec::new()));
+                let copy = capture.clone();
+                let mut opts = options();
+                opts.listener_forced = true;
+                if reporting {
+                    opts.reporter = Some(JsonlReporter::create(report.to_str().unwrap()).unwrap());
+                }
+                opts.offline_body_probe = Some(Box::new(move |state, tick, count, _| {
+                    for batch in &state.phonation_batches_buf[..count] {
+                        copy.lock().unwrap().push(
+                            serde_json::to_string(&(
+                                tick,
+                                batch.source_id,
+                                &batch.cmds,
+                                &batch.tones,
+                            ))
+                            .unwrap(),
+                        );
+                    }
+                }));
+                let mut config = AppConfig::default();
+                if stopped {
+                    config.psychoacoustics.consonance.field.level.theta = -100.0;
+                    config.psychoacoustics.habituation.enabled = false;
+                }
+                let wiring = wire_runtime(
+                    &config,
+                    48000,
+                    script.to_string_lossy().into_owned(),
+                    scenario,
+                    Arc::new(AtomicBool::new(false)),
+                    opts,
+                )
+                .unwrap();
+                join(wiring).unwrap();
+                runs.push(capture.lock().unwrap().clone());
+                if reporting {
+                    let records: Vec<serde_json::Value> = std::fs::read_to_string(report)
+                        .unwrap()
+                        .lines()
+                        .map(|s| serde_json::from_str(s).unwrap())
+                        .filter(|r: &serde_json::Value| r["type"] == "dwell")
+                        .collect();
+                    assert_eq!(records.iter().filter(|r| r["event"] == "end").count(), 1);
+                    if stopped {
+                        assert!(records.iter().all(|r| r["event"] != "proposal"));
+                        assert_eq!(records.last().unwrap()["phase"], 0.0);
+                        assert_eq!(records.last().unwrap()["level"], 1.0);
+                    } else {
+                        assert!(records.iter().any(|r| r["event"] == "proposal"));
+                    }
+                }
+            }
+            assert_eq!(runs[0], runs[1], "reporting must not change Tone commands");
+        }
+    }
+
+    #[test]
+    fn dwell_proposals_are_reported_before_an_early_stop() {
+        let root = std::env::temp_dir().join(format!(
+            "conchordal-dwell-abort-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _directory =
+            super::super::test_output_directory::TestOutputDirectory::new(root.clone());
+        let script = root.join("scene.rhai");
+        std::fs::write(&script, "place(sine().sustain().seek_consonance().dwell(0.5).proposal_interval(0.001),at(330)); wait(3.0);").unwrap();
+        let scenario = compile_scenario_from_script(&script, Some(21)).unwrap();
+        let report = root.join("report.jsonl");
+        let stop = Arc::new(AtomicBool::new(false));
+        let signal = stop.clone();
+        let mut opts = options();
+        opts.reporter = Some(JsonlReporter::create(report.to_str().unwrap()).unwrap());
+        opts.offline_body_probe = Some(Box::new(move |_, _, _, _| {
+            signal.store(true, Ordering::Release);
+        }));
+        let wiring = wire_runtime(
+            &AppConfig::default(),
+            48000,
+            script.to_string_lossy().into_owned(),
+            scenario,
+            stop,
+            opts,
+        )
+        .unwrap();
+        join(wiring).unwrap();
+        let records: Vec<serde_json::Value> = std::fs::read_to_string(report)
+            .unwrap()
+            .lines()
+            .map(|s| serde_json::from_str(s).unwrap())
+            .filter(|r: &serde_json::Value| r["type"] == "dwell")
+            .collect();
+        assert!(records.iter().any(|r| r["event"] == "proposal"));
+        assert_eq!(records.iter().filter(|r| r["event"] == "end").count(), 1);
+    }
+
+    #[test]
+    fn endless_harmonic_history_starts_before_future_consumers() {
+        for temporal in [false, true] {
+            let reached = Arc::new(AtomicBool::new(false));
+            let observed = reached.clone();
+            let mut opts = options();
+            opts.duration_sec = Some(0.6);
+            opts.offline_body_probe = Some(Box::new(move |state, tick, _, _| {
+                if tick == 20 * 512 {
+                    let support = state
+                        .current_landscape
+                        .harmonic
+                        .support
+                        .as_ref()
+                        .expect("reserved support scan");
+                    assert!(support.end_sample > 0);
+                    assert!(
+                        !state
+                            .current_landscape
+                            .harmonic
+                            .research
+                            .support_weights
+                            .active()
+                    );
+                    assert_eq!(
+                        state.current_landscape.harmonic.research.relations_weight,
+                        0.
+                    );
+                    assert_eq!(state.temporal.harmonic_relations.is_some(), temporal);
+                    if let Some(relations) = &state.temporal.harmonic_relations {
+                        assert_eq!(relations.sources, 36);
+                        assert!(relations.observations.load(Ordering::Relaxed) > 0);
+                    }
+                    observed.store(true, Ordering::SeqCst);
+                }
+            }));
+            let declaration = if temporal {
+                "observe_harmonic_relations(36);"
+            } else {
+                ""
+            };
+            let control = if temporal {
+                "follow_harmonic_relations(1);"
+            } else {
+                "set_support_focus_preference(1);"
+            };
+            let source = format!(
+                "endless(); {declaration} place(sine().sustain(),at(440)); wait(0.5); {control} wait(1);"
+            );
+            let (wiring, _, _, _output) = fixture(opts, &source);
+            join(wiring).unwrap();
+            assert!(reached.load(Ordering::SeqCst));
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "profile-alloc")]
+    #[ignore = "HV-INT observer cost acquisition requires the timing lock and HVINT_COST_OUTPUT"]
+    fn harmonic_observer_reservation_cost() {
+        use std::collections::BTreeMap;
+        type SourceKey = crate::core::stream::loo::OwnerKey;
+        type Input = (Vec<f32>, Vec<(SourceKey, Vec<f32>)>);
+        let inputs = Arc::new(std::sync::Mutex::new(Vec::<Input>::new()));
+        let captured = inputs.clone();
+        let mut opts = options();
+        opts.offline_body_probe = Some(Box::new(move |state, _, _, pcm| {
+            let own = state
+                .schedule_renderer
+                .loo_pcm
+                .iter()
+                .filter(|s| s.request.hr)
+                .map(|s| (s.owner, s.habitat.clone()))
+                .collect();
+            captured.lock().unwrap().push((pcm[0].to_vec(), own));
+        }));
+        let source = std::fs::read_to_string("tests/research/harmonic_relations_load.rhai")
+            .unwrap()
+            .replace(
+                "follow_harmonic_relations(0.8)",
+                "follow_harmonic_relations(0)",
+            );
+        let (wiring, _, _dir, _output) = fixture(opts, &source);
+        join(wiring).unwrap();
+        let inputs = Arc::try_unwrap(inputs).unwrap().into_inner().unwrap();
+        let max_own = inputs.iter().map(|(_, s)| s.len()).max().unwrap();
+        assert_eq!(max_own, 4, "two Voice and two Flora H/R observers");
+        let mut results = Vec::new();
+        for support in [false, true, true, false] {
+            let initial_heap = crate::runtime_profile::heap_live_bytes();
+            let core = build_analysis_runtime_core(&AppConfig::default(), 48000);
+            let mut mixed =
+                AnalysisStream::new(core.lparams.clone(), core.geometry).with_power(true);
+            if support {
+                let geometry = crate::core::harmonic_support::Geometry::new(
+                    &mixed.last().acoustic.space,
+                    &core.lparams.harmonicity_kernel,
+                );
+                mixed.enable_support(geometry, true);
+            }
+            let mut own = BTreeMap::<SourceKey, AnalysisStream>::new();
+            let mut scratch = vec![0.; 512];
+            let mut times = Vec::with_capacity(inputs.len());
+            let mut heap_peak = 0;
+            for (pcm, sources) in &inputs {
+                own.retain(|key, _| sources.iter().any(|(k, _)| key == k));
+                for (key, _) in sources {
+                    own.entry(*key)
+                        .or_insert_with(|| mixed.voice_observer(false));
+                }
+                let start = Instant::now();
+                std::hint::black_box(mixed.process(pcm));
+                for (key, self_pcm) in sources {
+                    for ((dst, mix), source) in scratch.iter_mut().zip(pcm).zip(self_pcm) {
+                        *dst = mix - source;
+                    }
+                    std::hint::black_box(own.get_mut(key).unwrap().process(&scratch));
+                }
+                times.push(start.elapsed().as_secs_f64() * 1000.);
+                heap_peak = heap_peak
+                    .max(crate::runtime_profile::heap_live_bytes().saturating_sub(initial_heap));
+            }
+            results.push(
+                serde_json::json!({"support":support,"heap_peak_bytes":heap_peak,"hop_ms":times}),
+            );
+        }
+        let output = std::env::var("HVINT_COST_OUTPUT").unwrap();
+        std::fs::write(output, serde_json::to_vec_pretty(&serde_json::json!({
+            "sample_rate":48000,"hop":512,"hops":inputs.len(),"maximum_self_observers":max_own,
+            "source":"tests/research/harmonic_relations_load.rhai; temporal weight zero; actual habitat and own PCM",
+            "scope":"auditory mixed plus actual Voice/Flora self-subtracted H/R streams; excludes publication, resource-only Flora FFT, consumer and background work",
+            "windows":results
+        })).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn remember_pitch_set_checks_the_runtime_sample_rate() {
+        let directory =
+            std::env::temp_dir().join(format!("conchordal-pitch-set-rate-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("pitch_set.rhai");
+        std::fs::write(
+            &path,
+            "remember_pitch_set(1.0);\nplace(sine(), at(220));\nwait(0.1);\n",
+        )
+        .unwrap();
+        let mut config = AppConfig::default();
+        config.audio.sample_rate = 44_100;
+        let loaded = super::super::scenario_load::load_scenario(
+            &path,
+            Some(1),
+            None,
+            &AtomicBool::new(false),
+            &AtomicBool::new(false),
+        );
+        std::fs::remove_dir_all(&directory).unwrap();
+        // The configured rate is not the runtime rate: a 48 kHz device may still run it.
+        let (label, scenario, _) = loaded.unwrap();
+        let Err(message) = super::super::wiring::prepare_runtime(
+            &config,
+            44_100,
+            label,
+            super::super::wiring::prepare_score(&config, 44_100, scenario, false).unwrap(),
+            Arc::new(AtomicBool::new(false)),
+            options(),
+            false,
+        ) else {
+            panic!("44.1 kHz runtime must reject remember_pitch_set");
+        };
+        assert!(
+            message.starts_with("pitch_set:1:") && message.contains("requires 48000 Hz"),
+            "{message}"
+        );
     }
 }

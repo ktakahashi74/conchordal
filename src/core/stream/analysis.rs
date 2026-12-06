@@ -18,8 +18,13 @@ pub struct AnalysisStream {
     support_buffers: Option<[std::sync::Arc<crate::core::harmonic_support::Snapshot>; 2]>,
     support_next: usize,
     #[cfg(feature = "research")]
+    research: ResearchAnalysisStream,
+}
+
+#[cfg(feature = "research")]
+#[derive(Clone, Default)]
+struct ResearchAnalysisStream {
     tonal_context: Option<crate::core::tonal_context::Context>,
-    #[cfg(feature = "research")]
     pitch_set: Option<crate::core::tonal_context::pitch_set::Tracker>,
 }
 
@@ -54,9 +59,7 @@ impl AnalysisStream {
             support_buffers: None,
             support_next: 0,
             #[cfg(feature = "research")]
-            tonal_context: None,
-            #[cfg(feature = "research")]
-            pitch_set: None,
+            research: Default::default(),
         }
     }
 
@@ -87,58 +90,6 @@ impl AnalysisStream {
         self.support_display_only = only;
     }
 
-    #[cfg(feature = "research")]
-    pub(crate) fn enable_tonal_context(
-        &mut self,
-        decoder: std::sync::Arc<crate::core::tonal_context::Decoder>,
-    ) {
-        {
-            self.tonal_context = Some(crate::core::tonal_context::Context::new(
-                decoder,
-                self.next_sample,
-            ));
-        }
-    }
-
-    #[cfg(feature = "research")]
-    pub(crate) fn enable_pitch_set(&mut self, weight: f64) {
-        assert_eq!(self.params.fs, 48000.);
-        {
-            self.analysis.landscape.ecology.pitch_set_weight = weight;
-        }
-        {
-            self.pitch_set = Some(crate::core::tonal_context::pitch_set::Tracker::new(
-                self.tonal_context.as_ref().is_some_and(|s| s.valid()),
-                self.hop_samples(),
-                self.window_samples(),
-                self.next_sample,
-            ));
-        }
-    }
-
-    #[cfg(feature = "research")]
-    pub(crate) fn tonal_snapshot(
-        &self,
-    ) -> Option<std::sync::Arc<crate::core::tonal_context::Snapshot>> {
-        self.tonal_context.as_ref().and_then(|s| s.snapshot())
-    }
-
-    #[cfg(feature = "research")]
-    pub(crate) fn new_tonal_observer(
-        &self,
-        birth: bool,
-    ) -> Option<crate::core::tonal_context::Context> {
-        {
-            self.tonal_context.as_ref().map(|s| {
-                if birth {
-                    s.clone()
-                } else {
-                    s.fresh(self.next_sample)
-                }
-            })
-        }
-    }
-
     pub(crate) fn enable_onset_habituation(&mut self, period: f64) {
         let mut state = crate::core::onset_habituation::OnsetHabituation::new(
             &self.analysis.landscape.acoustic.space,
@@ -156,6 +107,12 @@ impl AnalysisStream {
             vec![0.0; self.analysis.landscape.acoustic.space.n_bins()].into();
     }
 
+    #[cfg(not(feature = "research"))]
+    #[inline(always)]
+    fn reset_spectral_analysis(&mut self) {
+        self.analysis.reset(&self.params);
+    }
+
     pub(crate) fn gap_to(&mut self, sample: u64) {
         let window = self.window_samples();
         let hop = self.hop_samples();
@@ -164,31 +121,20 @@ impl AnalysisStream {
             state.restart_frontend(window, self.analysis.frontend.band_hop_counts(), hop);
         }
         #[cfg(feature = "research")]
-        if let Some(state) = &mut self.tonal_context {
-            state.invalidate();
-        }
-        #[cfg(feature = "research")]
-        if let Some(state) = &mut self.pitch_set {
-            state.gap(sample);
-        }
-        #[cfg(feature = "research")]
-        let pitch_set_weight = self.analysis.landscape.ecology.pitch_set_weight;
-        #[cfg(feature = "research")]
-        let support_weights = self.analysis.landscape.harmonic.support_weights;
-        self.analysis.reset(&self.params);
-        #[cfg(feature = "research")]
         {
-            self.analysis.landscape.harmonic.support_weights = support_weights;
+            if let Some(state) = &mut self.research.tonal_context {
+                state.invalidate();
+            }
+            if let Some(state) = &mut self.research.pitch_set {
+                state.gap(sample);
+            }
         }
-        #[cfg(feature = "research")]
-        {
-            self.analysis.landscape.ecology.pitch_set_weight = pitch_set_weight;
-        }
+        self.reset_spectral_analysis();
         self.next_sample = sample;
         #[cfg(feature = "research")]
         {
-            self.analysis.landscape.ecology.pitch_set =
-                self.pitch_set.as_ref().and_then(|s| s.snapshot());
+            self.analysis.landscape.ecology.research.pitch_set =
+                self.research.pitch_set.as_ref().and_then(|s| s.snapshot());
         }
         self.analysis.landscape.acoustic.onset_habituation_known = false;
     }
@@ -243,21 +189,11 @@ impl AnalysisStream {
             }),
             support_next: 0,
             #[cfg(feature = "research")]
-            tonal_context: None,
-            #[cfg(feature = "research")]
-            pitch_set: None,
+            research: Default::default(),
         };
         // Display-only support belongs to the mixed habitat, not LOO consumers.
         if self.support_display_planned {
-            #[cfg(feature = "research")]
-            let valued = observer
-                .analysis
-                .landscape
-                .harmonic
-                .support_weights
-                .active();
-            #[cfg(not(feature = "research"))]
-            let valued = false;
+            let valued = observer.analysis.landscape.harmonic.support_valued();
             observer.analysis.potentials.support_active =
                 observer.support_buffers.is_some() && (valued || observer.support_history_planned);
             if !observer.analysis.potentials.support_active {
@@ -278,10 +214,7 @@ impl AnalysisStream {
     /// Whether a `voice_observer` of this stream publishes harmonic support.
     pub(crate) fn observer_support_active(&self) -> bool {
         if self.support_display_planned {
-            #[cfg(feature = "research")]
-            let valued = self.analysis.landscape.harmonic.support_weights.active();
-            #[cfg(not(feature = "research"))]
-            let valued = false;
+            let valued = self.analysis.landscape.harmonic.support_valued();
             self.support_buffers.is_some() && (valued || self.support_history_planned)
         } else {
             self.analysis.potentials.support_active
@@ -309,16 +242,12 @@ impl AnalysisStream {
         let mut stream = self.voice_observer(f.onset);
         stream.analysis.power_enabled = f.resource_power;
         #[cfg(feature = "research")]
-        if f.tonal {
-            stream.tonal_context = self.new_tonal_observer(true);
-        }
-        #[cfg(feature = "research")]
         {
-            stream.analysis.landscape.ecology.pitch_set_weight = 0.;
-        }
-        #[cfg(feature = "research")]
-        {
-            stream.analysis.landscape.ecology.pitch_set = None;
+            if f.tonal {
+                stream.research.tonal_context = self.new_tonal_observer(true);
+            }
+            stream.analysis.landscape.ecology.research.pitch_set_weight = 0.;
+            stream.analysis.landscape.ecology.research.pitch_set = None;
         }
         stream
     }
@@ -337,7 +266,7 @@ impl AnalysisStream {
         #[cfg(feature = "research")]
         if !plan.tonal {
             {
-                self.tonal_context = None;
+                self.research.tonal_context = None;
             }
         }
     }
@@ -397,8 +326,8 @@ impl AnalysisStream {
         if !audio.is_empty() {
             assert_eq!(audio.len(), self.hop_samples(), "one complete analysis hop");
             #[cfg(feature = "research")]
-            if self.pitch_set.is_none()
-                && let Some(state) = &mut self.tonal_context
+            if self.research.pitch_set.is_none()
+                && let Some(state) = &mut self.research.tonal_context
             {
                 state.process(audio);
             }
@@ -407,16 +336,16 @@ impl AnalysisStream {
                 None => self.analysis.process_spectral(audio, 1, &self.params, true),
             }
             #[cfg(feature = "research")]
-            if let Some(ps) = &mut self.pitch_set {
+            if let Some(ps) = &mut self.research.pitch_set {
                 let mass = self.analysis.landscape.acoustic.loudness_mass;
                 let gate = mass.is_finite() && mass > self.params.roughness_ref_eps.max(1e-12);
-                if let Some(tc) = &mut self.tonal_context {
+                if let Some(tc) = &mut self.research.tonal_context {
                     tc.process_with_pitch_set(audio, self.next_sample, gate, ps);
                 } else {
                     ps.process_standalone(audio, self.next_sample, gate);
                 }
                 {
-                    self.analysis.landscape.ecology.pitch_set = ps.snapshot();
+                    self.analysis.landscape.ecology.research.pitch_set = ps.snapshot();
                 }
             }
             self.next_sample = self.next_sample.saturating_add(audio.len() as u64);
@@ -468,72 +397,78 @@ impl AnalysisStream {
             state.restart_frontend(window, self.analysis.frontend.band_hop_counts(), hop);
         }
         #[cfg(feature = "research")]
-        if let Some(state) = &mut self.tonal_context {
+        if let Some(state) = &mut self.research.tonal_context {
             state.invalidate();
         }
-        #[cfg(feature = "research")]
-        let pitch_set_weight = self.analysis.landscape.ecology.pitch_set_weight;
-        #[cfg(feature = "research")]
-        let support_weights = self.analysis.landscape.harmonic.support_weights;
-        self.analysis.reset(&self.params);
-        #[cfg(feature = "research")]
-        {
-            self.analysis.landscape.harmonic.support_weights = support_weights;
-        }
-        #[cfg(feature = "research")]
-        {
-            self.analysis.landscape.ecology.pitch_set_weight = pitch_set_weight;
-        }
+        self.reset_spectral_analysis();
         self.next_sample = 0;
         #[cfg(feature = "research")]
-        if self.pitch_set.is_some() {
-            self.enable_pitch_set(pitch_set_weight);
+        if self.research.pitch_set.is_some() {
+            self.enable_pitch_set(self.analysis.landscape.ecology.research.pitch_set_weight);
         }
         self.analysis.landscape.acoustic.onset_habituation_known = false;
     }
 
     pub fn apply_update(&mut self, upd: LandscapeUpdate) {
         #[cfg(feature = "research")]
-        if let Some(weight) = upd.harmonic_relations_weight
-            && weight.is_finite()
-            && (-1. ..=1.).contains(&weight)
         {
-            self.analysis.landscape.harmonic.relations_weight = weight;
-            self.support_history_planned |= weight != 0.;
-        }
-        #[cfg(feature = "research")]
-        if let Some(weight) = upd.harmonic_continuation_weight
-            && weight.is_finite()
-            && (-1. ..=1.).contains(&weight)
-        {
-            self.analysis.landscape.harmonic.continuation_weight = weight;
-            self.support_history_planned |= weight != 0.;
-        }
-        #[cfg(feature = "research")]
-        for (axis, value) in upd.support_preference.into_iter().enumerate() {
-            if let Some(value) = value {
+            if let Some(weight) = upd.research.harmonic_relations_weight
+                && weight.is_finite()
+                && (-1. ..=1.).contains(&weight)
+            {
+                self.analysis.landscape.harmonic.research.relations_weight = weight;
+                self.support_history_planned |= weight != 0.;
+            }
+            if let Some(weight) = upd.research.harmonic_continuation_weight
+                && weight.is_finite()
+                && (-1. ..=1.).contains(&weight)
+            {
                 self.analysis
                     .landscape
                     .harmonic
-                    .support_weights
-                    .set(axis, value);
+                    .research
+                    .continuation_weight = weight;
+                self.support_history_planned |= weight != 0.;
+            }
+            for (axis, value) in upd.research.support_preference.into_iter().enumerate() {
+                if let Some(value) = value {
+                    self.analysis
+                        .landscape
+                        .harmonic
+                        .research
+                        .support_weights
+                        .set(axis, value);
+                    self.analysis.potentials.support_active = self.support_buffers.is_some()
+                        && (self
+                            .analysis
+                            .landscape
+                            .harmonic
+                            .research
+                            .support_weights
+                            .active()
+                            || self.support_history_planned
+                            || self.support_display_planned);
+                    if !self.analysis.potentials.support_active {
+                        self.analysis.landscape.harmonic.support = None;
+                    }
+                }
+            }
+            if upd.research.harmonic_relations_weight.is_some()
+                || upd.research.harmonic_continuation_weight.is_some()
+            {
                 self.analysis.potentials.support_active = self.support_buffers.is_some()
-                    && (self.analysis.landscape.harmonic.support_weights.active()
+                    && (self
+                        .analysis
+                        .landscape
+                        .harmonic
+                        .research
+                        .support_weights
+                        .active()
                         || self.support_history_planned
                         || self.support_display_planned);
                 if !self.analysis.potentials.support_active {
                     self.analysis.landscape.harmonic.support = None;
                 }
-            }
-        }
-        #[cfg(feature = "research")]
-        if upd.harmonic_relations_weight.is_some() || upd.harmonic_continuation_weight.is_some() {
-            self.analysis.potentials.support_active = self.support_buffers.is_some()
-                && (self.analysis.landscape.harmonic.support_weights.active()
-                    || self.support_history_planned
-                    || self.support_display_planned);
-            if !self.analysis.potentials.support_active {
-                self.analysis.landscape.harmonic.support = None;
             }
         }
         if let Some(w) = upd.roughness_aversion {
@@ -544,6 +479,71 @@ impl AnalysisStream {
         }
         if let Some(mode) = upd.pitch_objective_mode {
             self.analysis.landscape.pitch_objective_mode = mode;
+        }
+    }
+}
+
+#[cfg(feature = "research")]
+impl AnalysisStream {
+    fn reset_spectral_analysis(&mut self) {
+        let pitch_set_weight = self.analysis.landscape.ecology.research.pitch_set_weight;
+        let support_weights = self.analysis.landscape.harmonic.research.support_weights;
+        self.analysis.reset(&self.params);
+        self.analysis.landscape.harmonic.research.support_weights = support_weights;
+        self.analysis.landscape.ecology.research.pitch_set_weight = pitch_set_weight;
+    }
+
+    pub(crate) fn enable_tonal_context(
+        &mut self,
+        decoder: std::sync::Arc<crate::core::tonal_context::Decoder>,
+    ) {
+        {
+            self.research.tonal_context = Some(crate::core::tonal_context::Context::new(
+                decoder,
+                self.next_sample,
+            ));
+        }
+    }
+
+    pub(crate) fn enable_pitch_set(&mut self, weight: f64) {
+        assert_eq!(self.params.fs, 48000.);
+        {
+            self.analysis.landscape.ecology.research.pitch_set_weight = weight;
+        }
+        {
+            self.research.pitch_set = Some(crate::core::tonal_context::pitch_set::Tracker::new(
+                self.research
+                    .tonal_context
+                    .as_ref()
+                    .is_some_and(|s| s.valid()),
+                self.hop_samples(),
+                self.window_samples(),
+                self.next_sample,
+            ));
+        }
+    }
+
+    pub(crate) fn tonal_snapshot(
+        &self,
+    ) -> Option<std::sync::Arc<crate::core::tonal_context::Snapshot>> {
+        self.research
+            .tonal_context
+            .as_ref()
+            .and_then(|s| s.snapshot())
+    }
+
+    pub(crate) fn new_tonal_observer(
+        &self,
+        birth: bool,
+    ) -> Option<crate::core::tonal_context::Context> {
+        {
+            self.research.tonal_context.as_ref().map(|s| {
+                if birth {
+                    s.clone()
+                } else {
+                    s.fresh(self.next_sample)
+                }
+            })
         }
     }
 }
@@ -567,21 +567,24 @@ mod tests {
             tonal: true,
             samples: vec![0.; 512],
         });
-        assert!(site.pitch_set.is_none() && site.voice_observer(true).pitch_set.is_none());
+        assert!(
+            site.research.pitch_set.is_none()
+                && site.voice_observer(true).research.pitch_set.is_none()
+        );
         let pcm: Vec<_> = (0..51200)
             .map(|n| (0.1 * (std::f64::consts::TAU * 220. * n as f64 / 48000.).sin()) as f32)
             .collect();
         for hop in pcm.chunks(512) {
             stream.process(hop);
         }
-        let before = stream.last().ecology.pitch_set.clone().unwrap();
+        let before = stream.last().ecology.research.pitch_set.clone().unwrap();
         assert!(stream.tonal_snapshot().is_some());
         stream.reset();
-        assert!(stream.last().ecology.pitch_set.is_none());
+        assert!(stream.last().ecology.research.pitch_set.is_none());
         for hop in pcm.chunks(512) {
             stream.process(hop);
         }
-        let after = stream.last().ecology.pitch_set.as_ref().unwrap();
+        let after = stream.last().ecology.research.pitch_set.as_ref().unwrap();
         assert_eq!(before.exposure, after.exposure);
         assert!(stream.tonal_snapshot().is_none());
     }

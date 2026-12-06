@@ -479,69 +479,6 @@ fn oversized_scope_cleanup_fails_without_publishing_a_partial_release() {
     );
 }
 
-#[cfg(feature = "research")]
-#[test]
-fn tonal_context_reservation_controls_endless_admission() {
-    let voice = "sine().sustain().entrained().seek_consonance().reattack_above(0).follow_tonal_context(0.5)";
-    for source in [
-        format!("endless(); place({voice}, at(220)); wait(1);"),
-        format!("endless(); wait(0.01); place({voice}, at(220));"),
-        "endless(); wait(0.01); observe_tonal_context();".into(),
-    ] {
-        let session = ScriptHost::start_source(source, Some(21), Some(0.1), 32);
-        let error = session
-            .drain(timebase(), &AtomicBool::new(false), |_| {})
-            .unwrap_err();
-        assert!(error.contains("observe_tonal_context"), "{error}");
-        let state = session.stream.state.lock().unwrap();
-        let Some(Terminal::Failed(error)) = &state.terminal else {
-            panic!("missing script error")
-        };
-        assert!(error.position.is_some_and(|p| p.line().is_some()));
-    }
-    let source = format!(
-        "endless(); observe_tonal_context(); wait(0.01); place({voice}, at(220)); wait(0.02);"
-    );
-    let session = ScriptHost::start_source(source, Some(21), Some(0.1), 32);
-    session
-        .drain(timebase(), &AtomicBool::new(false), |_| {})
-        .unwrap();
-    assert!(
-        session
-            .stream
-            .state
-            .lock()
-            .unwrap()
-            .header
-            .as_ref()
-            .unwrap()
-            .observe_tonal_context
-    );
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn finite_tonal_reservation_warns_without_reserving_unused_tables() {
-    let session = ScriptHost::start_source(
-        "observe_tonal_context(); place(sine(),at(220)); wait(0.01);".into(),
-        Some(21),
-        None,
-        32,
-    );
-    session
-        .drain(timebase(), &AtomicBool::new(false), |_| {})
-        .unwrap();
-    let state = session.stream.state.lock().unwrap();
-    assert!(!state.header.as_ref().unwrap().observe_tonal_context);
-    assert!(
-        state
-            .warnings
-            .values()
-            .any(|w| w.message.contains("ignored in a finite scenario")
-                && w.position.line().is_some())
-    );
-}
-
 #[test]
 fn rain_scope_churn_releases_and_charges_mode_storage() {
     let (items, _, result) = evaluate(
@@ -598,90 +535,6 @@ fn endless_harmonic_patches_preserve_birth_membership_and_unrelated_controls() {
         }
     }
     assert_eq!(amplitudes, [0.2, 0.3]);
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn harmonic_reservation_controls_incremental_admission() {
-    for control in ["follow_harmonic_relations", "follow_harmonic_continuation"] {
-        for weight in ["1", "-0.5"] {
-            let source = format!("endless(); wait(0.01); {control}({weight});");
-            let session = ScriptHost::start_source(source, Some(21), Some(0.1), 32);
-            let error = session
-                .drain(timebase(), &AtomicBool::new(false), |_| {})
-                .unwrap_err();
-            assert!(error.contains("observe_harmonic_relations"), "{error}");
-            let state = session.stream.state.lock().unwrap();
-            let Some(Terminal::Failed(error)) = &state.terminal else {
-                panic!("missing error")
-            };
-            assert!(error.position.is_some_and(|p| p.line().is_some()));
-            drop(state);
-            let source = format!(
-                "endless(); observe_harmonic_relations(36); wait(0.01); {control}({weight}); wait(0.02);"
-            );
-            let session = ScriptHost::start_source(source, Some(21), Some(0.1), 32);
-            session
-                .drain(timebase(), &AtomicBool::new(false), |_| {})
-                .unwrap();
-            assert_eq!(
-                session
-                    .stream
-                    .state
-                    .lock()
-                    .unwrap()
-                    .header
-                    .as_ref()
-                    .unwrap()
-                    .harmonic_relation_sources,
-                Some(36)
-            );
-        }
-    }
-    for source in [
-        "endless(); wait(0.01); observe_harmonic_relations(36);",
-        "endless(); observe_harmonic_relations(0);",
-        "endless(); observe_harmonic_relations(38401);",
-    ] {
-        assert!(
-            evaluate(source, 0.1, 32)
-                .2
-                .unwrap_err()
-                .contains("observe_harmonic_relations")
-        );
-    }
-    let (_, _, result) = evaluate(
-        "endless(); wait(0.01); follow_harmonic_relations(0); follow_harmonic_continuation(0.0); set_support_focus_preference(1);",
-        0.1,
-        32,
-    );
-    result.unwrap();
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn finite_harmonic_reservation_keeps_event_prescan() {
-    for declaration in ["", "observe_harmonic_relations(36);"] {
-        let source = format!(
-            "{declaration} wait(0.01); follow_harmonic_relations(1); follow_harmonic_continuation(-0.5); wait(0.02);"
-        );
-        let session = ScriptHost::start_source(source, Some(21), None, 32);
-        session
-            .drain(timebase(), &AtomicBool::new(false), |_| {})
-            .unwrap();
-        let state = session.stream.state.lock().unwrap();
-        assert_eq!(
-            state.header.as_ref().unwrap().harmonic_relation_sources,
-            None
-        );
-        assert_eq!(
-            state
-                .warnings
-                .values()
-                .any(|w| w.kind == "finite_harmonic_observation" && w.position.line().is_some()),
-            !declaration.is_empty()
-        );
-    }
 }
 
 #[test]
@@ -743,4 +596,166 @@ fn endless_habitat_origins_survive_the_initial_header() {
     assert!(origins.iter().all(|origin| *origin == origins[0]));
     assert_eq!(origins[0].name(), "voice");
     assert_eq!(origins[0].line, 4);
+}
+
+#[cfg(feature = "research")]
+mod research {
+    use super::*;
+
+    #[test]
+    fn tonal_context_reservation_controls_endless_admission() {
+        let voice = "sine().sustain().entrained().seek_consonance().reattack_above(0).follow_tonal_context(0.5)";
+        for source in [
+            format!("endless(); place({voice}, at(220)); wait(1);"),
+            format!("endless(); wait(0.01); place({voice}, at(220));"),
+            "endless(); wait(0.01); observe_tonal_context();".into(),
+        ] {
+            let session = ScriptHost::start_source(source, Some(21), Some(0.1), 32);
+            let error = session
+                .drain(timebase(), &AtomicBool::new(false), |_| {})
+                .unwrap_err();
+            assert!(error.contains("observe_tonal_context"), "{error}");
+            let state = session.stream.state.lock().unwrap();
+            let Some(Terminal::Failed(error)) = &state.terminal else {
+                panic!("missing script error")
+            };
+            assert!(error.position.is_some_and(|p| p.line().is_some()));
+        }
+        let source = format!(
+            "endless(); observe_tonal_context(); wait(0.01); place({voice}, at(220)); wait(0.02);"
+        );
+        let session = ScriptHost::start_source(source, Some(21), Some(0.1), 32);
+        session
+            .drain(timebase(), &AtomicBool::new(false), |_| {})
+            .unwrap();
+        assert!(
+            session
+                .stream
+                .state
+                .lock()
+                .unwrap()
+                .header
+                .as_ref()
+                .unwrap()
+                .research
+                .observe_tonal_context
+        );
+    }
+
+    #[test]
+    fn finite_tonal_reservation_warns_without_reserving_unused_tables() {
+        let session = ScriptHost::start_source(
+            "observe_tonal_context(); place(sine(),at(220)); wait(0.01);".into(),
+            Some(21),
+            None,
+            32,
+        );
+        session
+            .drain(timebase(), &AtomicBool::new(false), |_| {})
+            .unwrap();
+        let state = session.stream.state.lock().unwrap();
+        assert!(
+            !state
+                .header
+                .as_ref()
+                .unwrap()
+                .research
+                .observe_tonal_context
+        );
+        assert!(
+            state
+                .warnings
+                .values()
+                .any(|w| w.message.contains("ignored in a finite scenario")
+                    && w.position.line().is_some())
+        );
+    }
+
+    #[test]
+    fn harmonic_reservation_controls_incremental_admission() {
+        for control in ["follow_harmonic_relations", "follow_harmonic_continuation"] {
+            for weight in ["1", "-0.5"] {
+                let source = format!("endless(); wait(0.01); {control}({weight});");
+                let session = ScriptHost::start_source(source, Some(21), Some(0.1), 32);
+                let error = session
+                    .drain(timebase(), &AtomicBool::new(false), |_| {})
+                    .unwrap_err();
+                assert!(error.contains("observe_harmonic_relations"), "{error}");
+                let state = session.stream.state.lock().unwrap();
+                let Some(Terminal::Failed(error)) = &state.terminal else {
+                    panic!("missing error")
+                };
+                assert!(error.position.is_some_and(|p| p.line().is_some()));
+                drop(state);
+                let source = format!(
+                    "endless(); observe_harmonic_relations(36); wait(0.01); {control}({weight}); wait(0.02);"
+                );
+                let session = ScriptHost::start_source(source, Some(21), Some(0.1), 32);
+                session
+                    .drain(timebase(), &AtomicBool::new(false), |_| {})
+                    .unwrap();
+                assert_eq!(
+                    session
+                        .stream
+                        .state
+                        .lock()
+                        .unwrap()
+                        .header
+                        .as_ref()
+                        .unwrap()
+                        .research
+                        .harmonic_relation_sources,
+                    Some(36)
+                );
+            }
+        }
+        for source in [
+            "endless(); wait(0.01); observe_harmonic_relations(36);",
+            "endless(); observe_harmonic_relations(0);",
+            "endless(); observe_harmonic_relations(38401);",
+        ] {
+            assert!(
+                evaluate(source, 0.1, 32)
+                    .2
+                    .unwrap_err()
+                    .contains("observe_harmonic_relations")
+            );
+        }
+        let (_, _, result) = evaluate(
+            "endless(); wait(0.01); follow_harmonic_relations(0); follow_harmonic_continuation(0.0); set_support_focus_preference(1);",
+            0.1,
+            32,
+        );
+        result.unwrap();
+    }
+
+    #[test]
+    fn finite_harmonic_reservation_keeps_event_prescan() {
+        for declaration in ["", "observe_harmonic_relations(36);"] {
+            let source = format!(
+                "{declaration} wait(0.01); follow_harmonic_relations(1); follow_harmonic_continuation(-0.5); wait(0.02);"
+            );
+            let session = ScriptHost::start_source(source, Some(21), None, 32);
+            session
+                .drain(timebase(), &AtomicBool::new(false), |_| {})
+                .unwrap();
+            let state = session.stream.state.lock().unwrap();
+            assert_eq!(
+                state
+                    .header
+                    .as_ref()
+                    .unwrap()
+                    .research
+                    .harmonic_relation_sources,
+                None
+            );
+            assert_eq!(
+                state
+                    .warnings
+                    .values()
+                    .any(|w| w.kind == "finite_harmonic_observation" && w.position.line().is_some()),
+                !declaration.is_empty()
+            );
+        }
+    }
 }

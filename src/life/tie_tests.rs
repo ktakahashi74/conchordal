@@ -50,17 +50,7 @@ fn emit(
     out: &mut PhonationBatch,
     space: &Log2Space,
 ) {
-    v.tick_phonation_into_with_arrival(
-        tb,
-        at,
-        r,
-        0.8,
-        None,
-        Some(space),
-        #[cfg(feature = "research")]
-        None,
-        out,
-    );
+    v.tick_phonation_into_with_arrival(tb, at, r, 0.8, None, Some(space), Default::default(), out);
 }
 
 fn adoption(v: &mut Voice, at: Tick, hz: f32) {

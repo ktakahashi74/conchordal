@@ -113,16 +113,25 @@ impl Voice {
             ctx.rhythms.advance_in_place((at - previous) as f32 / tb.fs);
             #[cfg(feature = "research")]
             {
-                self.pitch_ctl.loo_input_mut().rearticulation = (shared
+                self.pitch_ctl.loo_input_mut().research.rearticulation = (shared
                     && legal
                     && !initial
-                    && self.effective_control.pitch.tail_roughness_aversion > 0.0
+                    && self
+                        .effective_control
+                        .pitch
+                        .research
+                        .tail_roughness_aversion
+                        > 0.0
                     && self.effective_control.pitch.leave_self_out
                     && self.phonation_engine.has_active_notes()
                     && select_pitch_application(&self.effective_control.pitch, None)
                         == PitchApplyMode::Rearticulate)
                     .then(|| pitch_core::RearticulationView {
-                        weight: self.effective_control.pitch.tail_roughness_aversion,
+                        weight: self
+                            .effective_control
+                            .pitch
+                            .research
+                            .tail_roughness_aversion,
                         id: self.id,
                         generation: self.metadata.generation,
                         reference_log2: self.body.base_freq_hz().log2(),
@@ -143,19 +152,15 @@ impl Voice {
             );
             #[cfg(feature = "research")]
             if self.phonation_engine.support_held_active() {
-                self.phonation_engine.held_next = self.pitch_ctl.harmonic_next_tick;
-                self.phonation_engine.held_window =
+                self.phonation_engine.research.held_next = self.pitch_ctl.harmonic_next_tick;
+                self.phonation_engine.research.held_window =
                     (shared && legal && self.pitch_ctl.harmonic_evaluated)
                         .then_some((at, self.pitch_ctl.harmonic_next_tick));
             }
-            let tick_hold = at == now;
-            #[cfg(feature = "research")]
-            let tick_hold = (tick_hold
-                || (self.phonation_engine.support_held_active()
-                    && shared
-                    && self.pitch_ctl.harmonic_evaluated
-                    && !changed))
-                && !(self.phonation_engine.support_held_active() && shared && changed && !initial);
+            let support_held = self.phonation_engine.support_held_active();
+            let tick_hold = (at == now
+                || (support_held && shared && self.pitch_ctl.harmonic_evaluated && !changed))
+                && !(support_held && shared && changed && !initial);
             if tick_hold && !terminal && supported && !self.harmonic.waiting {
                 self.phonation_engine.tick_with_arrival(
                     &ctx,
@@ -175,7 +180,7 @@ impl Voice {
             {
                 let pitch = self.target_pitch_log2();
                 #[cfg(feature = "research")]
-                if let Some(context) = &mut self.phonation_engine.support_action {
+                if let Some(context) = &mut self.phonation_engine.research.support_action {
                     context.pitch = pitch;
                 }
                 let _emitted = self.phonation_engine.rearticulate_hold(
@@ -187,7 +192,7 @@ impl Voice {
                 );
                 #[cfg(feature = "research")]
                 if _emitted
-                    || self.phonation_engine.support_action.is_none()
+                    || self.phonation_engine.research.support_action.is_none()
                     || self.phonation_engine.mode != PhonationMode::Hold
                 {
                     self.body.set_pitch_log2(pitch);
@@ -246,7 +251,7 @@ impl Voice {
         self.harmonic.neighbors = (neighbors, salience);
         #[cfg(feature = "research")]
         {
-            self.phonation_engine.held_window = None;
+            self.phonation_engine.research.held_window = None;
         }
         self.pitch_ctl.harmonic_gate = None;
         #[cfg(any(test, feature = "research"))]
@@ -264,6 +269,48 @@ impl Voice {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "research")]
+    mod research {
+        use super::*;
+
+        #[test]
+        fn harmonic_voice_dwell_stop_and_empty_range_preserve_readiness() {
+            let (mut v, mut land, tb, mut out) = fixture();
+            v.effective_control.pitch.research.dwell = 2.0;
+            land.acoustic.consonance_field_score_eff.fill(100.);
+            v.tick_harmonic(&tb, 0, &land, &[100, 400], &mut out);
+            assert!(v.harmonic.events.iter().all(|e| e.action == "not_ready"));
+            let state = v.pitch_ctl.research.dwell_state.unwrap();
+            assert_eq!(state.phase, 0.);
+            assert!((state.elapsed_sec - 512. / 48000.).abs() < 1e-6);
+            v.effective_control.pitch.freq = 10000.;
+            v.effective_control.pitch.range_oct = 0.;
+            v.tick_harmonic(&tb, 512, &land, &[600, 700], &mut out);
+            assert!(out.tones.is_empty());
+            assert!(
+                v.harmonic
+                    .events
+                    .iter()
+                    .filter(|e| e.tick >= 600)
+                    .all(|e| e.action == "veto")
+            );
+        }
+
+        #[test]
+        fn harmonic_voice_no_opportunity_preserves_pitch_and_does_not_double_integrate() {
+            let (mut v, land, tb, mut out) = fixture();
+            let pitch = v.body.base_freq_hz();
+            for i in 0..10 {
+                v.tick_harmonic(&tb, i * 512, &land, &[], &mut out);
+            }
+            assert_eq!(v.body.base_freq_hz(), pitch);
+            v.update_pitch_target(&MeterState::default(), 100., &land, &[], &[]);
+            v.tick_harmonic(&tb, 5120, &land, &[5130], &mut out);
+            let r = v.pitch_ctl.research.dwell_trace.last().unwrap();
+            assert!((r.elapsed_sec - 5130. / 48000.).abs() < 1e-6);
+        }
+    }
+
     use super::*;
     fn fixture() -> (Voice, Landscape, Timebase, PhonationBatch) {
         let land = Landscape::new(Log2Space::new(55., 2000., 96));
@@ -337,44 +384,5 @@ mod tests {
         v.tick_harmonic(&tb, 2048, &land, &[2100], &mut out);
         assert!(out.tones.is_empty());
         assert_eq!(v.harmonic.events.last().unwrap().action, "veto");
-    }
-
-    #[cfg(feature = "research")]
-    #[test]
-    fn harmonic_voice_dwell_stop_and_empty_range_preserve_readiness() {
-        let (mut v, mut land, tb, mut out) = fixture();
-        v.effective_control.pitch.dwell = 2.0;
-        land.acoustic.consonance_field_score_eff.fill(100.);
-        v.tick_harmonic(&tb, 0, &land, &[100, 400], &mut out);
-        assert!(v.harmonic.events.iter().all(|e| e.action == "not_ready"));
-        let state = v.pitch_ctl.dwell_state.unwrap();
-        assert_eq!(state.phase, 0.);
-        assert!((state.elapsed_sec - 512. / 48000.).abs() < 1e-6);
-        v.effective_control.pitch.freq = 10000.;
-        v.effective_control.pitch.range_oct = 0.;
-        v.tick_harmonic(&tb, 512, &land, &[600, 700], &mut out);
-        assert!(out.tones.is_empty());
-        assert!(
-            v.harmonic
-                .events
-                .iter()
-                .filter(|e| e.tick >= 600)
-                .all(|e| e.action == "veto")
-        );
-    }
-
-    #[cfg(feature = "research")]
-    #[test]
-    fn harmonic_voice_no_opportunity_preserves_pitch_and_does_not_double_integrate() {
-        let (mut v, land, tb, mut out) = fixture();
-        let pitch = v.body.base_freq_hz();
-        for i in 0..10 {
-            v.tick_harmonic(&tb, i * 512, &land, &[], &mut out);
-        }
-        assert_eq!(v.body.base_freq_hz(), pitch);
-        v.update_pitch_target(&MeterState::default(), 100., &land, &[], &[]);
-        v.tick_harmonic(&tb, 5120, &land, &[5130], &mut out);
-        let r = v.pitch_ctl.dwell_trace.last().unwrap();
-        assert!((r.elapsed_sec - 5130. / 48000.).abs() < 1e-6);
     }
 }

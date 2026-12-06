@@ -111,25 +111,13 @@ pub struct ScriptContext {
     pub(super) placement_names: BTreeMap<Position, [u8; 16]>,
     placement_sites: BTreeMap<(u8, Position), crate::scenario::PlacementOrigin>,
     #[cfg(feature = "research")]
-    pub(super) tonal_observation_position: Option<Position>,
-    #[cfg(feature = "research")]
-    pub(super) felt_observation_position: Option<Position>,
-    #[cfg(feature = "research")]
-    pub(super) harmonic_observation_position: Option<Position>,
+    pub(super) research: ResearchScriptContext,
     #[cfg(feature = "native")]
     pub(super) stream: Option<Arc<score::ScoreStream>>,
     pub(super) emission_error: Option<ScriptError>,
     pub(super) emitted_any_event: bool,
     pub(super) harmonic_position: Position,
     pub(super) harmonic_sites: Vec<(u64, f64, &'static str, Position)>,
-    #[cfg(feature = "research")]
-    pub(super) expression_sections: Vec<(crate::scenario::expression::Expression, Position)>,
-    #[cfg(feature = "research")]
-    pub(super) listener_profile: &'static str,
-    #[cfg(feature = "research")]
-    pub(super) profile_section: Option<crate::scenario::expression::Expression>,
-    #[cfg(feature = "research")]
-    pub(super) explicit_expression: bool,
     pub cursor: f64,
     pub scenario: Scenario,
     pub seed: u64,
@@ -148,6 +136,18 @@ pub struct ScriptContext {
     pub(super) temporal_mode_declared: bool,
     pub(super) parallel_used: bool,
     pub(super) warnings: ScriptWarnings,
+}
+
+#[cfg(feature = "research")]
+#[derive(Debug, Clone, Default)]
+pub(super) struct ResearchScriptContext {
+    pub(super) tonal_observation_position: Option<Position>,
+    pub(super) felt_observation_position: Option<Position>,
+    pub(super) harmonic_observation_position: Option<Position>,
+    pub(super) expression_sections: Vec<(crate::scenario::expression::Expression, Position)>,
+    pub(super) listener_profile: &'static str,
+    pub(super) profile_section: Option<crate::scenario::expression::Expression>,
+    pub(super) explicit_expression: bool,
 }
 
 impl Default for ScriptContext {
@@ -180,37 +180,29 @@ impl ScriptContext {
             placement_names: BTreeMap::new(),
             placement_sites: BTreeMap::new(),
             #[cfg(feature = "research")]
-            tonal_observation_position: None,
-            #[cfg(feature = "research")]
-            felt_observation_position: None,
-            #[cfg(feature = "research")]
-            harmonic_observation_position: None,
+            research: ResearchScriptContext {
+                tonal_observation_position: None,
+                felt_observation_position: None,
+                harmonic_observation_position: None,
+                listener_profile: DEFAULT_LISTENER_PROFILE,
+                profile_section: None,
+                explicit_expression: false,
+                expression_sections: Vec::new(),
+            },
+
             harmonic_position: Position::NONE,
             harmonic_sites: Vec::new(),
-            #[cfg(feature = "research")]
-            listener_profile: DEFAULT_LISTENER_PROFILE,
-            #[cfg(feature = "research")]
-            profile_section: None,
-            #[cfg(feature = "research")]
-            explicit_expression: false,
+
             #[cfg(feature = "native")]
             stream: None,
             emission_error: None,
             emitted_any_event: false,
             cursor: 0.0,
-            #[cfg(feature = "research")]
-            expression_sections: Vec::new(),
+
             scenario: Scenario {
                 #[cfg(feature = "research")]
-                observe_tonal_context: false,
-                #[cfg(feature = "research")]
-                observe_felt_beat: false,
-                #[cfg(feature = "research")]
-                harmonic_relation_sources: None,
-                #[cfg(feature = "research")]
-                expression: None,
-                #[cfg(feature = "research")]
-                expression_cursor: None,
+                research: Default::default(),
+
                 seed,
                 output_gain_db: 0.0,
                 room: None,
@@ -221,10 +213,7 @@ impl ScriptContext {
                 control_update_mode: ControlUpdateMode::SnapshotPhased,
                 scaffold: ScaffoldConfig::Off,
                 harmonic_rhythm: 0,
-                #[cfg(feature = "research")]
-                remember_pitch_set: 0.,
-                #[cfg(feature = "research")]
-                pitch_set_position: None,
+
                 meter_shaping: MeterShaping::default(),
                 scene_markers: Vec::new(),
                 events: Vec::new(),
@@ -756,7 +745,7 @@ impl ScriptContext {
                 if p.pending_patch != ControlUpdate::default() && p.spawned {
                     #[cfg(feature = "research")]
                     if !p.tail_roughness_warned
-                        && p.spec.control.pitch.tail_roughness_aversion > 0.0
+                        && p.spec.control.pitch.research.tail_roughness_aversion > 0.0
                         && !p.spec.control.pitch.leave_self_out
                     {
                         p.spec.warn(
@@ -950,7 +939,7 @@ impl ScriptContext {
         }
         if self.scenario.end == ScenarioEnd::Open {
             #[cfg(feature = "research")]
-            if let Some((_, position)) = self.expression_sections.first() {
+            if let Some((_, position)) = self.research.expression_sections.first() {
                 self.warn(
                     "expression_open",
                     "expressive_section ignored: requires a finite final section".into(),
@@ -960,57 +949,58 @@ impl ScriptContext {
             return;
         }
         #[cfg(feature = "research")]
-        if let Some(position) = self.harmonic_observation_position {
-            self.warn("finite_harmonic_observation", "observe_harmonic_relations ignored in a finite scenario; events determine observation and source capacity".into(), position);
-            self.scenario.harmonic_relation_sources = None;
-        }
-        #[cfg(feature = "research")]
-        if let Some(position) = self.felt_observation_position {
-            self.warn(
-                "finite_felt_observation",
-                "observe_felt_beat ignored in a finite scenario; placements determine observation"
-                    .into(),
-                position,
-            );
-            self.scenario.observe_felt_beat = false;
-        }
-        #[cfg(feature = "research")]
-        if let Some(position) = self.tonal_observation_position {
-            self.warn("finite_tonal_observation", "observe_tonal_context ignored in a finite scenario; placements determine observation".into(), position);
-            self.scenario.observe_tonal_context = false;
+        {
+            if let Some(position) = self.research.harmonic_observation_position {
+                self.warn("finite_harmonic_observation", "observe_harmonic_relations ignored in a finite scenario; events determine observation and source capacity".into(), position);
+                self.scenario.research.harmonic_relation_sources = None;
+            }
+            if let Some(position) = self.research.felt_observation_position {
+                self.warn(
+                    "finite_felt_observation",
+                    "observe_felt_beat ignored in a finite scenario; placements determine observation"
+                        .into(),
+                    position,
+                );
+                self.scenario.research.observe_felt_beat = false;
+            }
+            if let Some(position) = self.research.tonal_observation_position {
+                self.warn("finite_tonal_observation", "observe_tonal_context ignored in a finite scenario; placements determine observation".into(), position);
+                self.scenario.research.observe_tonal_context = false;
+            }
         }
         let mut end_time = self.finalize_duration();
         #[cfg(feature = "research")]
-        if !self.expression_sections.is_empty() {
-            let (expression, position) = self.expression_sections[0];
-            let result = if self.expression_sections.len() != 1 {
-                Err("only one nonzero expressive section is supported")
-            } else if self.cursor > expression.end {
-                Err("requires the final section, without a later score cursor")
-            } else {
-                expression.validate(&self.scenario)
-            };
-            match result {
-                Ok(()) => {
-                    self.scenario.expression = Some(expression);
-                    self.scenario.expression_cursor = Some(self.cursor);
-                }
-                Err(reason) => self.warn(
-                    "expression_unsupported",
-                    format!("expressive_section ignored: {reason}"),
-                    position,
-                ),
-            }
-        }
-        #[cfg(feature = "research")]
-        if self.listener_profile == "tonal"
-            && !self.explicit_expression
-            && let Some(expression) = self.profile_section
-            && expression.end == self.cursor
-            && expression.validate(&self.scenario).is_ok()
         {
-            self.scenario.expression = Some(expression);
-            self.scenario.expression_cursor = Some(self.cursor);
+            if !self.research.expression_sections.is_empty() {
+                let (expression, position) = self.research.expression_sections[0];
+                let result = if self.research.expression_sections.len() != 1 {
+                    Err("only one nonzero expressive section is supported")
+                } else if self.cursor > expression.end {
+                    Err("requires the final section, without a later score cursor")
+                } else {
+                    expression.validate(&self.scenario)
+                };
+                match result {
+                    Ok(()) => {
+                        self.scenario.research.expression = Some(expression);
+                        self.scenario.research.expression_cursor = Some(self.cursor);
+                    }
+                    Err(reason) => self.warn(
+                        "expression_unsupported",
+                        format!("expressive_section ignored: {reason}"),
+                        position,
+                    ),
+                }
+            }
+            if self.research.listener_profile == "tonal"
+                && !self.research.explicit_expression
+                && let Some(expression) = self.research.profile_section
+                && expression.end == self.cursor
+                && expression.validate(&self.scenario).is_ok()
+            {
+                self.scenario.research.expression = Some(expression);
+                self.scenario.research.expression_cursor = Some(self.cursor);
+            }
         }
         let release_tail = self.max_release_tail();
         if release_tail > end_time {
@@ -1061,8 +1051,14 @@ impl ScriptContext {
         }
         #[cfg(feature = "research")]
         if self.scenario.end == ScenarioEnd::Open
-            && population_spec.spec.control.pitch.follow_tonal_context > 0.0
-            && !self.scenario.observe_tonal_context
+            && population_spec
+                .spec
+                .control
+                .pitch
+                .research
+                .follow_tonal_context
+                > 0.0
+            && !self.scenario.research.observe_tonal_context
         {
             return Err(EvalAltResult::ErrorRuntime(
                 "declare observe_tonal_context() before time advances to use follow_tonal_context in an endless scenario".into(), position).into());
@@ -1081,22 +1077,23 @@ impl ScriptContext {
             );
         };
         #[cfg(feature = "research")]
-        if control.phonation.syncopate > 0.0
-            && (population_spec.spec.timing != Some(TimingAxis::Metric)
-                || population_spec.spec.microtiming.unwrap_or(0.0) != 0.0)
         {
-            warn_at(
-                "syncopate",
-                "felt-beat generation requires metric() with microtiming(0); ignored",
-            );
-            control.phonation.syncopate = 0.0;
-        }
-        #[cfg(feature = "research")]
-        if self.scenario.end == ScenarioEnd::Open
-            && control.phonation.syncopate > 0.0
-            && !self.scenario.observe_felt_beat
-        {
-            return Err(EvalAltResult::ErrorRuntime("declare observe_felt_beat() before time advances to use syncopate in an endless scenario".into(), position).into());
+            if control.phonation.research.syncopate > 0.0
+                && (population_spec.spec.timing != Some(TimingAxis::Metric)
+                    || population_spec.spec.microtiming.unwrap_or(0.0) != 0.0)
+            {
+                warn_at(
+                    "syncopate",
+                    "felt-beat generation requires metric() with microtiming(0); ignored",
+                );
+                control.phonation.research.syncopate = 0.0;
+            }
+            if self.scenario.end == ScenarioEnd::Open
+                && control.phonation.research.syncopate > 0.0
+                && !self.scenario.research.observe_felt_beat
+            {
+                return Err(EvalAltResult::ErrorRuntime("declare observe_felt_beat() before time advances to use syncopate in an endless scenario".into(), position).into());
+            }
         }
         let count = count as usize;
         if let Some(capacity) = population_spec.spec.respawn_capacity
@@ -1126,52 +1123,53 @@ impl ScriptContext {
             control.phonation.articulation_persistence = 0.0;
         }
         #[cfg(feature = "research")]
-        if control.phonation.phrase_boundary > 0.0 && !control.supports_phrase_boundary() {
-            warn_at(
-                "phrase_boundary",
-                "phrase_boundary() requires Sine, sustained metric/entrained/flow and discrete pitch; ignored",
-            );
-            control.phonation.phrase_boundary = 0.0;
-        }
-        #[cfg(feature = "research")]
-        if control.pitch.follow_own_sequence > 0.0
-            && (!population_spec.spec.consonance_movement || !control.supports_own_sequence())
         {
-            warn_at(
-                "follow_own_sequence",
-                "follow_own_sequence() requires free seek_consonance(), stepwise sustained participation, no glide or articulation persistence; ignored",
-            );
-            control.pitch.follow_own_sequence = 0.0;
-        }
-        #[cfg(feature = "research")]
-        if control.pitch.follow_tonal_context > 0.0
-            && (!population_spec.spec.consonance_movement || !control.supports_own_sequence())
-        {
-            warn_at(
-                "follow_tonal_context",
-                "follow_tonal_context() requires free seek_consonance(), stepwise sustained participation, no glide or articulation persistence; ignored",
-            );
-            control.pitch.follow_tonal_context = 0.0;
-        }
-        #[cfg(feature = "research")]
-        if control.pitch.melodic_continuity > 0.0
-            && (!population_spec.spec.consonance_movement || !control.supports_own_sequence())
-        {
-            warn_at(
-                "melodic_continuity",
-                "melodic_continuity() requires free seek_consonance(), stepwise sustained participation, no glide or articulation persistence; ignored",
-            );
-            control.pitch.melodic_continuity = 0.0;
-        }
-        #[cfg(feature = "research")]
-        if control.pitch.dwell > 0.0
-            && (!population_spec.spec.consonance_movement || control.pitch.mode != PitchMode::Free)
-        {
-            warn_at(
-                "dwell",
-                "dwell() requires free pitch with seek_consonance(); ignored",
-            );
-            control.pitch.dwell = 0.0;
+            if control.phonation.research.phrase_boundary > 0.0
+                && !control.supports_phrase_boundary()
+            {
+                warn_at(
+                    "phrase_boundary",
+                    "phrase_boundary() requires Sine, sustained metric/entrained/flow and discrete pitch; ignored",
+                );
+                control.phonation.research.phrase_boundary = 0.0;
+            }
+            if control.pitch.research.follow_own_sequence > 0.0
+                && (!population_spec.spec.consonance_movement || !control.supports_own_sequence())
+            {
+                warn_at(
+                    "follow_own_sequence",
+                    "follow_own_sequence() requires free seek_consonance(), stepwise sustained participation, no glide or articulation persistence; ignored",
+                );
+                control.pitch.research.follow_own_sequence = 0.0;
+            }
+            if control.pitch.research.follow_tonal_context > 0.0
+                && (!population_spec.spec.consonance_movement || !control.supports_own_sequence())
+            {
+                warn_at(
+                    "follow_tonal_context",
+                    "follow_tonal_context() requires free seek_consonance(), stepwise sustained participation, no glide or articulation persistence; ignored",
+                );
+                control.pitch.research.follow_tonal_context = 0.0;
+            }
+            if control.pitch.research.melodic_continuity > 0.0
+                && (!population_spec.spec.consonance_movement || !control.supports_own_sequence())
+            {
+                warn_at(
+                    "melodic_continuity",
+                    "melodic_continuity() requires free seek_consonance(), stepwise sustained participation, no glide or articulation persistence; ignored",
+                );
+                control.pitch.research.melodic_continuity = 0.0;
+            }
+            if control.pitch.research.dwell > 0.0
+                && (!population_spec.spec.consonance_movement
+                    || control.pitch.mode != PitchMode::Free)
+            {
+                warn_at(
+                    "dwell",
+                    "dwell() requires free pitch with seek_consonance(); ignored",
+                );
+                control.pitch.research.dwell = 0.0;
+            }
         }
         let weight = control.phonation.rest_on_habituation;
         if !weight.is_finite()
@@ -1193,22 +1191,22 @@ impl ScriptContext {
         }
         // Resolve the preset after final-form validation; explicit zero also wins.
         #[cfg(feature = "research")]
-        if self.listener_profile == "tonal" {
+        if self.research.listener_profile == "tonal" {
             if control.supports_phrase_boundary() && !specified.contains_key("phrase_boundary") {
-                control.phonation.phrase_boundary = 1.0;
+                control.phonation.research.phrase_boundary = 1.0;
             }
             if population_spec.spec.consonance_movement && control.supports_own_sequence() {
                 if !specified.contains_key("follow_own_sequence") {
-                    control.pitch.follow_own_sequence = 0.05;
+                    control.pitch.research.follow_own_sequence = 0.05;
                 }
                 if !specified.contains_key("melodic_continuity") {
-                    control.pitch.melodic_continuity = 0.00076066292;
+                    control.pitch.research.melodic_continuity = 0.00076066292;
                 }
             }
         }
         #[cfg(feature = "research")]
-        let immediate_pitch =
-            control.pitch.follow_own_sequence == 0.0 && control.pitch.melodic_continuity == 0.0;
+        let immediate_pitch = control.pitch.research.follow_own_sequence == 0.0
+            && control.pitch.research.melodic_continuity == 0.0;
         #[cfg(not(feature = "research"))]
         let immediate_pitch = true;
         if control.pitch.respond_to_onsets > 0.0
@@ -1233,7 +1231,7 @@ impl ScriptContext {
         }
         #[cfg(feature = "research")]
         let tail_roughness_warned =
-            control.pitch.tail_roughness_aversion > 0.0 && !control.pitch.leave_self_out;
+            control.pitch.research.tail_roughness_aversion > 0.0 && !control.pitch.leave_self_out;
         #[cfg(feature = "research")]
         if tail_roughness_warned {
             warn_at(

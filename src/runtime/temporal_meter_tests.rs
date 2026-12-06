@@ -107,12 +107,8 @@ fn continuous_runtime_rejects_actual_device_rate_before_spawning() {
         8000,
         "invalid raw rate".into(),
         Scenario {
-            observe_tonal_context: false,
-            #[cfg(feature = "research")]
-            observe_felt_beat: false,
-            harmonic_relation_sources: None,
-            expression: None,
-            expression_cursor: None,
+            research: Default::default(),
+
             seed: 21,
             output_gain_db: 0.0,
             room: None,
@@ -123,8 +119,7 @@ fn continuous_runtime_rejects_actual_device_rate_before_spawning() {
             control_update_mode: Default::default(),
             scaffold: Default::default(),
             harmonic_rhythm: 0,
-            remember_pitch_set: 0.,
-            pitch_set_position: None,
+
             meter_shaping: Default::default(),
             scene_markers: Vec::new(),
             events: Vec::new(),

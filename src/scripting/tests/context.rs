@@ -1185,8 +1185,7 @@ fn articulation_persistence_respawn_during_suspension_can_reenter_scope() {
                 0.,
                 None,
                 None,
-                #[cfg(feature = "research")]
-                None,
+                Default::default(),
                 &mut out,
             );
             assert!(matches!(
@@ -2050,400 +2049,6 @@ fn flora_rest_on_habituation_is_initial_only_and_uses_cap_one_range() {
     );
 }
 
-#[cfg(feature = "research")]
-#[test]
-fn expressive_section_zero_preserves_scope_events_and_unsupported_scenes() {
-    let body = r#"let p = place(modal().sustain().metric(), at(330)); wait(1);"#;
-    let regular = format!("section(\"last\", || {{ {body} }});");
-    let neutral = format!("expressive_section(\"last\", 0, 0.0, || {{ {body} }});");
-    let (a, _) = run_script_with_seed(&regular, 21);
-    let (b, warnings) = run_script_with_seed(&neutral, 21);
-    assert_eq!(format!("{a:?}"), format!("{b:?}"));
-    assert!(warnings.lock().unwrap().is_empty());
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn expressive_section_weights_are_finite_nonnegative_and_saturate_at_full_application() {
-    for value in [
-        0.0,
-        1e-30,
-        0.5,
-        1.0,
-        f64::MAX,
-        -1.0,
-        f64::NAN,
-        f64::INFINITY,
-    ] {
-        let ctx = Arc::new(Mutex::new(ScriptContext::default()));
-        let engine = ScriptHost::create_engine(ctx.clone());
-        let mut scope = rhai::Scope::new();
-        scope.push("weight", value);
-        let _ = engine
-            .eval_with_scope::<Dynamic>(
-                &mut scope,
-                "expressive_section(\"last\",weight,weight,|| {wait(1);});",
-            )
-            .unwrap();
-        let ctx = ctx.lock().unwrap();
-        let valid = value.is_finite() && value >= 0.0;
-        assert_eq!(ctx.warnings.lock().unwrap().len(), usize::from(!valid));
-        assert_eq!(
-            ctx.expression_sections.len(),
-            usize::from(valid && value != 0.0)
-        );
-        if let Some((expression, _)) = ctx.expression_sections.first() {
-            assert_eq!(expression.arch, value.min(1.0));
-            assert_eq!(expression.ritard, value.min(1.0));
-        }
-    }
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn expressive_section_validates_final_shapes_and_global_release() {
-    for body in [
-        "modal().sustain().metric()",
-        "harmonic().sustain().seek_consonance().reattack_above(0)",
-        "modal().entrained()",
-        "modal().phonate_when_viable()",
-        "modal().sustain().metric().cycles(1).rest(0.5)",
-        "modal().sustain().metric().seek_consonance().reattack_above(0).follow_own_sequence(1)",
-    ] {
-        let script = format!(
-            "expressive_section(\"last\", 1, 1, || {{ place({body}, at(330)); wait(2); }});"
-        );
-        let (scene, warnings) = run_script(&script);
-        assert!(scene.expression.is_none(), "{body}");
-        if body.contains("follow_own_sequence") {
-            assert!(scene.events.iter().flat_map(|e| &e.actions).any(|a| {
-                matches!(a, Action::Spawn { spec, .. } if spec.control.pitch.follow_own_sequence == 1.0)
-            }));
-        }
-        assert!(
-            warnings
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|w| w.message.contains("expressive_section ignored"))
-        );
-    }
-    for script in [
-        "let p = place(modal().metric(),at(330)); expressive_section(\"last\",1,1,|| {wait(2);});",
-        "expressive_section(\"last\",1,1,|| {place(flora(),random(100,800));wait(2);});",
-        "expressive_section(\"last\",1,1,|| {wait(2);});place(modal(),at(330));wait(1);",
-        "expressive_section(\"last\",1,1,|| {});",
-        "expressive_section(\"last\",1,1,|| {wait(2);});wait(1);",
-        "expressive_section(\"a\",1,0,|| {wait(1);});expressive_section(\"b\",1,0,|| {wait(1);});",
-        "expressive_section(\"last\",1,1,|| {let p=place(modal(),at(330));wait(1);p.glide();wait(1);});",
-    ] {
-        let (scene, warnings) = run_script(script);
-        assert!(scene.expression.is_none(), "{script}");
-        assert!(!warnings.lock().unwrap().is_empty());
-    }
-    let (mut scene, warnings) = run_script(
-        "let p=place(modal().metric(),at(330));section(\"first\",|| {wait(2);});expressive_section(\"last\",1,1,|| {wait(4);release(p);});",
-    );
-    assert!(warnings.lock().unwrap().is_empty());
-    let e = scene.expression.unwrap();
-    let tail = scene.end.duration_sec().unwrap() - 6.0;
-    scene.prepare_expression(48000.0, 512);
-    assert!(scene.expression.is_some());
-    assert!((scene.end.duration_sec().unwrap() - (e.performance(6.0) + tail)).abs() < 1e-6);
-    assert!(scene.end.duration_sec().unwrap() > 6.0 + tail);
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn expressive_section_same_hop_once_is_disabled_before_any_transform() {
-    let (mut scene, _) =
-        run_script("expressive_section(\"last\",1,1,|| {place(modal(),at(330));wait(0.001);});");
-    assert!(scene.expression.is_some());
-    let events = format!("{:?}", scene.events);
-    scene.prepare_expression(48000.0, 512);
-    // At score zero delivery is hop zero, positive release is the next hop.
-    assert!(scene.expression.is_some());
-    assert_ne!(format!("{:?}", scene.events), events);
-    let (mut scene, _) = run_script(
-        "wait(0.001);expressive_section(\"last\",1,1,|| {place(modal(),at(330));wait(0.001);});",
-    );
-    let events = format!("{:?}", scene.events);
-    scene.prepare_expression(48000.0, 512);
-    assert!(scene.expression.is_none());
-    assert_eq!(format!("{:?}", scene.events), events);
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn expressive_section_maps_parallel_once_events_without_stealing_release_ownership() {
-    let script = r#"
-        let outer = place(sine().anchor(),at(220));
-        wait(1);
-        expressive_section("ending",1,1,|| {
-            parallel([
-                || {place(modal().metric().respawn_random(),at(330));wait(2);},
-                || {wait(1);place(sine().anchor(),at(440));wait(3);}
-            ]);
-            release(outer);
-        });
-    "#;
-    let (mut scene, warnings) = run_script(script);
-    assert!(warnings.lock().unwrap().is_empty());
-    let e = scene.expression.unwrap();
-    assert_eq!((e.start, e.end), (1.0, 5.0));
-    let before = scene.events.clone();
-    scene.prepare_expression(48000.0, 512);
-    assert!(scene.expression.is_some());
-    for (old, new) in before.iter().zip(&scene.events) {
-        assert_eq!(format!("{:?}", old.actions), format!("{:?}", new.actions));
-        assert_eq!(old.order, new.order);
-        if !old.actions.iter().any(|a| matches!(a, Action::Finish)) {
-            assert_eq!(new.time, e.performance(old.time));
-        }
-    }
-    let releases: Vec<_> = before
-        .iter()
-        .flat_map(|event| {
-            event.actions.iter().filter_map(move |a| {
-                if let Action::ReleasePopulation { population_id, .. } = a {
-                    Some((*population_id, event.time))
-                } else {
-                    None
-                }
-            })
-        })
-        .collect();
-    assert!(releases.contains(&(1, 5.0)));
-    assert!(releases.contains(&(2, 3.0)));
-    assert!(releases.contains(&(3, 5.0)));
-    let renamed = run_script(&script.replace("ending", "renamed")).0;
-    assert_eq!(format!("{:?}", before), format!("{:?}", renamed.events));
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn expressive_section_respawn_keeps_global_weights_with_a_fresh_clock() {
-    use crate::life::phonation_engine::PhonationClock;
-    let (scene, warnings) = run_script_with_seed(
-        "expressive_section(\"last\",0.5,1,|| {place(sine().metric().respawn_random().respawn_background_death_rate(10000),at(220));wait(2);});",
-        21,
-    );
-    assert!(warnings.lock().unwrap().is_empty());
-    let expression = scene.expression.unwrap();
-    let mut community = Community::new(Timebase {
-        fs: 48000.0,
-        hop: 512,
-    });
-    community.expression = Some(expression);
-    community.set_seed(scene.seed);
-    let landscape = Landscape::default();
-    for action in scene.events.iter().flat_map(|e| &e.actions) {
-        if matches!(
-            action,
-            Action::Spawn { .. } | Action::SetRespawnPolicy { .. }
-        ) {
-            community.apply_action(action.clone(), &landscape);
-        }
-    }
-    let parent = community.voices[0].id();
-    let PhonationClock::Coupling(clock) = &mut community.voices[0].phonation_engine.clock else {
-        panic!()
-    };
-    clock.expression = Some(expression);
-    clock.gather_rhythm(
-        48000.0,
-        0,
-        512,
-        &crate::core::meter::MeterState::default(),
-        &mut Vec::new(),
-    );
-    assert!(clock.expression_gate_tick(0.0, 48000.0).is_some());
-    community.advance(512, 0, 512.0 / 48000.0, &landscape);
-    community.cleanup_dead(0, 512.0 / 48000.0, false, &landscape);
-    let children: Vec<_> = community
-        .voices
-        .iter()
-        .filter(|v| v.id() != parent)
-        .collect();
-    assert!(!children.is_empty());
-    for child in children {
-        let PhonationClock::Coupling(clock) = &child.phonation_engine.clock else {
-            panic!()
-        };
-        assert!(clock.expression.is_none());
-        assert!(clock.expression_gate_tick(0.0, 48000.0).is_none());
-    }
-    assert_eq!(community.expression, Some(expression));
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn listener_profile_resolves_final_forms_and_explicit_zero_into_voices() {
-    let base = r#"sine().sustain().metric().seek_consonance()"#;
-    for (tail, expected) in [
-        (".reattack_above(0)", (0.05, 1.0, 0.00076066292)),
-        (
-            ".reattack_above(0).follow_own_sequence(0).phrase_boundary(0).melodic_continuity(0)",
-            (0.0, 0.0, 0.0),
-        ),
-        (
-            ".reattack_above(0).follow_own_sequence(0.2).phrase_boundary(0.4).melodic_continuity(0.7)",
-            (0.2, 0.4, 0.7),
-        ),
-        (".reattack_above(50)", (0.0, 1.0, 0.0)),
-        (".glide()", (0.0, 0.0, 0.0)),
-    ] {
-        let (scenario, warnings) = run_script_with_seed(
-            &format!("listener_profile(\"tonal\"); place({base}{tail}, at(220)); wait(1);"),
-            21,
-        );
-        let warnings = warnings.lock().unwrap();
-        assert!(warnings.is_empty(), "{tail}: {warnings:?}");
-        let mut community = Community::new(Timebase {
-            fs: 48000.0,
-            hop: 512,
-        });
-        let landscape = Landscape::default();
-        for (_, action) in action_times(&scenario) {
-            if matches!(action, Action::Spawn { .. }) {
-                community.apply_action(action.clone(), &landscape);
-            }
-        }
-        let voice = &community.voices[0];
-        let control = &voice.effective_control;
-        assert_eq!(
-            (
-                control.pitch.follow_own_sequence,
-                control.phonation.phrase_boundary,
-                control.pitch.melodic_continuity
-            ),
-            expected
-        );
-        assert_eq!(voice.pitch_ctl.melodic.is_some(), expected.2 > 0.0);
-        assert_eq!(control.pitch.follow_tonal_context, 0.0);
-        if let Some(me) = &voice.pitch_ctl.melodic {
-            let mut observed = me.clone();
-            for pitch in [96., 96., 98., 96.] {
-                observed.prefix.push(pitch);
-            }
-            assert_eq!(observed.predict(0).unwrap().weight, expected.2);
-        }
-        assert_eq!(voice.pitch_ctl.own_sequence.is_some(), expected.0 > 0.0);
-        assert_eq!(
-            voice.phonation_engine.phrase_boundary.is_some(),
-            expected.1 > 0.0
-        );
-    }
-    let (scene, warnings) = run_script(
-        r#"listener_profile("tonal");
-        place(modal().sustain().entrained().seek_consonance().gate_snap(),at(220));"#,
-    );
-    assert!(warnings.lock().unwrap().is_empty());
-    for (_, action) in action_times(&scene) {
-        if let Action::Spawn { spec, .. } = action {
-            assert_eq!(spec.control.pitch.follow_own_sequence, 0.05);
-            assert_eq!(spec.control.pitch.melodic_continuity, 0.00076066292);
-            assert_eq!(spec.control.phonation.phrase_boundary, 0.0);
-        }
-    }
-    // Cloned builders retain explicit zero regardless of method order.
-    let spec = first_spawn_spec_for_script(
-        "listener_profile(\"tonal\"); let p=sine().follow_own_sequence(0).phrase_boundary(0).melodic_continuity(0); place(p.sustain().entrained().seek_consonance().gate_snap(),at(220));",
-    );
-    assert_eq!(spec.control.pitch.follow_own_sequence, 0.0);
-    assert_eq!(spec.control.pitch.melodic_continuity, 0.0);
-    assert_eq!(spec.control.phonation.phrase_boundary, 0.0);
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn listener_profile_unsupported_is_silent_but_explicit_warnings_remain() {
-    for body in ["sine()", "modal()", "sine().sustain().metric()"] {
-        let (scenario, warnings) = run_script(&format!(
-            "listener_profile(\"tonal\"); place({body},at(220)); wait(1);"
-        ));
-        assert!(warnings.lock().unwrap().is_empty());
-        for (_, action) in action_times(&scenario) {
-            if let Action::Spawn { spec, .. } = action {
-                assert_eq!(spec.control.pitch.follow_own_sequence, 0.0);
-                assert_eq!(spec.control.pitch.melodic_continuity, 0.0);
-                assert_eq!(spec.control.phonation.phrase_boundary, 0.0);
-            }
-        }
-    }
-    let (_, warnings) = run_script(
-        r#"listener_profile("tonal");
-        place(modal().follow_own_sequence(1).phrase_boundary(1).melodic_continuity(1),at(220));"#,
-    );
-    assert_eq!(warnings.lock().unwrap().len(), 3);
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn listener_profile_sensory_and_omission_keep_scenario_identical() {
-    let body = r#"seed(21); section("end", || {
-        place(sine().sustain().metric().seek_consonance().gate_snap(),at(220)); wait(2);
-    });"#;
-    let (implicit, _) = run_script(body);
-    let (explicit, _) = run_script(&format!("listener_profile(\"sensory\"); {body}"));
-    assert_eq!(format!("{implicit:?}"), format!("{explicit:?}"));
-    assert!(implicit.expression.is_none());
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn listener_profile_section_uses_existing_expression_support_and_explicit_override() {
-    let body = r#"section("first", || { place(sine().metric(),at(220)); wait(2); });
-        section("last", || { place(sine().metric(),at(330)); wait(4); });"#;
-    let (mut scenario, warnings) = run_script(&format!("listener_profile(\"tonal\"); {body}"));
-    assert!(warnings.lock().unwrap().is_empty());
-    let e = scenario.expression.unwrap();
-    assert_eq!((e.start, e.end, e.arch, e.ritard), (2.0, 6.0, 1.0, 1.0));
-    assert!(e.from_profile);
-    scenario.prepare_expression(48000.0, 512);
-    assert!(scenario.expression.is_some());
-    assert!(scenario.end.duration_sec().unwrap() > 6.0);
-    for script in [
-        "place(sine().metric(),at(220)); wait(2);",
-        "section(\"end\", || {place(sine().sustain().metric(),at(220)); wait(2);});",
-        "section(\"end\", || {place(flora(),random(220,880)); wait(2);});",
-        "section(\"end\", || {place(sine().metric(),at(220)); wait(2);}); wait(1);",
-        "section(\"end\", || {expressive_section(\"zero\",0,0,|| {place(sine().metric(),at(220)); wait(2);});});",
-    ] {
-        let (scenario, warnings) = run_script(&format!("listener_profile(\"tonal\"); {script}"));
-        assert!(scenario.expression.is_none(), "{script}");
-        assert!(warnings.lock().unwrap().is_empty(), "{script}");
-    }
-    let (scenario, _) = run_script(
-        r#"listener_profile("tonal"); expressive_section("end",0.2,0.3,|| {
-        place(sine().metric(),at(220)); wait(2);
-    });"#,
-    );
-    let e = scenario.expression.unwrap();
-    assert_eq!((e.arch, e.ritard, e.from_profile), (0.2, 0.3, false));
-    let (scenario, warnings) = run_script(
-        r#"listener_profile("tonal"); play(|| {
-        section("end", || { place(sine().metric(),at(220)); wait(2); });
-    });"#,
-    );
-    assert!(warnings.lock().unwrap().is_empty());
-    assert!(scenario.expression.unwrap().from_profile);
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn listener_profile_rejects_unknown_and_late_selection() {
-    for script in [
-        "listener_profile(\"unknown\");",
-        "wait(1); listener_profile(\"tonal\");",
-        "section(\"x\", || {}); listener_profile(\"tonal\");",
-        "place(sine(),at(220)); listener_profile(\"tonal\");",
-        "section(\"x\", || { listener_profile(\"tonal\"); });",
-    ] {
-        assert!(run_script_err(script).message.contains("listener_profile"));
-    }
-}
-
 #[test]
 fn rain_specs_emit_placements_for_every_field_target() {
     let (scenario, _) = run_script(
@@ -2857,225 +2462,6 @@ fn endless_allows_top_level_conditionals_before_events_and_time() {
     }
 }
 
-#[cfg(feature = "research")]
-#[test]
-fn support_preferences_are_signed_cursor_events_and_novelty_is_nonnegative() {
-    let scenario = run_script("wait(0.25); set_support_focus_preference(-2); set_support_conflict_preference(1.5); wait(0.5); set_related_novelty_preference(3);").0;
-    let actual: Vec<_> = action_times(&scenario)
-        .into_iter()
-        .filter_map(|(time, action)| {
-            if let Action::SetSupportPreference { axis, value } = action {
-                Some((time, *axis, *value))
-            } else {
-                None
-            }
-        })
-        .collect();
-    assert_eq!(actual, vec![(0.25, 0, -2.), (0.25, 1, 1.5), (0.75, 2, 3.)]);
-    let mut pop = Community::new(Timebase {
-        fs: 48000.,
-        hop: 512,
-    });
-    let landscape = Landscape::new(crate::core::log2space::Log2Space::new(55., 880., 24));
-    for (axis, value) in [
-        (0, -5.),
-        (1, f64::MAX),
-        (2, 1.),
-        (2, -1.),
-        (0, f64::NAN),
-        (1, f64::INFINITY),
-    ] {
-        pop.apply_action(Action::SetSupportPreference { axis, value }, &landscape);
-    }
-    assert_eq!(
-        pop.take_pending_update().unwrap().support_preference,
-        [Some(-5.), Some(f64::MAX), Some(1.)]
-    );
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn harmonic_relations_weights_are_cursor_events_and_reject_invalid_updates() {
-    let scenario = run_script(
-        "wait(0.25); follow_harmonic_relations(1); wait(0.5); follow_harmonic_relations(0.5); follow_harmonic_relations(0);",
-    ).0;
-    let actual: Vec<_> = action_times(&scenario)
-        .into_iter()
-        .filter_map(|(time, action)| match action {
-            Action::FollowHarmonicRelations { weight } => Some((time, *weight)),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(actual, [(0.25, 1.), (0.75, 0.5), (0.75, 0.)]);
-
-    let mut pop = Community::new(Timebase {
-        fs: 48000.,
-        hop: 512,
-    });
-    let landscape = Landscape::default();
-    assert_eq!(landscape.harmonic.relations_weight, 0.);
-    assert!(pop.take_pending_update().is_none());
-    pop.apply_action(Action::FollowHarmonicRelations { weight: 0.5 }, &landscape);
-    pop.apply_action(
-        Action::SetSupportPreference { axis: 0, value: 2. },
-        &landscape,
-    );
-    for weight in [-1.01, 1.01, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        pop.apply_action(Action::FollowHarmonicRelations { weight }, &landscape);
-    }
-    let update = pop.take_pending_update().unwrap();
-    assert_eq!(update.harmonic_relations_weight, Some(0.5));
-    assert_eq!(update.support_preference[0], Some(2.));
-    for weight in [-1., 0., 1.] {
-        pop.apply_action(Action::FollowHarmonicRelations { weight }, &landscape);
-        assert_eq!(
-            pop.take_pending_update().unwrap().harmonic_relations_weight,
-            Some(weight)
-        );
-    }
-    pop.apply_action(
-        Action::FollowHarmonicRelations { weight: f64::MAX },
-        &landscape,
-    );
-    assert!(pop.take_pending_update().is_none());
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn harmonic_continuation_is_an_independent_signed_cursor_event() {
-    let scenario = run_script("wait(0.25); follow_harmonic_relations(-1); follow_harmonic_continuation(1); wait(0.5); follow_harmonic_continuation(-0.5);").0;
-    let values: Vec<_> = action_times(&scenario)
-        .into_iter()
-        .filter_map(|(t, a)| match a {
-            Action::FollowHarmonicContinuation { weight } => Some((t, *weight)),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(values, [(0.25, 1.), (0.75, -0.5)]);
-    let mut pop = Community::new(Timebase {
-        fs: 48000.,
-        hop: 512,
-    });
-    let landscape = Landscape::default();
-    for weight in [-1., 0., 1.] {
-        pop.apply_action(Action::FollowHarmonicContinuation { weight }, &landscape);
-        let update = pop.take_pending_update().unwrap();
-        assert_eq!(update.harmonic_continuation_weight, Some(weight));
-        assert_eq!(update.harmonic_relations_weight, None);
-    }
-    for weight in [-1.01, 1.01, f64::NAN, f64::INFINITY] {
-        pop.apply_action(Action::FollowHarmonicContinuation { weight }, &landscape);
-        assert!(pop.take_pending_update().is_none());
-    }
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn tail_roughness_aversion_initial_live_validation_and_once_warning() {
-    for (value, expected, invalid) in [
-        (0., 0., false),
-        (0.5, 0.5, false),
-        (1., 1., false),
-        (-1., 0., true),
-        (2., 1., true),
-        (f64::NAN, 0., true),
-        (f64::INFINITY, 1., true),
-        (f64::NEG_INFINITY, 0., true),
-    ] {
-        let ctx = Arc::new(Mutex::new(ScriptContext::with_seed(21)));
-        let mut engine = ScriptHost::create_engine(ctx.clone());
-        engine.register_fn("test_weight", move || value);
-        let mut scope = rhai::Scope::new();
-        let _ = engine.eval_with_scope::<Dynamic>(&mut scope,
-            "let p=create(sine().leave_self_out(true).tail_roughness_aversion(test_weight()),1); flush();").unwrap();
-        {
-            let state = ctx.lock().unwrap();
-            assert_eq!(
-                state.populations[&1]
-                    .spec
-                    .control
-                    .pitch
-                    .tail_roughness_aversion,
-                expected
-            );
-            assert_eq!(
-                state
-                    .warnings
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .filter(|w| w.message.contains("expects a finite weight"))
-                    .count(),
-                usize::from(invalid)
-            );
-        }
-        let _ = engine
-            .eval_with_scope::<Dynamic>(
-                &mut scope,
-                "p.tail_roughness_aversion(test_weight()); flush();",
-            )
-            .unwrap();
-        let state = ctx.lock().unwrap();
-        let patch = state
-            .scenario
-            .events
-            .iter()
-            .flat_map(|e| &e.actions)
-            .find_map(|a| match a {
-                Action::UpdatePopulation { patch, .. } => Some(patch),
-                _ => None,
-            })
-            .unwrap();
-        assert_eq!(patch.tail_roughness_aversion, Some(expected));
-        let mut control = crate::scenario::control::PitchControl::default();
-        control.apply_update(patch);
-        assert_eq!(control.tail_roughness_aversion, expected);
-        assert_eq!(
-            state
-                .warnings
-                .lock()
-                .unwrap()
-                .iter()
-                .filter(|w| w.message.contains("expects a finite weight"))
-                .count(),
-            2 * usize::from(invalid)
-        );
-    }
-    for initial in [
-        "tail_roughness_aversion(1)",
-        "leave_self_out(true).tail_roughness_aversion(1)",
-        "tail_roughness_aversion(1).leave_self_out(true)",
-    ] {
-        let (_, warnings) = run_script(&format!(
-            "let p=create(sine().{initial},1); p.leave_self_out(false); flush(); p.tail_roughness_aversion(0.5); flush(); p.leave_self_out(true); flush(); p.leave_self_out(false); flush();"
-        ));
-        let warnings = warnings.lock().unwrap();
-        let count: u64 = warnings
-            .iter()
-            .filter(|w| {
-                w.message
-                    .contains("has no effect with leave_self_out(false)")
-            })
-            .map(|w| w.count)
-            .sum();
-        assert_eq!(count, 1, "{initial}");
-    }
-    for initial in [
-        "",
-        ".tail_roughness_aversion(0)",
-        ".tail_roughness_aversion(1).leave_self_out(true)",
-    ] {
-        let (_, warnings) = run_script(&format!("create(sine(){initial},1);"));
-        assert!(
-            !warnings
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|w| w.message.contains("tail_roughness_aversion"))
-        );
-    }
-}
-
 #[test]
 fn parallel_branch_emits_outer_handle_actions_at_its_own_end() {
     let event_time = |scenario: &Scenario, f: &dyn Fn(&Action) -> bool| {
@@ -3125,68 +2511,6 @@ fn felt_words_require_research_except_at_zero_weight() {
         );
     }
     run_script("place(sine().metric().syncopate(0).syncopate(0.0), at(220)); wait(1);");
-}
-
-#[test]
-#[cfg(feature = "research")]
-fn felt_generation_is_initial_only_validated_and_inherited_by_templates() {
-    for chain in ["metric().syncopate(2)", "syncopate(2).metric()"] {
-        let s = first_spawn_spec_for_script(&format!(
-            "let t=harmonic().{chain}; place(t,at(220)); place(t,at(330)); wait(1);"
-        ));
-        assert_eq!(s.control.phonation.syncopate, 2.0);
-    }
-    for chain in [
-        "entrained().syncopate(1)",
-        "metric().microtiming(0.1).syncopate(1)",
-    ] {
-        let (s, warnings) = run_script(&format!("place(harmonic().{chain},at(220)); wait(1);"));
-        assert!(!warnings.lock().unwrap().is_empty());
-        for a in s.events.iter().flat_map(|e| &e.actions) {
-            if let Action::Spawn { spec, .. } = a {
-                assert_eq!(spec.control.phonation.syncopate, 0.0);
-            }
-        }
-    }
-    let s =
-        first_spawn_spec_for_script("place(harmonic().metric().syncopate(-1),at(220)); wait(1);");
-    assert_eq!(s.control.phonation.syncopate, 0.0);
-    assert!(
-        run_script_err("let p=place(harmonic().metric(),at(220)); p.syncopate(1);")
-            .to_string()
-            .contains("syncopate")
-    );
-}
-
-#[test]
-#[cfg(feature = "research")]
-fn felt_observation_header_reserves_endless_and_is_ignored_for_finite_scenes() {
-    let (s, warnings) = run_script(
-        "observe_felt_beat(); place(harmonic().metric().syncopate(1),at(220)); wait(1);",
-    );
-    assert!(!s.observe_felt_beat);
-    assert!(
-        warnings
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|w| w.kind == "finite_felt_observation")
-    );
-    assert!(
-        run_script_err("endless(); wait(1); observe_felt_beat();")
-            .to_string()
-            .contains("observe_felt_beat")
-    );
-    let err =
-        run_script_err("endless(); place(harmonic().metric().syncopate(1),at(220)); wait(1);");
-    assert!(
-        err.to_string().contains("declare observe_felt_beat"),
-        "{err}"
-    );
-    let (s, _) = run_script(
-        "endless(); observe_felt_beat(); place(harmonic().metric().syncopate(1),at(220)); wait(1);",
-    );
-    assert!(s.observe_felt_beat);
 }
 
 // Each call runs in a fresh scene so headers and scopes can be checked independently.
@@ -3247,10 +2571,689 @@ fn isolated_words_are_unknown_in_the_default_engine() {
 }
 
 #[cfg(feature = "research")]
-#[test]
-fn isolated_words_are_callable_in_the_research_engine() {
-    for &(name, source) in ISOLATED_CALLS {
-        let engine = ScriptHost::create_engine(Arc::new(Mutex::new(ScriptContext::default())));
-        assert!(engine.eval::<Dynamic>(source).is_ok(), "{name}: {source}");
+mod research {
+    use super::*;
+
+    #[test]
+    fn expressive_section_zero_preserves_scope_events_and_unsupported_scenes() {
+        let body = r#"let p = place(modal().sustain().metric(), at(330)); wait(1);"#;
+        let regular = format!("section(\"last\", || {{ {body} }});");
+        let neutral = format!("expressive_section(\"last\", 0, 0.0, || {{ {body} }});");
+        let (a, _) = run_script_with_seed(&regular, 21);
+        let (b, warnings) = run_script_with_seed(&neutral, 21);
+        assert_eq!(format!("{a:?}"), format!("{b:?}"));
+        assert!(warnings.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn expressive_section_weights_are_finite_nonnegative_and_saturate_at_full_application() {
+        for value in [
+            0.0,
+            1e-30,
+            0.5,
+            1.0,
+            f64::MAX,
+            -1.0,
+            f64::NAN,
+            f64::INFINITY,
+        ] {
+            let ctx = Arc::new(Mutex::new(ScriptContext::default()));
+            let engine = ScriptHost::create_engine(ctx.clone());
+            let mut scope = rhai::Scope::new();
+            scope.push("weight", value);
+            let _ = engine
+                .eval_with_scope::<Dynamic>(
+                    &mut scope,
+                    "expressive_section(\"last\",weight,weight,|| {wait(1);});",
+                )
+                .unwrap();
+            let ctx = ctx.lock().unwrap();
+            let valid = value.is_finite() && value >= 0.0;
+            assert_eq!(ctx.warnings.lock().unwrap().len(), usize::from(!valid));
+            assert_eq!(
+                ctx.research.expression_sections.len(),
+                usize::from(valid && value != 0.0)
+            );
+            if let Some((expression, _)) = ctx.research.expression_sections.first() {
+                assert_eq!(expression.arch, value.min(1.0));
+                assert_eq!(expression.ritard, value.min(1.0));
+            }
+        }
+    }
+
+    #[test]
+    fn expressive_section_validates_final_shapes_and_global_release() {
+        for body in [
+            "modal().sustain().metric()",
+            "harmonic().sustain().seek_consonance().reattack_above(0)",
+            "modal().entrained()",
+            "modal().phonate_when_viable()",
+            "modal().sustain().metric().cycles(1).rest(0.5)",
+            "modal().sustain().metric().seek_consonance().reattack_above(0).follow_own_sequence(1)",
+        ] {
+            let script = format!(
+                "expressive_section(\"last\", 1, 1, || {{ place({body}, at(330)); wait(2); }});"
+            );
+            let (scene, warnings) = run_script(&script);
+            assert!(scene.research.expression.is_none(), "{body}");
+            if body.contains("follow_own_sequence") {
+                assert!(scene.events.iter().flat_map(|e| &e.actions).any(|a| {
+                    matches!(a, Action::Spawn { spec, .. } if spec.control.pitch.research.follow_own_sequence == 1.0)
+                }));
+            }
+            assert!(
+                warnings
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|w| w.message.contains("expressive_section ignored"))
+            );
+        }
+        for script in [
+            "let p = place(modal().metric(),at(330)); expressive_section(\"last\",1,1,|| {wait(2);});",
+            "expressive_section(\"last\",1,1,|| {place(flora(),random(100,800));wait(2);});",
+            "expressive_section(\"last\",1,1,|| {wait(2);});place(modal(),at(330));wait(1);",
+            "expressive_section(\"last\",1,1,|| {});",
+            "expressive_section(\"last\",1,1,|| {wait(2);});wait(1);",
+            "expressive_section(\"a\",1,0,|| {wait(1);});expressive_section(\"b\",1,0,|| {wait(1);});",
+            "expressive_section(\"last\",1,1,|| {let p=place(modal(),at(330));wait(1);p.glide();wait(1);});",
+        ] {
+            let (scene, warnings) = run_script(script);
+            assert!(scene.research.expression.is_none(), "{script}");
+            assert!(!warnings.lock().unwrap().is_empty());
+        }
+        let (mut scene, warnings) = run_script(
+            "let p=place(modal().metric(),at(330));section(\"first\",|| {wait(2);});expressive_section(\"last\",1,1,|| {wait(4);release(p);});",
+        );
+        assert!(warnings.lock().unwrap().is_empty());
+        let e = scene.research.expression.unwrap();
+        let tail = scene.end.duration_sec().unwrap() - 6.0;
+        scene.prepare_expression(48000.0, 512);
+        assert!(scene.research.expression.is_some());
+        assert!((scene.end.duration_sec().unwrap() - (e.performance(6.0) + tail)).abs() < 1e-6);
+        assert!(scene.end.duration_sec().unwrap() > 6.0 + tail);
+    }
+
+    #[test]
+    fn expressive_section_same_hop_once_is_disabled_before_any_transform() {
+        let (mut scene, _) = run_script(
+            "expressive_section(\"last\",1,1,|| {place(modal(),at(330));wait(0.001);});",
+        );
+        assert!(scene.research.expression.is_some());
+        let events = format!("{:?}", scene.events);
+        scene.prepare_expression(48000.0, 512);
+        // At score zero delivery is hop zero, positive release is the next hop.
+        assert!(scene.research.expression.is_some());
+        assert_ne!(format!("{:?}", scene.events), events);
+        let (mut scene, _) = run_script(
+            "wait(0.001);expressive_section(\"last\",1,1,|| {place(modal(),at(330));wait(0.001);});",
+        );
+        let events = format!("{:?}", scene.events);
+        scene.prepare_expression(48000.0, 512);
+        assert!(scene.research.expression.is_none());
+        assert_eq!(format!("{:?}", scene.events), events);
+    }
+
+    #[test]
+    fn expressive_section_maps_parallel_once_events_without_stealing_release_ownership() {
+        let script = r#"
+            let outer = place(sine().anchor(),at(220));
+            wait(1);
+            expressive_section("ending",1,1,|| {
+                parallel([
+                    || {place(modal().metric().respawn_random(),at(330));wait(2);},
+                    || {wait(1);place(sine().anchor(),at(440));wait(3);}
+                ]);
+                release(outer);
+            });
+        "#;
+        let (mut scene, warnings) = run_script(script);
+        assert!(warnings.lock().unwrap().is_empty());
+        let e = scene.research.expression.unwrap();
+        assert_eq!((e.start, e.end), (1.0, 5.0));
+        let before = scene.events.clone();
+        scene.prepare_expression(48000.0, 512);
+        assert!(scene.research.expression.is_some());
+        for (old, new) in before.iter().zip(&scene.events) {
+            assert_eq!(format!("{:?}", old.actions), format!("{:?}", new.actions));
+            assert_eq!(old.order, new.order);
+            if !old.actions.iter().any(|a| matches!(a, Action::Finish)) {
+                assert_eq!(new.time, e.performance(old.time));
+            }
+        }
+        let releases: Vec<_> = before
+            .iter()
+            .flat_map(|event| {
+                event.actions.iter().filter_map(move |a| {
+                    if let Action::ReleasePopulation { population_id, .. } = a {
+                        Some((*population_id, event.time))
+                    } else {
+                        None
+                    }
+                })
+            })
+            .collect();
+        assert!(releases.contains(&(1, 5.0)));
+        assert!(releases.contains(&(2, 3.0)));
+        assert!(releases.contains(&(3, 5.0)));
+        let renamed = run_script(&script.replace("ending", "renamed")).0;
+        assert_eq!(format!("{:?}", before), format!("{:?}", renamed.events));
+    }
+
+    #[test]
+    fn expressive_section_respawn_keeps_global_weights_with_a_fresh_clock() {
+        use crate::life::phonation_engine::PhonationClock;
+        let (scene, warnings) = run_script_with_seed(
+            "expressive_section(\"last\",0.5,1,|| {place(sine().metric().respawn_random().respawn_background_death_rate(10000),at(220));wait(2);});",
+            21,
+        );
+        assert!(warnings.lock().unwrap().is_empty());
+        let expression = scene.research.expression.unwrap();
+        let mut community = Community::new(Timebase {
+            fs: 48000.0,
+            hop: 512,
+        });
+        community.research.expression = Some(expression);
+        community.set_seed(scene.seed);
+        let landscape = Landscape::default();
+        for action in scene.events.iter().flat_map(|e| &e.actions) {
+            if matches!(
+                action,
+                Action::Spawn { .. } | Action::SetRespawnPolicy { .. }
+            ) {
+                community.apply_action(action.clone(), &landscape);
+            }
+        }
+        let parent = community.voices[0].id();
+        let PhonationClock::Coupling(clock) = &mut community.voices[0].phonation_engine.clock
+        else {
+            panic!()
+        };
+        clock.research.expression = Some(expression);
+        clock.gather_rhythm(
+            48000.0,
+            0,
+            512,
+            &crate::core::meter::MeterState::default(),
+            &mut Vec::new(),
+        );
+        assert!(clock.expression_gate_tick(0.0, 48000.0).is_some());
+        community.advance(512, 0, 512.0 / 48000.0, &landscape);
+        community.cleanup_dead(0, 512.0 / 48000.0, false, &landscape);
+        let children: Vec<_> = community
+            .voices
+            .iter()
+            .filter(|v| v.id() != parent)
+            .collect();
+        assert!(!children.is_empty());
+        for child in children {
+            let PhonationClock::Coupling(clock) = &child.phonation_engine.clock else {
+                panic!()
+            };
+            assert!(clock.research.expression.is_none());
+            assert!(clock.expression_gate_tick(0.0, 48000.0).is_none());
+        }
+        assert_eq!(community.research.expression, Some(expression));
+    }
+
+    #[test]
+    fn listener_profile_resolves_final_forms_and_explicit_zero_into_voices() {
+        let base = r#"sine().sustain().metric().seek_consonance()"#;
+        for (tail, expected) in [
+            (".reattack_above(0)", (0.05, 1.0, 0.00076066292)),
+            (
+                ".reattack_above(0).follow_own_sequence(0).phrase_boundary(0).melodic_continuity(0)",
+                (0.0, 0.0, 0.0),
+            ),
+            (
+                ".reattack_above(0).follow_own_sequence(0.2).phrase_boundary(0.4).melodic_continuity(0.7)",
+                (0.2, 0.4, 0.7),
+            ),
+            (".reattack_above(50)", (0.0, 1.0, 0.0)),
+            (".glide()", (0.0, 0.0, 0.0)),
+        ] {
+            let (scenario, warnings) = run_script_with_seed(
+                &format!("listener_profile(\"tonal\"); place({base}{tail}, at(220)); wait(1);"),
+                21,
+            );
+            let warnings = warnings.lock().unwrap();
+            assert!(warnings.is_empty(), "{tail}: {warnings:?}");
+            let mut community = Community::new(Timebase {
+                fs: 48000.0,
+                hop: 512,
+            });
+            let landscape = Landscape::default();
+            for (_, action) in action_times(&scenario) {
+                if matches!(action, Action::Spawn { .. }) {
+                    community.apply_action(action.clone(), &landscape);
+                }
+            }
+            let voice = &community.voices[0];
+            let control = &voice.effective_control;
+            assert_eq!(
+                (
+                    control.pitch.research.follow_own_sequence,
+                    control.phonation.research.phrase_boundary,
+                    control.pitch.research.melodic_continuity
+                ),
+                expected
+            );
+            assert_eq!(voice.pitch_ctl.research.melodic.is_some(), expected.2 > 0.0);
+            assert_eq!(control.pitch.research.follow_tonal_context, 0.0);
+            if let Some(me) = &voice.pitch_ctl.research.melodic {
+                let mut observed = me.clone();
+                for pitch in [96., 96., 98., 96.] {
+                    observed.prefix.push(pitch);
+                }
+                assert_eq!(observed.predict(0).unwrap().weight, expected.2);
+            }
+            assert_eq!(
+                voice.pitch_ctl.research.own_sequence.is_some(),
+                expected.0 > 0.0
+            );
+            assert_eq!(
+                voice.phonation_engine.research.phrase_boundary.is_some(),
+                expected.1 > 0.0
+            );
+        }
+        let (scene, warnings) = run_script(
+            r#"listener_profile("tonal");
+            place(modal().sustain().entrained().seek_consonance().gate_snap(),at(220));"#,
+        );
+        assert!(warnings.lock().unwrap().is_empty());
+        for (_, action) in action_times(&scene) {
+            if let Action::Spawn { spec, .. } = action {
+                assert_eq!(spec.control.pitch.research.follow_own_sequence, 0.05);
+                assert_eq!(
+                    spec.control.pitch.research.melodic_continuity,
+                    0.00076066292
+                );
+                assert_eq!(spec.control.phonation.research.phrase_boundary, 0.0);
+            }
+        }
+        // Cloned builders retain explicit zero regardless of method order.
+        let spec = first_spawn_spec_for_script(
+            "listener_profile(\"tonal\"); let p=sine().follow_own_sequence(0).phrase_boundary(0).melodic_continuity(0); place(p.sustain().entrained().seek_consonance().gate_snap(),at(220));",
+        );
+        assert_eq!(spec.control.pitch.research.follow_own_sequence, 0.0);
+        assert_eq!(spec.control.pitch.research.melodic_continuity, 0.0);
+        assert_eq!(spec.control.phonation.research.phrase_boundary, 0.0);
+    }
+
+    #[test]
+    fn listener_profile_unsupported_is_silent_but_explicit_warnings_remain() {
+        for body in ["sine()", "modal()", "sine().sustain().metric()"] {
+            let (scenario, warnings) = run_script(&format!(
+                "listener_profile(\"tonal\"); place({body},at(220)); wait(1);"
+            ));
+            assert!(warnings.lock().unwrap().is_empty());
+            for (_, action) in action_times(&scenario) {
+                if let Action::Spawn { spec, .. } = action {
+                    assert_eq!(spec.control.pitch.research.follow_own_sequence, 0.0);
+                    assert_eq!(spec.control.pitch.research.melodic_continuity, 0.0);
+                    assert_eq!(spec.control.phonation.research.phrase_boundary, 0.0);
+                }
+            }
+        }
+        let (_, warnings) = run_script(
+            r#"listener_profile("tonal");
+            place(modal().follow_own_sequence(1).phrase_boundary(1).melodic_continuity(1),at(220));"#,
+        );
+        assert_eq!(warnings.lock().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn listener_profile_sensory_and_omission_keep_scenario_identical() {
+        let body = r#"seed(21); section("end", || {
+            place(sine().sustain().metric().seek_consonance().gate_snap(),at(220)); wait(2);
+        });"#;
+        let (implicit, _) = run_script(body);
+        let (explicit, _) = run_script(&format!("listener_profile(\"sensory\"); {body}"));
+        assert_eq!(format!("{implicit:?}"), format!("{explicit:?}"));
+        assert!(implicit.research.expression.is_none());
+    }
+
+    #[test]
+    fn listener_profile_section_uses_existing_expression_support_and_explicit_override() {
+        let body = r#"section("first", || { place(sine().metric(),at(220)); wait(2); });
+            section("last", || { place(sine().metric(),at(330)); wait(4); });"#;
+        let (mut scenario, warnings) = run_script(&format!("listener_profile(\"tonal\"); {body}"));
+        assert!(warnings.lock().unwrap().is_empty());
+        let e = scenario.research.expression.unwrap();
+        assert_eq!((e.start, e.end, e.arch, e.ritard), (2.0, 6.0, 1.0, 1.0));
+        assert!(e.from_profile);
+        scenario.prepare_expression(48000.0, 512);
+        assert!(scenario.research.expression.is_some());
+        assert!(scenario.end.duration_sec().unwrap() > 6.0);
+        for script in [
+            "place(sine().metric(),at(220)); wait(2);",
+            "section(\"end\", || {place(sine().sustain().metric(),at(220)); wait(2);});",
+            "section(\"end\", || {place(flora(),random(220,880)); wait(2);});",
+            "section(\"end\", || {place(sine().metric(),at(220)); wait(2);}); wait(1);",
+            "section(\"end\", || {expressive_section(\"zero\",0,0,|| {place(sine().metric(),at(220)); wait(2);});});",
+        ] {
+            let (scenario, warnings) =
+                run_script(&format!("listener_profile(\"tonal\"); {script}"));
+            assert!(scenario.research.expression.is_none(), "{script}");
+            assert!(warnings.lock().unwrap().is_empty(), "{script}");
+        }
+        let (scenario, _) = run_script(
+            r#"listener_profile("tonal"); expressive_section("end",0.2,0.3,|| {
+            place(sine().metric(),at(220)); wait(2);
+        });"#,
+        );
+        let e = scenario.research.expression.unwrap();
+        assert_eq!((e.arch, e.ritard, e.from_profile), (0.2, 0.3, false));
+        let (scenario, warnings) = run_script(
+            r#"listener_profile("tonal"); play(|| {
+            section("end", || { place(sine().metric(),at(220)); wait(2); });
+        });"#,
+        );
+        assert!(warnings.lock().unwrap().is_empty());
+        assert!(scenario.research.expression.unwrap().from_profile);
+    }
+
+    #[test]
+    fn listener_profile_rejects_unknown_and_late_selection() {
+        for script in [
+            "listener_profile(\"unknown\");",
+            "wait(1); listener_profile(\"tonal\");",
+            "section(\"x\", || {}); listener_profile(\"tonal\");",
+            "place(sine(),at(220)); listener_profile(\"tonal\");",
+            "section(\"x\", || { listener_profile(\"tonal\"); });",
+        ] {
+            assert!(run_script_err(script).message.contains("listener_profile"));
+        }
+    }
+
+    #[test]
+    fn support_preferences_are_signed_cursor_events_and_novelty_is_nonnegative() {
+        let scenario = run_script("wait(0.25); set_support_focus_preference(-2); set_support_conflict_preference(1.5); wait(0.5); set_related_novelty_preference(3);").0;
+        let actual: Vec<_> = action_times(&scenario)
+            .into_iter()
+            .filter_map(|(time, action)| {
+                if let Action::SetSupportPreference { axis, value } = action {
+                    Some((time, *axis, *value))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(actual, vec![(0.25, 0, -2.), (0.25, 1, 1.5), (0.75, 2, 3.)]);
+        let mut pop = Community::new(Timebase {
+            fs: 48000.,
+            hop: 512,
+        });
+        let landscape = Landscape::new(crate::core::log2space::Log2Space::new(55., 880., 24));
+        for (axis, value) in [
+            (0, -5.),
+            (1, f64::MAX),
+            (2, 1.),
+            (2, -1.),
+            (0, f64::NAN),
+            (1, f64::INFINITY),
+        ] {
+            pop.apply_action(Action::SetSupportPreference { axis, value }, &landscape);
+        }
+        assert_eq!(
+            pop.take_pending_update()
+                .unwrap()
+                .research
+                .support_preference,
+            [Some(-5.), Some(f64::MAX), Some(1.)]
+        );
+    }
+
+    #[test]
+    fn harmonic_relations_weights_are_cursor_events_and_reject_invalid_updates() {
+        let scenario = run_script(
+            "wait(0.25); follow_harmonic_relations(1); wait(0.5); follow_harmonic_relations(0.5); follow_harmonic_relations(0);",
+        ).0;
+        let actual: Vec<_> = action_times(&scenario)
+            .into_iter()
+            .filter_map(|(time, action)| match action {
+                Action::FollowHarmonicRelations { weight } => Some((time, *weight)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(actual, [(0.25, 1.), (0.75, 0.5), (0.75, 0.)]);
+
+        let mut pop = Community::new(Timebase {
+            fs: 48000.,
+            hop: 512,
+        });
+        let landscape = Landscape::default();
+        assert_eq!(landscape.harmonic.research.relations_weight, 0.);
+        assert!(pop.take_pending_update().is_none());
+        pop.apply_action(Action::FollowHarmonicRelations { weight: 0.5 }, &landscape);
+        pop.apply_action(
+            Action::SetSupportPreference { axis: 0, value: 2. },
+            &landscape,
+        );
+        for weight in [-1.01, 1.01, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            pop.apply_action(Action::FollowHarmonicRelations { weight }, &landscape);
+        }
+        let update = pop.take_pending_update().unwrap();
+        assert_eq!(update.research.harmonic_relations_weight, Some(0.5));
+        assert_eq!(update.research.support_preference[0], Some(2.));
+        for weight in [-1., 0., 1.] {
+            pop.apply_action(Action::FollowHarmonicRelations { weight }, &landscape);
+            assert_eq!(
+                pop.take_pending_update()
+                    .unwrap()
+                    .research
+                    .harmonic_relations_weight,
+                Some(weight)
+            );
+        }
+        pop.apply_action(
+            Action::FollowHarmonicRelations { weight: f64::MAX },
+            &landscape,
+        );
+        assert!(pop.take_pending_update().is_none());
+    }
+
+    #[test]
+    fn harmonic_continuation_is_an_independent_signed_cursor_event() {
+        let scenario = run_script("wait(0.25); follow_harmonic_relations(-1); follow_harmonic_continuation(1); wait(0.5); follow_harmonic_continuation(-0.5);").0;
+        let values: Vec<_> = action_times(&scenario)
+            .into_iter()
+            .filter_map(|(t, a)| match a {
+                Action::FollowHarmonicContinuation { weight } => Some((t, *weight)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(values, [(0.25, 1.), (0.75, -0.5)]);
+        let mut pop = Community::new(Timebase {
+            fs: 48000.,
+            hop: 512,
+        });
+        let landscape = Landscape::default();
+        for weight in [-1., 0., 1.] {
+            pop.apply_action(Action::FollowHarmonicContinuation { weight }, &landscape);
+            let update = pop.take_pending_update().unwrap();
+            assert_eq!(update.research.harmonic_continuation_weight, Some(weight));
+            assert_eq!(update.research.harmonic_relations_weight, None);
+        }
+        for weight in [-1.01, 1.01, f64::NAN, f64::INFINITY] {
+            pop.apply_action(Action::FollowHarmonicContinuation { weight }, &landscape);
+            assert!(pop.take_pending_update().is_none());
+        }
+    }
+
+    #[test]
+    fn tail_roughness_aversion_initial_live_validation_and_once_warning() {
+        for (value, expected, invalid) in [
+            (0., 0., false),
+            (0.5, 0.5, false),
+            (1., 1., false),
+            (-1., 0., true),
+            (2., 1., true),
+            (f64::NAN, 0., true),
+            (f64::INFINITY, 1., true),
+            (f64::NEG_INFINITY, 0., true),
+        ] {
+            let ctx = Arc::new(Mutex::new(ScriptContext::with_seed(21)));
+            let mut engine = ScriptHost::create_engine(ctx.clone());
+            engine.register_fn("test_weight", move || value);
+            let mut scope = rhai::Scope::new();
+            let _ = engine.eval_with_scope::<Dynamic>(&mut scope,
+                "let p=create(sine().leave_self_out(true).tail_roughness_aversion(test_weight()),1); flush();").unwrap();
+            {
+                let state = ctx.lock().unwrap();
+                assert_eq!(
+                    state.populations[&1]
+                        .spec
+                        .control
+                        .pitch
+                        .research
+                        .tail_roughness_aversion,
+                    expected
+                );
+                assert_eq!(
+                    state
+                        .warnings
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .filter(|w| w.message.contains("expects a finite weight"))
+                        .count(),
+                    usize::from(invalid)
+                );
+            }
+            let _ = engine
+                .eval_with_scope::<Dynamic>(
+                    &mut scope,
+                    "p.tail_roughness_aversion(test_weight()); flush();",
+                )
+                .unwrap();
+            let state = ctx.lock().unwrap();
+            let patch = state
+                .scenario
+                .events
+                .iter()
+                .flat_map(|e| &e.actions)
+                .find_map(|a| match a {
+                    Action::UpdatePopulation { patch, .. } => Some(patch),
+                    _ => None,
+                })
+                .unwrap();
+            assert_eq!(patch.tail_roughness_aversion, Some(expected));
+            let mut control = crate::scenario::control::PitchControl::default();
+            control.apply_update(patch);
+            assert_eq!(control.research.tail_roughness_aversion, expected);
+            assert_eq!(
+                state
+                    .warnings
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|w| w.message.contains("expects a finite weight"))
+                    .count(),
+                2 * usize::from(invalid)
+            );
+        }
+        for initial in [
+            "tail_roughness_aversion(1)",
+            "leave_self_out(true).tail_roughness_aversion(1)",
+            "tail_roughness_aversion(1).leave_self_out(true)",
+        ] {
+            let (_, warnings) = run_script(&format!(
+                "let p=create(sine().{initial},1); p.leave_self_out(false); flush(); p.tail_roughness_aversion(0.5); flush(); p.leave_self_out(true); flush(); p.leave_self_out(false); flush();"
+            ));
+            let warnings = warnings.lock().unwrap();
+            let count: u64 = warnings
+                .iter()
+                .filter(|w| {
+                    w.message
+                        .contains("has no effect with leave_self_out(false)")
+                })
+                .map(|w| w.count)
+                .sum();
+            assert_eq!(count, 1, "{initial}");
+        }
+        for initial in [
+            "",
+            ".tail_roughness_aversion(0)",
+            ".tail_roughness_aversion(1).leave_self_out(true)",
+        ] {
+            let (_, warnings) = run_script(&format!("create(sine(){initial},1);"));
+            assert!(
+                !warnings
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|w| w.message.contains("tail_roughness_aversion"))
+            );
+        }
+    }
+
+    #[test]
+    fn felt_generation_is_initial_only_validated_and_inherited_by_templates() {
+        for chain in ["metric().syncopate(2)", "syncopate(2).metric()"] {
+            let s = first_spawn_spec_for_script(&format!(
+                "let t=harmonic().{chain}; place(t,at(220)); place(t,at(330)); wait(1);"
+            ));
+            assert_eq!(s.control.phonation.research.syncopate, 2.0);
+        }
+        for chain in [
+            "entrained().syncopate(1)",
+            "metric().microtiming(0.1).syncopate(1)",
+        ] {
+            let (s, warnings) = run_script(&format!("place(harmonic().{chain},at(220)); wait(1);"));
+            assert!(!warnings.lock().unwrap().is_empty());
+            for a in s.events.iter().flat_map(|e| &e.actions) {
+                if let Action::Spawn { spec, .. } = a {
+                    assert_eq!(spec.control.phonation.research.syncopate, 0.0);
+                }
+            }
+        }
+        let s = first_spawn_spec_for_script(
+            "place(harmonic().metric().syncopate(-1),at(220)); wait(1);",
+        );
+        assert_eq!(s.control.phonation.research.syncopate, 0.0);
+        assert!(
+            run_script_err("let p=place(harmonic().metric(),at(220)); p.syncopate(1);")
+                .to_string()
+                .contains("syncopate")
+        );
+    }
+
+    #[test]
+    fn felt_observation_header_reserves_endless_and_is_ignored_for_finite_scenes() {
+        let (s, warnings) = run_script(
+            "observe_felt_beat(); place(harmonic().metric().syncopate(1),at(220)); wait(1);",
+        );
+        assert!(!s.research.observe_felt_beat);
+        assert!(
+            warnings
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|w| w.kind == "finite_felt_observation")
+        );
+        assert!(
+            run_script_err("endless(); wait(1); observe_felt_beat();")
+                .to_string()
+                .contains("observe_felt_beat")
+        );
+        let err =
+            run_script_err("endless(); place(harmonic().metric().syncopate(1),at(220)); wait(1);");
+        assert!(
+            err.to_string().contains("declare observe_felt_beat"),
+            "{err}"
+        );
+        let (s, _) = run_script(
+            "endless(); observe_felt_beat(); place(harmonic().metric().syncopate(1),at(220)); wait(1);",
+        );
+        assert!(s.research.observe_felt_beat);
+    }
+
+    #[test]
+    fn isolated_words_are_callable_in_the_research_engine() {
+        for &(name, source) in ISOLATED_CALLS {
+            let engine = ScriptHost::create_engine(Arc::new(Mutex::new(ScriptContext::default())));
+            assert!(engine.eval::<Dynamic>(source).is_ok(), "{name}: {source}");
+        }
     }
 }

@@ -47,3 +47,4 @@ pub(crate) mod ppm_decay;
 pub(crate) use time::span as span_gap;
 
 pub(crate) mod harmonic_rhythm;
+mod relation_choice;

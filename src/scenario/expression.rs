@@ -150,7 +150,7 @@ impl Expression {
 impl Scenario {
     /// Called once with the actual device clock, before any runtime is started.
     pub(crate) fn prepare_expression(&mut self, fs: f32, hop: usize) {
-        let Some(expression) = self.expression else {
+        let Some(expression) = self.research.expression else {
             return;
         };
         let mut reason = expression.validate(self).err();
@@ -176,7 +176,7 @@ impl Scenario {
         let mut finish = expression.performance(self.end.duration_sec().unwrap());
         // Finish already contains physical release tails. Recover the score
         // cursor saved by the compiler instead of stretching those tails.
-        if let Some(cursor) = self.expression_cursor {
+        if let Some(cursor) = self.research.expression_cursor {
             finish = expression.performance(cursor);
         }
         for event in &self.events {
@@ -197,7 +197,7 @@ impl Scenario {
                     "expressive_section ignored: {reason}"
                 );
             }
-            self.expression = None;
+            self.research.expression = None;
             return;
         }
         for event in &mut self.events {

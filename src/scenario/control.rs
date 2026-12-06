@@ -33,28 +33,6 @@ impl VoiceControl {
             && self.pitch.rearticulate_above_cents == 0.0
     }
 
-    #[cfg(feature = "research")]
-    pub(crate) fn supports_phrase_boundary(&self) -> bool {
-        self.body.method.reports_phrase_pitch()
-            && self.phonation.spec.is_sustained_participation()
-            && matches!(
-                self.pitch.pitch_apply_mode,
-                PitchApplyMode::GateSnap | PitchApplyMode::Rearticulate
-            )
-    }
-
-    #[cfg(feature = "research")]
-    pub(crate) fn supports_own_sequence(&self) -> bool {
-        self.pitch.mode == PitchMode::Free
-            && self.pitch.core_kind == PitchCoreKind::HillClimb
-            && matches!(
-                self.pitch.pitch_apply_mode,
-                PitchApplyMode::GateSnap | PitchApplyMode::Rearticulate
-            )
-            && self.pitch.rearticulate_above_cents == 0.0
-            && self.phonation.spec.is_sustained_participation()
-            && self.phonation.articulation_persistence == 0.0
-    }
     pub(crate) fn supports_tie(&self) -> bool {
         self.pitch.mode == PitchMode::Free
             && matches!(
@@ -144,6 +122,30 @@ impl VoiceControl {
         } else {
             0.0
         };
+    }
+}
+
+#[cfg(feature = "research")]
+impl VoiceControl {
+    pub(crate) fn supports_phrase_boundary(&self) -> bool {
+        self.body.method.reports_phrase_pitch()
+            && self.phonation.spec.is_sustained_participation()
+            && matches!(
+                self.pitch.pitch_apply_mode,
+                PitchApplyMode::GateSnap | PitchApplyMode::Rearticulate
+            )
+    }
+
+    pub(crate) fn supports_own_sequence(&self) -> bool {
+        self.pitch.mode == PitchMode::Free
+            && self.pitch.core_kind == PitchCoreKind::HillClimb
+            && matches!(
+                self.pitch.pitch_apply_mode,
+                PitchApplyMode::GateSnap | PitchApplyMode::Rearticulate
+            )
+            && self.pitch.rearticulate_above_cents == 0.0
+            && self.phonation.spec.is_sustained_participation()
+            && self.phonation.articulation_persistence == 0.0
     }
 }
 
@@ -287,20 +289,12 @@ pub struct PitchControl {
     pub crowding_sigma_cents: f32,
     pub leave_self_out: bool,
     #[cfg(feature = "research")]
-    pub tail_roughness_aversion: f32,
+    pub research: ResearchPitchControl,
     pub move_cost_coeff: f32,
     pub move_cost_exp: Option<u8>,
     pub proposal_interval_sec: Option<f32>,
-    #[cfg(feature = "research")]
-    pub(crate) dwell: f32,
     /// Author rule: heard external onsets advance the proposal clock (0 = off).
     pub(crate) respond_to_onsets: f32,
-    #[cfg(feature = "research")]
-    pub(crate) follow_own_sequence: f64,
-    #[cfg(feature = "research")]
-    pub(crate) melodic_continuity: f64,
-    #[cfg(feature = "research")]
-    pub(crate) follow_tonal_context: f64,
     pub global_peak_count: usize,
     pub global_peak_min_sep_cents: f32,
     pub use_ratio_candidates: bool,
@@ -314,6 +308,16 @@ pub struct PitchControl {
     pub pitch_apply_mode: PitchApplyMode,
     pub pitch_glide_tau_sec: f32,
     pub rearticulate_above_cents: f32,
+}
+
+#[cfg(feature = "research")]
+#[derive(Clone, Debug, Default)]
+pub struct ResearchPitchControl {
+    pub tail_roughness_aversion: f32,
+    pub(crate) dwell: f32,
+    pub(crate) follow_own_sequence: f64,
+    pub(crate) melodic_continuity: f64,
+    pub(crate) follow_tonal_context: f64,
 }
 
 impl Default for PitchControl {
@@ -331,19 +335,14 @@ impl Default for PitchControl {
             crowding_sigma_cents: DEFAULT_CROWDING_SIGMA_CENTS,
             leave_self_out: false,
             #[cfg(feature = "research")]
-            tail_roughness_aversion: 0.0,
+            research: Default::default(),
+
             move_cost_coeff: DEFAULT_MOVE_COST_COEFF,
             move_cost_exp: None,
             proposal_interval_sec: None,
-            #[cfg(feature = "research")]
-            dwell: 0.0,
+
             respond_to_onsets: 0.0,
-            #[cfg(feature = "research")]
-            follow_own_sequence: 0.0,
-            #[cfg(feature = "research")]
-            melodic_continuity: 0.0,
-            #[cfg(feature = "research")]
-            follow_tonal_context: 0.0,
+
             global_peak_count: 0,
             global_peak_min_sep_cents: DEFAULT_GLOBAL_PEAK_MIN_SEP_CENTS,
             use_ratio_candidates: false,
@@ -364,14 +363,12 @@ impl Default for PitchControl {
 #[derive(Debug, Clone, Default)]
 pub struct PhonationControl {
     #[cfg(feature = "research")]
-    pub(crate) syncopate: f32,
+    pub(crate) research: ResearchPhonationControl,
     pub spec: crate::scenario::PhonationSpec,
     pub gate: PhonationGate,
     pub(crate) finite_duration: Option<crate::scenario::DurationSpec>,
     pub(crate) rest_periods: Option<f32>,
     pub(crate) rest_on_habituation: f32,
-    #[cfg(feature = "research")]
-    pub(crate) phrase_boundary: f64,
     /// Population participation sway in octaves (`sway()`); 0 disables it.
     pub(crate) sway: f32,
     pub(crate) articulation_persistence: f32,
@@ -382,6 +379,13 @@ pub struct PhonationControl {
     pub(crate) force_articulation_base: bool,
     #[cfg(test)]
     pub(crate) observe_articulation: bool,
+}
+
+#[cfg(feature = "research")]
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ResearchPhonationControl {
+    pub(crate) syncopate: f32,
+    pub(crate) phrase_boundary: f64,
 }
 
 /// When a voice is allowed to phonate its first onset.
@@ -629,7 +633,7 @@ impl PitchControl {
     pub fn apply_update(&mut self, update: &ControlUpdate) {
         #[cfg(feature = "research")]
         if let Some(weight) = update.tail_roughness_aversion {
-            self.tail_roughness_aversion = crate::core::float::sanitize01(weight);
+            self.research.tail_roughness_aversion = crate::core::float::sanitize01(weight);
         }
         if let Some(cents) = update.rearticulate_above_cents {
             self.set_rearticulate_above_cents_clamped(cents);

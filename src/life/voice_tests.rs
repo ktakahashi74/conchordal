@@ -15,67 +15,6 @@ fn test_voice() -> Voice {
 }
 
 #[test]
-#[cfg(feature = "research")]
-fn support_partial_cache_reuses_storage_and_rebuilds_after_body_change() {
-    use crate::core::log2space::Log2Space;
-    use crate::scenario::control::BodyMethod;
-    let landscape = Landscape::new(Log2Space::new(55., 7040., 48));
-    for method in [BodyMethod::Sine, BodyMethod::Harmonic, BodyMethod::Modal] {
-        let mut control = VoiceControl::default();
-        control.body.method = method;
-        control.body.amp = 0.2;
-        control.pitch.freq = 220.;
-        let mut voice = Voice::spawn_from_control(
-            control,
-            LifecycleConfig::default(),
-            1,
-            0,
-            VoiceMetadata::default(),
-            48_000.,
-            Some(&landscape),
-            735,
-        );
-        voice.refresh_support_template(&landscape);
-        let first = voice.support.template.clone().expect("body self-report");
-        assert!(first.iter().all(|&(_, q)| q.is_finite() && q > 0.));
-        #[cfg(feature = "profile-alloc")]
-        crate::runtime_profile::begin_allocations();
-        for _ in 0..8 {
-            voice.refresh_support_template(&landscape);
-            assert!(std::sync::Arc::ptr_eq(
-                &first,
-                voice.support.template.as_ref().unwrap()
-            ));
-        }
-        #[cfg(feature = "profile-alloc")]
-        {
-            let counts = crate::runtime_profile::finish_allocations().unwrap();
-            assert_eq!((counts.count, counts.bytes), (0, 0));
-        }
-        voice.effective_control.body.amp = 0.4;
-        voice.apply_body_runtime();
-        voice.refresh_support_template(&landscape);
-        let changed = voice.support.template.as_ref().unwrap();
-        assert!(!std::sync::Arc::ptr_eq(&first, changed));
-        assert!(
-            changed.iter().map(|&(_, q)| q).sum::<f32>()
-                > first.iter().map(|&(_, q)| q).sum::<f32>()
-        );
-        voice.effective_control.body.amp = 0.;
-        voice.apply_body_runtime();
-        voice.refresh_support_template(&landscape);
-        assert!(
-            voice
-                .support
-                .template
-                .as_ref()
-                .expect("silent self-report remains known")
-                .is_empty()
-        );
-    }
-}
-
-#[test]
 fn note_ending_in_its_onset_hop_does_not_remain_tracked_for_release() {
     use crate::life::phonation_engine::{CandidatePoint, PhonationClock};
     use crate::scenario::{DurationConfig, OnsetConfig, PhonationClockConfig, PhonationConfig};
@@ -189,125 +128,6 @@ fn drone_voice_with_control(control: VoiceControl) -> Voice {
         None,
         0,
     )
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn support_action_held_uses_proposal_clock_and_common_next_window() {
-    use crate::life::support_action::{Body, tests::fixture};
-    let fixture = fixture();
-    let mut landscape = Landscape::new(fixture.snapshot.geometry.space.clone());
-    landscape.harmonic.support_weights = fixture.weights;
-    let mut control = VoiceControl::default();
-    control.pitch.freq = fixture.pitch.exp2();
-    control.pitch.range_oct = 0.;
-    control.pitch.proposal_interval_sec = Some(0.02);
-    let mut voice = drone_voice_with_control(control);
-    let tb = Timebase {
-        fs: 48000.,
-        hop: 64,
-    };
-    voice.configure_control_hop(tb.hop, tb.hop, tb.fs);
-    let rhythms = MeterState::default();
-    let mut batch = PhonationBatch::default();
-    let mut opportunities = Vec::new();
-    let mut comparisons = Vec::new();
-    let mut transitions = Vec::new();
-    for at in (512..8512).step_by(tb.hop) {
-        voice.set_control_tick(at);
-        voice.decide_pitch_target(tb.hop as f32 / tb.fs, &rhythms, &landscape, &[], &[]);
-        let opportunity = voice.support.held_opportunities.first().copied();
-        if let Some((tick, _)) = opportunity {
-            opportunities.push(tick);
-        }
-        let mut context = fixture.clone();
-        let sounding = voice.phonation_engine.has_active_notes();
-        context.body = if sounding {
-            Body::One {
-                pitch: context.pitch,
-                energy: context.onset.unwrap(),
-            }
-        } else {
-            Body::Silent
-        };
-        context.weights.0[0] = if sounding { 1. } else { -1. };
-        voice.support.body = context.body;
-        voice.phonation_engine.support_action = Some(context);
-        voice.phonation_engine.held_comparison = None;
-        voice.tick_phonation_into(&tb, at, &rhythms, 0.5, &mut batch);
-        if let Some(window) = voice.phonation_engine.held_comparison {
-            if at != 512 {
-                assert_eq!(Some(window), opportunity.map(|(t, end)| (t, end.unwrap())));
-            }
-            comparisons.push(window);
-        }
-        for cmd in &batch.cmds {
-            if matches!(cmd, ToneCmd::Off { .. } | ToneCmd::On { .. }) {
-                assert!(
-                    at == 512 || opportunity.is_some(),
-                    "Off/On outside a proposal: {at}"
-                );
-                transitions.push(at);
-            }
-        }
-    }
-    assert!(
-        transitions.len() >= 4,
-        "exercise release and subsequent onset"
-    );
-    for &(at, end) in comparisons.iter().take(comparisons.len() - 1) {
-        assert_eq!(
-            opportunities.iter().copied().find(|&tick| tick > at),
-            Some(end)
-        );
-        assert!(end - at > tb.hop as u64);
-    }
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn support_action_hold_keeps_issued_pitch_when_rearticulation_is_declined() {
-    use crate::life::support_action::{Body, tests::fixture};
-    let mut context = fixture();
-    let previous = context.pitch;
-    context.body = Body::One {
-        pitch: previous,
-        energy: context.onset.unwrap(),
-    };
-    context.allow_release = false;
-    let mut control = VoiceControl::default();
-    control.pitch.freq = previous.exp2();
-    control.pitch.pitch_apply_mode = PitchApplyMode::Rearticulate;
-    let mut voice = drone_voice_with_control(control);
-    let timebase = Timebase {
-        fs: 48_000.,
-        hop: 512,
-    };
-    let rhythms = MeterState::default();
-    let mut batch = PhonationBatch::default();
-    voice.tick_phonation_into(&timebase, 0, &rhythms, 0.5, &mut batch);
-    assert_eq!(batch.tones.len(), 1);
-    voice.support.body = context.body;
-    voice.phonation_engine.support_action = Some(context);
-    let proposed = previous + 1. / 1200.;
-    voice.body.set_pitch_log2(proposed);
-    voice
-        .participation_pitch
-        .rearticulations
-        .push(Rearticulation {
-            at: 1024,
-            pitch_log2: proposed,
-        });
-    voice.support.held_opportunities.push((1024, Some(1536)));
-    voice.tick_phonation_into(&timebase, 1024, &rhythms, 0.5, &mut batch);
-    assert!(batch.onsets.is_empty());
-    assert!(batch.cmds.iter().all(
-        |cmd| matches!(cmd, ToneCmd::Update { update, .. } if update.target_freq_hz.is_none())
-    ));
-    assert_eq!(
-        voice.body.base_freq_hz().to_bits(),
-        previous.exp2().to_bits()
-    );
 }
 
 #[test]
@@ -555,7 +375,7 @@ mod expression_release_tests {
             None,
             0,
         );
-        voice.phonation_engine.expression_active = true;
+        voice.phonation_engine.research.expression_active = true;
         voice.start_remove_fade(1.0);
         let tb = Timebase {
             fs: 48000.0,
@@ -589,5 +409,197 @@ impl Voice {
     pub(crate) fn set_theta_phase_state_for_test(&mut self, last_phase: f32, initialized: bool) {
         self.pitch_ctl
             .set_theta_phase_state_for_test(last_phase, initialized);
+    }
+}
+
+#[cfg(feature = "research")]
+mod research {
+    use super::*;
+
+    #[test]
+    fn support_partial_cache_reuses_storage_and_rebuilds_after_body_change() {
+        use crate::core::log2space::Log2Space;
+        use crate::scenario::control::BodyMethod;
+        let landscape = Landscape::new(Log2Space::new(55., 7040., 48));
+        for method in [BodyMethod::Sine, BodyMethod::Harmonic, BodyMethod::Modal] {
+            let mut control = VoiceControl::default();
+            control.body.method = method;
+            control.body.amp = 0.2;
+            control.pitch.freq = 220.;
+            let mut voice = Voice::spawn_from_control(
+                control,
+                LifecycleConfig::default(),
+                1,
+                0,
+                VoiceMetadata::default(),
+                48_000.,
+                Some(&landscape),
+                735,
+            );
+            voice.refresh_support_template(&landscape);
+            let first = voice
+                .research
+                .support
+                .template
+                .clone()
+                .expect("body self-report");
+            assert!(first.iter().all(|&(_, q)| q.is_finite() && q > 0.));
+            #[cfg(feature = "profile-alloc")]
+            crate::runtime_profile::begin_allocations();
+            for _ in 0..8 {
+                voice.refresh_support_template(&landscape);
+                assert!(std::sync::Arc::ptr_eq(
+                    &first,
+                    voice.research.support.template.as_ref().unwrap()
+                ));
+            }
+            #[cfg(feature = "profile-alloc")]
+            {
+                let counts = crate::runtime_profile::finish_allocations().unwrap();
+                assert_eq!((counts.count, counts.bytes), (0, 0));
+            }
+            voice.effective_control.body.amp = 0.4;
+            voice.apply_body_runtime();
+            voice.refresh_support_template(&landscape);
+            let changed = voice.research.support.template.as_ref().unwrap();
+            assert!(!std::sync::Arc::ptr_eq(&first, changed));
+            assert!(
+                changed.iter().map(|&(_, q)| q).sum::<f32>()
+                    > first.iter().map(|&(_, q)| q).sum::<f32>()
+            );
+            voice.effective_control.body.amp = 0.;
+            voice.apply_body_runtime();
+            voice.refresh_support_template(&landscape);
+            assert!(
+                voice
+                    .research
+                    .support
+                    .template
+                    .as_ref()
+                    .expect("silent self-report remains known")
+                    .is_empty()
+            );
+        }
+    }
+
+    #[test]
+    fn support_action_held_uses_proposal_clock_and_common_next_window() {
+        use crate::life::support_action::{Body, tests::fixture};
+        let fixture = fixture();
+        let mut landscape = Landscape::new(fixture.snapshot.geometry.space.clone());
+        landscape.harmonic.research.support_weights = fixture.weights;
+        let mut control = VoiceControl::default();
+        control.pitch.freq = fixture.pitch.exp2();
+        control.pitch.range_oct = 0.;
+        control.pitch.proposal_interval_sec = Some(0.02);
+        let mut voice = drone_voice_with_control(control);
+        let tb = Timebase {
+            fs: 48000.,
+            hop: 64,
+        };
+        voice.configure_control_hop(tb.hop, tb.hop, tb.fs);
+        let rhythms = MeterState::default();
+        let mut batch = PhonationBatch::default();
+        let mut opportunities = Vec::new();
+        let mut comparisons = Vec::new();
+        let mut transitions = Vec::new();
+        for at in (512..8512).step_by(tb.hop) {
+            voice.set_control_tick(at);
+            voice.decide_pitch_target(tb.hop as f32 / tb.fs, &rhythms, &landscape, &[], &[]);
+            let opportunity = voice.research.support.held_opportunities.first().copied();
+            if let Some((tick, _)) = opportunity {
+                opportunities.push(tick);
+            }
+            let mut context = fixture.clone();
+            let sounding = voice.phonation_engine.has_active_notes();
+            context.body = if sounding {
+                Body::One {
+                    pitch: context.pitch,
+                    energy: context.onset.unwrap(),
+                }
+            } else {
+                Body::Silent
+            };
+            context.weights.0[0] = if sounding { 1. } else { -1. };
+            voice.research.support.body = context.body;
+            voice.phonation_engine.research.support_action = Some(context);
+            voice.phonation_engine.research.held_comparison = None;
+            voice.tick_phonation_into(&tb, at, &rhythms, 0.5, &mut batch);
+            if let Some(window) = voice.phonation_engine.research.held_comparison {
+                if at != 512 {
+                    assert_eq!(Some(window), opportunity.map(|(t, end)| (t, end.unwrap())));
+                }
+                comparisons.push(window);
+            }
+            for cmd in &batch.cmds {
+                if matches!(cmd, ToneCmd::Off { .. } | ToneCmd::On { .. }) {
+                    assert!(
+                        at == 512 || opportunity.is_some(),
+                        "Off/On outside a proposal: {at}"
+                    );
+                    transitions.push(at);
+                }
+            }
+        }
+        assert!(
+            transitions.len() >= 4,
+            "exercise release and subsequent onset"
+        );
+        for &(at, end) in comparisons.iter().take(comparisons.len() - 1) {
+            assert_eq!(
+                opportunities.iter().copied().find(|&tick| tick > at),
+                Some(end)
+            );
+            assert!(end - at > tb.hop as u64);
+        }
+    }
+
+    #[test]
+    fn support_action_hold_keeps_issued_pitch_when_rearticulation_is_declined() {
+        use crate::life::support_action::{Body, tests::fixture};
+        let mut context = fixture();
+        let previous = context.pitch;
+        context.body = Body::One {
+            pitch: previous,
+            energy: context.onset.unwrap(),
+        };
+        context.allow_release = false;
+        let mut control = VoiceControl::default();
+        control.pitch.freq = previous.exp2();
+        control.pitch.pitch_apply_mode = PitchApplyMode::Rearticulate;
+        let mut voice = drone_voice_with_control(control);
+        let timebase = Timebase {
+            fs: 48_000.,
+            hop: 512,
+        };
+        let rhythms = MeterState::default();
+        let mut batch = PhonationBatch::default();
+        voice.tick_phonation_into(&timebase, 0, &rhythms, 0.5, &mut batch);
+        assert_eq!(batch.tones.len(), 1);
+        voice.research.support.body = context.body;
+        voice.phonation_engine.research.support_action = Some(context);
+        let proposed = previous + 1. / 1200.;
+        voice.body.set_pitch_log2(proposed);
+        voice
+            .participation_pitch
+            .rearticulations
+            .push(Rearticulation {
+                at: 1024,
+                pitch_log2: proposed,
+            });
+        voice
+            .research
+            .support
+            .held_opportunities
+            .push((1024, Some(1536)));
+        voice.tick_phonation_into(&timebase, 1024, &rhythms, 0.5, &mut batch);
+        assert!(batch.onsets.is_empty());
+        assert!(batch.cmds.iter().all(
+            |cmd| matches!(cmd, ToneCmd::Update { update, .. } if update.target_freq_hz.is_none())
+        ));
+        assert_eq!(
+            voice.body.base_freq_hz().to_bits(),
+            previous.exp2().to_bits()
+        );
     }
 }

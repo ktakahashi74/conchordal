@@ -2698,8 +2698,7 @@ fn synchronized_tie_default_sound_and_live_modes_use_existing_policy() {
                 0.,
                 None,
                 Some(&space),
-                #[cfg(feature = "research")]
-                None,
+                Default::default(),
                 &mut out,
             );
             counts[index] += out.onsets.len();
@@ -2738,8 +2737,7 @@ fn synchronized_tie_default_sound_and_live_modes_use_existing_policy() {
                     0.,
                     None,
                     Some(&space),
-                    #[cfg(feature = "research")]
-                    None,
+                    Default::default(),
                     &mut out,
                 );
                 sounded.push(format!("{:?}", out.onsets));
@@ -3025,556 +3023,6 @@ fn rest_on_habituation_respawn_resets_private_state_and_retains_weight() {
     }
 }
 
-#[cfg(feature = "research")]
-#[test]
-fn dwell_is_initial_only_clamped_and_requires_explicit_free_seek() {
-    for chain in [
-        "dwell(0.75).seek_consonance()",
-        "seek_consonance().dwell(0.75)",
-    ] {
-        let spec = first_spawn_spec_for_script(&format!("place(sine().{chain},at(220));"));
-        assert_eq!(spec.control.pitch.dwell, 0.75);
-    }
-    for (chain, expected, warns) in [
-        ("seek_consonance()", 0.0, false),
-        ("seek_consonance().dwell(0)", 0.0, false),
-        ("seek_consonance().dwell(1)", 1.0, false),
-        ("seek_consonance().dwell(2)", 2.0, false),
-        ("seek_consonance().dwell(1e100)", 0.0, true),
-        ("seek_consonance().dwell(4)", 4.0, false),
-        ("seek_consonance().dwell(1e30)", 1e30, false),
-        ("seek_consonance().dwell(-1)", 0.0, true),
-        ("dwell(0.5)", 0.0, true),
-        ("seek_consonance().freq(220).dwell(0.5)", 0.0, true),
-    ] {
-        let (scenario, warnings) = run_script(&format!("create(sine().{chain},1);"));
-        assert_eq!(
-            warnings
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|w| w.message.contains("dwell")),
-            warns,
-            "{chain}"
-        );
-        for action in scenario.events.iter().flat_map(|e| &e.actions) {
-            if let Action::Spawn { spec, .. } = action {
-                assert_eq!(spec.control.pitch.dwell, expected, "{chain}");
-            }
-        }
-    }
-    for invalid in [FLOAT::NAN, FLOAT::INFINITY, FLOAT::NEG_INFINITY] {
-        let mut spec = PopulationSpec::preset(BodyMethod::Sine);
-        spec.set_dwell(invalid);
-        assert_eq!(spec.control.pitch.dwell, 0.0);
-        assert!(
-            spec.diagnostics
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|w| w.message.contains("dwell"))
-        );
-    }
-    assert!(
-        run_script_err("let p=create(sine().seek_consonance(),1); p.dwell(1);")
-            .to_string()
-            .contains("dwell")
-    );
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn respond_to_onsets_is_initial_only_validated_and_limited_to_the_supported_line() {
-    let line = r#"harmonic().sustain().seek_consonance().reattack_above(0)"#;
-    let p1 = r#"harmonic().sustain().seek_consonance().modes(harmonic_modes().count(8)).amp(0.04).brightness(0.38).temperature(0.10).reattack_above(0).leave_self_out(true).adsr(1.5, 0.8, 0.9, 3.0)"#;
-    let metric =
-        r#"harmonic().sustain().metric().seek_consonance().reattack_above(0).leave_self_out(true)"#;
-    for (chain, expected, warns) in [
-        (format!("{p1}.respond_to_onsets(4)"), 4.0, false),
-        (format!("{line}.leave_self_out(true).respond_to_onsets(0)"), 0.0, false),
-        (format!("{line}.leave_self_out(true).respond_to_onsets(2.5)"), 2.5, false),
-        (format!("{line}.leave_self_out(true).respond_to_onsets(1e30)"), 1e30, false),
-        (format!("{metric}.respond_to_onsets(2)"), 2.0, false),
-        (format!("{line}.leave_self_out(true).respond_to_onsets(1e100)"), 0.0, true),
-        (format!("{line}.leave_self_out(true).respond_to_onsets(-1)"), 0.0, true),
-        // Without self-exclusion the weight is kept, has no effect and warns once.
-        (format!("{line}.respond_to_onsets(2)"), 2.0, true),
-        // Unsupported forms warn and become zero.
-        (
-            r#"harmonic().sustain().seek_consonance().glide().leave_self_out(true).respond_to_onsets(2)"#.to_string(),
-            0.0,
-            true,
-        ),
-        (format!("{line}.reattack_above(50).leave_self_out(true).respond_to_onsets(2)"), 0.0, true),
-        (format!("{metric}.follow_own_sequence(0.1).respond_to_onsets(2)"), 0.0, true),
-        (format!("{metric}.melodic_continuity(0.001).respond_to_onsets(2)"), 0.0, true),
-        (
-            r#"harmonic().sustain().reattack_above(0).leave_self_out(true).respond_to_onsets(2)"#.to_string(),
-            0.0,
-            true,
-        ),
-    ] {
-        let (scenario, warnings) = run_script(&format!("\ncreate({chain},1);"));
-        let warnings = warnings.lock().unwrap();
-        let own: Vec<_> = warnings
-            .iter()
-            .filter(|w| w.message.contains("respond_to_onsets"))
-            .collect();
-        assert_eq!(own.len(), usize::from(warns), "{chain}");
-        assert!(own.iter().all(|w| w.position.line() == Some(2)), "{chain}");
-        let spec = scenario
-            .events
-            .iter()
-            .flat_map(|e| &e.actions)
-            .find_map(|a| match a {
-                Action::Spawn { spec, .. } => Some(spec),
-                _ => None,
-            })
-            .unwrap();
-        assert_eq!(spec.control.pitch.respond_to_onsets, expected, "{chain}");
-    }
-    // The tonal listener preset adds deferred execution; the final form is checked.
-    let (scenario, warnings) = run_script(&format!(
-        "listener_profile(\"tonal\"); create({metric}.respond_to_onsets(2),1);"
-    ));
-    assert!(
-        warnings
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|w| w.message.contains("respond_to_onsets"))
-    );
-    for action in scenario.events.iter().flat_map(|e| &e.actions) {
-        if let Action::Spawn { spec, .. } = action {
-            assert_eq!(spec.control.pitch.respond_to_onsets, 0.0);
-        }
-    }
-    for invalid in [FLOAT::NAN, FLOAT::INFINITY, FLOAT::NEG_INFINITY] {
-        let mut spec = PopulationSpec::preset(BodyMethod::Sine);
-        spec.set_respond_to_onsets(invalid);
-        assert_eq!(spec.control.pitch.respond_to_onsets, 0.0);
-        assert!(
-            spec.diagnostics
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|w| w.message.contains("respond_to_onsets"))
-        );
-    }
-    assert!(
-        run_script_err(&format!("let p=create({line},1); p.respond_to_onsets(1);"))
-            .to_string()
-            .contains("respond_to_onsets")
-    );
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn dwell_respawn_inherits_weight_without_phase() {
-    let (scenario, _) = run_script_with_seed(
-        "create(sine().seek_consonance().dwell(0.75).respawn_random().respawn_background_death_rate(10000.0),1);",
-        21,
-    );
-    let mut community = Community::new(Timebase {
-        fs: 48000.0,
-        hop: 257,
-    });
-    community.set_seed(scenario.seed);
-    let landscape = Landscape::default();
-    for action in scenario.events.iter().flat_map(|e| &e.actions) {
-        if matches!(
-            action,
-            Action::Spawn { .. } | Action::SetRespawnPolicy { .. }
-        ) {
-            community.apply_action(action.clone(), &landscape);
-        }
-    }
-    let parent = community.voices[0].id();
-    community.advance(257, 0, 257.0 / 48000.0, &landscape);
-    community.cleanup_dead(0, 257.0 / 48000.0, false, &landscape);
-    let children: Vec<_> = community
-        .voices
-        .iter()
-        .filter(|v| v.id() != parent)
-        .collect();
-    assert!(!children.is_empty());
-    for child in children {
-        assert_eq!(child.effective_control.pitch.dwell, 0.75);
-        assert_eq!(child.accumulated_time_for_test(), 0.0);
-        let state = child.pitch_ctl.dwell_state.unwrap();
-        assert_eq!(
-            (state.phase, state.remainder, state.elapsed_sec),
-            (0.0, 0.0, 0.0)
-        );
-        assert_eq!(state.weight, 0.75);
-    }
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn own_sequence_initial_final_shape_and_invalid_weights() {
-    let valid = "sustain().metric().seek_consonance()";
-    for (suffix, expected, warns) in [
-        (".reattack_above(0)", 0.0, false),
-        (".reattack_above(0).follow_own_sequence(0)", 0.0, false),
-        (".reattack_above(0).follow_own_sequence(0.05)", 0.05, false),
-        (
-            ".reattack_above(0).follow_own_sequence(1e100)",
-            1e100,
-            false,
-        ),
-        (".reattack_above(0).follow_own_sequence(-1)", 0.0, true),
-        (".follow_own_sequence(1).reattack_above(50)", 0.0, true),
-        (".follow_own_sequence(1).glide()", 0.0, true),
-        (
-            ".reattack_above(0).follow_own_sequence(1).freq(220)",
-            0.0,
-            true,
-        ),
-    ] {
-        let (scenario, warnings) = run_script(&format!("place(sine().{valid}{suffix},at(220));"));
-        assert_eq!(
-            warnings
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|w| w.message.contains("follow_own_sequence")),
-            warns
-        );
-        for action in scenario.events.iter().flat_map(|e| &e.actions) {
-            if let Action::Spawn { spec, .. } = action {
-                assert_eq!(spec.control.pitch.follow_own_sequence, expected);
-            }
-        }
-    }
-    for value in [FLOAT::NAN, FLOAT::INFINITY, FLOAT::NEG_INFINITY] {
-        let mut spec = PopulationSpec::preset(BodyMethod::Sine);
-        spec.set_follow_own_sequence(value);
-        assert_eq!(spec.control.pitch.follow_own_sequence, 0.0);
-    }
-    assert!(
-        run_script_err("let p=create(sine(),1); p.follow_own_sequence(1);")
-            .to_string()
-            .contains("follow_own_sequence")
-    );
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn own_sequence_respawn_inherits_weight_without_learning() {
-    let (scenario, _) = run_script_with_seed(
-        "place(sine().sustain().entrained().seek_consonance().reattack_above(0).follow_own_sequence(0.75).respawn_random().respawn_background_death_rate(10000),at(220));",
-        21,
-    );
-    let mut community = Community::new(Timebase {
-        fs: 48000.0,
-        hop: 512,
-    });
-    community.set_seed(scenario.seed);
-    let landscape = Landscape::default();
-    for action in scenario.events.iter().flat_map(|e| &e.actions) {
-        if matches!(
-            action,
-            Action::Spawn { .. } | Action::SetRespawnPolicy { .. }
-        ) {
-            community.apply_action(action.clone(), &landscape);
-        }
-    }
-    let parent = community.voices[0].id();
-    community.voices[0]
-        .pitch_ctl
-        .own_sequence
-        .as_mut()
-        .unwrap()
-        .model
-        .learn(1, 0.0)
-        .unwrap();
-    community.advance(512, 0, 512.0 / 48000.0, &landscape);
-    community.cleanup_dead(0, 512.0 / 48000.0, false, &landscape);
-    let children: Vec<_> = community
-        .voices
-        .iter()
-        .filter(|v| v.id() != parent)
-        .collect();
-    assert!(!children.is_empty());
-    for child in children {
-        assert_eq!(child.effective_control.pitch.follow_own_sequence, 0.75);
-        let sequence = child.pitch_ctl.own_sequence.as_ref().unwrap();
-        assert_eq!(sequence.epoch, 0);
-        assert_eq!(sequence.version, 0);
-        assert!(sequence.model.symbols.is_empty());
-    }
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn own_sequence_resident_limit_keeps_execution_records() {
-    let (scenario, _) = run_script(
-        "place(sine().sustain().entrained().seek_consonance().reattack_above(0).follow_own_sequence(1),at(220).count(17));",
-    );
-    let mut community = Community::new(Timebase {
-        fs: 48000.0,
-        hop: 512,
-    });
-    let field = Landscape::default();
-    for action in scenario.events.iter().flat_map(|e| &e.actions) {
-        if matches!(action, Action::Spawn { .. }) {
-            community.apply_action(action.clone(), &field);
-        }
-    }
-    assert_eq!(community.voices.len(), 17);
-    assert_eq!(
-        community
-            .voices
-            .iter()
-            .filter(|v| v.pitch_ctl.own_sequence.as_ref().unwrap().resident)
-            .count(),
-        16
-    );
-    let rejected = community.voices.last_mut().unwrap();
-    let s = rejected.pitch_ctl.own_sequence.as_mut().unwrap();
-    assert!(s.resource_stopped);
-    assert_eq!(s.reason, Some("resident_state_resource_limit"));
-    s.trace_enabled = true;
-    let mut batch = crate::life::voice::PhonationBatch::default();
-    rejected.prepare_phonation_batch(&mut batch);
-    rejected.tick_phonation_into(
-        &Timebase {
-            fs: 48000.0,
-            hop: 512,
-        },
-        0,
-        &crate::core::meter::MeterState::default(),
-        0.0,
-        &mut batch,
-    );
-    rejected.finish_sequence_execution(&batch, 512);
-    let s = rejected.pitch_ctl.own_sequence.as_ref().unwrap();
-    assert!(!s.executions.is_empty());
-    assert!(s.model.symbols.is_empty());
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn phrase_boundary_is_initial_only_validated_on_the_final_form() {
-    for value in [FLOAT::NAN, FLOAT::INFINITY, FLOAT::NEG_INFINITY, -1.] {
-        let mut spec = PopulationSpec::preset(BodyMethod::Sine);
-        spec.set_phrase_boundary(value);
-        assert_eq!(spec.control.phonation.phrase_boundary, 0.);
-    }
-    let mut spec = PopulationSpec::preset(BodyMethod::Sine);
-    spec.set_phrase_boundary(f64::MAX);
-    assert_eq!(spec.control.phonation.phrase_boundary, f64::MAX);
-    for chain in [
-        "phrase_boundary(1).sustain().entrained().reattack_above(0)",
-        "entrained().sustain().reattack_above(0).phrase_boundary(1.0)",
-    ] {
-        let spec = first_spawn_spec_for_script(&format!("create(sine().{chain},1);"));
-        assert_eq!(spec.control.phonation.phrase_boundary, 1.);
-    }
-    for chain in [
-        "sine().phrase_boundary(1)",
-        "sine().entrained().sustain().glide().phrase_boundary(1)",
-        "harmonic().entrained().sustain().phrase_boundary(1)",
-        "sine().entrained().sustain().phrase_boundary(-1)",
-    ] {
-        let spec = first_spawn_spec_for_script(&format!("create({chain},1);"));
-        assert_eq!(spec.control.phonation.phrase_boundary, 0.);
-    }
-    assert!(
-        run_script_err("let p=create(sine().entrained().sustain(),1); p.phrase_boundary(1);")
-            .to_string()
-            .contains("phrase_boundary")
-    );
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn melodic_continuity_initial_final_shape_and_invalid_weights() {
-    let valid = "sustain().metric().seek_consonance()";
-    for (suffix, expected, warns) in [
-        (".reattack_above(0)", 0.0, false),
-        (".reattack_above(0).melodic_continuity(0)", 0.0, false),
-        (".reattack_above(0).melodic_continuity(0.05)", 0.05, false),
-        (".reattack_above(0).melodic_continuity(1e100)", 1e100, false),
-        (".reattack_above(0).melodic_continuity(-1)", 0.0, true),
-        (".melodic_continuity(1).reattack_above(50)", 0.0, true),
-        (".melodic_continuity(1).glide()", 0.0, true),
-        (
-            ".reattack_above(0).melodic_continuity(1).freq(220)",
-            0.0,
-            true,
-        ),
-    ] {
-        let (scenario, warnings) = run_script(&format!("place(sine().{valid}{suffix},at(220));"));
-        assert_eq!(
-            warnings
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|w| w.message.contains("melodic_continuity")),
-            warns
-        );
-        for action in scenario.events.iter().flat_map(|e| &e.actions) {
-            if let Action::Spawn { spec, .. } = action {
-                assert_eq!(spec.control.pitch.melodic_continuity, expected);
-            }
-        }
-    }
-    for value in [FLOAT::NAN, FLOAT::INFINITY, FLOAT::NEG_INFINITY] {
-        let mut spec = PopulationSpec::preset(BodyMethod::Sine);
-        spec.set_melodic_continuity(value);
-        assert_eq!(spec.control.pitch.melodic_continuity, 0.0);
-    }
-    assert!(
-        run_script_err("let p=create(sine(),1); p.melodic_continuity(1);")
-            .to_string()
-            .contains("melodic_continuity")
-    );
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn melodic_respawn_inherits_weight_without_learning() {
-    let (scenario, _) = run_script_with_seed(
-        "place(sine().sustain().entrained().seek_consonance().reattack_above(0).melodic_continuity(0.75).respawn_random().respawn_background_death_rate(10000),at(220));",
-        21,
-    );
-    let mut community = Community::new(Timebase {
-        fs: 48000.0,
-        hop: 512,
-    });
-    community.set_seed(scenario.seed);
-    let landscape = Landscape::default();
-    for action in scenario.events.iter().flat_map(|e| &e.actions) {
-        if matches!(
-            action,
-            Action::Spawn { .. } | Action::SetRespawnPolicy { .. }
-        ) {
-            community.apply_action(action.clone(), &landscape);
-        }
-    }
-    let parent = community.voices[0].id();
-    community.voices[0]
-        .pitch_ctl
-        .melodic
-        .as_mut()
-        .unwrap()
-        .prefix
-        .push(96.0);
-    community.advance(512, 0, 512.0 / 48000.0, &landscape);
-    community.cleanup_dead(0, 512.0 / 48000.0, false, &landscape);
-    let children: Vec<_> = community
-        .voices
-        .iter()
-        .filter(|v| v.id() != parent)
-        .collect();
-    assert!(!children.is_empty());
-    for child in children {
-        assert_eq!(child.effective_control.pitch.melodic_continuity, 0.75);
-        let sequence = child.pitch_ctl.melodic.as_ref().unwrap();
-        assert_eq!(sequence.epoch, 0);
-        assert_eq!(sequence.prefix.n, 0);
-    }
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn melodic_resident_limit_keeps_execution_records() {
-    let (scenario, _) = run_script(
-        "place(sine().sustain().entrained().seek_consonance().reattack_above(0).melodic_continuity(1),at(220).count(17));",
-    );
-    let mut community = Community::new(Timebase {
-        fs: 48000.0,
-        hop: 512,
-    });
-    let field = Landscape::default();
-    for action in scenario.events.iter().flat_map(|e| &e.actions) {
-        if matches!(action, Action::Spawn { .. }) {
-            community.apply_action(action.clone(), &field);
-        }
-    }
-    assert_eq!(community.voices.len(), 17);
-    assert_eq!(
-        community
-            .voices
-            .iter()
-            .filter(|v| v.pitch_ctl.melodic.as_ref().unwrap().resident)
-            .count(),
-        16
-    );
-    let rejected = community.voices.last_mut().unwrap();
-    let s = rejected.pitch_ctl.melodic.as_mut().unwrap();
-    assert!(s.resource_stopped);
-    assert_eq!(s.reason, Some("resident_state_resource_limit"));
-    s.trace_enabled = true;
-    let mut batch = crate::life::voice::PhonationBatch::default();
-    rejected.prepare_phonation_batch(&mut batch);
-    rejected.tick_phonation_into(
-        &Timebase {
-            fs: 48000.0,
-            hop: 512,
-        },
-        0,
-        &crate::core::meter::MeterState::default(),
-        0.0,
-        &mut batch,
-    );
-    rejected.finish_sequence_execution(&batch, 512);
-    let s = rejected.pitch_ctl.melodic.as_ref().unwrap();
-    assert!(!s.executions.is_empty());
-    assert_eq!(s.prefix.n, 0);
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn tonal_context_initial_final_shape_and_invalid_weights() {
-    let valid = "sustain().metric().seek_consonance()";
-    for (suffix, expected, warns) in [
-        (".reattack_above(0)", 0.0, false),
-        (".reattack_above(0).follow_tonal_context(0)", 0.0, false),
-        (".reattack_above(0).follow_tonal_context(0.05)", 0.05, false),
-        (
-            ".reattack_above(0).follow_tonal_context(1e100)",
-            1e100,
-            false,
-        ),
-        (".reattack_above(0).follow_tonal_context(-1)", 0.0, true),
-        (".follow_tonal_context(1).reattack_above(50)", 0.0, true),
-        (".follow_tonal_context(1).glide()", 0.0, true),
-        (
-            ".reattack_above(0).follow_tonal_context(1).freq(220)",
-            0.0,
-            true,
-        ),
-    ] {
-        let (scenario, warnings) = run_script(&format!("place(sine().{valid}{suffix},at(220));"));
-        assert_eq!(
-            warnings
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|w| w.message.contains("follow_tonal_context")),
-            warns
-        );
-        for action in scenario.events.iter().flat_map(|e| &e.actions) {
-            if let Action::Spawn { spec, .. } = action {
-                assert_eq!(spec.control.pitch.follow_tonal_context, expected);
-            }
-        }
-    }
-    for value in [FLOAT::NAN, FLOAT::INFINITY, FLOAT::NEG_INFINITY] {
-        let mut spec = PopulationSpec::preset(BodyMethod::Sine);
-        spec.set_follow_tonal_context(value);
-        assert_eq!(spec.control.pitch.follow_tonal_context, 0.0);
-    }
-    assert!(
-        run_script_err("let p=create(sine(),1); p.follow_tonal_context(1);")
-            .to_string()
-            .contains("follow_tonal_context")
-    );
-}
-
 #[test]
 fn harmonic_rhythm_is_a_scene_initial_integer_and_rejects_conflicting_live_patches() {
     let (scenario, warnings) = run_script(
@@ -3625,28 +3073,6 @@ fn harmonic_rhythm_is_a_scene_initial_integer_and_rejects_conflicting_live_patch
             .iter()
             .any(|w| w.message.contains("no supported"))
     );
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn remember_pitch_set_is_f64_initial_only_and_neutral_by_default() {
-    let (omitted, _) = run_script("wait(0.1);");
-    let (zero, _) = run_script("remember_pitch_set(0); wait(0.1);");
-    assert_eq!(omitted.remember_pitch_set, 0.);
-    assert_eq!(zero.remember_pitch_set, 0.);
-    let (large, _) = run_script("remember_pitch_set(1.0e300); wait(0.1);");
-    assert_eq!(large.remember_pitch_set, 1e300);
-    for script in [
-        "remember_pitch_set(-1);",
-        "wait(0.1); remember_pitch_set(1);",
-        "section(\"late\", || { remember_pitch_set(1); });",
-    ] {
-        assert!(
-            run_script_err(script)
-                .to_string()
-                .contains("remember_pitch_set")
-        );
-    }
 }
 
 #[test]
@@ -3736,5 +3162,580 @@ fn mode_count_outside_the_addressable_range_is_a_script_error() {
         ));
         assert!(err.message.contains("mode count"), "{n}: {}", err.message);
         assert!(err.position.is_some(), "{n}");
+    }
+}
+
+#[cfg(feature = "research")]
+mod research {
+    use super::*;
+
+    #[test]
+    fn dwell_is_initial_only_clamped_and_requires_explicit_free_seek() {
+        for chain in [
+            "dwell(0.75).seek_consonance()",
+            "seek_consonance().dwell(0.75)",
+        ] {
+            let spec = first_spawn_spec_for_script(&format!("place(sine().{chain},at(220));"));
+            assert_eq!(spec.control.pitch.research.dwell, 0.75);
+        }
+        for (chain, expected, warns) in [
+            ("seek_consonance()", 0.0, false),
+            ("seek_consonance().dwell(0)", 0.0, false),
+            ("seek_consonance().dwell(1)", 1.0, false),
+            ("seek_consonance().dwell(2)", 2.0, false),
+            ("seek_consonance().dwell(1e100)", 0.0, true),
+            ("seek_consonance().dwell(4)", 4.0, false),
+            ("seek_consonance().dwell(1e30)", 1e30, false),
+            ("seek_consonance().dwell(-1)", 0.0, true),
+            ("dwell(0.5)", 0.0, true),
+            ("seek_consonance().freq(220).dwell(0.5)", 0.0, true),
+        ] {
+            let (scenario, warnings) = run_script(&format!("create(sine().{chain},1);"));
+            assert_eq!(
+                warnings
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|w| w.message.contains("dwell")),
+                warns,
+                "{chain}"
+            );
+            for action in scenario.events.iter().flat_map(|e| &e.actions) {
+                if let Action::Spawn { spec, .. } = action {
+                    assert_eq!(spec.control.pitch.research.dwell, expected, "{chain}");
+                }
+            }
+        }
+        for invalid in [FLOAT::NAN, FLOAT::INFINITY, FLOAT::NEG_INFINITY] {
+            let mut spec = PopulationSpec::preset(BodyMethod::Sine);
+            spec.set_dwell(invalid);
+            assert_eq!(spec.control.pitch.research.dwell, 0.0);
+            assert!(
+                spec.diagnostics
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|w| w.message.contains("dwell"))
+            );
+        }
+        assert!(
+            run_script_err("let p=create(sine().seek_consonance(),1); p.dwell(1);")
+                .to_string()
+                .contains("dwell")
+        );
+    }
+
+    #[test]
+    fn respond_to_onsets_is_initial_only_validated_and_limited_to_the_supported_line() {
+        let line = r#"harmonic().sustain().seek_consonance().reattack_above(0)"#;
+        let p1 = r#"harmonic().sustain().seek_consonance().modes(harmonic_modes().count(8)).amp(0.04).brightness(0.38).temperature(0.10).reattack_above(0).leave_self_out(true).adsr(1.5, 0.8, 0.9, 3.0)"#;
+        let metric = r#"harmonic().sustain().metric().seek_consonance().reattack_above(0).leave_self_out(true)"#;
+        for (chain, expected, warns) in [
+            (format!("{p1}.respond_to_onsets(4)"), 4.0, false),
+            (format!("{line}.leave_self_out(true).respond_to_onsets(0)"), 0.0, false),
+            (format!("{line}.leave_self_out(true).respond_to_onsets(2.5)"), 2.5, false),
+            (format!("{line}.leave_self_out(true).respond_to_onsets(1e30)"), 1e30, false),
+            (format!("{metric}.respond_to_onsets(2)"), 2.0, false),
+            (format!("{line}.leave_self_out(true).respond_to_onsets(1e100)"), 0.0, true),
+            (format!("{line}.leave_self_out(true).respond_to_onsets(-1)"), 0.0, true),
+            // Without self-exclusion the weight is kept, has no effect and warns once.
+            (format!("{line}.respond_to_onsets(2)"), 2.0, true),
+            // Unsupported forms warn and become zero.
+            (
+                r#"harmonic().sustain().seek_consonance().glide().leave_self_out(true).respond_to_onsets(2)"#.to_string(),
+                0.0,
+                true,
+            ),
+            (format!("{line}.reattack_above(50).leave_self_out(true).respond_to_onsets(2)"), 0.0, true),
+            (format!("{metric}.follow_own_sequence(0.1).respond_to_onsets(2)"), 0.0, true),
+            (format!("{metric}.melodic_continuity(0.001).respond_to_onsets(2)"), 0.0, true),
+            (
+                r#"harmonic().sustain().reattack_above(0).leave_self_out(true).respond_to_onsets(2)"#.to_string(),
+                0.0,
+                true,
+            ),
+        ] {
+            let (scenario, warnings) = run_script(&format!("\ncreate({chain},1);"));
+            let warnings = warnings.lock().unwrap();
+            let own: Vec<_> = warnings
+                .iter()
+                .filter(|w| w.message.contains("respond_to_onsets"))
+                .collect();
+            assert_eq!(own.len(), usize::from(warns), "{chain}");
+            assert!(own.iter().all(|w| w.position.line() == Some(2)), "{chain}");
+            let spec = scenario
+                .events
+                .iter()
+                .flat_map(|e| &e.actions)
+                .find_map(|a| match a {
+                    Action::Spawn { spec, .. } => Some(spec),
+                    _ => None,
+                })
+                .unwrap();
+            assert_eq!(spec.control.pitch.respond_to_onsets, expected, "{chain}");
+        }
+        // The tonal listener preset adds deferred execution; the final form is checked.
+        let (scenario, warnings) = run_script(&format!(
+            "listener_profile(\"tonal\"); create({metric}.respond_to_onsets(2),1);"
+        ));
+        assert!(
+            warnings
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|w| w.message.contains("respond_to_onsets"))
+        );
+        for action in scenario.events.iter().flat_map(|e| &e.actions) {
+            if let Action::Spawn { spec, .. } = action {
+                assert_eq!(spec.control.pitch.respond_to_onsets, 0.0);
+            }
+        }
+        for invalid in [FLOAT::NAN, FLOAT::INFINITY, FLOAT::NEG_INFINITY] {
+            let mut spec = PopulationSpec::preset(BodyMethod::Sine);
+            spec.set_respond_to_onsets(invalid);
+            assert_eq!(spec.control.pitch.respond_to_onsets, 0.0);
+            assert!(
+                spec.diagnostics
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|w| w.message.contains("respond_to_onsets"))
+            );
+        }
+        assert!(
+            run_script_err(&format!("let p=create({line},1); p.respond_to_onsets(1);"))
+                .to_string()
+                .contains("respond_to_onsets")
+        );
+    }
+
+    #[test]
+    fn dwell_respawn_inherits_weight_without_phase() {
+        let (scenario, _) = run_script_with_seed(
+            "create(sine().seek_consonance().dwell(0.75).respawn_random().respawn_background_death_rate(10000.0),1);",
+            21,
+        );
+        let mut community = Community::new(Timebase {
+            fs: 48000.0,
+            hop: 257,
+        });
+        community.set_seed(scenario.seed);
+        let landscape = Landscape::default();
+        for action in scenario.events.iter().flat_map(|e| &e.actions) {
+            if matches!(
+                action,
+                Action::Spawn { .. } | Action::SetRespawnPolicy { .. }
+            ) {
+                community.apply_action(action.clone(), &landscape);
+            }
+        }
+        let parent = community.voices[0].id();
+        community.advance(257, 0, 257.0 / 48000.0, &landscape);
+        community.cleanup_dead(0, 257.0 / 48000.0, false, &landscape);
+        let children: Vec<_> = community
+            .voices
+            .iter()
+            .filter(|v| v.id() != parent)
+            .collect();
+        assert!(!children.is_empty());
+        for child in children {
+            assert_eq!(child.effective_control.pitch.research.dwell, 0.75);
+            assert_eq!(child.accumulated_time_for_test(), 0.0);
+            let state = child.pitch_ctl.research.dwell_state.unwrap();
+            assert_eq!(
+                (state.phase, state.remainder, state.elapsed_sec),
+                (0.0, 0.0, 0.0)
+            );
+            assert_eq!(state.weight, 0.75);
+        }
+    }
+
+    #[test]
+    fn own_sequence_initial_final_shape_and_invalid_weights() {
+        let valid = "sustain().metric().seek_consonance()";
+        for (suffix, expected, warns) in [
+            (".reattack_above(0)", 0.0, false),
+            (".reattack_above(0).follow_own_sequence(0)", 0.0, false),
+            (".reattack_above(0).follow_own_sequence(0.05)", 0.05, false),
+            (
+                ".reattack_above(0).follow_own_sequence(1e100)",
+                1e100,
+                false,
+            ),
+            (".reattack_above(0).follow_own_sequence(-1)", 0.0, true),
+            (".follow_own_sequence(1).reattack_above(50)", 0.0, true),
+            (".follow_own_sequence(1).glide()", 0.0, true),
+            (
+                ".reattack_above(0).follow_own_sequence(1).freq(220)",
+                0.0,
+                true,
+            ),
+        ] {
+            let (scenario, warnings) =
+                run_script(&format!("place(sine().{valid}{suffix},at(220));"));
+            assert_eq!(
+                warnings
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|w| w.message.contains("follow_own_sequence")),
+                warns
+            );
+            for action in scenario.events.iter().flat_map(|e| &e.actions) {
+                if let Action::Spawn { spec, .. } = action {
+                    assert_eq!(spec.control.pitch.research.follow_own_sequence, expected);
+                }
+            }
+        }
+        for value in [FLOAT::NAN, FLOAT::INFINITY, FLOAT::NEG_INFINITY] {
+            let mut spec = PopulationSpec::preset(BodyMethod::Sine);
+            spec.set_follow_own_sequence(value);
+            assert_eq!(spec.control.pitch.research.follow_own_sequence, 0.0);
+        }
+        assert!(
+            run_script_err("let p=create(sine(),1); p.follow_own_sequence(1);")
+                .to_string()
+                .contains("follow_own_sequence")
+        );
+    }
+
+    #[test]
+    fn own_sequence_respawn_inherits_weight_without_learning() {
+        let (scenario, _) = run_script_with_seed(
+            "place(sine().sustain().entrained().seek_consonance().reattack_above(0).follow_own_sequence(0.75).respawn_random().respawn_background_death_rate(10000),at(220));",
+            21,
+        );
+        let mut community = Community::new(Timebase {
+            fs: 48000.0,
+            hop: 512,
+        });
+        community.set_seed(scenario.seed);
+        let landscape = Landscape::default();
+        for action in scenario.events.iter().flat_map(|e| &e.actions) {
+            if matches!(
+                action,
+                Action::Spawn { .. } | Action::SetRespawnPolicy { .. }
+            ) {
+                community.apply_action(action.clone(), &landscape);
+            }
+        }
+        let parent = community.voices[0].id();
+        community.voices[0]
+            .pitch_ctl
+            .research
+            .own_sequence
+            .as_mut()
+            .unwrap()
+            .model
+            .learn(1, 0.0)
+            .unwrap();
+        community.advance(512, 0, 512.0 / 48000.0, &landscape);
+        community.cleanup_dead(0, 512.0 / 48000.0, false, &landscape);
+        let children: Vec<_> = community
+            .voices
+            .iter()
+            .filter(|v| v.id() != parent)
+            .collect();
+        assert!(!children.is_empty());
+        for child in children {
+            assert_eq!(
+                child.effective_control.pitch.research.follow_own_sequence,
+                0.75
+            );
+            let sequence = child.pitch_ctl.research.own_sequence.as_ref().unwrap();
+            assert_eq!(sequence.epoch, 0);
+            assert_eq!(sequence.version, 0);
+            assert!(sequence.model.symbols.is_empty());
+        }
+    }
+
+    #[test]
+    fn own_sequence_resident_limit_keeps_execution_records() {
+        let (scenario, _) = run_script(
+            "place(sine().sustain().entrained().seek_consonance().reattack_above(0).follow_own_sequence(1),at(220).count(17));",
+        );
+        let mut community = Community::new(Timebase {
+            fs: 48000.0,
+            hop: 512,
+        });
+        let field = Landscape::default();
+        for action in scenario.events.iter().flat_map(|e| &e.actions) {
+            if matches!(action, Action::Spawn { .. }) {
+                community.apply_action(action.clone(), &field);
+            }
+        }
+        assert_eq!(community.voices.len(), 17);
+        assert_eq!(
+            community
+                .voices
+                .iter()
+                .filter(|v| v.pitch_ctl.research.own_sequence.as_ref().unwrap().resident)
+                .count(),
+            16
+        );
+        let rejected = community.voices.last_mut().unwrap();
+        let s = rejected.pitch_ctl.research.own_sequence.as_mut().unwrap();
+        assert!(s.resource_stopped);
+        assert_eq!(s.reason, Some("resident_state_resource_limit"));
+        s.trace_enabled = true;
+        let mut batch = crate::life::voice::PhonationBatch::default();
+        rejected.prepare_phonation_batch(&mut batch);
+        rejected.tick_phonation_into(
+            &Timebase {
+                fs: 48000.0,
+                hop: 512,
+            },
+            0,
+            &crate::core::meter::MeterState::default(),
+            0.0,
+            &mut batch,
+        );
+        rejected.finish_sequence_execution(&batch, 512);
+        let s = rejected.pitch_ctl.research.own_sequence.as_ref().unwrap();
+        assert!(!s.executions.is_empty());
+        assert!(s.model.symbols.is_empty());
+    }
+
+    #[test]
+    fn phrase_boundary_is_initial_only_validated_on_the_final_form() {
+        for value in [FLOAT::NAN, FLOAT::INFINITY, FLOAT::NEG_INFINITY, -1.] {
+            let mut spec = PopulationSpec::preset(BodyMethod::Sine);
+            spec.set_phrase_boundary(value);
+            assert_eq!(spec.control.phonation.research.phrase_boundary, 0.);
+        }
+        let mut spec = PopulationSpec::preset(BodyMethod::Sine);
+        spec.set_phrase_boundary(f64::MAX);
+        assert_eq!(spec.control.phonation.research.phrase_boundary, f64::MAX);
+        for chain in [
+            "phrase_boundary(1).sustain().entrained().reattack_above(0)",
+            "entrained().sustain().reattack_above(0).phrase_boundary(1.0)",
+        ] {
+            let spec = first_spawn_spec_for_script(&format!("create(sine().{chain},1);"));
+            assert_eq!(spec.control.phonation.research.phrase_boundary, 1.);
+        }
+        for chain in [
+            "sine().phrase_boundary(1)",
+            "sine().entrained().sustain().glide().phrase_boundary(1)",
+            "harmonic().entrained().sustain().phrase_boundary(1)",
+            "sine().entrained().sustain().phrase_boundary(-1)",
+        ] {
+            let spec = first_spawn_spec_for_script(&format!("create({chain},1);"));
+            assert_eq!(spec.control.phonation.research.phrase_boundary, 0.);
+        }
+        assert!(
+            run_script_err("let p=create(sine().entrained().sustain(),1); p.phrase_boundary(1);")
+                .to_string()
+                .contains("phrase_boundary")
+        );
+    }
+
+    #[test]
+    fn melodic_continuity_initial_final_shape_and_invalid_weights() {
+        let valid = "sustain().metric().seek_consonance()";
+        for (suffix, expected, warns) in [
+            (".reattack_above(0)", 0.0, false),
+            (".reattack_above(0).melodic_continuity(0)", 0.0, false),
+            (".reattack_above(0).melodic_continuity(0.05)", 0.05, false),
+            (".reattack_above(0).melodic_continuity(1e100)", 1e100, false),
+            (".reattack_above(0).melodic_continuity(-1)", 0.0, true),
+            (".melodic_continuity(1).reattack_above(50)", 0.0, true),
+            (".melodic_continuity(1).glide()", 0.0, true),
+            (
+                ".reattack_above(0).melodic_continuity(1).freq(220)",
+                0.0,
+                true,
+            ),
+        ] {
+            let (scenario, warnings) =
+                run_script(&format!("place(sine().{valid}{suffix},at(220));"));
+            assert_eq!(
+                warnings
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|w| w.message.contains("melodic_continuity")),
+                warns
+            );
+            for action in scenario.events.iter().flat_map(|e| &e.actions) {
+                if let Action::Spawn { spec, .. } = action {
+                    assert_eq!(spec.control.pitch.research.melodic_continuity, expected);
+                }
+            }
+        }
+        for value in [FLOAT::NAN, FLOAT::INFINITY, FLOAT::NEG_INFINITY] {
+            let mut spec = PopulationSpec::preset(BodyMethod::Sine);
+            spec.set_melodic_continuity(value);
+            assert_eq!(spec.control.pitch.research.melodic_continuity, 0.0);
+        }
+        assert!(
+            run_script_err("let p=create(sine(),1); p.melodic_continuity(1);")
+                .to_string()
+                .contains("melodic_continuity")
+        );
+    }
+
+    #[test]
+    fn melodic_respawn_inherits_weight_without_learning() {
+        let (scenario, _) = run_script_with_seed(
+            "place(sine().sustain().entrained().seek_consonance().reattack_above(0).melodic_continuity(0.75).respawn_random().respawn_background_death_rate(10000),at(220));",
+            21,
+        );
+        let mut community = Community::new(Timebase {
+            fs: 48000.0,
+            hop: 512,
+        });
+        community.set_seed(scenario.seed);
+        let landscape = Landscape::default();
+        for action in scenario.events.iter().flat_map(|e| &e.actions) {
+            if matches!(
+                action,
+                Action::Spawn { .. } | Action::SetRespawnPolicy { .. }
+            ) {
+                community.apply_action(action.clone(), &landscape);
+            }
+        }
+        let parent = community.voices[0].id();
+        community.voices[0]
+            .pitch_ctl
+            .research
+            .melodic
+            .as_mut()
+            .unwrap()
+            .prefix
+            .push(96.0);
+        community.advance(512, 0, 512.0 / 48000.0, &landscape);
+        community.cleanup_dead(0, 512.0 / 48000.0, false, &landscape);
+        let children: Vec<_> = community
+            .voices
+            .iter()
+            .filter(|v| v.id() != parent)
+            .collect();
+        assert!(!children.is_empty());
+        for child in children {
+            assert_eq!(
+                child.effective_control.pitch.research.melodic_continuity,
+                0.75
+            );
+            let sequence = child.pitch_ctl.research.melodic.as_ref().unwrap();
+            assert_eq!(sequence.epoch, 0);
+            assert_eq!(sequence.prefix.n, 0);
+        }
+    }
+
+    #[test]
+    fn melodic_resident_limit_keeps_execution_records() {
+        let (scenario, _) = run_script(
+            "place(sine().sustain().entrained().seek_consonance().reattack_above(0).melodic_continuity(1),at(220).count(17));",
+        );
+        let mut community = Community::new(Timebase {
+            fs: 48000.0,
+            hop: 512,
+        });
+        let field = Landscape::default();
+        for action in scenario.events.iter().flat_map(|e| &e.actions) {
+            if matches!(action, Action::Spawn { .. }) {
+                community.apply_action(action.clone(), &field);
+            }
+        }
+        assert_eq!(community.voices.len(), 17);
+        assert_eq!(
+            community
+                .voices
+                .iter()
+                .filter(|v| v.pitch_ctl.research.melodic.as_ref().unwrap().resident)
+                .count(),
+            16
+        );
+        let rejected = community.voices.last_mut().unwrap();
+        let s = rejected.pitch_ctl.research.melodic.as_mut().unwrap();
+        assert!(s.resource_stopped);
+        assert_eq!(s.reason, Some("resident_state_resource_limit"));
+        s.trace_enabled = true;
+        let mut batch = crate::life::voice::PhonationBatch::default();
+        rejected.prepare_phonation_batch(&mut batch);
+        rejected.tick_phonation_into(
+            &Timebase {
+                fs: 48000.0,
+                hop: 512,
+            },
+            0,
+            &crate::core::meter::MeterState::default(),
+            0.0,
+            &mut batch,
+        );
+        rejected.finish_sequence_execution(&batch, 512);
+        let s = rejected.pitch_ctl.research.melodic.as_ref().unwrap();
+        assert!(!s.executions.is_empty());
+        assert_eq!(s.prefix.n, 0);
+    }
+
+    #[test]
+    fn tonal_context_initial_final_shape_and_invalid_weights() {
+        let valid = "sustain().metric().seek_consonance()";
+        for (suffix, expected, warns) in [
+            (".reattack_above(0)", 0.0, false),
+            (".reattack_above(0).follow_tonal_context(0)", 0.0, false),
+            (".reattack_above(0).follow_tonal_context(0.05)", 0.05, false),
+            (
+                ".reattack_above(0).follow_tonal_context(1e100)",
+                1e100,
+                false,
+            ),
+            (".reattack_above(0).follow_tonal_context(-1)", 0.0, true),
+            (".follow_tonal_context(1).reattack_above(50)", 0.0, true),
+            (".follow_tonal_context(1).glide()", 0.0, true),
+            (
+                ".reattack_above(0).follow_tonal_context(1).freq(220)",
+                0.0,
+                true,
+            ),
+        ] {
+            let (scenario, warnings) =
+                run_script(&format!("place(sine().{valid}{suffix},at(220));"));
+            assert_eq!(
+                warnings
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|w| w.message.contains("follow_tonal_context")),
+                warns
+            );
+            for action in scenario.events.iter().flat_map(|e| &e.actions) {
+                if let Action::Spawn { spec, .. } = action {
+                    assert_eq!(spec.control.pitch.research.follow_tonal_context, expected);
+                }
+            }
+        }
+        for value in [FLOAT::NAN, FLOAT::INFINITY, FLOAT::NEG_INFINITY] {
+            let mut spec = PopulationSpec::preset(BodyMethod::Sine);
+            spec.set_follow_tonal_context(value);
+            assert_eq!(spec.control.pitch.research.follow_tonal_context, 0.0);
+        }
+        assert!(
+            run_script_err("let p=create(sine(),1); p.follow_tonal_context(1);")
+                .to_string()
+                .contains("follow_tonal_context")
+        );
+    }
+
+    #[test]
+    fn remember_pitch_set_is_f64_initial_only_and_neutral_by_default() {
+        let (omitted, _) = run_script("wait(0.1);");
+        let (zero, _) = run_script("remember_pitch_set(0); wait(0.1);");
+        assert_eq!(omitted.research.remember_pitch_set, 0.);
+        assert_eq!(zero.research.remember_pitch_set, 0.);
+        let (large, _) = run_script("remember_pitch_set(1.0e300); wait(0.1);");
+        assert_eq!(large.research.remember_pitch_set, 1e300);
+        for script in [
+            "remember_pitch_set(-1);",
+            "wait(0.1); remember_pitch_set(1);",
+            "section(\"late\", || { remember_pitch_set(1); });",
+        ] {
+            assert!(
+                run_script_err(script)
+                    .to_string()
+                    .contains("remember_pitch_set")
+            );
+        }
     }
 }

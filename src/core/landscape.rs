@@ -108,14 +108,18 @@ impl LandscapeParams {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LandscapeUpdate {
     #[cfg(feature = "research")]
-    pub harmonic_relations_weight: Option<f64>,
-    #[cfg(feature = "research")]
-    pub harmonic_continuation_weight: Option<f64>,
-    #[cfg(feature = "research")]
-    pub support_preference: [Option<f64>; 3],
+    pub research: ResearchLandscapeUpdate,
     pub roughness_aversion: Option<f32>,
     pub harmonicity_preference: Option<f32>,
     pub pitch_objective_mode: Option<PitchObjectiveMode>,
+}
+
+#[cfg(feature = "research")]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ResearchLandscapeUpdate {
+    pub harmonic_relations_weight: Option<f64>,
+    pub harmonic_continuation_weight: Option<f64>,
+    pub support_preference: [Option<f64>; 3],
 }
 
 impl LandscapeUpdate {
@@ -123,9 +127,10 @@ impl LandscapeUpdate {
     pub(crate) fn merge(&mut self, later: Self) {
         #[cfg(feature = "research")]
         for (out, value) in self
+            .research
             .support_preference
             .iter_mut()
-            .zip(later.support_preference)
+            .zip(later.research.support_preference)
         {
             if value.is_some() {
                 *out = value;
@@ -138,12 +143,14 @@ impl LandscapeUpdate {
             self.harmonicity_preference = later.harmonicity_preference;
         }
         #[cfg(feature = "research")]
-        if later.harmonic_relations_weight.is_some() {
-            self.harmonic_relations_weight = later.harmonic_relations_weight;
-        }
-        #[cfg(feature = "research")]
-        if later.harmonic_continuation_weight.is_some() {
-            self.harmonic_continuation_weight = later.harmonic_continuation_weight;
+        {
+            if later.research.harmonic_relations_weight.is_some() {
+                self.research.harmonic_relations_weight = later.research.harmonic_relations_weight;
+            }
+            if later.research.harmonic_continuation_weight.is_some() {
+                self.research.harmonic_continuation_weight =
+                    later.research.harmonic_continuation_weight;
+            }
         }
         if later.pitch_objective_mode.is_some() {
             self.pitch_objective_mode = later.pitch_objective_mode;
@@ -175,19 +182,36 @@ pub(crate) struct EcologyViews {
     pub(crate) site_end: Option<u64>,
     pub(crate) site_resource_power: Option<Arc<[f32]>>,
     #[cfg(feature = "research")]
-    pub(crate) tonal_observations: Vec<TonalObservation>,
-    #[cfg(feature = "research")]
-    pub(crate) tonal_context: Option<Arc<tonal_context::Snapshot>>,
-    #[cfg(feature = "research")]
-    pub(crate) pitch_set_weight: f64,
-    #[cfg(feature = "research")]
-    pub(crate) pitch_set: Option<Arc<pitch_set::Snapshot>>,
+    pub(crate) research: ResearchEcologyViews,
     /// Self-excluded observations of every source that requested one.
     pub(crate) observations: Vec<loo::Observation>,
     pub(crate) spectral_history: Option<Arc<SpectralHistorySnapshot>>,
 }
 
+#[cfg(feature = "research")]
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ResearchEcologyViews {
+    pub(crate) tonal_observations: Vec<TonalObservation>,
+    pub(crate) tonal_context: Option<Arc<tonal_context::Snapshot>>,
+    pub(crate) pitch_set_weight: f64,
+    pub(crate) pitch_set: Option<Arc<pitch_set::Snapshot>>,
+}
+
 impl EcologyViews {
+    #[cfg(feature = "research")]
+    pub(crate) fn listener_tonal_context(&self) -> Option<Option<f64>> {
+        self.research
+            .tonal_context
+            .as_ref()
+            .map(|state| state.observed)
+    }
+
+    #[cfg(not(feature = "research"))]
+    #[inline(always)]
+    pub(crate) fn listener_tonal_context(&self) -> Option<Option<f64>> {
+        None
+    }
+
     pub(crate) fn observation(&self, owner: loo::OwnerKey) -> Option<&loo::Observation> {
         self.observations.iter().find(|o| o.owner == owner)
     }
@@ -196,53 +220,57 @@ impl EcologyViews {
 #[derive(Clone, Debug)]
 pub(crate) struct HarmonicExtensions {
     #[cfg(feature = "research")]
-    pub(crate) recorder: Option<harmonic_relations::runtime::Recorder>,
+    pub(crate) research: ResearchHarmonicExtensions,
     #[cfg(any(
         feature = "research",
         all(test, feature = "native", feature = "loo-diagnostic")
     ))]
     pub(crate) now_sample: u64,
-    #[cfg(feature = "research")]
-    pub(crate) query_version: u64,
-    #[cfg(feature = "research")]
-    pub(crate) relations_weight: f64,
-    #[cfg(feature = "research")]
-    pub(crate) continuation_weight: f64,
-    #[cfg(feature = "research")]
-    pub(crate) relations: Option<Arc<harmonic_relations::consumer::Decision>>,
-    #[cfg(feature = "research")]
-    pub(crate) support_planned: bool,
     pub(crate) support_ref_power: f32,
     pub(crate) support_loudness_exp: f32,
-    #[cfg(feature = "research")]
-    pub(crate) support_weights: harmonic_support::Weights,
     pub(crate) support: Option<Arc<harmonic_support::Snapshot>>,
+}
+
+#[cfg(feature = "research")]
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ResearchHarmonicExtensions {
+    pub(crate) recorder: Option<harmonic_relations::runtime::Recorder>,
+    pub(crate) query_version: u64,
+    pub(crate) relations_weight: f64,
+    pub(crate) continuation_weight: f64,
+    pub(crate) relations: Option<Arc<harmonic_relations::consumer::Decision>>,
+    pub(crate) support_planned: bool,
+    pub(crate) support_weights: harmonic_support::Weights,
+}
+
+impl HarmonicExtensions {
+    #[cfg(feature = "research")]
+    pub(crate) fn support_valued(&self) -> bool {
+        self.research.support_weights.active()
+    }
+
+    #[cfg(not(feature = "research"))]
+    #[inline(always)]
+    pub(crate) fn support_valued(&self) -> bool {
+        false
+    }
 }
 
 impl Default for HarmonicExtensions {
     fn default() -> Self {
         Self {
             #[cfg(feature = "research")]
-            recorder: None,
+            research: Default::default(),
+
             #[cfg(any(
                 feature = "research",
                 all(test, feature = "native", feature = "loo-diagnostic")
             ))]
             now_sample: 0,
-            #[cfg(feature = "research")]
-            query_version: 0,
-            #[cfg(feature = "research")]
-            relations_weight: 0.,
-            #[cfg(feature = "research")]
-            continuation_weight: 0.,
-            #[cfg(feature = "research")]
-            relations: None,
-            #[cfg(feature = "research")]
-            support_planned: false,
+
             support_ref_power: 1.,
             support_loudness_exp: 1.,
-            #[cfg(feature = "research")]
-            support_weights: Default::default(),
+
             support: None,
         }
     }
@@ -332,8 +360,8 @@ impl Landscape {
         harmonic.support = self.harmonic.support.clone();
         #[cfg(feature = "research")]
         {
-            harmonic.support_planned = self.harmonic.support_planned;
-            harmonic.support_weights = self.harmonic.support_weights;
+            harmonic.research.support_planned = self.harmonic.research.support_planned;
+            harmonic.research.support_weights = self.harmonic.research.support_weights;
         }
         self.clone_with_views(EcologyViews::default(), harmonic)
     }
@@ -388,20 +416,25 @@ impl Landscape {
         self.rhythm = field.rhythm;
         self.harmonic.clone_from(&field.harmonic);
         {
-            self.ecology.pitch_set.clone_from(&field.ecology.pitch_set);
+            self.ecology
+                .research
+                .pitch_set
+                .clone_from(&field.ecology.research.pitch_set);
         }
         {
-            self.ecology.pitch_set_weight = field.ecology.pitch_set_weight;
+            self.ecology.research.pitch_set_weight = field.ecology.research.pitch_set_weight;
         }
         {
             self.ecology
+                .research
                 .tonal_context
-                .clone_from(&field.ecology.tonal_context);
+                .clone_from(&field.ecology.research.tonal_context);
         }
         {
             self.ecology
+                .research
                 .tonal_observations
-                .clone_from(&field.ecology.tonal_observations);
+                .clone_from(&field.ecology.research.tonal_observations);
         }
         self.ecology.site_end = field.ecology.site_end;
 
@@ -501,11 +534,8 @@ impl Landscape {
         self.ecology.observations.clear();
         #[cfg(feature = "research")]
         {
-            self.ecology.tonal_context = None;
-        }
-        #[cfg(feature = "research")]
-        {
-            self.ecology.tonal_observations.clear();
+            self.ecology.research.tonal_context = None;
+            self.ecology.research.tonal_observations.clear();
         }
         let n = space.n_bins();
         acoustic.space = space;

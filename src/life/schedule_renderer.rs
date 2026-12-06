@@ -418,18 +418,9 @@ impl ExecutionLog {
 pub struct ScheduleRenderer {
     pub(crate) sites: Option<SiteBuses>,
     pub(crate) room: Option<RoomBuses>,
-    #[cfg(feature = "research")]
-    pub(crate) harmonic_recorder: Option<Recorder>,
+    pub(crate) research: ResearchScheduleRenderer,
     #[cfg(test)]
     pub(crate) harmonic_execution: Option<Vec<(Tick, u64, u64, &'static str, f32)>>,
-    #[cfg(feature = "research")]
-    phrase_sources: BTreeMap<(u64, u32), PhraseSource>,
-    #[cfg(feature = "research")]
-    pub(crate) execution_log: ExecutionLog,
-    #[cfg(feature = "research")]
-    expression: Option<crate::scenario::expression::Expression>,
-    #[cfg(feature = "research")]
-    expression_gain: Vec<f32>,
     pub(crate) rest_sources: Vec<RestSource>,
     pub(crate) prototype: RenderPrototype,
     time: Timebase,
@@ -447,50 +438,373 @@ pub struct ScheduleRenderer {
     pub(crate) profile: Option<RenderProfile>,
 }
 
+#[cfg(feature = "research")]
+#[derive(Default)]
+pub(crate) struct ResearchScheduleRenderer {
+    pub(crate) harmonic_recorder: Option<Recorder>,
+    phrase_sources: BTreeMap<(u64, u32), PhraseSource>,
+    pub(crate) execution_log: ExecutionLog,
+    expression: Option<crate::scenario::expression::Expression>,
+    expression_gain: Vec<f32>,
+}
+
+#[cfg(not(feature = "research"))]
+#[derive(Default)]
+pub(crate) struct ResearchScheduleRenderer;
+
+#[cfg(feature = "research")]
+impl ResearchScheduleRenderer {
+    fn set_expression(
+        &mut self,
+        expression: Option<crate::scenario::expression::Expression>,
+        hop: usize,
+    ) {
+        self.expression = expression;
+        if expression.is_some_and(|e| e.arch > 0.0) {
+            self.expression_gain = vec![1.0; hop];
+        }
+    }
+
+    fn fork_source(&self, source: u64, hop: usize) -> Self {
+        let mut fork = Self::default();
+        fork.set_expression(self.expression, hop);
+        fork.phrase_sources = self
+            .phrase_sources
+            .iter()
+            .filter(|((id, _), _)| *id == source)
+            .map(|(key, value)| (*key, value.clone()))
+            .collect();
+        fork
+    }
+
+    fn bind_phrase(
+        &mut self,
+        tone: &mut Tone,
+        spec: &crate::life::voice::ToneSpec,
+        source: u64,
+        generation: u32,
+    ) {
+        tone.phrase_state.phrase = spec.phrase;
+        if spec.phrase.is_some() {
+            self.phrase_sources.entry((source, generation)).or_default();
+        }
+    }
+
+    fn prepare_expression(&mut self, now: Tick, fs: f32) {
+        if let Some(expression) = self.expression.filter(|e| e.arch > 0.0) {
+            for (i, gain) in self.expression_gain.iter_mut().enumerate() {
+                *gain = expression.gain((now + i as Tick) as f64 / f64::from(fs));
+            }
+        }
+    }
+
+    fn prepare_execution_log(&mut self, tones: &TonePool) {
+        // Reserve before synthesis from the accepted commands and live tones.
+        // Each phrase tone can emit On, Off, Late and one overlap marker,
+        // plus at most one validity receipt per queued pitch update.
+        {
+            self.execution_log.phrase.clear();
+        }
+        if !self.phrase_sources.is_empty() {
+            let phrase_bound: usize = tones
+                .values()
+                .map(|rt| rt.tone.phrase_receipt_bound())
+                .sum();
+            self.execution_log.phrase.reserve(phrase_bound);
+        }
+        if self.harmonic_recorder.is_some() {
+            self.execution_log
+                .relations
+                .reserve(harmonic_relations::UMAX);
+        }
+    }
+
+    fn publish_relations(&mut self) {
+        if let Some(recorder) = &self.harmonic_recorder {
+            self.execution_log.publish_relations(recorder);
+        }
+    }
+
+    fn observes_phrase(&self) -> bool {
+        !self.phrase_sources.is_empty()
+    }
+
+    #[cfg(test)]
+    fn deliver_phrase_events(&mut self, tones: &mut TonePool, tick: Tick, end: Tick) {
+        if self.observes_phrase() {
+            self.execute_phrase_events(tones, tick, end);
+        }
+    }
+
+    fn phrase_slice_end(&mut self, tones: &mut TonePool, first: Tick, end: Tick) -> Tick {
+        if !self.observes_phrase() {
+            return end;
+        }
+        self.execute_phrase_events(tones, first, end);
+        tones
+            .values()
+            .map(|rt| rt.tone.next_phrase_event(first, end))
+            .min()
+            .unwrap_or(end)
+    }
+
+    fn apply_expression(&self, range: std::ops::Range<usize>, pcm: &mut [f32]) {
+        if !self.expression_gain.is_empty() {
+            for (sample, gain) in pcm[range.clone()]
+                .iter_mut()
+                .zip(&self.expression_gain[range])
+            {
+                *sample *= gain;
+            }
+        }
+    }
+
+    #[cfg(test)]
+    fn modulate_sample(&self, index: usize, sample: f32) -> f32 {
+        if self.expression_gain.is_empty() {
+            sample
+        } else {
+            sample * self.expression_gain[index]
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_tick(
+        &mut self,
+        key: ToneKey,
+        rt: &mut RoutedTone,
+        tick: Tick,
+        end: Tick,
+        fs: f32,
+        dt: f32,
+        rhythms: &MeterState,
+        observe_phrase: bool,
+    ) -> f32 {
+        let relation_before = self
+            .harmonic_recorder
+            .as_ref()
+            .map(|_| rt.tone.harmonic_relation_state(tick));
+        if rt.tone.phrase_state.phrase.is_none() || !observe_phrase {
+            rt.tone.apply_updates_if_due(tick);
+        }
+        let relation_impulse = relation_before.is_some() && rt.tone.harmonic_impulse_due(tick);
+        let sample = rt.tone.render_tick(tick, fs, dt, rhythms);
+        if let Some(before) = relation_before
+            && rt.routing.to_habitat
+        {
+            use crate::temporal_cognition::harmonic_relations::{OFFSET, ONSET};
+            let after = rt.tone.harmonic_relation_state(tick);
+            let flags = (u8::from((!before.0 || relation_impulse) && after.0) * ONSET)
+                | (u8::from(rt.harmonic_sounding && !after.3) * OFFSET);
+            if flags != 0 || (after.3 && tick + 1 == end) {
+                rt.record_relation(
+                    key,
+                    if flags != 0 { tick } else { end },
+                    flags,
+                    after.3,
+                    &mut self.execution_log,
+                );
+            }
+        }
+        sample
+    }
+
+    fn execute_phrase_events(&mut self, tones: &mut TonePool, at: Tick, available: Tick) {
+        // Off and validity changes precede all same-sample On events.
+        for (key, rt) in &mut *tones {
+            let tone = &mut rt.tone;
+            if tone.phrase_state.phrase.is_none() {
+                continue;
+            }
+            tone.apply_updates_if_due(at);
+            let owner = (key.source_id, key.generation);
+            let Some(source) = self.phrase_sources.get_mut(&owner) else {
+                continue;
+            };
+            if tone.phrase_state.phrase_pitch_changed {
+                tone.phrase_state.phrase_pitch_changed = false;
+                self.execution_log.phrase.push(source.receipt(
+                    owner,
+                    key.tone_id,
+                    ExecutionKind::PitchUpdate,
+                    at,
+                    available,
+                    None,
+                    "executed_pitch_update",
+                    1.,
+                ));
+            }
+            if tone.phrase_state.phrase_on
+                && !tone.phrase_state.phrase_off
+                && at >= tone.phrase_release()
+            {
+                tone.phrase_state.phrase_off = true;
+                self.execution_log.phrase.push(source.receipt(
+                    owner,
+                    key.tone_id,
+                    ExecutionKind::Off,
+                    at,
+                    available,
+                    None,
+                    tone.phrase_state.phrase_off_origin,
+                    tone.phrase_state.phrase_gain,
+                ));
+            }
+        }
+        for (owner, source) in &mut self.phrase_sources {
+            let count = tones
+                .iter()
+                .filter(|(key, rt)| {
+                    key.source_id == owner.0
+                        && key.generation == owner.1
+                        && rt.tone.phrase_state.phrase.is_some()
+                        && !rt.tone.phrase_state.phrase_on
+                        && rt.tone.phrase_start_due(at)
+                })
+                .count();
+            let held = tones.iter().any(|(key, rt)| {
+                key.source_id == owner.0
+                    && key.generation == owner.1
+                    && rt.tone.phrase_state.phrase_on
+                    && !rt.tone.phrase_state.phrase_off
+            });
+            if count > 1 || (count > 0 && held) {
+                source.overlap_at = Some(at);
+                self.execution_log.phrase.push(source.receipt(
+                    *owner,
+                    0,
+                    ExecutionKind::Missing,
+                    at,
+                    available,
+                    None,
+                    "overlapping_or_simultaneous_on",
+                    1.,
+                ));
+            }
+        }
+        for (key, rt) in &mut *tones {
+            let tone = &mut rt.tone;
+            if tone.phrase_state.phrase_on || !tone.phrase_start_due(at) {
+                continue;
+            }
+            let onset = tone.onset();
+            let supported_hz = tone.phrase_pitch();
+            let Some(phrase) = &mut tone.phrase_state.phrase else {
+                continue;
+            };
+            let owner = (key.source_id, key.generation);
+            let Some(source) = self.phrase_sources.get_mut(&owner) else {
+                continue;
+            };
+            if at != onset {
+                self.execution_log.phrase.push(source.receipt(
+                    owner,
+                    key.tone_id,
+                    ExecutionKind::Missing,
+                    at,
+                    available,
+                    None,
+                    "late_execution",
+                    1.,
+                ));
+            }
+            let interval_supported = supported_hz.is_some() && source.overlap_at != Some(at);
+            let reservation = phrase.reservation.take();
+            let reaction_applied = reservation.is_some_and(|r| {
+                interval_supported
+                    && r.voice == owner.0
+                    && r.generation == owner.1
+                    && r.tone == key.tone_id
+                    && at >= r.known
+                    && at < r.expires
+                    && source.latest_on == Some((r.confirming_tone, r.confirming_seq))
+                    && source.invalid_sequence <= r.confirming_seq
+            });
+            if reaction_applied {
+                tone.phrase_state.phrase_gain = reservation.unwrap().gain;
+            }
+            tone.phrase_state.phrase_on = true;
+            let mut receipt = source.receipt(
+                owner,
+                key.tone_id,
+                ExecutionKind::On,
+                at,
+                available,
+                supported_hz,
+                "renderer_on",
+                tone.phrase_state.phrase_gain,
+            );
+            receipt.interval_supported = interval_supported;
+            receipt.reservation = reservation;
+            receipt.reaction_applied = reaction_applied;
+            self.execution_log.phrase.push(receipt);
+        }
+    }
+}
+
+#[cfg(not(feature = "research"))]
+impl ResearchScheduleRenderer {
+    #[inline(always)]
+    fn fork_source(&self, _: u64, _: usize) -> Self {
+        Self
+    }
+
+    #[inline(always)]
+    fn bind_phrase(&mut self, _: &mut Tone, _: &crate::life::voice::ToneSpec, _: u64, _: u32) {}
+
+    #[inline(always)]
+    fn prepare_expression(&mut self, _: Tick, _: f32) {}
+
+    #[inline(always)]
+    fn prepare_execution_log(&mut self, _: &TonePool) {}
+
+    #[inline(always)]
+    fn publish_relations(&mut self) {}
+
+    #[inline(always)]
+    fn observes_phrase(&self) -> bool {
+        false
+    }
+
+    #[cfg(test)]
+    #[inline(always)]
+    fn deliver_phrase_events(&mut self, _: &mut TonePool, _: Tick, _: Tick) {}
+
+    #[inline(always)]
+    fn phrase_slice_end(&mut self, _: &mut TonePool, _: Tick, end: Tick) -> Tick {
+        end
+    }
+
+    #[inline(always)]
+    fn apply_expression(&self, _: std::ops::Range<usize>, _: &mut [f32]) {}
+
+    #[cfg(test)]
+    #[inline(always)]
+    fn modulate_sample(&self, _: usize, sample: f32) -> f32 {
+        sample
+    }
+
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn render_tick(
+        &mut self,
+        _: ToneKey,
+        rt: &mut RoutedTone,
+        tick: Tick,
+        _: Tick,
+        fs: f32,
+        dt: f32,
+        rhythms: &MeterState,
+        _: bool,
+    ) -> f32 {
+        rt.tone.apply_updates_if_due(tick);
+        rt.tone.render_tick(tick, fs, dt, rhythms)
+    }
+}
+
 pub type SoundRenderer = ScheduleRenderer;
 
 impl ScheduleRenderer {
-    #[cfg(feature = "research")]
-    pub(crate) fn support_body(
-        &self,
-        id: u64,
-        generation: u32,
-        now: Tick,
-        rhythms: &MeterState,
-        shape: &crate::life::sound::BodySnapshot,
-    ) -> crate::life::support_action::Body {
-        use crate::life::support_action::Body;
-        let mut result = Body::Silent;
-        for (key, routed) in &self.tones {
-            if key.source_id != id
-                || key.generation != generation
-                || !routed.routing.to_habitat
-                || routed.tone.is_done(now)
-            {
-                continue;
-            }
-            if !matches!(result, Body::Silent)
-                || !routed.tone.supports_self_model()
-                || routed.support_shape.as_ref() != Some(shape)
-            {
-                return Body::Unknown;
-            }
-            let (frequency, amplitude, envelope) = routed.tone.prediction_parameters(None);
-            result = Body::One {
-                pitch: frequency.log2(),
-                energy: crate::life::tone_energy::ToneEnergy {
-                    amplitude,
-                    envelope,
-                    control: Some(routed.tone.prediction_control(now, rhythms)),
-                    scheduled_release: None,
-                    sine: routed.tone.prediction_sine(now),
-                    bank: routed.tone.prediction_bank(now, rhythms),
-                },
-            };
-        }
-        result
-    }
-
     pub(crate) fn prepare_rest_sources(&mut self, sources: impl Iterator<Item = (u64, u32)>) {
         for source in &mut self.rest_sources {
             source.used = false;
@@ -541,18 +855,10 @@ impl ScheduleRenderer {
         Self {
             room: None,
             sites: None,
-            #[cfg(feature = "research")]
-            harmonic_recorder: None,
+            research: Default::default(),
             #[cfg(test)]
             harmonic_execution: None,
-            #[cfg(feature = "research")]
-            phrase_sources: BTreeMap::new(),
-            #[cfg(feature = "research")]
-            execution_log: ExecutionLog::default(),
-            #[cfg(feature = "research")]
-            expression: None,
-            #[cfg(feature = "research")]
-            expression_gain: Vec::new(),
+
             rest_sources: Vec::new(),
             prototype: Default::default(),
             time,
@@ -571,39 +877,15 @@ impl ScheduleRenderer {
         }
     }
 
-    #[cfg(feature = "research")]
-    pub(crate) fn with_expression(
-        mut self,
-        #[cfg(feature = "research")] expression: Option<crate::scenario::expression::Expression>,
-    ) -> Self {
-        self.expression = expression;
-        if expression.is_some_and(|e| e.arch > 0.0) {
-            self.expression_gain = vec![1.0; self.time.hop];
-        }
-        self
-    }
-
     /// Copy only one actor's current sounding state for an offline forward model.
     /// The caller must resume at the next unrendered tick. Future commands and rhythm
     /// changes are supplied explicitly, never borrowed from other actors' state.
     /// Used by examples/action_prediction.rs; cloning allocates and is not an RT path.
     pub fn fork_source(&self, source_id: u64) -> Self {
         let mut fork = Self::new(self.time);
-        #[cfg(feature = "research")]
-        {
-            fork = fork.with_expression(self.expression);
-        }
+        fork.research = self.research.fork_source(source_id, self.time.hop);
         fork.prototype = self.prototype;
         fork.cutoff_tick = self.cutoff_tick;
-        #[cfg(feature = "research")]
-        {
-            fork.phrase_sources = self
-                .phrase_sources
-                .iter()
-                .filter(|(key, _)| key.0 == source_id)
-                .map(|(key, source)| (*key, source.clone()))
-                .collect();
-        }
         fork.tones.active = self
             .tones
             .iter()
@@ -863,20 +1145,11 @@ impl ScheduleRenderer {
         }
 
         self.update_rest_completion(now);
-        self.tones.retain_and_recycle(|_, rt| {
-            let active = !rt.tone.is_done(now);
-            #[cfg(feature = "research")]
-            let active = active || (rt.tone.phrase_on && !rt.tone.phrase_off);
-            active
-        });
+        self.tones
+            .retain_and_recycle(|_, rt| rt.tone.active_at(now));
 
         let end = now.saturating_add(hop as Tick);
-        #[cfg(feature = "research")]
-        if let Some(expression) = self.expression.filter(|e| e.arch > 0.0) {
-            for (i, gain) in self.expression_gain.iter_mut().enumerate() {
-                *gain = expression.gain((now + i as Tick) as f64 / f64::from(fs));
-            }
-        }
+        self.research.prepare_expression(now, fs);
         let rhythms = *rhythms;
         let setup_us = profile_lap(&mut checkpoint);
         self.apply_phonation_batches(phonation_batches, now);
@@ -927,28 +1200,7 @@ impl ScheduleRenderer {
             tone.loo_slot = self.loo_pcm.iter().position(|source| source.owner == owner);
         }
         let commands_us = profile_lap(&mut checkpoint);
-        // Reserve before synthesis from the accepted commands and live tones.
-        // Each phrase tone can emit On, Off, Late and one overlap marker,
-        // plus at most one validity receipt per queued pitch update.
-        #[cfg(feature = "research")]
-        {
-            self.execution_log.phrase.clear();
-        }
-        #[cfg(feature = "research")]
-        if !self.phrase_sources.is_empty() {
-            let phrase_bound: usize = self
-                .tones
-                .values()
-                .map(|rt| rt.tone.phrase_receipt_bound())
-                .sum();
-            self.execution_log.phrase.reserve(phrase_bound);
-        }
-        #[cfg(feature = "research")]
-        if self.harmonic_recorder.is_some() {
-            self.execution_log
-                .relations
-                .reserve(harmonic_relations::UMAX);
-        }
+        self.research.prepare_execution_log(&self.tones);
         #[cfg(test)]
         let use_oracle = self.sample_major_oracle;
         #[cfg(not(test))]
@@ -960,10 +1212,7 @@ impl ScheduleRenderer {
         if use_oracle {
             self.render_sample_major_oracle(now, end, rhythms, sources);
         }
-        #[cfg(feature = "research")]
-        if let Some(recorder) = &self.harmonic_recorder {
-            self.execution_log.publish_relations(recorder);
-        }
+        self.research.publish_relations();
         // Before the self-sound history reads the habitat bus: Voices hear placed
         // sources as external.
         for source in placed {
@@ -1074,18 +1323,7 @@ impl ScheduleRenderer {
     ) {
         let fs = self.time.fs;
         let dt = 1.0 / fs;
-        #[cfg(feature = "research")]
-        let observe_phrase = !self.phrase_sources.is_empty();
-        #[cfg(all(
-            not(feature = "research"),
-            test,
-            feature = "native",
-            feature = "loo-diagnostic"
-        ))]
-        let observe_phrase = false;
-        // The research feed uses executed Tone controls.
-        #[cfg(feature = "research")]
-        let observe_relations = self.harmonic_recorder.is_some();
+        let observe_phrase = self.research.observes_phrase();
         let samples = (end - now) as usize;
         let mut sample_rhythms = rhythms;
         for rhythm in &mut self.scratch_rhythms[..samples] {
@@ -1094,61 +1332,25 @@ impl ScheduleRenderer {
         }
         let mut first = now;
         while first < end {
-            // Split only at events that can change a phrase reservation or its gain.
-            let limit = end;
-            #[cfg(feature = "research")]
-            let mut limit = limit;
-            #[cfg(feature = "research")]
-            if observe_phrase {
-                self.execute_phrase_events(first, end);
-                limit = self
-                    .tones
-                    .values()
-                    .map(|rt| rt.tone.next_phrase_event(first, end))
-                    .min()
-                    .unwrap_or(end);
-            }
+            let limit = self.research.phrase_slice_end(&mut self.tones, first, end);
             let range = (first - now) as usize..(limit - now) as usize;
             // Each sample still accumulates in ToneKey order, starting from zero.
             #[allow(clippy::for_kv_map)] // The test-only execution observer uses the key.
             for (_key, rt) in &mut self.tones {
                 for (idx, sample) in self.scratch_pcm[range.clone()].iter_mut().enumerate() {
                     let tick = first + idx as Tick;
-                    #[cfg(feature = "research")]
-                    let relation_before =
-                        observe_relations.then(|| rt.tone.harmonic_relation_state(tick));
                     #[cfg(test)]
                     let before = rt.tone.harmonic_execution_state();
-                    #[cfg(not(feature = "research"))]
-                    rt.tone.apply_updates_if_due(tick);
-                    #[cfg(feature = "research")]
-                    if rt.tone.phrase.is_none() || !observe_phrase {
-                        rt.tone.apply_updates_if_due(tick);
-                    }
-                    #[cfg(feature = "research")]
-                    let relation_impulse =
-                        relation_before.is_some() && rt.tone.harmonic_impulse_due(tick);
-                    *sample =
-                        rt.tone
-                            .render_tick(tick, fs, dt, &self.scratch_rhythms[range.start + idx]);
-                    #[cfg(feature = "research")]
-                    if let Some(before) = relation_before
-                        && rt.routing.to_habitat
-                    {
-                        use crate::temporal_cognition::harmonic_relations::{OFFSET, ONSET};
-                        let after = rt.tone.harmonic_relation_state(tick);
-                        let flags = (u8::from((!before.0 || relation_impulse) && after.0) * ONSET)
-                            | (u8::from(rt.harmonic_sounding && !after.3) * OFFSET);
-                        if flags != 0 || (after.3 && tick + 1 == end) {
-                            rt.record_relation(
-                                *_key,
-                                if flags != 0 { tick } else { end },
-                                flags,
-                                after.3,
-                                &mut self.execution_log,
-                            );
-                        }
-                    }
+                    *sample = self.research.render_tick(
+                        *_key,
+                        rt,
+                        tick,
+                        end,
+                        fs,
+                        dt,
+                        &self.scratch_rhythms[range.start + idx],
+                        observe_phrase,
+                    );
                     #[cfg(test)]
                     if let Some(trace) = &mut self.harmonic_execution {
                         let after = rt.tone.harmonic_execution_state();
@@ -1169,15 +1371,8 @@ impl ScheduleRenderer {
                         }
                     }
                 }
-                #[cfg(feature = "research")]
-                if !self.expression_gain.is_empty() {
-                    for (sample, gain) in self.scratch_pcm[range.clone()]
-                        .iter_mut()
-                        .zip(&self.expression_gain[range.clone()])
-                    {
-                        *sample *= gain;
-                    }
-                }
+                self.research
+                    .apply_expression(range.clone(), &mut self.scratch_pcm);
                 let pcm = &self.scratch_pcm[range.clone()];
                 #[cfg(all(test, feature = "native", feature = "loo-diagnostic"))]
                 if !observe_phrase
@@ -1268,53 +1463,16 @@ impl ScheduleRenderer {
         let fs = self.time.fs;
         let dt = 1.0 / fs;
         for tick in now..end {
-            #[cfg(feature = "research")]
-            if !self.phrase_sources.is_empty() {
-                self.execute_phrase_events(tick, end);
-            }
+            self.research
+                .deliver_phrase_events(&mut self.tones, tick, end);
             let idx = (tick - now) as usize;
             let mut acc_presentation = 0.0f32;
             let mut acc_habitat = 0.0f32;
             for (_key, rt) in &mut self.tones {
-                #[cfg(feature = "research")]
-                let relation_before = self
-                    .harmonic_recorder
-                    .as_ref()
-                    .map(|_| rt.tone.harmonic_relation_state(tick));
-                #[cfg(not(feature = "research"))]
-                rt.tone.apply_updates_if_due(tick);
-                #[cfg(feature = "research")]
-                if rt.tone.phrase.is_none() {
-                    rt.tone.apply_updates_if_due(tick);
-                }
-                #[cfg(feature = "research")]
-                let relation_impulse =
-                    relation_before.is_some() && rt.tone.harmonic_impulse_due(tick);
-                let sample = rt.tone.render_tick(tick, fs, dt, &rhythms);
-                #[cfg(feature = "research")]
-                let mut sample = sample;
-                #[cfg(feature = "research")]
-                if let Some(before) = relation_before
-                    && rt.routing.to_habitat
-                {
-                    use crate::temporal_cognition::harmonic_relations::{OFFSET, ONSET};
-                    let after = rt.tone.harmonic_relation_state(tick);
-                    let flags = (u8::from((!before.0 || relation_impulse) && after.0) * ONSET)
-                        | (u8::from(rt.harmonic_sounding && !after.3) * OFFSET);
-                    if flags != 0 || (after.3 && tick + 1 == end) {
-                        rt.record_relation(
-                            *_key,
-                            if flags != 0 { tick } else { end },
-                            flags,
-                            after.3,
-                            &mut self.execution_log,
-                        );
-                    }
-                }
-                #[cfg(feature = "research")]
-                if !self.expression_gain.is_empty() {
-                    sample *= self.expression_gain[(tick - now) as usize];
-                }
+                let sample = self
+                    .research
+                    .render_tick(*_key, rt, tick, end, fs, dt, &rhythms, true);
+                let sample = self.research.modulate_sample(idx, sample);
 
                 self.body_capture
                     .record_sample(&rt.body_slot, idx, sample, rt.routing);
@@ -1349,148 +1507,6 @@ impl ScheduleRenderer {
             self.buf_presentation[idx] = acc_presentation;
             self.buf_habitat[idx] = acc_habitat;
             rhythms.advance_in_place(dt);
-        }
-    }
-
-    #[cfg(feature = "research")]
-    pub(crate) fn retain_phrase_sources(&mut self, mut active: impl FnMut(u64, u32) -> bool) {
-        let tones = &self.tones;
-        self.phrase_sources.retain(|key, _| {
-            active(key.0, key.1)
-                || tones.iter().any(|(id, rt)| {
-                    id.source_id == key.0 && id.generation == key.1 && rt.tone.phrase.is_some()
-                })
-        });
-    }
-
-    #[cfg(feature = "research")]
-    fn execute_phrase_events(&mut self, at: Tick, available: Tick) {
-        // Off and validity changes precede all same-sample On events.
-        for (key, rt) in &mut self.tones {
-            let tone = &mut rt.tone;
-            if tone.phrase.is_none() {
-                continue;
-            }
-            tone.apply_updates_if_due(at);
-            let owner = (key.source_id, key.generation);
-            let Some(source) = self.phrase_sources.get_mut(&owner) else {
-                continue;
-            };
-            if tone.phrase_pitch_changed {
-                tone.phrase_pitch_changed = false;
-                self.execution_log.phrase.push(source.receipt(
-                    owner,
-                    key.tone_id,
-                    ExecutionKind::PitchUpdate,
-                    at,
-                    available,
-                    None,
-                    "executed_pitch_update",
-                    1.,
-                ));
-            }
-            if tone.phrase_on && !tone.phrase_off && at >= tone.phrase_release() {
-                tone.phrase_off = true;
-                self.execution_log.phrase.push(source.receipt(
-                    owner,
-                    key.tone_id,
-                    ExecutionKind::Off,
-                    at,
-                    available,
-                    None,
-                    tone.phrase_off_origin,
-                    tone.phrase_gain,
-                ));
-            }
-        }
-        for (owner, source) in &mut self.phrase_sources {
-            let count = self
-                .tones
-                .iter()
-                .filter(|(key, rt)| {
-                    key.source_id == owner.0
-                        && key.generation == owner.1
-                        && rt.tone.phrase.is_some()
-                        && !rt.tone.phrase_on
-                        && rt.tone.phrase_start_due(at)
-                })
-                .count();
-            let held = self.tones.iter().any(|(key, rt)| {
-                key.source_id == owner.0
-                    && key.generation == owner.1
-                    && rt.tone.phrase_on
-                    && !rt.tone.phrase_off
-            });
-            if count > 1 || (count > 0 && held) {
-                source.overlap_at = Some(at);
-                self.execution_log.phrase.push(source.receipt(
-                    *owner,
-                    0,
-                    ExecutionKind::Missing,
-                    at,
-                    available,
-                    None,
-                    "overlapping_or_simultaneous_on",
-                    1.,
-                ));
-            }
-        }
-        for (key, rt) in &mut self.tones {
-            let tone = &mut rt.tone;
-            if tone.phrase_on || !tone.phrase_start_due(at) {
-                continue;
-            }
-            let onset = tone.onset();
-            let supported_hz = tone.phrase_pitch();
-            let Some(phrase) = &mut tone.phrase else {
-                continue;
-            };
-            let owner = (key.source_id, key.generation);
-            let Some(source) = self.phrase_sources.get_mut(&owner) else {
-                continue;
-            };
-            if at != onset {
-                self.execution_log.phrase.push(source.receipt(
-                    owner,
-                    key.tone_id,
-                    ExecutionKind::Missing,
-                    at,
-                    available,
-                    None,
-                    "late_execution",
-                    1.,
-                ));
-            }
-            let interval_supported = supported_hz.is_some() && source.overlap_at != Some(at);
-            let reservation = phrase.reservation.take();
-            let reaction_applied = reservation.is_some_and(|r| {
-                interval_supported
-                    && r.voice == owner.0
-                    && r.generation == owner.1
-                    && r.tone == key.tone_id
-                    && at >= r.known
-                    && at < r.expires
-                    && source.latest_on == Some((r.confirming_tone, r.confirming_seq))
-                    && source.invalid_sequence <= r.confirming_seq
-            });
-            if reaction_applied {
-                tone.phrase_gain = reservation.unwrap().gain;
-            }
-            tone.phrase_on = true;
-            let mut receipt = source.receipt(
-                owner,
-                key.tone_id,
-                ExecutionKind::On,
-                at,
-                available,
-                supported_hz,
-                "renderer_on",
-                tone.phrase_gain,
-            );
-            receipt.interval_supported = interval_supported;
-            receipt.reservation = reservation;
-            receipt.reaction_applied = reaction_applied;
-            self.execution_log.phrase.push(receipt);
         }
     }
 
@@ -1592,16 +1608,12 @@ impl ScheduleRenderer {
                             .map(|tone| (spec.body.clone(), tone)),
                         };
                         if let Some((body_shape, mut tone)) = maybe_tone {
-                            #[cfg(feature = "research")]
-                            {
-                                tone.phrase = spec.phrase;
-                            }
-                            #[cfg(feature = "research")]
-                            if spec.phrase.is_some() {
-                                self.phrase_sources
-                                    .entry((batch.source_id, batch.source_generation))
-                                    .or_default();
-                            }
+                            self.research.bind_phrase(
+                                &mut tone,
+                                spec,
+                                batch.source_id,
+                                batch.source_generation,
+                            );
                             self.enable_prototype_tone(&mut tone);
                             let seed_source = self
                                 .prototype
@@ -1715,6 +1727,69 @@ impl ScheduleRenderer {
     }
 }
 
+#[cfg(feature = "research")]
+impl ScheduleRenderer {
+    pub(crate) fn support_body(
+        &self,
+        id: u64,
+        generation: u32,
+        now: Tick,
+        rhythms: &MeterState,
+        shape: &crate::life::sound::BodySnapshot,
+    ) -> crate::life::support_action::Body {
+        use crate::life::support_action::Body;
+        let mut result = Body::Silent;
+        for (key, routed) in &self.tones {
+            if key.source_id != id
+                || key.generation != generation
+                || !routed.routing.to_habitat
+                || routed.tone.is_done(now)
+            {
+                continue;
+            }
+            if !matches!(result, Body::Silent)
+                || !routed.tone.supports_self_model()
+                || routed.support_shape.as_ref() != Some(shape)
+            {
+                return Body::Unknown;
+            }
+            let (frequency, amplitude, envelope) = routed.tone.prediction_parameters(None);
+            result = Body::One {
+                pitch: frequency.log2(),
+                energy: crate::life::tone_energy::ToneEnergy {
+                    amplitude,
+                    envelope,
+                    control: Some(routed.tone.prediction_control(now, rhythms)),
+                    scheduled_release: None,
+                    sine: routed.tone.prediction_sine(now),
+                    bank: routed.tone.prediction_bank(now, rhythms),
+                },
+            };
+        }
+        result
+    }
+
+    pub(crate) fn with_expression(
+        mut self,
+        expression: Option<crate::scenario::expression::Expression>,
+    ) -> Self {
+        self.research.set_expression(expression, self.time.hop);
+        self
+    }
+
+    pub(crate) fn retain_phrase_sources(&mut self, mut active: impl FnMut(u64, u32) -> bool) {
+        let tones = &self.tones;
+        self.research.phrase_sources.retain(|key, _| {
+            active(key.0, key.1)
+                || tones.iter().any(|(id, rt)| {
+                    id.source_id == key.0
+                        && id.generation == key.1
+                        && rt.tone.phrase_state.phrase.is_some()
+                })
+        });
+    }
+}
+
 fn max_phonation_hold_ticks(time: Timebase) -> Tick {
     let max_sec: f32 = 60.0;
     let ticks = time.sec_to_tick(max_sec as f64);
@@ -1732,6 +1807,647 @@ pub(crate) fn modal_phase_seed(a: u64, b: u64, c: u64) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "research")]
+    mod research {
+        use super::*;
+
+        #[test]
+        fn expression_modulates_existing_tails_before_every_pcm_branch() {
+            use crate::scenario::expression::Expression;
+            let time = Timebase {
+                fs: 8000.0,
+                hop: 64,
+            };
+            let expression = Expression {
+                start: 0.016,
+                end: 0.08,
+                arch: 1.0,
+                ritard: 0.0,
+                position: (0, 0),
+                from_profile: false,
+            };
+            for oracle in [false, true] {
+                let mut actual = ScheduleRenderer::new(time).with_expression(Some(expression));
+                actual.sample_major_oracle = oracle;
+                let mut baseline = ScheduleRenderer::new(time);
+                let mut source = [SourcePcm {
+                    owner: crate::core::stream::loo::OwnerKey {
+                        namespace: crate::life::owner::VOICE,
+                        id: 2,
+                        generation: 7,
+                    },
+                    request: crate::core::stream::loo::ObservationRequest {
+                        hr: true,
+                        ..Default::default()
+                    },
+                    site_id: 0,
+                    habitat: vec![0.0; 64],
+                }];
+                actual.loo_pcm = vec![SourcePcm {
+                    owner: crate::life::owner::voice(2, 7),
+                    request: source[0].request,
+                    site_id: 0,
+                    habitat: vec![0.0; 64],
+                }];
+                let observer = AcousticTemporalExpectation::new(8000).unwrap();
+                actual.self_sound.push(Some(Box::new(SelfSound {
+                    site_id: 0,
+                    source_id: 2,
+                    generation: 7,
+                    used: true,
+                    body: vec![0.0; 64],
+                    habitat: vec![0.0; 64],
+                    history: OwnSoundHistory::new(&observer, 0),
+                })));
+                let mut batch = outcome_batch(BodyKind::Sine);
+                batch.tones[0].hold_ticks = Some(800);
+                let mut changed = false;
+                for hop in 0..14 {
+                    let now = hop * 64;
+                    let commands = if hop == 0 {
+                        std::slice::from_ref(&batch)
+                    } else {
+                        &[]
+                    };
+                    let expected = baseline
+                        .render(commands, now, &MeterState::default())
+                        .unwrap()
+                        .habitat
+                        .to_vec();
+                    let frame = actual
+                        .render_with_source_pcm(
+                            commands,
+                            now,
+                            &MeterState::default(),
+                            &mut source,
+                            std::iter::empty(),
+                            |_, _, _, _| {},
+                        )
+                        .unwrap();
+                    let pcm = frame.habitat.to_vec();
+                    assert_pcm_bits(frame.presentation, &pcm);
+                    for i in 0..64 {
+                        let want = expected[i] * expression.gain((now + i as u64) as f64 / 8000.0);
+                        assert_eq!(pcm[i].to_bits(), want.to_bits());
+                        changed |= pcm[i] != expected[i];
+                    }
+                    assert_pcm_bits(&source[0].habitat, &pcm);
+                    assert_pcm_bits(&actual.loo_pcm[0].habitat, &pcm);
+                    let own = actual.self_sound[0].as_ref().unwrap();
+                    assert_pcm_bits(&own.body, &pcm);
+                    assert_pcm_bits(&own.habitat, &pcm);
+                }
+                assert!(changed);
+            }
+        }
+
+        #[test]
+        fn phase3_retirement_uses_source_generation_sum_not_single_sample() {
+            let time = Timebase {
+                fs: 48_000.0,
+                hop: 64,
+            };
+            let mut tone = Tone::from_parts(
+                time,
+                0,
+                100,
+                220.0,
+                0.2,
+                Some(outcome_batch(BodyKind::Modal).tones[0].body.clone()),
+                None,
+                None,
+            )
+            .unwrap();
+            tone.enable_phase3();
+            tone.arm_onset_trigger(1.0);
+            let mut now = 0;
+            loop {
+                tone.render_tick(now, time.fs, 1.0 / time.fs, &MeterState::default());
+                now += 1;
+                if tone.residual_bound(now).is_some_and(|b| b <= 0.75e-6) {
+                    break;
+                }
+                assert!(now < 96_000);
+            }
+            let bound = tone.residual_bound(now).unwrap();
+            assert!(bound > 0.5e-6);
+            let mut renderer = ScheduleRenderer::new(time).with_prototype(true);
+            for tone_id in [1, 2] {
+                renderer.tones.insert(
+                    ToneKey {
+                        source_id: 2,
+                        tone_id,
+                        generation: 7,
+                    },
+                    RoutedTone {
+                        site_id: 0,
+                        support_shape: None,
+                        harmonic_sounding: false,
+                        tone: tone.clone(),
+                        routing: Routing::default(),
+                        self_slot: None,
+                        body_slot: Default::default(),
+                        source_pcm_slot: None,
+                        loo_slot: None,
+                    },
+                );
+            }
+            renderer.retire_closed_sources(now);
+            assert!(renderer.tones.values().all(|rt| !rt.tone.is_done(now)));
+            let key = ToneKey {
+                source_id: 2,
+                generation: 7,
+                tone_id: 2,
+            };
+            let tone = renderer.tones.remove(&key).unwrap();
+            renderer.tones.insert(
+                ToneKey {
+                    generation: 8,
+                    ..key
+                },
+                tone,
+            );
+            renderer.retire_closed_sources(now);
+            assert!(renderer.tones.values().all(|rt| rt.tone.is_done(now)));
+        }
+
+        #[test]
+        fn phrase_boundary_renderer_receipts_reservation_and_fork() {
+            use crate::life::phrase_boundary::{PhraseBoundary, PhraseTone};
+            let time = Timebase {
+                fs: 1000.,
+                hop: 100,
+            };
+            for reject in [
+                "none",
+                "identity",
+                "generation",
+                "expired",
+                "intervening",
+                "pitch",
+                "cancelled",
+            ] {
+                let mut renderer = ScheduleRenderer::new(time);
+                let mut phrase = PhraseBoundary::new(2, 7, time.fs, 1., [12., 4., 4.]);
+                let batches: Vec<_> = [0., 1., 2., 6., 7., 8.]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, n)| {
+                        let mut batch = outcome_batch(BodyKind::Sine);
+                        let tone = &mut batch.tones[0];
+                        tone.tone_id = i as u64 + 1;
+                        tone.onset = i as u64 * 100 + 3;
+                        tone.freq_hz = 100. * 2_f32.powf(n / 12.);
+                        tone.hold_ticks = Some(if i == 5 { 1000 } else { 90 });
+                        tone.phrase = Some(PhraseTone { reservation: None });
+                        batch.cmds[0] = ToneCmd::On {
+                            tone_id: tone.tone_id,
+                            kick: OnsetKick { strength: 1. },
+                        };
+                        batch
+                    })
+                    .collect();
+                for now in (0..600).step_by(100) {
+                    renderer
+                        .render(
+                            if now == 0 { &batches } else { &[] },
+                            now,
+                            &MeterState::default(),
+                        )
+                        .unwrap();
+                    let mut previous = None;
+                    for receipt in renderer.research.execution_log.phrase.drain(..) {
+                        assert_eq!(receipt.record.available_at, now + 100);
+                        assert!(receipt.record.sample >= now && receipt.record.sample < now + 100);
+                        assert!(previous.is_none_or(|p| p <= receipt.record.sample));
+                        previous = Some(receipt.record.sample);
+                        phrase.observe(&receipt, now + 100);
+                    }
+                }
+                let mut reservation = phrase
+                    .opportunity(603)
+                    .expect("boundary reaches a legal opportunity");
+                assert_eq!(reservation.gain, 0.8);
+                reservation.tone = 7;
+                match reject {
+                    "identity" => reservation.tone = 99,
+                    "generation" => reservation.generation = 8,
+                    "expired" => reservation.expires = 603,
+                    _ => {}
+                }
+                let mut target = outcome_batch(BodyKind::Sine);
+                target.tones[0].tone_id = 7;
+                target.tones[0].onset = 603;
+                target.tones[0].phrase = Some(PhraseTone {
+                    reservation: Some(reservation),
+                });
+                target.cmds[0] = ToneCmd::On {
+                    tone_id: 7,
+                    kick: OnsetKick { strength: 1. },
+                };
+                if reject == "cancelled" {
+                    target.cmds.clear();
+                }
+                target.cmds.push(ToneCmd::Off {
+                    tone_id: 6,
+                    off_tick: 603,
+                });
+                let mut next = vec![target];
+                if reject == "intervening" {
+                    let mut early = next[0].clone();
+                    early.tones[0].tone_id = 8;
+                    early.tones[0].onset = 601;
+                    early.tones[0].phrase = Some(PhraseTone { reservation: None });
+                    early.cmds[0] = ToneCmd::On {
+                        tone_id: 8,
+                        kick: OnsetKick { strength: 1. },
+                    };
+                    next.push(early);
+                }
+                if reject == "pitch" {
+                    // A still-held confirming tone loses support before the target On.
+                    let rt = renderer
+                        .tones
+                        .get_mut(&ToneKey {
+                            source_id: 2,
+                            tone_id: 6,
+                            generation: 7,
+                        })
+                        .unwrap();
+                    rt.tone.schedule_update(
+                        601,
+                        ToneUpdate {
+                            target_freq_hz: Some(120.),
+                            ..Default::default()
+                        },
+                    );
+                }
+                renderer.render(&next, 600, &MeterState::default()).unwrap();
+                let on = renderer
+                    .research
+                    .execution_log
+                    .phrase
+                    .iter()
+                    .find(|r| r.record.kind == ExecutionKind::On && r.record.tone_id == 7);
+                if reject == "cancelled" {
+                    assert!(on.is_none());
+                } else {
+                    assert_eq!(on.unwrap().reaction_applied, reject == "none", "{reject}");
+                    assert_eq!(
+                        on.unwrap().gain,
+                        if reject == "none" { 0.8 } else { 1. },
+                        "{reject}"
+                    );
+                }
+                let mut fork = renderer.fork_source(2);
+                let expected = renderer
+                    .render(&[], 700, &MeterState::default())
+                    .unwrap()
+                    .habitat
+                    .to_vec();
+                assert_eq!(
+                    fork.render(&[], 700, &MeterState::default())
+                        .unwrap()
+                        .habitat,
+                    expected
+                );
+            }
+        }
+
+        #[test]
+        fn phrase_boundary_off_is_unique_and_precedes_same_sample_on() {
+            use crate::life::phrase_boundary::PhraseTone;
+            let mut renderer = ScheduleRenderer::new(Timebase {
+                fs: 1000.,
+                hop: 100,
+            });
+            let mut a = outcome_batch(BodyKind::Sine);
+            a.tones[0].phrase = Some(PhraseTone { reservation: None });
+            a.tones[0].hold_ticks = Some(1000);
+            renderer
+                .render(&[a.clone()], 0, &MeterState::default())
+                .unwrap();
+            renderer.research.execution_log.phrase.clear();
+            a.cmds = vec![
+                ToneCmd::Off {
+                    tone_id: 1,
+                    off_tick: 113,
+                },
+                ToneCmd::Off {
+                    tone_id: 1,
+                    off_tick: 113,
+                },
+                ToneCmd::On {
+                    tone_id: 2,
+                    kick: OnsetKick { strength: 1. },
+                },
+            ];
+            a.tones[0].tone_id = 2;
+            a.tones[0].onset = 113;
+            renderer.render(&[a], 100, &MeterState::default()).unwrap();
+            let receipts = &renderer.research.execution_log.phrase;
+            assert_eq!(receipts.len(), 2);
+            assert_eq!(receipts[0].record.kind, ExecutionKind::Off);
+            assert_eq!(receipts[1].record.kind, ExecutionKind::On);
+            assert_eq!(receipts[0].record.sample, receipts[1].record.sample);
+            renderer.research.execution_log.phrase.clear();
+            renderer
+                .render(
+                    &[PhonationBatch {
+                        source_id: 2,
+                        source_generation: 7,
+                        cmds: vec![ToneCmd::Off {
+                            tone_id: 1,
+                            off_tick: 201,
+                        }],
+                        ..Default::default()
+                    }],
+                    200,
+                    &MeterState::default(),
+                )
+                .unwrap();
+            assert!(renderer.research.execution_log.phrase.is_empty());
+        }
+
+        #[test]
+        fn phrase_boundary_overlap_remains_unsupported_after_the_latest_tone_releases() {
+            use crate::life::phrase_boundary::PhraseTone;
+            let mut renderer = ScheduleRenderer::new(Timebase {
+                fs: 1000.,
+                hop: 100,
+            });
+            let mut first = outcome_batch(BodyKind::Sine);
+            first.tones[0].onset = 10;
+            first.tones[0].hold_ticks = Some(1000);
+            first.tones[0].phrase = Some(PhraseTone { reservation: None });
+            let mut second = first.clone();
+            second.tones[0].tone_id = 2;
+            second.tones[0].hold_ticks = Some(10);
+            second.cmds[0] = ToneCmd::On {
+                tone_id: 2,
+                kick: OnsetKick { strength: 1. },
+            };
+            renderer
+                .render(&[first, second.clone()], 0, &MeterState::default())
+                .unwrap();
+            assert!(
+                renderer
+                    .research
+                    .execution_log
+                    .phrase
+                    .iter()
+                    .any(|r| r.record.kind == ExecutionKind::Missing)
+            );
+            let mut observer =
+                crate::life::phrase_boundary::PhraseBoundary::new(2, 7, 1000., 1., [12., 4., 4.]);
+            observer.trace_enabled = true;
+            for receipt in &renderer.research.execution_log.phrase {
+                if receipt.record.kind == ExecutionKind::On {
+                    assert!(receipt.record.frequency_hz.is_some());
+                    assert!(!receipt.interval_supported);
+                }
+                observer.observe(receipt, 100);
+            }
+            assert!(observer.trace.is_empty());
+            assert!(observer.opportunity(100).is_none());
+            renderer.research.execution_log.phrase.clear();
+            second.tones[0].tone_id = 3;
+            second.tones[0].onset = 110;
+            second.cmds[0] = ToneCmd::On {
+                tone_id: 3,
+                kick: OnsetKick { strength: 1. },
+            };
+            renderer
+                .render(&[second], 100, &MeterState::default())
+                .unwrap();
+            assert!(
+                renderer
+                    .research
+                    .execution_log
+                    .phrase
+                    .iter()
+                    .any(|r| r.record.kind == ExecutionKind::Missing && r.record.sample == 110)
+            );
+            assert!(
+                renderer
+                    .research
+                    .execution_log
+                    .phrase
+                    .iter()
+                    .filter(|r| r.record.kind == ExecutionKind::On)
+                    .all(|r| !r.interval_supported)
+            );
+        }
+
+        #[test]
+        fn harmonic_renderer_keeps_pitch_updates_as_trajectory_and_records_late_offset() {
+            use crate::temporal_cognition::harmonic_relations::{
+                OFFSET, ONSET, OPPORTUNITY, runtime::Recorder,
+            };
+            for sample_major in [false, true] {
+                let (recorder, records) = Recorder::channel();
+                let mut renderer = ScheduleRenderer::new(Timebase {
+                    fs: 1000.,
+                    hop: 100,
+                });
+                renderer.sample_major_oracle = sample_major;
+                renderer.research.harmonic_recorder = Some(recorder);
+                let mut batch = outcome_batch(BodyKind::Sine);
+                batch.tones[0].onset = 0;
+                batch.tones[0].hold_ticks = Some(100);
+                batch.tones[0].adsr = Some(crate::life::sound::ToneAdsr {
+                    attack_sec: 0.,
+                    decay_sec: 0.,
+                    sustain_level: 1.,
+                    release_sec: 0.,
+                });
+                batch.cmds.push(ToneCmd::Update {
+                    tone_id: 1,
+                    at_tick: Some(37),
+                    update: ToneUpdate {
+                        target_freq_hz: Some(440.),
+                        ..Default::default()
+                    },
+                });
+                renderer
+                    .render(&[batch], 0, &MeterState::default())
+                    .unwrap();
+                let first: Vec<_> = records.try_iter().collect();
+                assert_eq!(first.iter().filter(|r| r.flags & ONSET != 0).count(), 1);
+                assert!(first.iter().all(|r| r.flags & OPPORTUNITY == 0));
+                let trajectory = first
+                    .iter()
+                    .find(|r| r.sample == 100)
+                    .unwrap()
+                    .trajectory
+                    .unwrap();
+                assert_eq!(trajectory.pitch.value, f64::from(440f32.log2()));
+                assert!(trajectory.sounding);
+                // Ingestion follows cleanup: this late Off is executed during this hop,
+                // and its finished tone is removed by the following hop's cleanup.
+                let mut off = outcome_batch(BodyKind::Sine);
+                off.tones.clear();
+                off.cmds = vec![ToneCmd::Off {
+                    tone_id: 1,
+                    off_tick: 99,
+                }];
+                renderer
+                    .render(&[off], 100, &MeterState::default())
+                    .unwrap();
+                let closing: Vec<_> = records.try_iter().collect();
+                assert_eq!(closing.len(), 1);
+                assert_eq!((closing[0].sample, closing[0].flags), (100, OFFSET));
+                assert!(!closing[0].trajectory.unwrap().sounding);
+                assert!(!renderer.is_idle());
+                renderer.render(&[], 200, &MeterState::default()).unwrap();
+                assert!(renderer.is_idle());
+                assert!(records.try_iter().next().is_none());
+            }
+        }
+
+        #[test]
+        fn phrase_boundary_zero_tail_off_survives_hop_cleanup() {
+            use crate::life::phrase_boundary::PhraseTone;
+            let mut renderer = ScheduleRenderer::new(Timebase {
+                fs: 1000.,
+                hop: 100,
+            });
+            let mut batch = outcome_batch(BodyKind::Sine);
+            batch.tones[0].onset = 0;
+            batch.tones[0].hold_ticks = Some(100);
+            batch.tones[0].phrase = Some(PhraseTone { reservation: None });
+            batch.tones[0].adsr = Some(crate::life::sound::ToneAdsr {
+                attack_sec: 0.,
+                decay_sec: 0.,
+                sustain_level: 1.,
+                release_sec: 0.,
+            });
+            renderer
+                .render(&[batch], 0, &MeterState::default())
+                .unwrap();
+            assert_eq!(renderer.research.execution_log.phrase.len(), 1);
+            assert_eq!(
+                renderer.research.execution_log.phrase[0].record.kind,
+                ExecutionKind::On
+            );
+            renderer.research.execution_log.phrase.clear();
+            renderer.render(&[], 100, &MeterState::default()).unwrap();
+            assert_eq!(renderer.research.execution_log.phrase.len(), 1);
+            let off = &renderer.research.execution_log.phrase[0].record;
+            assert_eq!(off.kind, ExecutionKind::Off);
+            assert_eq!((off.sample, off.available_at), (100, 200));
+            renderer.research.execution_log.phrase.clear();
+            renderer.render(&[], 200, &MeterState::default()).unwrap();
+            assert!(renderer.research.execution_log.phrase.is_empty());
+        }
+
+        #[test]
+        fn support_action_native_silence_is_not_new_onset_support() {
+            use crate::life::support_action::{Action, Body, tests::fixture};
+            let tb = Timebase { fs: 8000., hop: 64 };
+            let rhythms = MeterState::default();
+            let mut renderer = ScheduleRenderer::new(tb).with_prototype(true);
+            let batch = outcome_batch(BodyKind::Modal);
+            let shape = batch.tones[0].body.clone();
+            assert!(matches!(
+                renderer.support_body(2, 7, 0, &rhythms, &shape),
+                Body::Silent
+            ));
+            let mut preview = Tone::from_parts(
+                tb,
+                13,
+                80,
+                337.,
+                0.2,
+                Some(shape.clone()),
+                Some(batch.tones[0].render_modulator.clone()),
+                None,
+            )
+            .unwrap();
+            let mut context = fixture();
+            context.onset = preview.preview_new_energy(
+                tb,
+                13,
+                80,
+                0.2,
+                shape.amp_scale,
+                None,
+                batch.tones[0].render_modulator.clone(),
+                &rhythms,
+                true,
+            );
+            assert!(context.onset.is_none());
+            context.body = renderer.support_body(2, 7, 0, &rhythms, &shape);
+            assert_eq!(context.choose(512, 1024, Action::Onset), Action::Onset);
+            renderer.render(&[batch], 0, &rhythms).unwrap();
+            context.body = renderer.support_body(2, 7, 64, &rhythms, &shape);
+            assert!(matches!(context.body, Body::Unknown));
+            assert_eq!(
+                context.choose(512, 1024, Action::Continue),
+                Action::Continue
+            );
+        }
+
+        #[cfg(feature = "profile-alloc")]
+        #[test]
+        fn tone_pool_steady_state_onsets_do_not_allocate() {
+            let time = Timebase {
+                fs: 48_000.0,
+                hop: 256,
+            };
+            let rhythms = MeterState::default();
+            for kind in [BodyKind::Sine, BodyKind::Harmonic, BodyKind::Modal] {
+                let mut renderer = ScheduleRenderer::new(time);
+                let mut batch = outcome_batch(kind);
+                batch.tones[0].hold_ticks = Some(64);
+                batch.tones[0].phrase =
+                    Some(crate::life::phrase_boundary::PhraseTone { reservation: None });
+                batch.tones[0].adsr = Some(crate::life::sound::ToneAdsr {
+                    attack_sec: 0.001,
+                    decay_sec: 0.001,
+                    sustain_level: 1.0,
+                    release_sec: 0.001,
+                });
+                // Warm up 2 slots (overlapping release + recycled tone) before measuring.
+                for cycle in 0..4u64 {
+                    let now = cycle * 512;
+                    let id = cycle + 1;
+                    batch.tones[0].tone_id = id;
+                    batch.tones[0].onset = now;
+                    if let ToneCmd::On { tone_id, .. } = &mut batch.cmds[0] {
+                        *tone_id = id;
+                    }
+                    renderer
+                        .render(std::slice::from_ref(&batch), now, &rhythms)
+                        .unwrap();
+                    assert_eq!(renderer.execution_log.phrase.len(), 2);
+                    renderer.render(&[], now + 256, &rhythms).unwrap();
+                }
+                crate::runtime_profile::begin_allocations();
+                for cycle in 4..24u64 {
+                    let now = cycle * 512;
+                    let id = cycle + 1;
+                    batch.tones[0].tone_id = id;
+                    batch.tones[0].onset = now;
+                    if let ToneCmd::On { tone_id, .. } = &mut batch.cmds[0] {
+                        *tone_id = id;
+                    }
+                    renderer
+                        .render(std::slice::from_ref(&batch), now, &rhythms)
+                        .unwrap();
+                    assert_eq!(renderer.execution_log.phrase.len(), 2);
+                    renderer.render(&[], now + 256, &rhythms).unwrap();
+                }
+                let counts = crate::runtime_profile::finish_allocations().unwrap();
+                assert_eq!(
+                    (counts.count, counts.bytes),
+                    (0, 0),
+                    "steady-state tone reuse must not allocate for {kind:?}"
+                );
+            }
+        }
+    }
+
     use super::*;
     use crate::config::RoomMode;
     use crate::core::room::york_response;
@@ -1886,97 +2602,6 @@ mod tests {
                     }
                 }
             }
-        }
-    }
-
-    #[cfg(feature = "research")]
-    #[test]
-    fn expression_modulates_existing_tails_before_every_pcm_branch() {
-        use crate::scenario::expression::Expression;
-        let time = Timebase {
-            fs: 8000.0,
-            hop: 64,
-        };
-        let expression = Expression {
-            start: 0.016,
-            end: 0.08,
-            arch: 1.0,
-            ritard: 0.0,
-            position: (0, 0),
-            from_profile: false,
-        };
-        for oracle in [false, true] {
-            let mut actual = ScheduleRenderer::new(time).with_expression(Some(expression));
-            actual.sample_major_oracle = oracle;
-            let mut baseline = ScheduleRenderer::new(time);
-            let mut source = [SourcePcm {
-                owner: crate::core::stream::loo::OwnerKey {
-                    namespace: crate::life::owner::VOICE,
-                    id: 2,
-                    generation: 7,
-                },
-                request: crate::core::stream::loo::ObservationRequest {
-                    hr: true,
-                    ..Default::default()
-                },
-                site_id: 0,
-                habitat: vec![0.0; 64],
-            }];
-            actual.loo_pcm = vec![SourcePcm {
-                owner: crate::life::owner::voice(2, 7),
-                request: source[0].request,
-                site_id: 0,
-                habitat: vec![0.0; 64],
-            }];
-            let observer = AcousticTemporalExpectation::new(8000).unwrap();
-            actual.self_sound.push(Some(Box::new(SelfSound {
-                site_id: 0,
-                source_id: 2,
-                generation: 7,
-                used: true,
-                body: vec![0.0; 64],
-                habitat: vec![0.0; 64],
-                history: OwnSoundHistory::new(&observer, 0),
-            })));
-            let mut batch = outcome_batch(BodyKind::Sine);
-            batch.tones[0].hold_ticks = Some(800);
-            let mut changed = false;
-            for hop in 0..14 {
-                let now = hop * 64;
-                let commands = if hop == 0 {
-                    std::slice::from_ref(&batch)
-                } else {
-                    &[]
-                };
-                let expected = baseline
-                    .render(commands, now, &MeterState::default())
-                    .unwrap()
-                    .habitat
-                    .to_vec();
-                let frame = actual
-                    .render_with_source_pcm(
-                        commands,
-                        now,
-                        &MeterState::default(),
-                        &mut source,
-                        std::iter::empty(),
-                        |_, _, _, _| {},
-                    )
-                    .unwrap();
-                let pcm = frame.habitat.to_vec();
-                assert_pcm_bits(frame.presentation, &pcm);
-                for i in 0..64 {
-                    let want = expected[i] * expression.gain((now + i as u64) as f64 / 8000.0);
-                    assert_eq!(pcm[i].to_bits(), want.to_bits());
-                    changed |= pcm[i] != expected[i];
-                }
-                assert_pcm_bits(&source[0].habitat, &pcm);
-                assert_pcm_bits(&actual.loo_pcm[0].habitat, &pcm);
-                let own = actual.self_sound[0].as_ref().unwrap();
-                assert_pcm_bits(&own.body, &pcm);
-                assert_pcm_bits(&own.habitat, &pcm);
-            }
-            assert!(changed);
         }
     }
 
@@ -2332,16 +2957,16 @@ mod tests {
                         assert_eq!(error_bits(errors), error_bits(expected));
                     }
                     #[cfg(feature = "research")]
-                    if !actual.execution_log.phrase.is_empty()
-                        || !oracle.execution_log.phrase.is_empty()
+                    if !actual.research.execution_log.phrase.is_empty()
+                        || !oracle.research.execution_log.phrase.is_empty()
                     {
                         assert_eq!(
-                            serde_json::to_value(&actual.execution_log.phrase).unwrap(),
-                            serde_json::to_value(&oracle.execution_log.phrase).unwrap(),
+                            serde_json::to_value(&actual.research.execution_log.phrase).unwrap(),
+                            serde_json::to_value(&oracle.research.execution_log.phrase).unwrap(),
                             "phrase receipts at hop {hop}",
                         );
-                        actual.execution_log.phrase.clear();
-                        oracle.execution_log.phrase.clear();
+                        actual.research.execution_log.phrase.clear();
+                        oracle.research.execution_log.phrase.clear();
                     }
                 }
                 assert!(sounded && retired_with_tail && matched_count > 0);
@@ -2388,496 +3013,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn phase3_retirement_uses_source_generation_sum_not_single_sample() {
-        let time = Timebase {
-            fs: 48_000.0,
-            hop: 64,
-        };
-        let mut tone = Tone::from_parts(
-            time,
-            0,
-            100,
-            220.0,
-            0.2,
-            Some(outcome_batch(BodyKind::Modal).tones[0].body.clone()),
-            None,
-            None,
-        )
-        .unwrap();
-        tone.enable_phase3();
-        tone.arm_onset_trigger(1.0);
-        let mut now = 0;
-        loop {
-            tone.render_tick(now, time.fs, 1.0 / time.fs, &MeterState::default());
-            now += 1;
-            if tone.residual_bound(now).is_some_and(|b| b <= 0.75e-6) {
-                break;
-            }
-            assert!(now < 96_000);
-        }
-        let bound = tone.residual_bound(now).unwrap();
-        assert!(bound > 0.5e-6);
-        let mut renderer = ScheduleRenderer::new(time).with_prototype(true);
-        for tone_id in [1, 2] {
-            renderer.tones.insert(
-                ToneKey {
-                    source_id: 2,
-                    tone_id,
-                    generation: 7,
-                },
-                RoutedTone {
-                    site_id: 0,
-                    support_shape: None,
-                    harmonic_sounding: false,
-                    tone: tone.clone(),
-                    routing: Routing::default(),
-                    self_slot: None,
-                    body_slot: Default::default(),
-                    source_pcm_slot: None,
-                    loo_slot: None,
-                },
-            );
-        }
-        renderer.retire_closed_sources(now);
-        assert!(renderer.tones.values().all(|rt| !rt.tone.is_done(now)));
-        let key = ToneKey {
-            source_id: 2,
-            generation: 7,
-            tone_id: 2,
-        };
-        let tone = renderer.tones.remove(&key).unwrap();
-        renderer.tones.insert(
-            ToneKey {
-                generation: 8,
-                ..key
-            },
-            tone,
-        );
-        renderer.retire_closed_sources(now);
-        assert!(renderer.tones.values().all(|rt| rt.tone.is_done(now)));
-    }
-
-    #[cfg(feature = "research")]
-    #[test]
-    fn phrase_boundary_renderer_receipts_reservation_and_fork() {
-        use crate::life::phrase_boundary::{PhraseBoundary, PhraseTone};
-        let time = Timebase {
-            fs: 1000.,
-            hop: 100,
-        };
-        for reject in [
-            "none",
-            "identity",
-            "generation",
-            "expired",
-            "intervening",
-            "pitch",
-            "cancelled",
-        ] {
-            let mut renderer = ScheduleRenderer::new(time);
-            let mut phrase = PhraseBoundary::new(2, 7, time.fs, 1., [12., 4., 4.]);
-            let batches: Vec<_> = [0., 1., 2., 6., 7., 8.]
-                .into_iter()
-                .enumerate()
-                .map(|(i, n)| {
-                    let mut batch = outcome_batch(BodyKind::Sine);
-                    let tone = &mut batch.tones[0];
-                    tone.tone_id = i as u64 + 1;
-                    tone.onset = i as u64 * 100 + 3;
-                    tone.freq_hz = 100. * 2_f32.powf(n / 12.);
-                    tone.hold_ticks = Some(if i == 5 { 1000 } else { 90 });
-                    tone.phrase = Some(PhraseTone { reservation: None });
-                    batch.cmds[0] = ToneCmd::On {
-                        tone_id: tone.tone_id,
-                        kick: OnsetKick { strength: 1. },
-                    };
-                    batch
-                })
-                .collect();
-            for now in (0..600).step_by(100) {
-                renderer
-                    .render(
-                        if now == 0 { &batches } else { &[] },
-                        now,
-                        &MeterState::default(),
-                    )
-                    .unwrap();
-                let mut previous = None;
-                for receipt in renderer.execution_log.phrase.drain(..) {
-                    assert_eq!(receipt.record.available_at, now + 100);
-                    assert!(receipt.record.sample >= now && receipt.record.sample < now + 100);
-                    assert!(previous.is_none_or(|p| p <= receipt.record.sample));
-                    previous = Some(receipt.record.sample);
-                    phrase.observe(&receipt, now + 100);
-                }
-            }
-            let mut reservation = phrase
-                .opportunity(603)
-                .expect("boundary reaches a legal opportunity");
-            assert_eq!(reservation.gain, 0.8);
-            reservation.tone = 7;
-            match reject {
-                "identity" => reservation.tone = 99,
-                "generation" => reservation.generation = 8,
-                "expired" => reservation.expires = 603,
-                _ => {}
-            }
-            let mut target = outcome_batch(BodyKind::Sine);
-            target.tones[0].tone_id = 7;
-            target.tones[0].onset = 603;
-            target.tones[0].phrase = Some(PhraseTone {
-                reservation: Some(reservation),
-            });
-            target.cmds[0] = ToneCmd::On {
-                tone_id: 7,
-                kick: OnsetKick { strength: 1. },
-            };
-            if reject == "cancelled" {
-                target.cmds.clear();
-            }
-            target.cmds.push(ToneCmd::Off {
-                tone_id: 6,
-                off_tick: 603,
-            });
-            let mut next = vec![target];
-            if reject == "intervening" {
-                let mut early = next[0].clone();
-                early.tones[0].tone_id = 8;
-                early.tones[0].onset = 601;
-                early.tones[0].phrase = Some(PhraseTone { reservation: None });
-                early.cmds[0] = ToneCmd::On {
-                    tone_id: 8,
-                    kick: OnsetKick { strength: 1. },
-                };
-                next.push(early);
-            }
-            if reject == "pitch" {
-                // A still-held confirming tone loses support before the target On.
-                let rt = renderer
-                    .tones
-                    .get_mut(&ToneKey {
-                        source_id: 2,
-                        tone_id: 6,
-                        generation: 7,
-                    })
-                    .unwrap();
-                rt.tone.schedule_update(
-                    601,
-                    ToneUpdate {
-                        target_freq_hz: Some(120.),
-                        ..Default::default()
-                    },
-                );
-            }
-            renderer.render(&next, 600, &MeterState::default()).unwrap();
-            let on = renderer
-                .execution_log
-                .phrase
-                .iter()
-                .find(|r| r.record.kind == ExecutionKind::On && r.record.tone_id == 7);
-            if reject == "cancelled" {
-                assert!(on.is_none());
-            } else {
-                assert_eq!(on.unwrap().reaction_applied, reject == "none", "{reject}");
-                assert_eq!(
-                    on.unwrap().gain,
-                    if reject == "none" { 0.8 } else { 1. },
-                    "{reject}"
-                );
-            }
-            let mut fork = renderer.fork_source(2);
-            let expected = renderer
-                .render(&[], 700, &MeterState::default())
-                .unwrap()
-                .habitat
-                .to_vec();
-            assert_eq!(
-                fork.render(&[], 700, &MeterState::default())
-                    .unwrap()
-                    .habitat,
-                expected
-            );
-        }
-    }
-
-    #[cfg(feature = "research")]
-    #[test]
-    fn phrase_boundary_off_is_unique_and_precedes_same_sample_on() {
-        use crate::life::phrase_boundary::PhraseTone;
-        let mut renderer = ScheduleRenderer::new(Timebase {
-            fs: 1000.,
-            hop: 100,
-        });
-        let mut a = outcome_batch(BodyKind::Sine);
-        a.tones[0].phrase = Some(PhraseTone { reservation: None });
-        a.tones[0].hold_ticks = Some(1000);
-        renderer
-            .render(&[a.clone()], 0, &MeterState::default())
-            .unwrap();
-        renderer.execution_log.phrase.clear();
-        a.cmds = vec![
-            ToneCmd::Off {
-                tone_id: 1,
-                off_tick: 113,
-            },
-            ToneCmd::Off {
-                tone_id: 1,
-                off_tick: 113,
-            },
-            ToneCmd::On {
-                tone_id: 2,
-                kick: OnsetKick { strength: 1. },
-            },
-        ];
-        a.tones[0].tone_id = 2;
-        a.tones[0].onset = 113;
-        renderer.render(&[a], 100, &MeterState::default()).unwrap();
-        let receipts = &renderer.execution_log.phrase;
-        assert_eq!(receipts.len(), 2);
-        assert_eq!(receipts[0].record.kind, ExecutionKind::Off);
-        assert_eq!(receipts[1].record.kind, ExecutionKind::On);
-        assert_eq!(receipts[0].record.sample, receipts[1].record.sample);
-        renderer.execution_log.phrase.clear();
-        renderer
-            .render(
-                &[PhonationBatch {
-                    source_id: 2,
-                    source_generation: 7,
-                    cmds: vec![ToneCmd::Off {
-                        tone_id: 1,
-                        off_tick: 201,
-                    }],
-                    ..Default::default()
-                }],
-                200,
-                &MeterState::default(),
-            )
-            .unwrap();
-        assert!(renderer.execution_log.phrase.is_empty());
-    }
-
-    #[cfg(feature = "research")]
-    #[test]
-    fn phrase_boundary_overlap_remains_unsupported_after_the_latest_tone_releases() {
-        use crate::life::phrase_boundary::PhraseTone;
-        let mut renderer = ScheduleRenderer::new(Timebase {
-            fs: 1000.,
-            hop: 100,
-        });
-        let mut first = outcome_batch(BodyKind::Sine);
-        first.tones[0].onset = 10;
-        first.tones[0].hold_ticks = Some(1000);
-        first.tones[0].phrase = Some(PhraseTone { reservation: None });
-        let mut second = first.clone();
-        second.tones[0].tone_id = 2;
-        second.tones[0].hold_ticks = Some(10);
-        second.cmds[0] = ToneCmd::On {
-            tone_id: 2,
-            kick: OnsetKick { strength: 1. },
-        };
-        renderer
-            .render(&[first, second.clone()], 0, &MeterState::default())
-            .unwrap();
-        assert!(
-            renderer
-                .execution_log
-                .phrase
-                .iter()
-                .any(|r| r.record.kind == ExecutionKind::Missing)
-        );
-        let mut observer =
-            crate::life::phrase_boundary::PhraseBoundary::new(2, 7, 1000., 1., [12., 4., 4.]);
-        observer.trace_enabled = true;
-        for receipt in &renderer.execution_log.phrase {
-            if receipt.record.kind == ExecutionKind::On {
-                assert!(receipt.record.frequency_hz.is_some());
-                assert!(!receipt.interval_supported);
-            }
-            observer.observe(receipt, 100);
-        }
-        assert!(observer.trace.is_empty());
-        assert!(observer.opportunity(100).is_none());
-        renderer.execution_log.phrase.clear();
-        second.tones[0].tone_id = 3;
-        second.tones[0].onset = 110;
-        second.cmds[0] = ToneCmd::On {
-            tone_id: 3,
-            kick: OnsetKick { strength: 1. },
-        };
-        renderer
-            .render(&[second], 100, &MeterState::default())
-            .unwrap();
-        assert!(
-            renderer
-                .execution_log
-                .phrase
-                .iter()
-                .any(|r| r.record.kind == ExecutionKind::Missing && r.record.sample == 110)
-        );
-        assert!(
-            renderer
-                .execution_log
-                .phrase
-                .iter()
-                .filter(|r| r.record.kind == ExecutionKind::On)
-                .all(|r| !r.interval_supported)
-        );
-    }
-
-    #[cfg(feature = "research")]
-    #[test]
-    fn harmonic_renderer_keeps_pitch_updates_as_trajectory_and_records_late_offset() {
-        use crate::temporal_cognition::harmonic_relations::{
-            OFFSET, ONSET, OPPORTUNITY, runtime::Recorder,
-        };
-        for sample_major in [false, true] {
-            let (recorder, records) = Recorder::channel();
-            let mut renderer = ScheduleRenderer::new(Timebase {
-                fs: 1000.,
-                hop: 100,
-            });
-            renderer.sample_major_oracle = sample_major;
-            renderer.harmonic_recorder = Some(recorder);
-            let mut batch = outcome_batch(BodyKind::Sine);
-            batch.tones[0].onset = 0;
-            batch.tones[0].hold_ticks = Some(100);
-            batch.tones[0].adsr = Some(crate::life::sound::ToneAdsr {
-                attack_sec: 0.,
-                decay_sec: 0.,
-                sustain_level: 1.,
-                release_sec: 0.,
-            });
-            batch.cmds.push(ToneCmd::Update {
-                tone_id: 1,
-                at_tick: Some(37),
-                update: ToneUpdate {
-                    target_freq_hz: Some(440.),
-                    ..Default::default()
-                },
-            });
-            renderer
-                .render(&[batch], 0, &MeterState::default())
-                .unwrap();
-            let first: Vec<_> = records.try_iter().collect();
-            assert_eq!(first.iter().filter(|r| r.flags & ONSET != 0).count(), 1);
-            assert!(first.iter().all(|r| r.flags & OPPORTUNITY == 0));
-            let trajectory = first
-                .iter()
-                .find(|r| r.sample == 100)
-                .unwrap()
-                .trajectory
-                .unwrap();
-            assert_eq!(trajectory.pitch.value, f64::from(440f32.log2()));
-            assert!(trajectory.sounding);
-            // Ingestion follows cleanup: this late Off is executed during this hop,
-            // and its finished tone is removed by the following hop's cleanup.
-            let mut off = outcome_batch(BodyKind::Sine);
-            off.tones.clear();
-            off.cmds = vec![ToneCmd::Off {
-                tone_id: 1,
-                off_tick: 99,
-            }];
-            renderer
-                .render(&[off], 100, &MeterState::default())
-                .unwrap();
-            let closing: Vec<_> = records.try_iter().collect();
-            assert_eq!(closing.len(), 1);
-            assert_eq!((closing[0].sample, closing[0].flags), (100, OFFSET));
-            assert!(!closing[0].trajectory.unwrap().sounding);
-            assert!(!renderer.is_idle());
-            renderer.render(&[], 200, &MeterState::default()).unwrap();
-            assert!(renderer.is_idle());
-            assert!(records.try_iter().next().is_none());
-        }
-    }
-
-    #[cfg(feature = "research")]
-    #[test]
-    fn phrase_boundary_zero_tail_off_survives_hop_cleanup() {
-        use crate::life::phrase_boundary::PhraseTone;
-        let mut renderer = ScheduleRenderer::new(Timebase {
-            fs: 1000.,
-            hop: 100,
-        });
-        let mut batch = outcome_batch(BodyKind::Sine);
-        batch.tones[0].onset = 0;
-        batch.tones[0].hold_ticks = Some(100);
-        batch.tones[0].phrase = Some(PhraseTone { reservation: None });
-        batch.tones[0].adsr = Some(crate::life::sound::ToneAdsr {
-            attack_sec: 0.,
-            decay_sec: 0.,
-            sustain_level: 1.,
-            release_sec: 0.,
-        });
-        renderer
-            .render(&[batch], 0, &MeterState::default())
-            .unwrap();
-        assert_eq!(renderer.execution_log.phrase.len(), 1);
-        assert_eq!(
-            renderer.execution_log.phrase[0].record.kind,
-            ExecutionKind::On
-        );
-        renderer.execution_log.phrase.clear();
-        renderer.render(&[], 100, &MeterState::default()).unwrap();
-        assert_eq!(renderer.execution_log.phrase.len(), 1);
-        let off = &renderer.execution_log.phrase[0].record;
-        assert_eq!(off.kind, ExecutionKind::Off);
-        assert_eq!((off.sample, off.available_at), (100, 200));
-        renderer.execution_log.phrase.clear();
-        renderer.render(&[], 200, &MeterState::default()).unwrap();
-        assert!(renderer.execution_log.phrase.is_empty());
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn support_action_native_silence_is_not_new_onset_support() {
-        use crate::life::support_action::{Action, Body, tests::fixture};
-        let tb = Timebase { fs: 8000., hop: 64 };
-        let rhythms = MeterState::default();
-        let mut renderer = ScheduleRenderer::new(tb).with_prototype(true);
-        let batch = outcome_batch(BodyKind::Modal);
-        let shape = batch.tones[0].body.clone();
-        assert!(matches!(
-            renderer.support_body(2, 7, 0, &rhythms, &shape),
-            Body::Silent
-        ));
-        let mut preview = Tone::from_parts(
-            tb,
-            13,
-            80,
-            337.,
-            0.2,
-            Some(shape.clone()),
-            Some(batch.tones[0].render_modulator.clone()),
-            None,
-        )
-        .unwrap();
-        let mut context = fixture();
-        context.onset = preview.preview_new_energy(
-            tb,
-            13,
-            80,
-            0.2,
-            shape.amp_scale,
-            None,
-            batch.tones[0].render_modulator.clone(),
-            &rhythms,
-            true,
-        );
-        assert!(context.onset.is_none());
-        context.body = renderer.support_body(2, 7, 0, &rhythms, &shape);
-        assert_eq!(context.choose(512, 1024, Action::Onset), Action::Onset);
-        renderer.render(&[batch], 0, &rhythms).unwrap();
-        context.body = renderer.support_body(2, 7, 64, &rhythms, &shape);
-        assert!(matches!(context.body, Body::Unknown));
-        assert_eq!(
-            context.choose(512, 1024, Action::Continue),
-            Action::Continue
-        );
     }
 
     #[test]
@@ -3899,10 +4034,10 @@ mod tests {
     fn rest_renderer_warmed_completion_and_storage_allocate_zero() {
         let tb = Timebase { fs: 8000., hop: 64 };
         let rhythms = MeterState::default();
-        let renderer = ScheduleRenderer::new(tb);
         #[cfg(feature = "research")]
-        let renderer = renderer.with_prototype(true);
-        let mut renderer = renderer;
+        let mut renderer = ScheduleRenderer::new(tb).with_prototype(true);
+        #[cfg(not(feature = "research"))]
+        let mut renderer = ScheduleRenderer::new(tb);
         renderer.loo_pcm.push(SourcePcm {
             owner: crate::core::stream::loo::OwnerKey {
                 namespace: crate::life::owner::VOICE,
@@ -4008,66 +4143,6 @@ mod tests {
             let counts = crate::runtime_profile::finish_allocations().unwrap();
             println!("T37_CAPTURE_ALLOC tone={tone:?} counts={counts:?} hops=300");
             assert_eq!((counts.count, counts.bytes), (0, 0));
-        }
-    }
-
-    #[cfg(feature = "research")]
-    #[cfg(feature = "profile-alloc")]
-    #[test]
-    fn tone_pool_steady_state_onsets_do_not_allocate() {
-        let time = Timebase {
-            fs: 48_000.0,
-            hop: 256,
-        };
-        let rhythms = MeterState::default();
-        for kind in [BodyKind::Sine, BodyKind::Harmonic, BodyKind::Modal] {
-            let mut renderer = ScheduleRenderer::new(time);
-            let mut batch = outcome_batch(kind);
-            batch.tones[0].hold_ticks = Some(64);
-            batch.tones[0].phrase =
-                Some(crate::life::phrase_boundary::PhraseTone { reservation: None });
-            batch.tones[0].adsr = Some(crate::life::sound::ToneAdsr {
-                attack_sec: 0.001,
-                decay_sec: 0.001,
-                sustain_level: 1.0,
-                release_sec: 0.001,
-            });
-            // Warm up 2 slots (overlapping release + recycled tone) before measuring.
-            for cycle in 0..4u64 {
-                let now = cycle * 512;
-                let id = cycle + 1;
-                batch.tones[0].tone_id = id;
-                batch.tones[0].onset = now;
-                if let ToneCmd::On { tone_id, .. } = &mut batch.cmds[0] {
-                    *tone_id = id;
-                }
-                renderer
-                    .render(std::slice::from_ref(&batch), now, &rhythms)
-                    .unwrap();
-                assert_eq!(renderer.execution_log.phrase.len(), 2);
-                renderer.render(&[], now + 256, &rhythms).unwrap();
-            }
-            crate::runtime_profile::begin_allocations();
-            for cycle in 4..24u64 {
-                let now = cycle * 512;
-                let id = cycle + 1;
-                batch.tones[0].tone_id = id;
-                batch.tones[0].onset = now;
-                if let ToneCmd::On { tone_id, .. } = &mut batch.cmds[0] {
-                    *tone_id = id;
-                }
-                renderer
-                    .render(std::slice::from_ref(&batch), now, &rhythms)
-                    .unwrap();
-                assert_eq!(renderer.execution_log.phrase.len(), 2);
-                renderer.render(&[], now + 256, &rhythms).unwrap();
-            }
-            let counts = crate::runtime_profile::finish_allocations().unwrap();
-            assert_eq!(
-                (counts.count, counts.bytes),
-                (0, 0),
-                "steady-state tone reuse must not allocate for {kind:?}"
-            );
         }
     }
 }

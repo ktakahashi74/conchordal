@@ -16,9 +16,9 @@ pub(crate) struct FeltVoice(Option<Box<FeltRhythm>>);
 
 impl FeltVoice {
     pub(crate) fn new(control: &PhonationControl, seed: u64, id: u64, generation: u32) -> Self {
-        Self((control.syncopate > 0.0).then(|| {
+        Self((control.research.syncopate > 0.0).then(|| {
             Box::new(FeltRhythm::new(
-                control.syncopate,
+                control.research.syncopate,
                 seed ^ id.rotate_left(17)
                     ^ u64::from(generation).rotate_left(39)
                     ^ 0x4645_4c54_5f42_4541,
@@ -179,7 +179,7 @@ impl PhonationEngine {
                 ctx,
                 c,
                 kick,
-                None,
+                PhraseReservation::default(),
                 &mut grid,
                 fixed_period,
                 out_cmds,

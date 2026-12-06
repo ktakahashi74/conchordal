@@ -843,6 +843,243 @@ pub(super) fn seeded_phase_state(state: &mut u64) -> [f32; 2] {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "research")]
+    mod research {
+        use super::*;
+
+        #[test]
+        fn sounding_bank_projects_the_decaying_attack_at_its_rendered_age() {
+            let mut snap = harmonic_snapshot(0.9);
+            snap.ratios = Some(Arc::from([1., 2., 3., 4.]));
+            let mut dry = OscillatorBank::from_snapshot(48000., &snap).unwrap();
+            snap.attack_noise = 0.5;
+            let mut wet = OscillatorBank::from_snapshot(48000., &snap).unwrap();
+            dry.seed_phases(123);
+            wet.seed_phases(123);
+            let space = Log2Space::new(100., 6000., 96);
+            for tick in 0..2000 {
+                let signal = ArticulationSignal {
+                    amplitude: (tick as f32 / 960.).min(1.),
+                    is_active: tick < 700,
+                    ..Default::default()
+                };
+                let impulse = if tick == 0 || tick == 1280 { 1. } else { 0. };
+                for bank in [&mut dry, &mut wet] {
+                    bank.at_tick(tick);
+                    bank.phase3_carrier(320., impulse, true);
+                    bank.attack_sample(320., tick, impulse, 1.);
+                }
+                if [0, 720, 1280, 1999].contains(&tick) {
+                    let mut expected = vec![0.; space.n_bins()];
+                    let mut reported = expected.clone();
+                    dry.project_spectral(&mut expected, &space, &signal);
+                    wet.project_spectral(&mut reported, &space, &signal);
+                    let f = wet.bank_forecast(320., tick + 1, None).unwrap();
+                    for i in 0..crate::life::sound::attack_noise::NOISE_LANES {
+                        let [x, y, w, _] = f.burst.unwrap().point(i, tick);
+                        let hz = (w * 48000. / std::f64::consts::TAU) as f32;
+                        expected[space.nearest_index(hz)] += x.hypot(y) as f32;
+                    }
+                    assert!(
+                        expected
+                            .iter()
+                            .zip(reported)
+                            .all(|(a, b)| (a - b).abs() < 1e-6)
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn sustained_carrier_norm_stays_bounded_with_motion_and_closed_control() {
+            // 20 million samples span both signs of f32 rotation-radius error.
+            // The 2e-4 squared-norm budget includes 64 steps of two rounded rotations.
+            for motion in [0.0, 0.4] {
+                let mut snapshot = harmonic_snapshot(motion);
+                snapshot.ratios = Some(Arc::from([1., 1.5, 2., 3., 4., 5., 6., 7., 8.]));
+                let mut bank = OscillatorBank::from_snapshot(48_000., &snapshot).unwrap();
+                bank.seed_phases(42);
+                let mut maximum = 0.0_f64;
+                for tick in 0..10_000_000 {
+                    let sample = bank.phase3_carrier(220., 0., tick < 5_000_000);
+                    assert!(sample.is_finite());
+                    if tick % 4093 == 0 {
+                        for lane in 0..bank.active_lane_len {
+                            let norm =
+                                f64::from(bank.x[lane]).powi(2) + f64::from(bank.y[lane]).powi(2);
+                            maximum = maximum.max((norm - 1.).abs());
+                            assert!(
+                                maximum < 2e-4,
+                                "motion={motion} tick={tick} lane={lane} norm={norm}"
+                            );
+                        }
+                    }
+                }
+                eprintln!("sustained carrier motion={motion} max norm-squared error={maximum}");
+            }
+        }
+
+        #[test]
+        fn norm_correction_preserves_phase_seed_and_culled_lanes() {
+            let mut bank = OscillatorBank::from_snapshot(48_000., &harmonic_snapshot(0.)).unwrap();
+            bank.seed_phases(73);
+            bank.phase3_carrier(220., 0., true);
+            let mut seed = 73;
+            let [x, y] = seeded_phase_state(&mut seed);
+            let [c, s] = [bank.rot_c[0], bank.rot_s[0]];
+            let expected = [c * x - s * y, s * x + c * y];
+            assert!((bank.x[0] * expected[1] - bank.y[0] * expected[0]).abs() < 1e-6);
+            bank.phase3_carrier(20_000., 0., true);
+            let frozen = [bank.x[1], bank.y[1]];
+            for _ in 0..129 {
+                bank.phase3_carrier(20_000., 0., true);
+            }
+            assert_eq!([bank.x[1], bank.y[1]], frozen);
+            // Short repeated activations cannot evade the render-clock correction.
+            for _ in 0..10_000 {
+                bank.phase3_carrier(220., 0., true);
+                bank.phase3_carrier(20_000., 0., true);
+            }
+            for lane in 0..bank.lane_len_real {
+                assert!((bank.x[lane].hypot(bank.y[lane]) - 1.).abs() < 1e-5);
+            }
+            // A positive radial correction preserves angle, even at a cadence boundary.
+            bank.x[0] = 0.6 * 1.00001;
+            bank.y[0] = 0.8 * 1.00001;
+            bank.norm_counter = 0;
+            bank.advance_norm_correction();
+            assert!((bank.x[0] * 0.8 - bank.y[0] * 0.6).abs() < 1e-7);
+        }
+
+        #[test]
+        fn oscillator_forecasts_keep_the_carrier_radius_at_distant_ticks() {
+            use crate::life::sound::sine_forecast::SineForecast;
+            let mut bank = OscillatorBank::from_snapshot(48_000., &harmonic_snapshot(0.)).unwrap();
+            for _ in 0..8192 {
+                bank.phase3_carrier(220., 0., true);
+            }
+            let forecast = bank.bank_forecast(220., 8192, None).unwrap();
+            let sine = SineForecast {
+                first_sample: 8192,
+                state: [bank.x[0], bank.y[0]],
+                rotation: [bank.rot_c[0], bank.rot_s[0]],
+                boost: 0.,
+                boost_decay: 1.,
+            };
+            let reference = sine.at(8192).unwrap();
+            let radius = reference[0].hypot(reference[1]);
+            for tick in [8192, 48_000 * 3600, 48_000 * 36_000, 1_000_000_000_000] {
+                let predicted = sine.at(tick).unwrap();
+                assert!((predicted[0].hypot(predicted[1]) - radius).abs() < 1e-12);
+                let initial = forecast.lane_at(0, 8192).unwrap();
+                let predicted = forecast.lane_at(0, tick).unwrap();
+                assert!(
+                    (predicted[0].hypot(predicted[1]) - initial[0].hypot(initial[1])).abs() < 1e-12
+                );
+            }
+        }
+
+        #[test]
+        #[cfg(feature = "profile-alloc")]
+        fn oscillator_norm_correction_has_no_steady_state_allocations() {
+            let mut bank = OscillatorBank::from_snapshot(48_000., &harmonic_snapshot(0.4)).unwrap();
+            bank.seed_phases(42);
+            bank.phase3_carrier(220., 0., true);
+            crate::runtime_profile::begin_allocations();
+            for tick in 0..48_000 {
+                std::hint::black_box(bank.phase3_carrier(220., 0., tick < 24_000));
+            }
+            let counts = crate::runtime_profile::finish_allocations().unwrap();
+            assert_eq!(counts.count, 0);
+            assert_eq!(counts.bytes, 0);
+            eprintln!("oscillator normalization allocations={counts:?}");
+        }
+
+        #[test]
+        #[ignore = "manual normalization cost measurement; no timing acceptance threshold"]
+        fn oscillator_norm_correction_cost_probe() {
+            for motion in [0., 0.1] {
+                for lanes in [1, 9, 48] {
+                    let mut snapshot = harmonic_snapshot(motion);
+                    snapshot.ratios = Some(Arc::from(vec![1.; lanes]));
+                    let mut initial = OscillatorBank::from_snapshot(48_000., &snapshot).unwrap();
+                    initial.phase3_carrier(220., 0., true);
+                    for corrected in [false, true, true, false] {
+                        let mut bank = initial.clone();
+                        let began = crate::clock::Instant::now();
+                        for _ in 0..2_000_000 {
+                            if corrected {
+                                bank.advance_norm_correction();
+                            }
+                            let sample = dispatch!(Level::baseline(), simd => {
+                                bank.process_sample_lanes(simd)
+                            });
+                            std::hint::black_box(sample);
+                        }
+                        eprintln!(
+                            "NORM_COST motion={motion} lanes={lanes} corrected={corrected} ns_per_sample={}",
+                            began.elapsed().as_nanos() as f64 / 2_000_000.
+                        );
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn native_carrier_matches_legacy_kernel_with_motion_spectral_and_pitch_updates() {
+            for kind in [BodyKind::Sine, BodyKind::Harmonic] {
+                for motion in [0.0, 0.2] {
+                    for unison in [1, 3] {
+                        let mut snapshot = harmonic_snapshot(motion);
+                        snapshot.kind = kind;
+                        snapshot.unison = unison;
+                        snapshot.spread = 0.1;
+                        let mut legacy =
+                            OscillatorBank::from_snapshot(48_000.0, &snapshot).unwrap();
+                        legacy.seed_phases(73);
+                        let mut native = legacy.clone();
+                        for tick in 0..48_000 {
+                            let pitch = if tick < 12_037 { 220.0 } else { 330.0 };
+                            let drive = if tick == 0 || tick == 8_013 { 1.0 } else { 0.0 };
+                            let gain = native.excitation_gain(drive);
+                            let actual = gain * native.phase3_carrier(pitch, drive, true);
+                            let mut expected = [0.0];
+                            legacy.render_block(
+                                &[drive],
+                                ToneControlBlock {
+                                    pitch_hz: ControlRamp {
+                                        start: pitch,
+                                        step: 0.0,
+                                    },
+                                    amp: ControlRamp {
+                                        start: 1.0,
+                                        step: 0.0,
+                                    },
+                                },
+                                &mut expected,
+                            );
+                            assert_eq!(
+                                actual.to_bits(),
+                                expected[0].to_bits(),
+                                "{kind:?} motion={motion} unison={unison} tick={tick}"
+                            );
+                            for (a, b) in native
+                                .x
+                                .iter()
+                                .chain(&native.y)
+                                .zip(legacy.x.iter().chain(&legacy.y))
+                            {
+                                assert_eq!(a.to_bits(), b.to_bits());
+                            }
+                            assert_eq!(native.pitch_counter, legacy.pitch_counter);
+                            assert_eq!(native.motion_tick, legacy.motion_tick);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     use super::*;
     use crate::life::sound::control::{ControlRamp, ToneControlBlock};
 
@@ -1020,244 +1257,6 @@ mod tests {
             unison: 1,
             motion,
             ratios: None,
-        }
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn sounding_bank_projects_the_decaying_attack_at_its_rendered_age() {
-        let mut snap = harmonic_snapshot(0.9);
-        snap.ratios = Some(Arc::from([1., 2., 3., 4.]));
-        let mut dry = OscillatorBank::from_snapshot(48000., &snap).unwrap();
-        snap.attack_noise = 0.5;
-        let mut wet = OscillatorBank::from_snapshot(48000., &snap).unwrap();
-        dry.seed_phases(123);
-        wet.seed_phases(123);
-        let space = Log2Space::new(100., 6000., 96);
-        for tick in 0..2000 {
-            let signal = ArticulationSignal {
-                amplitude: (tick as f32 / 960.).min(1.),
-                is_active: tick < 700,
-                ..Default::default()
-            };
-            let impulse = if tick == 0 || tick == 1280 { 1. } else { 0. };
-            for bank in [&mut dry, &mut wet] {
-                bank.at_tick(tick);
-                bank.phase3_carrier(320., impulse, true);
-                bank.attack_sample(320., tick, impulse, 1.);
-            }
-            if [0, 720, 1280, 1999].contains(&tick) {
-                let mut expected = vec![0.; space.n_bins()];
-                let mut reported = expected.clone();
-                dry.project_spectral(&mut expected, &space, &signal);
-                wet.project_spectral(&mut reported, &space, &signal);
-                let f = wet.bank_forecast(320., tick + 1, None).unwrap();
-                for i in 0..super::super::attack_noise::NOISE_LANES {
-                    let [x, y, w, _] = f.burst.unwrap().point(i, tick);
-                    let hz = (w * 48000. / std::f64::consts::TAU) as f32;
-                    expected[space.nearest_index(hz)] += x.hypot(y) as f32;
-                }
-                assert!(
-                    expected
-                        .iter()
-                        .zip(reported)
-                        .all(|(a, b)| (a - b).abs() < 1e-6)
-                );
-            }
-        }
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn sustained_carrier_norm_stays_bounded_with_motion_and_closed_control() {
-        // 20 million samples span both signs of f32 rotation-radius error.
-        // The 2e-4 squared-norm budget includes 64 steps of two rounded rotations.
-        for motion in [0.0, 0.4] {
-            let mut snapshot = harmonic_snapshot(motion);
-            snapshot.ratios = Some(Arc::from([1., 1.5, 2., 3., 4., 5., 6., 7., 8.]));
-            let mut bank = OscillatorBank::from_snapshot(48_000., &snapshot).unwrap();
-            bank.seed_phases(42);
-            let mut maximum = 0.0_f64;
-            for tick in 0..10_000_000 {
-                let sample = bank.phase3_carrier(220., 0., tick < 5_000_000);
-                assert!(sample.is_finite());
-                if tick % 4093 == 0 {
-                    for lane in 0..bank.active_lane_len {
-                        let norm =
-                            f64::from(bank.x[lane]).powi(2) + f64::from(bank.y[lane]).powi(2);
-                        maximum = maximum.max((norm - 1.).abs());
-                        assert!(
-                            maximum < 2e-4,
-                            "motion={motion} tick={tick} lane={lane} norm={norm}"
-                        );
-                    }
-                }
-            }
-            eprintln!("sustained carrier motion={motion} max norm-squared error={maximum}");
-        }
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn norm_correction_preserves_phase_seed_and_culled_lanes() {
-        let mut bank = OscillatorBank::from_snapshot(48_000., &harmonic_snapshot(0.)).unwrap();
-        bank.seed_phases(73);
-        bank.phase3_carrier(220., 0., true);
-        let mut seed = 73;
-        let [x, y] = seeded_phase_state(&mut seed);
-        let [c, s] = [bank.rot_c[0], bank.rot_s[0]];
-        let expected = [c * x - s * y, s * x + c * y];
-        assert!((bank.x[0] * expected[1] - bank.y[0] * expected[0]).abs() < 1e-6);
-        bank.phase3_carrier(20_000., 0., true);
-        let frozen = [bank.x[1], bank.y[1]];
-        for _ in 0..129 {
-            bank.phase3_carrier(20_000., 0., true);
-        }
-        assert_eq!([bank.x[1], bank.y[1]], frozen);
-        // Short repeated activations cannot evade the render-clock correction.
-        for _ in 0..10_000 {
-            bank.phase3_carrier(220., 0., true);
-            bank.phase3_carrier(20_000., 0., true);
-        }
-        for lane in 0..bank.lane_len_real {
-            assert!((bank.x[lane].hypot(bank.y[lane]) - 1.).abs() < 1e-5);
-        }
-        // A positive radial correction preserves angle, even at a cadence boundary.
-        bank.x[0] = 0.6 * 1.00001;
-        bank.y[0] = 0.8 * 1.00001;
-        bank.norm_counter = 0;
-        bank.advance_norm_correction();
-        assert!((bank.x[0] * 0.8 - bank.y[0] * 0.6).abs() < 1e-7);
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn oscillator_forecasts_keep_the_carrier_radius_at_distant_ticks() {
-        use super::super::sine_forecast::SineForecast;
-        let mut bank = OscillatorBank::from_snapshot(48_000., &harmonic_snapshot(0.)).unwrap();
-        for _ in 0..8192 {
-            bank.phase3_carrier(220., 0., true);
-        }
-        let forecast = bank.bank_forecast(220., 8192, None).unwrap();
-        let sine = SineForecast {
-            first_sample: 8192,
-            state: [bank.x[0], bank.y[0]],
-            rotation: [bank.rot_c[0], bank.rot_s[0]],
-            boost: 0.,
-            boost_decay: 1.,
-        };
-        let reference = sine.at(8192).unwrap();
-        let radius = reference[0].hypot(reference[1]);
-        for tick in [8192, 48_000 * 3600, 48_000 * 36_000, 1_000_000_000_000] {
-            let predicted = sine.at(tick).unwrap();
-            assert!((predicted[0].hypot(predicted[1]) - radius).abs() < 1e-12);
-            let initial = forecast.lane_at(0, 8192).unwrap();
-            let predicted = forecast.lane_at(0, tick).unwrap();
-            assert!(
-                (predicted[0].hypot(predicted[1]) - initial[0].hypot(initial[1])).abs() < 1e-12
-            );
-        }
-    }
-
-    #[test]
-    #[cfg(feature = "profile-alloc")]
-    #[cfg(feature = "research")]
-    fn oscillator_norm_correction_has_no_steady_state_allocations() {
-        let mut bank = OscillatorBank::from_snapshot(48_000., &harmonic_snapshot(0.4)).unwrap();
-        bank.seed_phases(42);
-        bank.phase3_carrier(220., 0., true);
-        crate::runtime_profile::begin_allocations();
-        for tick in 0..48_000 {
-            std::hint::black_box(bank.phase3_carrier(220., 0., tick < 24_000));
-        }
-        let counts = crate::runtime_profile::finish_allocations().unwrap();
-        assert_eq!(counts.count, 0);
-        assert_eq!(counts.bytes, 0);
-        eprintln!("oscillator normalization allocations={counts:?}");
-    }
-
-    #[test]
-    #[ignore = "manual normalization cost measurement; no timing acceptance threshold"]
-    #[cfg(feature = "research")]
-    fn oscillator_norm_correction_cost_probe() {
-        for motion in [0., 0.1] {
-            for lanes in [1, 9, 48] {
-                let mut snapshot = harmonic_snapshot(motion);
-                snapshot.ratios = Some(Arc::from(vec![1.; lanes]));
-                let mut initial = OscillatorBank::from_snapshot(48_000., &snapshot).unwrap();
-                initial.phase3_carrier(220., 0., true);
-                for corrected in [false, true, true, false] {
-                    let mut bank = initial.clone();
-                    let began = crate::clock::Instant::now();
-                    for _ in 0..2_000_000 {
-                        if corrected {
-                            bank.advance_norm_correction();
-                        }
-                        let sample = dispatch!(Level::baseline(), simd => {
-                            bank.process_sample_lanes(simd)
-                        });
-                        std::hint::black_box(sample);
-                    }
-                    eprintln!(
-                        "NORM_COST motion={motion} lanes={lanes} corrected={corrected} ns_per_sample={}",
-                        began.elapsed().as_nanos() as f64 / 2_000_000.
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn native_carrier_matches_legacy_kernel_with_motion_spectral_and_pitch_updates() {
-        for kind in [BodyKind::Sine, BodyKind::Harmonic] {
-            for motion in [0.0, 0.2] {
-                for unison in [1, 3] {
-                    let mut snapshot = harmonic_snapshot(motion);
-                    snapshot.kind = kind;
-                    snapshot.unison = unison;
-                    snapshot.spread = 0.1;
-                    let mut legacy = OscillatorBank::from_snapshot(48_000.0, &snapshot).unwrap();
-                    legacy.seed_phases(73);
-                    let mut native = legacy.clone();
-                    for tick in 0..48_000 {
-                        let pitch = if tick < 12_037 { 220.0 } else { 330.0 };
-                        let drive = if tick == 0 || tick == 8_013 { 1.0 } else { 0.0 };
-                        let gain = native.excitation_gain(drive);
-                        let actual = gain * native.phase3_carrier(pitch, drive, true);
-                        let mut expected = [0.0];
-                        legacy.render_block(
-                            &[drive],
-                            ToneControlBlock {
-                                pitch_hz: ControlRamp {
-                                    start: pitch,
-                                    step: 0.0,
-                                },
-                                amp: ControlRamp {
-                                    start: 1.0,
-                                    step: 0.0,
-                                },
-                            },
-                            &mut expected,
-                        );
-                        assert_eq!(
-                            actual.to_bits(),
-                            expected[0].to_bits(),
-                            "{kind:?} motion={motion} unison={unison} tick={tick}"
-                        );
-                        for (a, b) in native
-                            .x
-                            .iter()
-                            .chain(&native.y)
-                            .zip(legacy.x.iter().chain(&legacy.y))
-                        {
-                            assert_eq!(a.to_bits(), b.to_bits());
-                        }
-                        assert_eq!(native.pitch_counter, legacy.pitch_counter);
-                        assert_eq!(native.motion_tick, legacy.motion_tick);
-                    }
-                }
-            }
         }
     }
 

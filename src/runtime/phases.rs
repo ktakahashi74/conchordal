@@ -100,12 +100,18 @@ pub(super) fn advance_population(
     let wet_finish =
         state.schedule_renderer.room.is_some() && (finish_due || state.lifecycle.finish_begun);
     #[cfg(feature = "research")]
-    for receipt in state.schedule_renderer.execution_log.phrase.drain(..) {
+    for receipt in state
+        .schedule_renderer
+        .research
+        .execution_log
+        .phrase
+        .drain(..)
+    {
         if let Some(voice) = state.pop.voices.iter_mut().find(|v| {
             v.id() == receipt.record.voice_id && v.metadata.generation == receipt.record.generation
-        }) && let Some(phrase) = &mut voice.phonation_engine.phrase_boundary
+        }) && let Some(phrase) = &mut voice.phonation_engine.research.phrase_boundary
         {
-            phrase.harmonic_recorder = state.current_landscape.harmonic.recorder.clone();
+            phrase.harmonic_recorder = state.current_landscape.harmonic.research.recorder.clone();
             phrase.trace_enabled = state.reporter.is_some();
             phrase.observe(&receipt, now_tick);
         }
@@ -117,23 +123,26 @@ pub(super) fn advance_population(
             clock.beat.rate_bounds = state.temporal.metric_rate_bounds;
         }
         #[cfg(feature = "research")]
-        if crate::life::support_action::active(state.current_landscape.harmonic.support_weights) {
-            voice.support.renderer_phase3 = cfg.render_prototype;
-            voice.support.body = state.schedule_renderer.support_body(
-                voice.id(),
-                voice.metadata.generation,
-                now_tick,
-                &state.current_landscape.rhythm,
-                &voice.body_snapshot(),
-            );
-        }
-        #[cfg(feature = "research")]
-        if let Some(phrase) = &mut voice.phonation_engine.phrase_boundary {
-            phrase.finish_publication(now_tick);
-            for boundary in phrase.trace.drain(..) {
-                report_try(&mut state.reporter, "phrase boundary", |writer| {
-                    writer.write_phrase_boundary(&boundary)
-                });
+        {
+            if crate::life::support_action::active(
+                state.current_landscape.harmonic.research.support_weights,
+            ) {
+                voice.research.support.renderer_phase3 = cfg.render_prototype;
+                voice.research.support.body = state.schedule_renderer.support_body(
+                    voice.id(),
+                    voice.metadata.generation,
+                    now_tick,
+                    &state.current_landscape.rhythm,
+                    &voice.body_snapshot(),
+                );
+            }
+            if let Some(phrase) = &mut voice.phonation_engine.research.phrase_boundary {
+                phrase.finish_publication(now_tick);
+                for boundary in phrase.trace.drain(..) {
+                    report_try(&mut state.reporter, "phrase boundary", |writer| {
+                        writer.write_phrase_boundary(&boundary)
+                    });
+                }
             }
         }
     }
@@ -335,57 +344,60 @@ pub(super) fn advance_population(
                 });
             }
             #[cfg(feature = "research")]
-            for record in voice.pitch_ctl.pitch_set_trace.drain(..) {
-                report_try(&mut state.reporter, "pitch set", |writer| {
-                    writer.write_pitch_set(id, voice.metadata.generation, cfg.fs as u32, &record)
-                });
-            }
-            #[cfg(feature = "research")]
-            for record in voice.pitch_ctl.tonal_trace.drain(..) {
-                report_try(&mut state.reporter, "tonal context", |writer| {
-                    writer.write_tonal_context(
-                        id,
-                        voice.metadata.generation,
-                        cfg.fs as u32,
-                        &record,
-                    )
-                });
-            }
-            #[cfg(feature = "research")]
-            if let Some(sequence) = &mut voice.pitch_ctl.own_sequence {
-                report_try(&mut state.reporter, "own sequence", |writer| {
-                    writer.write_own_sequence(
-                        id,
-                        voice.metadata.generation,
-                        cfg.fs as u32,
-                        sequence,
-                        &mut voice.pitch_ctl.sequence_decisions,
-                    )
-                });
-            }
-            #[cfg(feature = "research")]
-            if let Some(me) = &mut voice.pitch_ctl.melodic {
-                report_try(&mut state.reporter, "melodic continuity", |writer| {
-                    writer.write_melodic_continuity(
-                        id,
-                        voice.metadata.generation,
-                        cfg.fs as u32,
-                        me,
-                        voice.pitch_ctl.own_sequence.is_none(),
-                    )
-                });
-            }
-            #[cfg(feature = "research")]
-            if state.lifecycle.scenario_end_tick.is_none()
-                && finish_due
-                && let Some(mut record) = voice.pitch_ctl.dwell_state
             {
-                record.event = "end";
-                record.at = Some(now_tick);
-                record.phase = record.remainder;
-                report_try(&mut state.reporter, "dwell end", |writer| {
-                    writer.write_dwell(id, voice.metadata.generation, cfg.fs as u32, &record)
-                });
+                for record in voice.pitch_ctl.research.pitch_set_trace.drain(..) {
+                    report_try(&mut state.reporter, "pitch set", |writer| {
+                        writer.write_pitch_set(
+                            id,
+                            voice.metadata.generation,
+                            cfg.fs as u32,
+                            &record,
+                        )
+                    });
+                }
+                for record in voice.pitch_ctl.research.tonal_trace.drain(..) {
+                    report_try(&mut state.reporter, "tonal context", |writer| {
+                        writer.write_tonal_context(
+                            id,
+                            voice.metadata.generation,
+                            cfg.fs as u32,
+                            &record,
+                        )
+                    });
+                }
+                if let Some(sequence) = &mut voice.pitch_ctl.research.own_sequence {
+                    report_try(&mut state.reporter, "own sequence", |writer| {
+                        writer.write_own_sequence(
+                            id,
+                            voice.metadata.generation,
+                            cfg.fs as u32,
+                            sequence,
+                            &mut voice.pitch_ctl.research.sequence_decisions,
+                        )
+                    });
+                }
+                if let Some(me) = &mut voice.pitch_ctl.research.melodic {
+                    report_try(&mut state.reporter, "melodic continuity", |writer| {
+                        writer.write_melodic_continuity(
+                            id,
+                            voice.metadata.generation,
+                            cfg.fs as u32,
+                            me,
+                            voice.pitch_ctl.research.own_sequence.is_none(),
+                        )
+                    });
+                }
+                if state.lifecycle.scenario_end_tick.is_none()
+                    && finish_due
+                    && let Some(mut record) = voice.pitch_ctl.research.dwell_state
+                {
+                    record.event = "end";
+                    record.at = Some(now_tick);
+                    record.phase = record.remainder;
+                    report_try(&mut state.reporter, "dwell end", |writer| {
+                        writer.write_dwell(id, voice.metadata.generation, cfg.fs as u32, &record)
+                    });
+                }
             }
             if let Some(gap) = &mut voice.phonation_engine.span.habituation {
                 if state.lifecycle.scenario_end_tick.is_none() && finish_due {
@@ -427,7 +439,7 @@ pub(super) fn advance_population(
         for voice in &mut state.pop.voices {
             let id = voice.id();
             #[cfg(feature = "research")]
-            for record in voice.pitch_ctl.dwell_trace.drain(..) {
+            for record in voice.pitch_ctl.research.dwell_trace.drain(..) {
                 report_try(&mut state.reporter, "dwell", |writer| {
                     writer.write_dwell(id, voice.metadata.generation, cfg.fs as u32, &record)
                 });
@@ -664,25 +676,24 @@ pub(super) fn render_and_route_audio(
 ) -> Result<(Arc<[f32]>, Arc<[f32]>, f32, Duration), String> {
     #[cfg(feature = "research")]
     {
-        state.schedule_renderer.harmonic_recorder =
-            state.current_landscape.harmonic.recorder.clone();
-    }
-    #[cfg(feature = "research")]
-    for flora in &mut state.pop.flora {
-        {
-            flora.harmonic.recorder = state.current_landscape.harmonic.recorder.clone();
+        state.schedule_renderer.research.harmonic_recorder =
+            state.current_landscape.harmonic.research.recorder.clone();
+        for flora in &mut state.pop.flora {
+            {
+                flora.harmonic.research.recorder =
+                    state.current_landscape.harmonic.research.recorder.clone();
+            }
         }
+        state
+            .schedule_renderer
+            .retain_phrase_sources(|id, generation| {
+                state.pop.voices.iter().any(|v| {
+                    v.id() == id
+                        && v.metadata.generation == generation
+                        && v.phonation_engine.research.phrase_boundary.is_some()
+                })
+            });
     }
-    #[cfg(feature = "research")]
-    state
-        .schedule_renderer
-        .retain_phrase_sources(|id, generation| {
-            state.pop.voices.iter().any(|v| {
-                v.id() == id
-                    && v.metadata.generation == generation
-                    && v.phonation_engine.phrase_boundary.is_some()
-            })
-        });
     state
         .pop
         .body_metabolism
@@ -761,7 +772,7 @@ pub(super) fn render_and_route_audio(
                     .voices
                     .iter()
                     .find(|v| owner::voice(v.id(), v.metadata.generation) == source.owner)
-                    .filter(|v| v.effective_control.pitch.follow_tonal_context > 0.)
+                    .filter(|v| v.effective_control.pitch.research.follow_tonal_context > 0.)
                     .map(|v| v.effective_control.pitch.leave_self_out);
             }
         }
@@ -960,7 +971,7 @@ pub(super) fn render_and_route_audio(
     }
 
     #[cfg(feature = "research")]
-    for receipt in &state.schedule_renderer.execution_log.phrase {
+    for receipt in &state.schedule_renderer.research.execution_log.phrase {
         report_try(&mut state.reporter, "phrase execution", |writer| {
             writer.write_phrase_execution(receipt)
         });

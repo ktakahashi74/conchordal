@@ -16,7 +16,8 @@ impl Dirty {
             || update.timbre_motion.is_some()
             || update.timbre_spread.is_some()
             || update.timbre_unison.is_some();
-        let pitch = update.freq.is_some()
+        let pitch = Self::tail_roughness_changed(update)
+            || update.freq.is_some()
             || update.neighbor_step_cents.is_some()
             || update.tessitura_gravity.is_some()
             || update.landscape_weight.is_some()
@@ -39,9 +40,73 @@ impl Dirty {
             || update.pitch_apply_mode.is_some()
             || update.pitch_glide_tau_sec.is_some()
             || update.rearticulate_above_cents.is_some();
-        #[cfg(feature = "research")]
-        let pitch = pitch || update.tail_roughness_aversion.is_some();
         Self { body, pitch }
+    }
+
+    #[cfg(feature = "research")]
+    fn tail_roughness_changed(update: &ControlUpdate) -> bool {
+        update.tail_roughness_aversion.is_some()
+    }
+
+    #[cfg(not(feature = "research"))]
+    #[inline(always)]
+    fn tail_roughness_changed(_: &ControlUpdate) -> bool {
+        false
+    }
+}
+
+#[cfg(feature = "research")]
+impl SequenceField<'_> {
+    fn prepare_control(self, voice: &mut Voice, mut control: VoiceControl) -> VoiceControl {
+        if control.pitch.research.follow_tonal_context > 0. && !control.supports_own_sequence() {
+            tracing::warn!("follow_tonal_context disabled by unsupported live control");
+            control.pitch.research.follow_tonal_context = 0.;
+        }
+        if voice.research.sequence_control.is_some()
+            && (control.supports_own_sequence() != voice.effective_control.supports_own_sequence()
+                || control.pitch.freq != voice.effective_control.pitch.freq
+                || control.pitch.range_oct != voice.effective_control.pitch.range_oct)
+        {
+            let was_supported = voice
+                .pitch_ctl
+                .research
+                .own_sequence
+                .as_ref()
+                .is_some_and(|s| s.supported);
+            if let Some(s) = &mut voice.pitch_ctl.research.own_sequence {
+                s.supported = false;
+            }
+            if let Some(s) = &mut voice.pitch_ctl.research.melodic {
+                s.supported = false;
+            }
+            voice.flush_sequence_controls(self.0);
+            if let Some(s) = &mut voice.pitch_ctl.research.own_sequence {
+                s.supported = was_supported;
+            }
+            let center = control.pitch.freq.log2();
+            let half = control.pitch.range_oct.clamp(0.0, 6.0) * 0.5;
+            if let Some(me) = &mut voice.pitch_ctl.research.melodic {
+                me.reconfigure(
+                    control.supports_own_sequence(),
+                    (center - half, center + half),
+                );
+            }
+            if let Some(sequence) = &mut voice.pitch_ctl.research.own_sequence {
+                sequence.reconfigure(
+                    control.supports_own_sequence(),
+                    (center - half, center + half),
+                );
+            }
+        }
+        control
+    }
+}
+
+#[cfg(not(feature = "research"))]
+impl SequenceField<'_> {
+    #[inline(always)]
+    fn prepare_control(self, _: &mut Voice, control: VoiceControl) -> VoiceControl {
+        control
     }
 }
 
@@ -73,51 +138,9 @@ impl Voice {
         &mut self,
         control: VoiceControl,
         dirty: Dirty,
-        #[cfg(feature = "research")] sequence_field: Option<&Landscape>,
+        sequence_field: SequenceField<'_>,
     ) {
-        #[cfg(feature = "research")]
-        let mut control = control;
-        #[cfg(feature = "research")]
-        if control.pitch.follow_tonal_context > 0. && !control.supports_own_sequence() {
-            tracing::warn!("follow_tonal_context disabled by unsupported live control");
-            control.pitch.follow_tonal_context = 0.;
-        }
-        #[cfg(feature = "research")]
-        if self.sequence_control.is_some()
-            && (control.supports_own_sequence() != self.effective_control.supports_own_sequence()
-                || control.pitch.freq != self.effective_control.pitch.freq
-                || control.pitch.range_oct != self.effective_control.pitch.range_oct)
-        {
-            let was_supported = self
-                .pitch_ctl
-                .own_sequence
-                .as_ref()
-                .is_some_and(|s| s.supported);
-            if let Some(s) = &mut self.pitch_ctl.own_sequence {
-                s.supported = false;
-            }
-            if let Some(s) = &mut self.pitch_ctl.melodic {
-                s.supported = false;
-            }
-            self.flush_sequence_controls(sequence_field);
-            if let Some(s) = &mut self.pitch_ctl.own_sequence {
-                s.supported = was_supported;
-            }
-            let center = control.pitch.freq.log2();
-            let half = control.pitch.range_oct.clamp(0.0, 6.0) * 0.5;
-            if let Some(me) = &mut self.pitch_ctl.melodic {
-                me.reconfigure(
-                    control.supports_own_sequence(),
-                    (center - half, center + half),
-                );
-            }
-            if let Some(sequence) = &mut self.pitch_ctl.own_sequence {
-                sequence.reconfigure(
-                    control.supports_own_sequence(),
-                    (center - half, center + half),
-                );
-            }
-        }
+        let control = sequence_field.prepare_control(self, control);
         self.effective_control = control;
         if dirty.body {
             self.apply_body_runtime();
@@ -150,17 +173,13 @@ impl Voice {
     }
 
     pub fn apply_patch(&mut self, patch: &ControlUpdate) -> Result<(), String> {
-        self.apply_patch_with_landscape(
-            patch,
-            #[cfg(feature = "research")]
-            None,
-        )
+        self.apply_patch_with_landscape(patch, Default::default())
     }
 
     pub(crate) fn apply_patch_with_landscape(
         &mut self,
         patch: &ControlUpdate,
-        #[cfg(feature = "research")] landscape: Option<&Landscape>,
+        landscape: SequenceField<'_>,
     ) -> Result<(), String> {
         if patch == &ControlUpdate::default() {
             return Ok(());
@@ -178,12 +197,7 @@ impl Voice {
         control.validate_pitch_application()?;
         let dirty = Dirty::from_update(patch);
         self.base_control = control.clone();
-        self.apply_effective_control(
-            control,
-            dirty,
-            #[cfg(feature = "research")]
-            landscape,
-        );
+        self.apply_effective_control(control, dirty, landscape);
         Ok(())
     }
 

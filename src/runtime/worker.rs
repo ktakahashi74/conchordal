@@ -216,7 +216,7 @@ impl WorkerState {
         let expression = conductor.expression;
         #[cfg(feature = "research")]
         {
-            pop.expression = expression;
+            pop.research.expression = expression;
         }
         pop.harmonic_rhythm = cfg.harmonic_rhythm > 0;
         #[cfg(all(feature = "native", feature = "research"))]
@@ -230,7 +230,7 @@ impl WorkerState {
                 cfg.hop,
                 *sources,
             );
-            landscape.harmonic.recorder = Some(runtime.recorder.clone());
+            landscape.harmonic.research.recorder = Some(runtime.recorder.clone());
             runtime
         });
         let current_landscape = landscape;
@@ -534,44 +534,44 @@ pub(super) fn finish_run(
         .expect("L1 audio-end harmonic statistics serialization");
     }
     #[cfg(feature = "research")]
-    if state.temporal.harmonic_relations.is_some() && state.frame_idx > 0 {
-        wait_for_analysis(state, &channels.analysis_result_rx, &cfg.exiting);
-    }
-    #[cfg(feature = "research")]
-    if let Some(relations) = &mut state.temporal.harmonic_relations {
-        if let Some(support) = state.current_landscape.harmonic.support.clone() {
-            relations.advance(&support, &mut state.current_landscape);
+    {
+        if state.temporal.harmonic_relations.is_some() && state.frame_idx > 0 {
+            wait_for_analysis(state, &channels.analysis_result_rx, &cfg.exiting);
         }
-        relations.finish();
-        let summary = relations.summary();
-        tracing::info!(summary = %summary, "harmonic relations runtime");
-        #[cfg(test)]
-        {
-            eprintln!("HV7_RUNTIME {summary}");
-            if let Some(directory) = std::env::var_os("L1_OUTPUT") {
-                let path = std::path::Path::new(&directory).join("harmonic-relations.json");
-                serde_json::to_writer(
-                    std::fs::File::create(path).expect("L1 harmonic statistics"),
-                    &summary,
-                )
-                .expect("L1 harmonic statistics serialization");
+        if let Some(relations) = &mut state.temporal.harmonic_relations {
+            if let Some(support) = state.current_landscape.harmonic.support.clone() {
+                relations.advance(&support, &mut state.current_landscape);
+            }
+            relations.finish();
+            let summary = relations.summary();
+            tracing::info!(summary = %summary, "harmonic relations runtime");
+            #[cfg(test)]
+            {
+                eprintln!("HV7_RUNTIME {summary}");
+                if let Some(directory) = std::env::var_os("L1_OUTPUT") {
+                    let path = std::path::Path::new(&directory).join("harmonic-relations.json");
+                    serde_json::to_writer(
+                        std::fs::File::create(path).expect("L1 harmonic statistics"),
+                        &summary,
+                    )
+                    .expect("L1 harmonic statistics serialization");
+                }
             }
         }
-    }
-    #[cfg(feature = "research")]
-    if state.lifecycle.scenario_end_tick.is_none() && state.reporter.is_some() {
-        for voice in &state.pop.voices {
-            if let Some(mut record) = voice.pitch_ctl.dwell_state {
-                record.event = "end";
-                record.at = Some(state.timebase.frame_start_tick(state.frame_idx));
-                report_try(&mut state.reporter, "dwell end", |writer| {
-                    writer.write_dwell(
-                        voice.id(),
-                        voice.metadata.generation,
-                        cfg.fs as u32,
-                        &record,
-                    )
-                });
+        if state.lifecycle.scenario_end_tick.is_none() && state.reporter.is_some() {
+            for voice in &state.pop.voices {
+                if let Some(mut record) = voice.pitch_ctl.research.dwell_state {
+                    record.event = "end";
+                    record.at = Some(state.timebase.frame_start_tick(state.frame_idx));
+                    report_try(&mut state.reporter, "dwell end", |writer| {
+                        writer.write_dwell(
+                            voice.id(),
+                            voice.metadata.generation,
+                            cfg.fs as u32,
+                            &record,
+                        )
+                    });
+                }
             }
         }
     }

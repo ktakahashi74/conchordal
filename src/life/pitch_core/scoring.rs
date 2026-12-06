@@ -310,34 +310,32 @@ pub(super) fn legacy_sample_consonance_score_with_loo(
 #[derive(Clone, Debug, Default)]
 pub(crate) struct LooInput {
     #[cfg(feature = "research")]
-    pub(crate) relations: Option<crate::temporal_cognition::harmonic_relations::consumer::Use>,
-    #[cfg(feature = "research")]
-    pub(crate) relation_source: crate::temporal_cognition::harmonic_relations::Source,
-    #[cfg(feature = "research")]
-    pub(crate) support_template: Option<Arc<[(isize, f32)]>>,
-    #[cfg(feature = "research")]
-    pub(crate) support: Option<Arc<crate::core::harmonic_support::Snapshot>>,
-    #[cfg(feature = "research")]
-    pub(crate) support_single_density: f32,
-    #[cfg(feature = "research")]
-    pub(crate) support_warned: bool,
-    #[cfg(feature = "research")]
-    pub(crate) tonal_context: Option<Arc<crate::core::tonal_context::Snapshot>>,
+    pub(crate) research: ResearchLooInput,
     pub(crate) exact_score: Option<Arc<[f32]>>,
     /// Own-ID attack history without own PCM, for `respond_to_onsets`.
     pub(crate) onset_habituation_state_scan: Option<Arc<[f32]>>,
     pub(crate) onset_habituation_end: u64,
     pub(crate) onset_habituation_known: bool,
-    #[cfg(feature = "research")]
-    pub(in crate::life::voice) rearticulation: Option<RearticulationView>,
-    #[cfg(feature = "research")]
-    pub(super) rearticulation_score: Vec<f32>,
     #[cfg(test)]
     pub(crate) own_power_scan: Vec<f32>,
     #[cfg(test)]
     pub(crate) other_power_scan: Vec<f64>,
     #[cfg(test)]
     pub(crate) computed_score: Option<Option<Arc<[f32]>>>,
+}
+
+#[cfg(feature = "research")]
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ResearchLooInput {
+    pub(crate) relations: Option<crate::temporal_cognition::harmonic_relations::consumer::Use>,
+    pub(crate) relation_source: crate::temporal_cognition::harmonic_relations::Source,
+    pub(crate) support_template: Option<Arc<[(isize, f32)]>>,
+    pub(crate) support: Option<Arc<crate::core::harmonic_support::Snapshot>>,
+    pub(crate) support_single_density: f32,
+    pub(crate) support_warned: bool,
+    pub(crate) tonal_context: Option<Arc<crate::core::tonal_context::Snapshot>>,
+    pub(in crate::life::voice) rearticulation: Option<RearticulationView>,
+    pub(super) rearticulation_score: Vec<f32>,
 }
 
 /// A candidate action context; shared observation scans remain untouched.
@@ -353,7 +351,72 @@ pub(in crate::life::voice) struct RearticulationView {
     pub bounds: (f32, f32),
 }
 
+#[cfg(feature = "research")]
+pub(super) struct SupportScorer<'a> {
+    snapshot: Option<&'a crate::core::harmonic_support::Snapshot>,
+    template: Option<&'a [(isize, f32)]>,
+    density: f32,
+    weights: crate::core::harmonic_support::Weights,
+}
+
+#[cfg(feature = "research")]
+impl SupportScorer<'_> {
+    pub(super) fn score(&self, pitch: f32, base: f32) -> f32 {
+        self.snapshot.map_or(base, |snapshot| {
+            (f64::from(base)
+                + self.template.map_or_else(
+                    || snapshot.single_partial_value(pitch, self.density, self.weights),
+                    |template| snapshot.template_value(pitch, template, self.weights),
+                ))
+            .clamp(-f64::from(f32::MAX), f64::from(f32::MAX)) as f32
+        })
+    }
+}
+
+#[cfg(not(feature = "research"))]
+pub(super) struct SupportScorer<'a>(std::marker::PhantomData<&'a ()>);
+
+#[cfg(not(feature = "research"))]
+impl SupportScorer<'_> {
+    #[inline(always)]
+    pub(super) fn score(&self, _: f32, base: f32) -> f32 {
+        base
+    }
+}
+
 impl LooInput {
+    #[cfg(feature = "research")]
+    pub(super) fn support_scorer(&self, landscape: &Landscape, loo: bool) -> SupportScorer<'_> {
+        let weights = landscape.harmonic.research.support_weights;
+        SupportScorer {
+            snapshot: self
+                .research
+                .support
+                .as_deref()
+                .filter(|_| loo && weights.active()),
+            template: self.research.support_template.as_deref(),
+            density: self.research.support_single_density,
+            weights,
+        }
+    }
+
+    #[cfg(not(feature = "research"))]
+    #[inline(always)]
+    pub(super) fn support_scorer(&self, _: &Landscape, _: bool) -> SupportScorer<'_> {
+        SupportScorer(std::marker::PhantomData)
+    }
+
+    #[cfg(not(feature = "research"))]
+    #[inline(always)]
+    pub(super) fn candidate_scan<'a>(
+        &self,
+        _: &Log2Space,
+        _: f32,
+        base: Option<&'a [f32]>,
+    ) -> Option<&'a [f32]> {
+        base
+    }
+
     #[cfg(feature = "research")]
     pub(super) fn candidate_scan<'a>(
         &'a self,
@@ -361,7 +424,7 @@ impl LooInput {
         pitch_log2: f32,
         external: Option<&'a [f32]>,
     ) -> Option<&'a [f32]> {
-        let Some(action) = self.rearticulation else {
+        let Some(action) = self.research.rearticulation else {
             return external;
         };
         let bounds = if action.bounds.0 <= action.bounds.1 {
@@ -371,14 +434,14 @@ impl LooInput {
         };
         let target = pitch_log2.clamp(bounds.0, bounds.1);
         if external.is_some()
-            && !self.rearticulation_score.is_empty()
+            && !self.research.rearticulation_score.is_empty()
             && action.previous_target > 0.0
             && target != action.previous_target
             && !(action.threshold_cents > 0.0
                 && super::super::onset_distance_cents(space, action.reference_log2, target)
                     <= f64::from(action.threshold_cents))
         {
-            Some(&self.rearticulation_score)
+            Some(&self.research.rearticulation_score)
         } else {
             external
         }
@@ -388,49 +451,48 @@ impl LooInput {
 pub(super) fn loo_score_scan(landscape: &Landscape, input: &mut LooInput) -> Option<Arc<[f32]>> {
     #[cfg(feature = "research")]
     {
-        input.rearticulation_score.clear();
-    }
-    #[cfg(feature = "research")]
-    if let Some(action) = input.rearticulation
-        && action.weight > 0.0
-        && let Some(observation) = landscape
-            .ecology
-            .observation(crate::life::owner::voice(action.id, action.generation))
-            .and_then(|s| s.perception.as_ref())
-    {
-        landscape
-            .acoustic
-            .space
-            .assert_scan_len_named(&observation.h_scan, "loo_h_scan");
-        landscape
-            .acoustic
-            .space
-            .assert_scan_len_named(&landscape.acoustic.roughness01, "mixed_r_scan");
-        // Keep the accepted weight-one arithmetic unchanged.
-        if action.weight == 1.0 {
-            input.rearticulation_score.extend(
-                observation
-                    .h_scan
-                    .iter()
-                    .zip(&landscape.acoustic.roughness01)
-                    .map(|(&h, &r)| landscape.acoustic.consonance_kernel.score(h, r)),
-            );
-        } else {
+        input.research.rearticulation_score.clear();
+        if let Some(action) = input.research.rearticulation
+            && action.weight > 0.0
+            && let Some(observation) = landscape
+                .ecology
+                .observation(crate::life::owner::voice(action.id, action.generation))
+                .and_then(|s| s.perception.as_ref())
+        {
             landscape
                 .acoustic
                 .space
-                .assert_scan_len_named(&observation.r_scan, "loo_r_scan");
-            input.rearticulation_score.extend(
-                observation
-                    .h_scan
-                    .iter()
-                    .zip(&observation.r_scan)
-                    .zip(&landscape.acoustic.roughness01)
-                    .map(|((&h, &external), &mixed)| {
-                        let r = (1.0 - action.weight) * external + action.weight * mixed;
-                        landscape.acoustic.consonance_kernel.score(h, r)
-                    }),
-            );
+                .assert_scan_len_named(&observation.h_scan, "loo_h_scan");
+            landscape
+                .acoustic
+                .space
+                .assert_scan_len_named(&landscape.acoustic.roughness01, "mixed_r_scan");
+            // Keep the accepted weight-one arithmetic unchanged.
+            if action.weight == 1.0 {
+                input.research.rearticulation_score.extend(
+                    observation
+                        .h_scan
+                        .iter()
+                        .zip(&landscape.acoustic.roughness01)
+                        .map(|(&h, &r)| landscape.acoustic.consonance_kernel.score(h, r)),
+                );
+            } else {
+                landscape
+                    .acoustic
+                    .space
+                    .assert_scan_len_named(&observation.r_scan, "loo_r_scan");
+                input.research.rearticulation_score.extend(
+                    observation
+                        .h_scan
+                        .iter()
+                        .zip(&observation.r_scan)
+                        .zip(&landscape.acoustic.roughness01)
+                        .map(|((&h, &external), &mixed)| {
+                            let r = (1.0 - action.weight) * external + action.weight * mixed;
+                            landscape.acoustic.consonance_kernel.score(h, r)
+                        }),
+                );
+            }
         }
     }
     if let Some(scan) = &input.exact_score {

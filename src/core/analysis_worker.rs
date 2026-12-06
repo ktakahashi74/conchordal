@@ -314,11 +314,8 @@ impl AnalysisState {
         let mut frame = stream.last().clone();
         #[cfg(feature = "research")]
         {
-            frame.ecology.tonal_context = stream.tonal_snapshot();
-        }
-        #[cfg(feature = "research")]
-        {
-            frame.ecology.tonal_observations = loo_streams
+            frame.ecology.research.tonal_context = stream.tonal_snapshot();
+            frame.ecology.research.tonal_observations = loo_streams
                 .iter()
                 .filter_map(|s| s.tonal_snapshot())
                 .collect();
@@ -1150,7 +1147,11 @@ mod tests {
             #[cfg(feature = "research")]
             if frame == 25 {
                 let update = LandscapeUpdate {
-                    support_preference: [Some(0.5), None, None],
+                    research: crate::core::landscape::ResearchLandscapeUpdate {
+                        support_preference: [Some(0.5), None, None],
+                        ..Default::default()
+                    },
+
                     ..Default::default()
                 };
                 state.update(update);
@@ -1586,12 +1587,14 @@ mod tests {
         let mut field_stream = AnalysisStream::new(params.clone(), geometry.clone());
         field_stream.enable_support(support, false);
         field_stream.publish_support_for_display(true);
+        #[cfg(feature = "research")]
+        let listener_stream = {
+            let mut stream = AnalysisStream::new(params.clone(), geometry).with_power(false);
+            stream.enable_tonal_context(crate::core::tonal_context::Decoder::unqueried_for_test());
+            stream
+        };
+        #[cfg(not(feature = "research"))]
         let listener_stream = AnalysisStream::new(params.clone(), geometry).with_power(false);
-        #[cfg(feature = "research")]
-        let mut listener_stream = listener_stream;
-        #[cfg(feature = "research")]
-        listener_stream
-            .enable_tonal_context(crate::core::tonal_context::Decoder::unqueried_for_test());
         let mut field = AnalysisState::new(field_stream, Default::default());
         let mut follower = AnalysisState::new(listener_stream.clone(), Default::default());
         let mut reference = AnalysisState::new(listener_stream, Default::default());

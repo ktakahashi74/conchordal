@@ -461,38 +461,76 @@ impl Drop for Worker {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "research")]
+    mod research {
+        use super::*;
+
+        #[test]
+        fn phase3_footprint_never_reuses_legacy_identity_or_energy_prior() {
+            for kind in [BodyKind::Sine, BodyKind::Harmonic, BodyKind::Modal] {
+                let legacy = recipe(kind, 1000);
+                let old = Identity::new(2, 7, &legacy);
+                let mut new = legacy;
+                new.renderer_phase3 = true;
+                let identity = Identity::new(2, 7, &new);
+                assert_ne!(identity, old);
+                let record = compute(&Request {
+                    identity,
+                    requested_at: 0,
+                    recipe: new,
+                });
+                if kind == BodyKind::Modal {
+                    assert_eq!(record.state, State::Unsupported("renderer-phase3"));
+                    assert_eq!(record.d_samples, 0);
+                    assert!(record.power.iter().all(|v| *v == 0.0));
+                    assert_ne!(record.state, State::BodySilent);
+                } else {
+                    assert_eq!(record.state, State::Body);
+                    assert!(record.d_samples > 0);
+                    assert!(record.power.iter().any(|v| *v > 0.0));
+                }
+            }
+        }
+
+        #[test]
+        fn native_footprints_preserve_support_and_minimum_attack() {
+            for kind in [BodyKind::Sine, BodyKind::Harmonic] {
+                let mut body = recipe(kind, Tick::MAX);
+                body.renderer_phase3 = true;
+                let record = compute(&request(body.clone()));
+                assert_eq!(record.state, State::Body);
+                assert!(record.truncated);
+                assert_eq!(record.d_samples, 4 * FS as Tick);
+                body.body.amp_scale = 0.;
+                assert_eq!(
+                    compute(&request(body.clone())).state,
+                    State::Unsupported("tone")
+                );
+                body.body.amp_scale = 1.;
+                body.hold = 1;
+                body.adsr = Some(ToneAdsr {
+                    attack_sec: 0.,
+                    decay_sec: 0.,
+                    sustain_level: 0.,
+                    release_sec: 0.,
+                });
+                assert_eq!(
+                    compute(&request(body.clone())).state,
+                    State::Unsupported("window")
+                );
+                body.hold = 1000;
+                let short = compute(&request(body));
+                assert_eq!(short.state, State::Body);
+                assert!(short.d_samples > 0);
+                assert_eq!(short.power.into_iter().fold(0.0, f64::max), 1.0);
+            }
+        }
+    }
+
     use super::*;
     use crate::life::sound::BodyKind;
 
     const FS: f32 = 48000.;
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn phase3_footprint_never_reuses_legacy_identity_or_energy_prior() {
-        for kind in [BodyKind::Sine, BodyKind::Harmonic, BodyKind::Modal] {
-            let legacy = recipe(kind, 1000);
-            let old = Identity::new(2, 7, &legacy);
-            let mut new = legacy;
-            new.renderer_phase3 = true;
-            let identity = Identity::new(2, 7, &new);
-            assert_ne!(identity, old);
-            let record = compute(&Request {
-                identity,
-                requested_at: 0,
-                recipe: new,
-            });
-            if kind == BodyKind::Modal {
-                assert_eq!(record.state, State::Unsupported("renderer-phase3"));
-                assert_eq!(record.d_samples, 0);
-                assert!(record.power.iter().all(|v| *v == 0.0));
-                assert_ne!(record.state, State::BodySilent);
-            } else {
-                assert_eq!(record.state, State::Body);
-                assert!(record.d_samples > 0);
-                assert!(record.power.iter().any(|v| *v > 0.0));
-            }
-        }
-    }
 
     fn recipe(kind: BodyKind, hold: Tick) -> Recipe {
         Recipe {
@@ -528,41 +566,6 @@ mod tests {
             identity: Identity::new(3, 1, &recipe),
             requested_at: 8192,
             recipe,
-        }
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn native_footprints_preserve_support_and_minimum_attack() {
-        for kind in [BodyKind::Sine, BodyKind::Harmonic] {
-            let mut body = recipe(kind, Tick::MAX);
-            body.renderer_phase3 = true;
-            let record = compute(&request(body.clone()));
-            assert_eq!(record.state, State::Body);
-            assert!(record.truncated);
-            assert_eq!(record.d_samples, 4 * FS as Tick);
-            body.body.amp_scale = 0.;
-            assert_eq!(
-                compute(&request(body.clone())).state,
-                State::Unsupported("tone")
-            );
-            body.body.amp_scale = 1.;
-            body.hold = 1;
-            body.adsr = Some(ToneAdsr {
-                attack_sec: 0.,
-                decay_sec: 0.,
-                sustain_level: 0.,
-                release_sec: 0.,
-            });
-            assert_eq!(
-                compute(&request(body.clone())).state,
-                State::Unsupported("window")
-            );
-            body.hold = 1000;
-            let short = compute(&request(body));
-            assert_eq!(short.state, State::Body);
-            assert!(short.d_samples > 0);
-            assert_eq!(short.power.into_iter().fold(0.0, f64::max), 1.0);
         }
     }
 

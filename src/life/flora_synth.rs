@@ -193,6 +193,409 @@ impl Lane {
     }
 }
 
+type NearestPeak = (usize, f32, usize);
+
+struct RetainedLane {
+    nearest: Option<NearestPeak>,
+    target: Option<(f32, f32)>,
+}
+
+#[cfg(feature = "research")]
+impl Flora {
+    fn retirement_loser(&self, a: usize, b: usize, pa: &Peak, pb: &Peak) -> usize {
+        let (va, vb) = if self.support.active {
+            (
+                f64::from(pa.mass).ln() + self.support.choice_scan[pa.bin],
+                f64::from(pb.mass).ln() + self.support.choice_scan[pb.bin],
+            )
+        } else {
+            (f64::from(pa.mass), f64::from(pb.mass))
+        };
+        let loser = if va < vb || (va == vb && a > b) { a } else { b };
+        if self.harmonic.act_now
+            && let Some(use_relations) = self
+                .harmonic
+                .research
+                .consumer
+                .as_ref()
+                .filter(|u| u.active())
+        {
+            let candidates = [a.min(b), a.max(b)];
+            let baseline = usize::from(candidates[0] == loser);
+            let keep = use_relations.choose_scored(2, baseline, |j| {
+                let lane = &self.lanes[candidates[j]];
+                (
+                    Some(
+                        self.cells[lane.cell.unwrap()]
+                            .peak
+                            .as_ref()
+                            .unwrap()
+                            .position,
+                    ),
+                    Some(crate::temporal_cognition::harmonic_relations::Source {
+                        kind: crate::life::owner::FLORA,
+                        id: self.id,
+                        generation: lane.generation,
+                    }),
+                    if candidates[j] == a { va } else { vb },
+                    false,
+                )
+            });
+            candidates[1 - keep]
+        } else {
+            loser
+        }
+    }
+
+    fn select_existing_lane(
+        &mut self,
+        i: usize,
+        mut nearest: Option<NearestPeak>,
+    ) -> Option<RetainedLane> {
+        let lane = &self.lanes[i];
+        {
+            self.support.scratch.reset_scores();
+        }
+        let mut selected_target = None;
+        let mut support_hold = false;
+        let mut support_release = false;
+        let mut support_selected = false;
+        if self.harmonic.act_now
+            && self.support.action.is_some()
+            && let Some((c, _, _)) = nearest
+        {
+            if let Some(use_relations) = self.harmonic.research.consumer.as_mut() {
+                use_relations.set_source(Some(
+                    crate::temporal_cognition::harmonic_relations::Source {
+                        kind: crate::life::owner::FLORA,
+                        id: self.id,
+                        generation: lane.generation,
+                    },
+                ));
+            }
+            let lane_position = lane.position;
+            let lane_generation = lane.generation;
+            let peak = self.cells[c].peak.as_ref().unwrap();
+            let baseline_position = peak.position;
+            let baseline_distance = -f64::from((peak.position - lane_position).abs());
+            let mut follow = lane.clone();
+            (follow.target, follow.target_position) =
+                lane.selected_target(peak, self.spec.pitch_apply_mode, false);
+            let mut hold = follow.clone();
+            hold.target_position = lane_position;
+            let mut release = lane.clone();
+            release.retire();
+            // Temporal evidence is fixed across quadrature refinements.
+            let temporal = |pitch, retain| {
+                self.harmonic.research.consumer.as_ref().map_or(0., |u| {
+                    u.action_difference(pitch, baseline_position, retain)
+                })
+            };
+            for cell in &self.cells {
+                let Some(peak) = &cell.peak else { continue };
+                if peak.stay
+                    && peak.claimed.is_none()
+                    && (peak.position - lane_position).abs() <= 50. / 1200.
+                {
+                    {
+                        self.support.native_scores[peak.bin] = temporal(Some(peak.position), false);
+                    }
+                }
+            }
+            let native_hold = temporal(Some(lane_position), true);
+            let native_release = temporal(None, true);
+            if let Some((selected, (target, base, chosen, release_value, cells), _)) =
+                crate::life::support_action::resolved_choice(
+                    self.support_width().unwrap_or(0),
+                    |resolution| {
+                        let mut cells = self
+                            .support_cells(Some(i), Some(&release), resolution)?
+                            .max(self.support_cells(Some(i), Some(&follow), resolution)?);
+                        for cell in &self.cells {
+                            let Some(peak) = &cell.peak else { continue };
+                            if peak.stay
+                                && peak.claimed.is_none()
+                                && (peak.position - lane_position).abs() <= 50. / 1200.
+                            {
+                                let mut candidate = follow.clone();
+                                candidate.target = peak.mass.sqrt();
+                                cells = cells.max(self.support_cells(
+                                    Some(i),
+                                    Some(&candidate),
+                                    resolution,
+                                )?);
+                            }
+                        }
+                        let base = self.support_action_mean(Some(i), Some(&follow), cells)?;
+                        let release_value =
+                            self.support_action_mean(Some(i), Some(&release), cells)?;
+                        let weights = self.support.action.as_ref()?.1;
+                        let weighted = |value: [f64; 2]| {
+                            weights.value([value[0] - base[0], 0., value[1] - base[1]])
+                        };
+                        let mut chosen = base;
+
+                        let mut best = c;
+                        let mut score = 0.;
+                        let mut target = (follow.target, follow.target_position);
+                        for j in 0..self.cells.len() {
+                            let Some(peak) = &self.cells[j].peak else {
+                                continue;
+                            };
+                            if !peak.stay
+                                || peak.claimed.is_some()
+                                || (peak.position - lane_position).abs() > 50. / 1200.
+                            {
+                                continue;
+                            }
+                            let mut candidate = follow.clone();
+                            (candidate.target, candidate.target_position) = self.lanes[i]
+                                .selected_target(peak, self.spec.pitch_apply_mode, false);
+                            let peak_distance = (peak.position - lane_position).abs();
+                            let bin = peak.bin;
+                            let candidate_target = (candidate.target, candidate.target_position);
+                            let value =
+                                self.support_action_mean(Some(i), Some(&candidate), cells)?;
+                            let delta =
+                                weighted(value) - f64::from(peak_distance) - baseline_distance
+                                    + self.support.native_scores[bin];
+                            if delta > score {
+                                best = j;
+                                score = delta;
+                                target = candidate_target;
+                                chosen = value;
+                            }
+                        }
+                        for (j, candidate, native) in [
+                            (self.cells.len(), hold.clone(), native_hold),
+                            (self.cells.len() + 1, release.clone(), native_release),
+                        ] {
+                            let candidate_target = (candidate.target, candidate.target_position);
+                            let value =
+                                self.support_action_mean(Some(i), Some(&candidate), cells)?;
+                            let delta = weighted(value) + native;
+                            if delta > score {
+                                best = j;
+                                score = delta;
+                                target = candidate_target;
+                                chosen = value;
+                            }
+                        }
+                        Some((best, (target, base, chosen, release_value, cells)))
+                    },
+                )
+            {
+                let window = self.support.window.unwrap();
+                self.record_support_choice(SupportChoice {
+                    action: if selected == self.cells.len() + 1 {
+                        "release"
+                    } else if selected == self.cells.len() {
+                        "hold"
+                    } else {
+                        "follow"
+                    },
+                    generation: lane_generation,
+                    position: lane_position,
+                    at: window.start,
+                    end: window.end,
+                    opportunity: window.kind,
+                    reference_end: self.support.action.as_ref().unwrap().0.end_sample,
+                    baseline: base,
+                    candidate: chosen,
+                    release: Some(release_value),
+                    delta: [chosen[0] - base[0], chosen[1] - base[1]],
+                    cells,
+                    retiring: self
+                        .lanes
+                        .iter()
+                        .filter(|l| l.mode == Mode::Retiring)
+                        .count(),
+                });
+                support_selected = true;
+                selected_target = Some(target);
+                support_hold = selected == self.cells.len();
+                support_release = selected == self.cells.len() + 1;
+                if selected < self.cells.len() {
+                    let peak = self.cells[selected].peak.as_ref().unwrap();
+                    nearest = Some((selected, (peak.position - lane_position).abs(), peak.bin));
+                }
+            }
+        }
+        let lane = &mut self.lanes[i];
+        lane.harmonic_hold = !self.harmonic.act_now;
+        {
+            lane.harmonic_hold |= support_hold;
+            if support_release {
+                lane.retire();
+                self.retirements += 1;
+                return None;
+            }
+            if self.harmonic.act_now
+                && !support_selected
+                && let Some(use_relations) = self
+                    .harmonic
+                    .research
+                    .consumer
+                    .as_mut()
+                    .filter(|u| u.active())
+                && let Some((baseline, _, _)) = nearest
+            {
+                use_relations.set_source(Some(
+                    crate::temporal_cognition::harmonic_relations::Source {
+                        kind: crate::life::owner::FLORA,
+                        id: self.id,
+                        generation: lane.generation,
+                    },
+                ));
+                self.harmonic.research.cells.clear();
+                self.harmonic
+                    .research
+                    .cells
+                    .extend(self.cells.iter().enumerate().filter_map(|(c, cell)| {
+                        let peak = cell.peak.as_ref()?;
+                        (peak.stay
+                            && peak.claimed.is_none()
+                            && (peak.position - lane.position).abs() <= 50. / 1200.)
+                            .then_some(c)
+                    }));
+                let base = self
+                    .harmonic
+                    .research
+                    .cells
+                    .iter()
+                    .position(|&c| c == baseline)
+                    .unwrap();
+                let count = self.harmonic.research.cells.len();
+                let baseline_distance = -f64::from(
+                    (self.cells[baseline].peak.as_ref().unwrap().position - lane.position).abs(),
+                );
+                let selected = use_relations.choose_scored(count + 1, base, |j| {
+                    if j == count {
+                        (
+                            Some(lane.position),
+                            use_relations.source(),
+                            baseline_distance,
+                            true,
+                        )
+                    } else {
+                        let peak = self.cells[self.harmonic.research.cells[j]]
+                            .peak
+                            .as_ref()
+                            .unwrap();
+                        // The existing continuation selector minimizes displacement.
+                        (
+                            Some(peak.position),
+                            use_relations.source(),
+                            -f64::from((peak.position - lane.position).abs()),
+                            false,
+                        )
+                    }
+                });
+                if selected == count {
+                    lane.harmonic_hold = true;
+                } else {
+                    let c = self.harmonic.research.cells[selected];
+                    let peak = self.cells[c].peak.as_ref().unwrap();
+                    nearest = Some((c, (peak.position - lane.position).abs(), peak.bin));
+                }
+            }
+        }
+        Some(RetainedLane {
+            nearest,
+            target: selected_target,
+        })
+    }
+
+    fn choose_birth_cell(&mut self, mut c: usize) -> Option<(usize, bool)> {
+        let mut temporal_no_spawn = false;
+        if let Some(use_relations) = self
+            .harmonic
+            .research
+            .consumer
+            .as_mut()
+            .filter(|u| u.active())
+        {
+            use_relations.set_source(None);
+            self.harmonic.research.cells.clear();
+            self.harmonic
+                .research
+                .cells
+                .extend(self.cells.iter().enumerate().filter_map(|(c, cell)| {
+                    let peak = cell.peak.as_ref()?;
+                    (peak.enter && peak.claimed.is_none() && !peak.suppressed && !peak.visited)
+                        .then_some(c)
+                }));
+            let base = self
+                .harmonic
+                .research
+                .cells
+                .iter()
+                .position(|&candidate| candidate == c)
+                .unwrap();
+            let count = self.harmonic.research.cells.len();
+            let base_peak = self.cells[self.harmonic.research.cells[base]]
+                .peak
+                .as_ref()
+                .unwrap();
+            let base_score = if self.support.active {
+                f64::from(base_peak.mass).ln() + self.support.choice_scan[base_peak.bin]
+            } else {
+                f64::from(base_peak.mass)
+            };
+            let chosen = use_relations.choose_scored(count + 1, base, |j| {
+                if j == count {
+                    (None, None, base_score, true)
+                } else {
+                    let peak = self.cells[self.harmonic.research.cells[j]]
+                        .peak
+                        .as_ref()
+                        .unwrap();
+                    let score = if self.support.active {
+                        f64::from(peak.mass).ln() + self.support.choice_scan[peak.bin]
+                    } else {
+                        f64::from(peak.mass)
+                    };
+                    (Some(peak.position), None, score, false)
+                }
+            });
+            if chosen == count {
+                self.support.action.as_ref()?;
+                temporal_no_spawn = true;
+            } else {
+                c = self.harmonic.research.cells[chosen];
+            }
+        }
+        Some((c, temporal_no_spawn))
+    }
+}
+
+#[cfg(not(feature = "research"))]
+impl Flora {
+    #[inline(always)]
+    fn retirement_loser(&self, a: usize, b: usize, pa: &Peak, pb: &Peak) -> usize {
+        let (va, vb) = (f64::from(pa.mass), f64::from(pb.mass));
+        if va < vb || (va == vb && a > b) { a } else { b }
+    }
+
+    #[inline(always)]
+    fn select_existing_lane(
+        &mut self,
+        i: usize,
+        nearest: Option<NearestPeak>,
+    ) -> Option<RetainedLane> {
+        self.lanes[i].harmonic_hold = !self.harmonic.act_now;
+        Some(RetainedLane {
+            nearest,
+            target: None,
+        })
+    }
+
+    #[inline(always)]
+    fn choose_birth_cell(&mut self, c: usize) -> Option<(usize, bool)> {
+        Some((c, false))
+    }
+}
+
 impl Flora {
     pub(super) fn update_tones(&mut self) {
         self.order.clear();
@@ -220,267 +623,17 @@ impl Flora {
                         .then_some((c, distance, peak.bin))
                 })
                 .min_by(|a, b| a.1.total_cmp(&b.1).then(a.2.cmp(&b.2)));
-            #[cfg(feature = "research")]
-            let mut nearest = nearest;
-            #[cfg(feature = "research")]
-            {
-                self.support.scratch.reset_scores();
-            }
-            #[cfg(feature = "research")]
-            let mut selected_target = None;
-            #[cfg(feature = "research")]
-            let mut support_hold = false;
-            #[cfg(feature = "research")]
-            let mut support_release = false;
-            #[cfg(feature = "research")]
-            let mut support_selected = false;
-            #[cfg(feature = "research")]
-            if self.harmonic.act_now
-                && self.support.action.is_some()
-                && let Some((c, _, _)) = nearest
-            {
-                if let Some(use_relations) = self.harmonic.consumer.as_mut() {
-                    use_relations.set_source(Some(
-                        crate::temporal_cognition::harmonic_relations::Source {
-                            kind: crate::life::owner::FLORA,
-                            id: self.id,
-                            generation: lane.generation,
-                        },
-                    ));
-                }
-                let lane_position = lane.position;
-                let lane_generation = lane.generation;
-                let peak = self.cells[c].peak.as_ref().unwrap();
-                let baseline_position = peak.position;
-                let baseline_distance = -f64::from((peak.position - lane_position).abs());
-                let mut follow = lane.clone();
-                (follow.target, follow.target_position) =
-                    lane.selected_target(peak, self.spec.pitch_apply_mode, false);
-                let mut hold = follow.clone();
-                hold.target_position = lane_position;
-                let mut release = lane.clone();
-                release.retire();
-                // Temporal evidence is fixed across quadrature refinements.
-                let temporal = |pitch, retain| {
-                    self.harmonic.consumer.as_ref().map_or(0., |u| {
-                        u.action_difference(pitch, baseline_position, retain)
-                    })
-                };
-                for cell in &self.cells {
-                    let Some(peak) = &cell.peak else { continue };
-                    if peak.stay
-                        && peak.claimed.is_none()
-                        && (peak.position - lane_position).abs() <= 50. / 1200.
-                    {
-                        {
-                            self.support.native_scores[peak.bin] =
-                                temporal(Some(peak.position), false);
-                        }
-                    }
-                }
-                let native_hold = temporal(Some(lane_position), true);
-                let native_release = temporal(None, true);
-                if let Some((selected, (target, base, chosen, release_value, cells), _)) =
-                    crate::life::support_action::resolved_choice(
-                        self.support_width().unwrap_or(0),
-                        |resolution| {
-                            let mut cells = self
-                                .support_cells(Some(i), Some(&release), resolution)?
-                                .max(self.support_cells(Some(i), Some(&follow), resolution)?);
-                            for cell in &self.cells {
-                                let Some(peak) = &cell.peak else { continue };
-                                if peak.stay
-                                    && peak.claimed.is_none()
-                                    && (peak.position - lane_position).abs() <= 50. / 1200.
-                                {
-                                    let mut candidate = follow.clone();
-                                    candidate.target = peak.mass.sqrt();
-                                    cells = cells.max(self.support_cells(
-                                        Some(i),
-                                        Some(&candidate),
-                                        resolution,
-                                    )?);
-                                }
-                            }
-                            let base = self.support_action_mean(Some(i), Some(&follow), cells)?;
-                            let release_value =
-                                self.support_action_mean(Some(i), Some(&release), cells)?;
-                            let weights = self.support.action.as_ref()?.1;
-                            let weighted = |value: [f64; 2]| {
-                                weights.value([value[0] - base[0], 0., value[1] - base[1]])
-                            };
-                            let mut chosen = base;
-
-                            let mut best = c;
-                            let mut score = 0.;
-                            let mut target = (follow.target, follow.target_position);
-                            for j in 0..self.cells.len() {
-                                let Some(peak) = &self.cells[j].peak else {
-                                    continue;
-                                };
-                                if !peak.stay
-                                    || peak.claimed.is_some()
-                                    || (peak.position - lane_position).abs() > 50. / 1200.
-                                {
-                                    continue;
-                                }
-                                let mut candidate = follow.clone();
-                                (candidate.target, candidate.target_position) = self.lanes[i]
-                                    .selected_target(peak, self.spec.pitch_apply_mode, false);
-                                let peak_distance = (peak.position - lane_position).abs();
-                                let bin = peak.bin;
-                                let candidate_target =
-                                    (candidate.target, candidate.target_position);
-                                let value =
-                                    self.support_action_mean(Some(i), Some(&candidate), cells)?;
-                                let delta =
-                                    weighted(value) - f64::from(peak_distance) - baseline_distance
-                                        + self.support.native_scores[bin];
-                                if delta > score {
-                                    best = j;
-                                    score = delta;
-                                    target = candidate_target;
-                                    chosen = value;
-                                }
-                            }
-                            for (j, candidate, native) in [
-                                (self.cells.len(), hold.clone(), native_hold),
-                                (self.cells.len() + 1, release.clone(), native_release),
-                            ] {
-                                let candidate_target =
-                                    (candidate.target, candidate.target_position);
-                                let value =
-                                    self.support_action_mean(Some(i), Some(&candidate), cells)?;
-                                let delta = weighted(value) + native;
-                                if delta > score {
-                                    best = j;
-                                    score = delta;
-                                    target = candidate_target;
-                                    chosen = value;
-                                }
-                            }
-                            Some((best, (target, base, chosen, release_value, cells)))
-                        },
-                    )
-                {
-                    let window = self.support.window.unwrap();
-                    self.record_support_choice(SupportChoice {
-                        action: if selected == self.cells.len() + 1 {
-                            "release"
-                        } else if selected == self.cells.len() {
-                            "hold"
-                        } else {
-                            "follow"
-                        },
-                        generation: lane_generation,
-                        position: lane_position,
-                        at: window.start,
-                        end: window.end,
-                        opportunity: window.kind,
-                        reference_end: self.support.action.as_ref().unwrap().0.end_sample,
-                        baseline: base,
-                        candidate: chosen,
-                        release: Some(release_value),
-                        delta: [chosen[0] - base[0], chosen[1] - base[1]],
-                        cells,
-                        retiring: self
-                            .lanes
-                            .iter()
-                            .filter(|l| l.mode == Mode::Retiring)
-                            .count(),
-                    });
-                    support_selected = true;
-                    selected_target = Some(target);
-                    support_hold = selected == self.cells.len();
-                    support_release = selected == self.cells.len() + 1;
-                    if selected < self.cells.len() {
-                        let peak = self.cells[selected].peak.as_ref().unwrap();
-                        nearest = Some((selected, (peak.position - lane_position).abs(), peak.bin));
-                    }
-                }
-            }
-            let lane = &mut self.lanes[i];
-            lane.harmonic_hold = !self.harmonic.act_now;
-            #[cfg(feature = "research")]
-            {
-                lane.harmonic_hold |= support_hold;
-            }
-            #[cfg(feature = "research")]
-            if support_release {
-                lane.retire();
-                self.retirements += 1;
+            let Some(choice) = self.select_existing_lane(i, nearest) else {
                 continue;
-            }
-            #[cfg(feature = "research")]
-            if self.harmonic.act_now
-                && !support_selected
-                && let Some(use_relations) = self.harmonic.consumer.as_mut().filter(|u| u.active())
-                && let Some((baseline, _, _)) = nearest
-            {
-                use_relations.set_source(Some(
-                    crate::temporal_cognition::harmonic_relations::Source {
-                        kind: crate::life::owner::FLORA,
-                        id: self.id,
-                        generation: lane.generation,
-                    },
-                ));
-                self.harmonic.cells.clear();
-                self.harmonic
-                    .cells
-                    .extend(self.cells.iter().enumerate().filter_map(|(c, cell)| {
-                        let peak = cell.peak.as_ref()?;
-                        (peak.stay
-                            && peak.claimed.is_none()
-                            && (peak.position - lane.position).abs() <= 50. / 1200.)
-                            .then_some(c)
-                    }));
-                let base = self
-                    .harmonic
-                    .cells
-                    .iter()
-                    .position(|&c| c == baseline)
-                    .unwrap();
-                let count = self.harmonic.cells.len();
-                let baseline_distance = -f64::from(
-                    (self.cells[baseline].peak.as_ref().unwrap().position - lane.position).abs(),
-                );
-                let selected = use_relations.choose_scored(count + 1, base, |j| {
-                    if j == count {
-                        (
-                            Some(lane.position),
-                            use_relations.source(),
-                            baseline_distance,
-                            true,
-                        )
-                    } else {
-                        let peak = self.cells[self.harmonic.cells[j]].peak.as_ref().unwrap();
-                        // The existing continuation selector minimizes displacement.
-                        (
-                            Some(peak.position),
-                            use_relations.source(),
-                            -f64::from((peak.position - lane.position).abs()),
-                            false,
-                        )
-                    }
-                });
-                if selected == count {
-                    lane.harmonic_hold = true;
-                } else {
-                    let c = self.harmonic.cells[selected];
-                    let peak = self.cells[c].peak.as_ref().unwrap();
-                    nearest = Some((c, (peak.position - lane.position).abs(), peak.bin));
-                }
-            }
-            if let Some((c, _, _)) = nearest {
+            };
+            let lane = &mut self.lanes[i];
+            if let Some((c, _, _)) = choice.nearest {
                 self.cells[c].peak.as_mut().unwrap().claimed = Some(i);
                 lane.cell = Some(c);
                 let peak = self.cells[c].peak.as_ref().unwrap();
                 let native_target =
                     || lane.selected_target(peak, self.spec.pitch_apply_mode, lane.harmonic_hold);
-                #[cfg(feature = "research")]
-                let target = selected_target.unwrap_or_else(native_target);
-                #[cfg(not(feature = "research"))]
-                let target = native_target();
+                let target = choice.target.unwrap_or_else(native_target);
                 (lane.target, lane.target_position) = target;
             } else {
                 self.retirements += 1;
@@ -520,48 +673,7 @@ impl Flora {
                 if hz_to_erb(pb.position.exp2()) - hz_to_erb(pa.position.exp2()) >= 0.5 {
                     return None;
                 }
-                let (va, vb) = (f64::from(pa.mass), f64::from(pb.mass));
-                #[cfg(feature = "research")]
-                let (va, vb) = if self.support.active {
-                    (
-                        f64::from(pa.mass).ln() + self.support.choice_scan[pa.bin],
-                        f64::from(pb.mass).ln() + self.support.choice_scan[pb.bin],
-                    )
-                } else {
-                    (va, vb)
-                };
-                let loser = if va < vb || (va == vb && a > b) { a } else { b };
-                #[cfg(feature = "research")]
-                let loser = if self.harmonic.act_now
-                    && let Some(use_relations) =
-                        self.harmonic.consumer.as_ref().filter(|u| u.active())
-                {
-                    let candidates = [a.min(b), a.max(b)];
-                    let baseline = usize::from(candidates[0] == loser);
-                    let keep = use_relations.choose_scored(2, baseline, |j| {
-                        let lane = &self.lanes[candidates[j]];
-                        (
-                            Some(
-                                self.cells[lane.cell.unwrap()]
-                                    .peak
-                                    .as_ref()
-                                    .unwrap()
-                                    .position,
-                            ),
-                            Some(crate::temporal_cognition::harmonic_relations::Source {
-                                kind: crate::life::owner::FLORA,
-                                id: self.id,
-                                generation: lane.generation,
-                            }),
-                            if candidates[j] == a { va } else { vb },
-                            false,
-                        )
-                    });
-                    candidates[1 - keep]
-                } else {
-                    loser
-                };
-                Some(loser)
+                Some(self.retirement_loser(a, b, pa, pb))
             });
             let Some(i) = conflict else {
                 break;
@@ -614,56 +726,9 @@ impl Flora {
             let Some(c) = best else {
                 break;
             };
-            #[cfg(feature = "research")]
-            let mut c = c;
-            #[cfg(feature = "research")]
-            let mut temporal_no_spawn = false;
-            #[cfg(feature = "research")]
-            if let Some(use_relations) = self.harmonic.consumer.as_mut().filter(|u| u.active()) {
-                use_relations.set_source(None);
-                self.harmonic.cells.clear();
-                self.harmonic
-                    .cells
-                    .extend(self.cells.iter().enumerate().filter_map(|(c, cell)| {
-                        let peak = cell.peak.as_ref()?;
-                        (peak.enter && peak.claimed.is_none() && !peak.suppressed && !peak.visited)
-                            .then_some(c)
-                    }));
-                let base = self
-                    .harmonic
-                    .cells
-                    .iter()
-                    .position(|&candidate| candidate == c)
-                    .unwrap();
-                let count = self.harmonic.cells.len();
-                let base_peak = self.cells[self.harmonic.cells[base]].peak.as_ref().unwrap();
-                let base_score = if self.support.active {
-                    f64::from(base_peak.mass).ln() + self.support.choice_scan[base_peak.bin]
-                } else {
-                    f64::from(base_peak.mass)
-                };
-                let chosen = use_relations.choose_scored(count + 1, base, |j| {
-                    if j == count {
-                        (None, None, base_score, true)
-                    } else {
-                        let peak = self.cells[self.harmonic.cells[j]].peak.as_ref().unwrap();
-                        let score = if self.support.active {
-                            f64::from(peak.mass).ln() + self.support.choice_scan[peak.bin]
-                        } else {
-                            f64::from(peak.mass)
-                        };
-                        (Some(peak.position), None, score, false)
-                    }
-                });
-                if chosen == count {
-                    if self.support.action.is_none() {
-                        break;
-                    }
-                    temporal_no_spawn = true;
-                } else {
-                    c = self.harmonic.cells[chosen];
-                }
-            }
+            let Some((c, _no_spawn)) = self.choose_birth_cell(c) else {
+                break;
+            };
             let position = self.cells[c].peak.as_ref().unwrap().position;
             self.cells[c].peak.as_mut().unwrap().visited = true;
             let blocked = self.lanes.iter().any(|lane| {
@@ -702,61 +767,63 @@ impl Flora {
                 false,
             );
             #[cfg(feature = "research")]
-            let no_add = if self.harmonic.weight != 0. {
-                self.harmonic
-                    .consumer
-                    .as_ref()
-                    .map_or(0., |u| u.no_add_difference(position))
-            } else {
-                0.
-            };
-            #[cfg(feature = "research")]
-            let declined = crate::life::support_action::resolved_choice(
-                self.support_width().unwrap_or(0),
-                |resolution| {
-                    let cells = self.support_cells(None, Some(&lane), resolution)?;
-                    let base = self.support_action_mean(None, None, cells)?;
-                    let added = self.support_action_mean(None, Some(&lane), cells)?;
-                    let value = self.support.action.as_ref()?.1.value([
-                        added[0] - base[0],
-                        0.,
-                        added[1] - base[1],
-                    ]);
-                    Some((usize::from(no_add > value), (value, base, added, cells)))
-                },
-            );
-            #[cfg(feature = "research")]
-            if let Some((selected, (_, base, added, cells), _)) = declined {
-                let window = self.support.window.unwrap();
-                self.record_support_choice(SupportChoice {
-                    action: if selected == 1 { "no_spawn" } else { "birth" },
-                    generation: self.births + 1,
-                    position,
-                    at: window.start,
-                    end: window.end,
-                    opportunity: window.kind,
-                    reference_end: self.support.action.as_ref().unwrap().0.end_sample,
-                    baseline: base,
-                    candidate: added,
-                    release: None,
-                    delta: [added[0] - base[0], added[1] - base[1]],
-                    cells,
-                    retiring: self
-                        .lanes
-                        .iter()
-                        .filter(|l| l.mode == Mode::Retiring)
-                        .count(),
-                });
-            }
-            #[cfg(feature = "research")]
-            if declined.map_or(temporal_no_spawn, |(selected, _, _)| selected == 1) {
-                tracing::trace!(
-                    flora_id = self.id,
-                    position,
-                    ?declined,
-                    "support action no-spawn"
+            {
+                let no_add = if self.harmonic.research.weight != 0. {
+                    self.harmonic
+                        .research
+                        .consumer
+                        .as_ref()
+                        .map_or(0., |u| u.no_add_difference(position))
+                } else {
+                    0.
+                };
+                let declined = crate::life::support_action::resolved_choice(
+                    self.support_width().unwrap_or(0),
+                    |resolution| {
+                        let cells = self.support_cells(None, Some(&lane), resolution)?;
+                        let base = self.support_action_mean(None, None, cells)?;
+                        let added = self.support_action_mean(None, Some(&lane), cells)?;
+                        let value = self.support.action.as_ref()?.1.value([
+                            added[0] - base[0],
+                            0.,
+                            added[1] - base[1],
+                        ]);
+                        Some((usize::from(no_add > value), (value, base, added, cells)))
+                    },
                 );
-                continue;
+                {
+                    if let Some((selected, (_, base, added, cells), _)) = declined {
+                        let window = self.support.window.unwrap();
+                        self.record_support_choice(SupportChoice {
+                            action: if selected == 1 { "no_spawn" } else { "birth" },
+                            generation: self.births + 1,
+                            position,
+                            at: window.start,
+                            end: window.end,
+                            opportunity: window.kind,
+                            reference_end: self.support.action.as_ref().unwrap().0.end_sample,
+                            baseline: base,
+                            candidate: added,
+                            release: None,
+                            delta: [added[0] - base[0], added[1] - base[1]],
+                            cells,
+                            retiring: self
+                                .lanes
+                                .iter()
+                                .filter(|l| l.mode == Mode::Retiring)
+                                .count(),
+                        });
+                    }
+                    if declined.map_or(_no_spawn, |(selected, _, _)| selected == 1) {
+                        tracing::trace!(
+                            flora_id = self.id,
+                            position,
+                            ?declined,
+                            "support action no-spawn"
+                        );
+                        continue;
+                    }
+                }
             }
             let angle = TAU * random_unit(&mut self.rng);
             let (sin, cos) = angle.sin_cos();
@@ -930,7 +997,7 @@ impl Flora {
                     gains[k][t - start] = amp * lane.r;
                 }
                 #[cfg(feature = "research")]
-                if let Some(recorder) = &self.harmonic.recorder
+                if let Some(recorder) = &self.harmonic.research.recorder
                     && self.spec.routing.to_habitat
                     && (lane.tonal || self.spec.residual)
                 {

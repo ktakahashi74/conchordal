@@ -105,7 +105,7 @@ Voice の身体は `SoundBodyFactory` が構築し、`SoundBody` が自己モデ
   - 和声支持の生成側、`temporal_cognition::harmonic_relations` と余韻の粗さ評価（`tail_roughness_aversion`）。
   - `temporal_meter_t2`、7種の `temporal_*` 診断設定（`temporal_cognition` 16サブモジュール）、`body_metabolism`、`render_prototype`、`analysis.felt_beat`（`observe_felt_beat` / `syncopate` 実行経路）
   - research の入口は、機構ごとの port 型にまとめてある。port は research ビルドの定義（`active.rs`）と既定ビルドの定義（`inactive.rs`）を対で持つ。既定の側は大きさ0の型で、何もしない。port の形を変えるときは、両方の定義を直す。
-  - `feature = "research"` の指定は `src/` に 1,485 箇所ある（テストを含む）。
+  - `feature = "research"` の指定は `src/` に 839 箇所ある（テストを含む。テストファイルを除くと 745 箇所）。
   - 既定ビルドと research ビルドは、research の設定を使わないかぎり同じ PCM を出す（検査曲 21 曲で照合）。
 
 ---

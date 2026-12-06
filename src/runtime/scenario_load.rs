@@ -172,12 +172,18 @@ pub(super) fn resolve_effective_room(
                     "follow_harmonic_continuation"
                 }
                 Action::UpdateLandscape { update }
-                    if update.harmonic_relations_weight.is_some_and(|w| w != 0.) =>
+                    if update
+                        .research
+                        .harmonic_relations_weight
+                        .is_some_and(|w| w != 0.) =>
                 {
                     "follow_harmonic_relations"
                 }
                 Action::UpdateLandscape { update }
-                    if update.harmonic_continuation_weight.is_some_and(|w| w != 0.) =>
+                    if update
+                        .research
+                        .harmonic_continuation_weight
+                        .is_some_and(|w| w != 0.) =>
                 {
                     "follow_harmonic_continuation"
                 }

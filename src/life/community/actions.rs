@@ -163,7 +163,7 @@ impl Community {
             Action::SetSupportPreference { axis, value } => {
                 let mut update = LandscapeUpdate::default();
                 if axis < 3 && value.is_finite() && (axis != 2 || value >= 0.) {
-                    update.support_preference[axis] = Some(value);
+                    update.research.support_preference[axis] = Some(value);
                     self.merge_landscape_update(update);
                 } else {
                     tracing::warn!("invalid harmonic support preference ignored");
@@ -173,7 +173,11 @@ impl Community {
             Action::FollowHarmonicRelations { weight } => {
                 if weight.is_finite() && (-1. ..=1.).contains(&weight) {
                     self.merge_landscape_update(LandscapeUpdate {
-                        harmonic_relations_weight: Some(weight),
+                        research: crate::core::landscape::ResearchLandscapeUpdate {
+                            harmonic_relations_weight: Some(weight),
+                            ..Default::default()
+                        },
+
                         ..LandscapeUpdate::default()
                     });
                 } else {
@@ -186,7 +190,11 @@ impl Community {
             Action::FollowHarmonicContinuation { weight } => {
                 if weight.is_finite() && (-1. ..=1.).contains(&weight) {
                     self.merge_landscape_update(LandscapeUpdate {
-                        harmonic_continuation_weight: Some(weight),
+                        research: crate::core::landscape::ResearchLandscapeUpdate {
+                            harmonic_continuation_weight: Some(weight),
+                            ..Default::default()
+                        },
+
                         ..LandscapeUpdate::default()
                     });
                 } else {
@@ -232,10 +240,7 @@ impl Community {
                         &mut rng,
                         &reserved,
                         (member_idx, total),
-                        #[cfg(feature = "research")]
-                        &spec.control,
-                        #[cfg(feature = "research")]
-                        true,
+                        super::frequency::SpawnCondition::new(Some(&spec.control), true),
                     )
                 })
                 .unwrap_or(spec.control.pitch.freq)
@@ -326,16 +331,10 @@ impl Community {
             .iter_mut()
             .filter(|v| v.metadata.population_id == population_id)
         {
-            #[cfg(feature = "research")]
-            let field = Self::sequence_site(
-                self.sequence_field.as_deref(),
-                voice.effective_control.body.site_id,
-            );
-            if let Err(err) = voice.apply_patch_with_landscape(
-                &patch,
-                #[cfg(feature = "research")]
-                field,
-            ) {
+            let field = self
+                .research
+                .sequence_site(voice.effective_control.body.site_id);
+            if let Err(err) = voice.apply_patch_with_landscape(&patch, field) {
                 warn!(
                     "Update: voice {} (population {population_id}) rejected update: {err}",
                     voice.id()

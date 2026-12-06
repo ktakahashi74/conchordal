@@ -98,7 +98,7 @@ impl SiteBuses {
                         let onset = spec.control.pitch.respond_to_onsets > 0.
                             || spec.control.phonation.rest_on_habituation > 0.;
                         #[cfg(feature = "research")]
-                        let tonal = spec.control.pitch.follow_tonal_context > 0.;
+                        let tonal = spec.control.pitch.research.follow_tonal_context > 0.;
                         plan.populations.push(PlannedPopulation {
                             id: *population_id,
                             onset,
@@ -186,7 +186,7 @@ impl SiteBuses {
                 f.tonal = plan.last_tonal.is_some_and(|t| now <= t)
                     || voices
                         .clone()
-                        .any(|v| v.effective_control.pitch.follow_tonal_context > 0.)
+                        .any(|v| v.effective_control.pitch.research.follow_tonal_context > 0.)
                     || plan
                         .populations
                         .iter()

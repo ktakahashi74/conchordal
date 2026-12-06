@@ -513,19 +513,17 @@ fn rendered_loo_conformance() {
                 }
                 let mut input = LooInput {
                     #[cfg(feature = "research")]
-                    relations: None,
-                    #[cfg(feature = "research")]
-                    relation_source: Default::default(),
-                    #[cfg(feature = "research")]
-                    support: None,
-                    #[cfg(feature = "research")]
-                    support_template: None,
-                    #[cfg(feature = "research")]
-                    support_single_density: 0.,
-                    #[cfg(feature = "research")]
-                    support_warned: false,
-                    #[cfg(feature = "research")]
-                    tonal_context: None,
+                    research: crate::life::voice::pitch_core::scoring::ResearchLooInput {
+                        relations: None,
+                        relation_source: Default::default(),
+                        support: None,
+                        support_template: None,
+                        support_single_density: 0.,
+                        support_warned: false,
+                        tonal_context: None,
+                        ..Default::default()
+                    },
+
                     exact_score: Some(candidate.perception().score_scan),
                     own_power_scan: own_power,
                     other_power_scan: other_power,
@@ -550,13 +548,14 @@ fn rendered_loo_conformance() {
                     let mut voice = viability_voice(base_hz, kind);
                     *voice.pitch_ctl.loo_input_mut() = LooInput {
                         #[cfg(feature = "research")]
-                        support: None,
-                        #[cfg(feature = "research")]
-                        support_template: None,
-                        #[cfg(feature = "research")]
-                        support_single_density: 0.,
-                        #[cfg(feature = "research")]
-                        support_warned: false,
+                        research: crate::life::voice::pitch_core::scoring::ResearchLooInput {
+                            support: None,
+                            support_template: None,
+                            support_single_density: 0.,
+                            support_warned: false,
+                            ..Default::default()
+                        },
+
                         computed_score: None,
                         ..input.clone()
                     };
@@ -872,14 +871,7 @@ fn final_scores(
         .copied()
         .zip(scores.iter().copied())
         .collect();
-    hill.select_scored(
-        pitches[3],
-        scores[3],
-        &mut scored,
-        rng,
-        #[cfg(feature = "research")]
-        None,
-    )
+    hill.select_scored(pitches[3], scores[3], &mut scored, rng, Default::default())
 }
 
 fn projected_power(recipe: &Recipe, environment: &Landscape) -> Vec<f32> {
@@ -1256,19 +1248,17 @@ fn flora_ownership_cases(supported: bool, active_timing: bool) {
                         .collect();
                     let mut legacy_input = LooInput {
                         #[cfg(feature = "research")]
-                        relations: None,
-                        #[cfg(feature = "research")]
-                        relation_source: Default::default(),
-                        #[cfg(feature = "research")]
-                        support: None,
-                        #[cfg(feature = "research")]
-                        support_template: None,
-                        #[cfg(feature = "research")]
-                        support_single_density: 0.,
-                        #[cfg(feature = "research")]
-                        support_warned: false,
-                        #[cfg(feature = "research")]
-                        tonal_context: None,
+                        research: crate::life::voice::pitch_core::scoring::ResearchLooInput {
+                            relations: None,
+                            relation_source: Default::default(),
+                            support: None,
+                            support_template: None,
+                            support_single_density: 0.,
+                            support_warned: false,
+                            tonal_context: None,
+                            ..Default::default()
+                        },
+
                         exact_score: None,
                         own_power_scan: own_power.clone(),
                         other_power_scan: vec![0.; own_power.len()],
@@ -1598,15 +1588,19 @@ fn rearticulation_mixed_roughness_matches_independent_pcm() {
                     land.ecology.observations.push(obs);
                     let mut input = LooInput {
                         exact_score: Some(untouched.clone()),
-                        rearticulation: Some(RearticulationView {
-                            weight: 1.0,
-                            id: 2,
-                            generation: 7,
-                            reference_log2: 440_f32.log2(),
-                            threshold_cents: 0.,
-                            previous_target: 440_f32.log2(),
-                            bounds: land.freq_bounds_log2(),
-                        }),
+                        research: crate::life::voice::pitch_core::scoring::ResearchLooInput {
+                            rearticulation: Some(RearticulationView {
+                                weight: 1.0,
+                                id: 2,
+                                generation: 7,
+                                reference_log2: 440_f32.log2(),
+                                threshold_cents: 0.,
+                                previous_target: 440_f32.log2(),
+                                bounds: land.freq_bounds_log2(),
+                            }),
+                            ..Default::default()
+                        },
+
                         ..Default::default()
                     };
                     let excluded = loo_score_scan(&land, &mut input).unwrap();
@@ -1618,7 +1612,7 @@ fn rearticulation_mixed_roughness_matches_independent_pcm() {
                         .map(|(&h, &r)| land.acoustic.consonance_kernel.score(h, r))
                         .collect();
                     let gate = metrics(
-                        &input.rearticulation_score,
+                        &input.research.rearticulation_score,
                         &expected,
                         &params.consonance_representation,
                     );
@@ -1779,12 +1773,12 @@ fn rearticulation_mixed_roughness_matches_independent_pcm() {
                         }
                     }
                     // Missing observations, stale generations and reset grids cannot reuse the view.
-                    input.rearticulation.as_mut().unwrap().generation = 8;
+                    input.research.rearticulation.as_mut().unwrap().generation = 8;
                     loo_score_scan(&land, &mut input);
-                    assert!(input.rearticulation_score.is_empty());
+                    assert!(input.research.rearticulation_score.is_empty());
                     land.ecology.observations.clear();
                     loo_score_scan(&land, &mut input);
-                    assert!(input.rearticulation_score.is_empty());
+                    assert!(input.research.rearticulation_score.is_empty());
                     observer.reset();
                     let zeros = vec![0.; hop];
                     observer.process(&zeros, &zeros);
@@ -1801,7 +1795,7 @@ fn rearticulation_mixed_roughness_matches_independent_pcm() {
                     input.exact_score = None;
                     land.resize_to_space(Log2Space::new(110., 1760., 48));
                     assert!(loo_score_scan(&land, &mut input).is_none());
-                    assert!(input.rearticulation_score.is_empty());
+                    assert!(input.research.rearticulation_score.is_empty());
                     captured = Some(gate.clone());
                     rows.push(json!({"tails":tails,"habitat":habitat,"current_vs_tails_only_r_difference":difference,
                         "fixed_scores":got,"reference_scores":reference,"tails_only_scores":tails_only_scores,

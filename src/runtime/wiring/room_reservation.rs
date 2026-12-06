@@ -61,7 +61,7 @@ fn retiring_cohorts(
         return None;
     }
     #[cfg(feature = "research")]
-    if scenario.expression.is_some() {
+    if scenario.research.expression.is_some() {
         return None;
     }
     if !normal_meter
@@ -282,7 +282,7 @@ mod tests {
             let ctl = &mut spec.control.phonation;
             match edit {
                 #[cfg(feature = "research")]
-                0 => ctl.syncopate = 1.,
+                0 => ctl.research.syncopate = 1.,
                 1 => ctl.rest_on_habituation = 1.,
                 2 => ctl.spec.sustain_participation = true,
                 _ => {
@@ -294,7 +294,7 @@ mod tests {
             assert_eq!(retiring_cohorts(&spec, &s, time, true), None);
         }
         let mut expressive = s.clone();
-        expressive.expression = Some(crate::scenario::expression::Expression {
+        expressive.research.expression = Some(crate::scenario::expression::Expression {
             start: 0.,
             end: 5.,
             arch: 0.,

@@ -238,7 +238,8 @@ impl AnyPitchCore {
         }
         let score = sample_ownership_score(landscape, log2, scan);
         let score = if let Self::PitchHillClimb(core) = self {
-            core.tonal
+            core.research
+                .tonal
                 .as_ref()
                 .and_then(|t| t.query(freq_hz).map(|q| t.score(score, q)))
                 .unwrap_or(score)

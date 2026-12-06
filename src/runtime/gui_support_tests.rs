@@ -58,9 +58,17 @@ wait(0.5);
         let captured = rows.clone();
         let probe: OfflineBodyProbe = Box::new(move |state, start, _, pcm| {
             #[cfg(feature = "research")]
-            assert!(state.temporal.harmonic_relations.is_none());
-            #[cfg(feature = "research")]
-            assert!(!state.current_landscape.harmonic.support_weights.active());
+            {
+                assert!(state.temporal.harmonic_relations.is_none());
+                assert!(
+                    !state
+                        .current_landscape
+                        .harmonic
+                        .research
+                        .support_weights
+                        .active()
+                );
+            }
             if start >= 48_000 / 2 {
                 assert_eq!(state.current_landscape.harmonic.support.is_some(), enabled);
                 assert!(

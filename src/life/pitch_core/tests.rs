@@ -190,502 +190,6 @@ fn melodic_snapshot(xs: &[f64]) -> crate::life::melodic_continuity::Snapshot {
     }
 }
 
-#[cfg(feature = "research")]
-#[test]
-fn harmonic_relation_selectors_preserve_zero_and_unknown_rng_states() {
-    use crate::temporal_cognition::harmonic_relations::consumer::test_use;
-    use rand::SeedableRng;
-    for weight in [0., 1.] {
-        let (temporal, pitches) = test_use(weight, false);
-        for seed in 0..32 {
-            let mut a = rand::rngs::SmallRng::seed_from_u64(seed);
-            let mut b = a.clone();
-            let scored = [(pitches[0], -0.3), (pitches[1], 0.8)];
-            let old = sample_softmax_candidate(&scored, 0.5, &mut a);
-            let new = sample_softmax_with_relations(&scored, 0.5, &mut b, Some(&temporal), None);
-            assert_eq!(old.to_bits(), new.to_bits());
-            assert_eq!(a.random::<u64>(), b.random::<u64>());
-        }
-    }
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn harmonic_relation_softmax_keeps_native_class_and_conditional_quantile() {
-    use crate::temporal_cognition::harmonic_relations::consumer::test_use;
-    use rand::SeedableRng;
-    for weight in [1e-12, 1., -1.] {
-        let (temporal, pitches) = test_use(weight, true);
-        let current = (pitches[0] + pitches[1]) * 0.5;
-        let scored = [(current, 0.), (pitches[0], 0.), (pitches[1], 0.)];
-        let mut changed = 0;
-        for seed in 0..1024 {
-            let mut a = rand::rngs::SmallRng::seed_from_u64(seed);
-            let mut b = a.clone();
-            let old = sample_softmax_candidate(&scored, 0.5, &mut a);
-            let new =
-                sample_softmax_with_relations(&scored, 0.5, &mut b, Some(&temporal), Some(current));
-            assert_eq!(old == current, new == current);
-            assert_eq!(a.random::<u64>(), b.random::<u64>());
-            changed += usize::from(old != new);
-        }
-        if weight == 1e-12 {
-            assert_eq!(
-                changed, 0,
-                "vanishing support must not resample destinations"
-            );
-        } else {
-            assert!(
-                changed > 0,
-                "signed support must reach the sampled destination"
-            );
-        }
-    }
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn harmonic_relation_greedy_and_metropolis_use_the_existing_candidates() {
-    use crate::temporal_cognition::harmonic_relations::consumer::test_use;
-    use rand::SeedableRng;
-    let (temporal, pitches) = test_use(1., true);
-    let mut changed = PitchHillClimbPitchCore::new(100., 440., 0.);
-    let old = changed.clone();
-    changed.loo_input.relations = Some(temporal);
-    let mut a = rand::rngs::SmallRng::seed_from_u64(14);
-    let mut b = a.clone();
-    // Relation support for the current pitch cannot turn a baseline move into hold.
-    let scored = vec![(pitches[0], 0.), (pitches[1], 1.)];
-    let before = old.select_scored(pitches[0], 0., &mut scored.clone(), &mut a, None);
-    let after = changed.select_scored(pitches[0], 0., &mut scored.clone(), &mut b, None);
-    assert_eq!(before.target_pitch_log2, after.target_pitch_log2);
-    assert_eq!(a.random::<u64>(), b.random::<u64>());
-    // It can distinguish two moving destinations without discarding native scores.
-    let current = (pitches[0] + pitches[1]) * 0.5;
-    let scored = vec![(pitches[0], 0.2), (pitches[1], 0.3)];
-    let before = old.select_scored(current, 0., &mut scored.clone(), &mut a, None);
-    let after = changed.select_scored(current, 0., &mut scored.clone(), &mut b, None);
-    assert_eq!(before.target_pitch_log2, pitches[1]);
-    assert_eq!(after.target_pitch_log2, pitches[0]);
-    changed.set_temperature(1.);
-    let mut old = old;
-    old.set_temperature(1.);
-    let mut difference = false;
-    for seed in 0..64 {
-        let mut a = rand::rngs::SmallRng::seed_from_u64(seed);
-        let mut b = a.clone();
-        let scored = vec![(pitches[0], -0.1), (pitches[1], -0.2)];
-        let before = old.select_scored(current, 0., &mut scored.clone(), &mut a, None);
-        let after = changed.select_scored(current, 0., &mut scored.clone(), &mut b, None);
-        assert_eq!(
-            before.target_pitch_log2 == current,
-            after.target_pitch_log2 == current
-        );
-        assert!(after.target_pitch_log2 == current || pitches.contains(&after.target_pitch_log2));
-        difference |= before.target_pitch_log2 != after.target_pitch_log2;
-        assert_eq!(a.random::<u64>(), b.random::<u64>());
-    }
-    assert!(difference);
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn support_movement_uses_one_loo_reference_and_ignores_mixed_without_loo() {
-    use crate::core::harmonic_support::{Geometry, Snapshot};
-    use crate::core::harmonicity_kernel::HarmonicityParams;
-    let mut landscape = Landscape::new(Log2Space::new(55., 1760., 24));
-    let geometry = Geometry::new(
-        &landscape.acoustic.space,
-        &HarmonicityKernel::new(&landscape.acoustic.space, HarmonicityParams::default()),
-    );
-    let mut density = vec![0.; landscape.acoustic.space.n_bins()];
-    density[72] = 1.;
-    let mut snapshot = Snapshot::new(geometry);
-    snapshot.observe(&density, 1e-12, 512);
-    let snapshot = Arc::new(snapshot);
-    let perceptual = test_adaptation(landscape.acoustic.space.n_bins());
-    let features = FeaturesNow::from_occupancy_scan(
-        &landscape.acoustic.space,
-        &landscape.acoustic.subjective_intensity,
-    );
-    let current = 330.0f32.log2();
-    let mut core = PitchHillClimbPitchCore::new(200., current, 0.);
-    core.move_cost_coeff = 0.;
-    core.crowding_strength = 0.;
-    core.leave_self_out = true;
-    core.loo_input.support = Some(snapshot.clone());
-    core.loo_input.support_single_density = 1.;
-    for template in [None, Some(Arc::from([(0, 0.4), (24, 0.2)]))] {
-        core.loo_input.support_template = template.clone();
-        for axis in 0..3 {
-            landscape.harmonic.support_weights = Default::default();
-            landscape.harmonic.support_weights.set(axis, 1.);
-            let mut actual_rng = SmallRng::seed_from_u64(735);
-            let mut expected_rng = actual_rng.clone();
-            let expected = core.propose_with_scorer(
-                current,
-                current,
-                &landscape,
-                &[],
-                &mut expected_rng,
-                |pitch| {
-                    template.as_ref().map_or_else(
-                        || {
-                            snapshot.single_partial_value(
-                                pitch,
-                                1.,
-                                landscape.harmonic.support_weights,
-                            )
-                        },
-                        |t| snapshot.template_value(pitch, t, landscape.harmonic.support_weights),
-                    ) as f32
-                },
-            );
-            let actual = core.propose_target(
-                current,
-                current,
-                330.,
-                1.,
-                &landscape,
-                &perceptual,
-                &features,
-                &[],
-                &mut actual_rng,
-            );
-            assert_eq!(
-                actual.target_pitch_log2.to_bits(),
-                expected.target_pitch_log2.to_bits()
-            );
-            assert_eq!(actual_rng.random::<u64>(), expected_rng.random::<u64>());
-        }
-    }
-    core.leave_self_out = false;
-    let mut a = SmallRng::seed_from_u64(735);
-    let mut b = a.clone();
-    let ignored = core.propose_target(
-        current,
-        current,
-        330.,
-        1.,
-        &landscape,
-        &perceptual,
-        &features,
-        &[],
-        &mut a,
-    );
-    landscape.harmonic.support_weights = Default::default();
-    let neutral = core.propose_target(
-        current,
-        current,
-        330.,
-        1.,
-        &landscape,
-        &perceptual,
-        &features,
-        &[],
-        &mut b,
-    );
-    assert_eq!(
-        ignored.target_pitch_log2.to_bits(),
-        neutral.target_pitch_log2.to_bits()
-    );
-    assert_eq!(a.random::<u64>(), b.random::<u64>());
-}
-
-#[test]
-#[cfg(feature = "research")]
-fn melodic_registered_prefix_contrast_and_f32_margin() {
-    let mut core = PitchHillClimbPitchCore::new(200.0, 5.0, 0.0);
-    core.set_temperature(0.0);
-    for (xs, expected) in [
-        ([60., 60., 62., 60.], 5.0),
-        ([64., 60., 62., 60.], 62.0 / 12.0),
-    ] {
-        let snapshot = melodic_snapshot(&xs);
-        let term = snapshot.contribution(62.0 / 12.0, 5.0).unwrap();
-        let round_error = (term as f32 as f64 - term).abs();
-        assert!((term - 0.1).abs() > round_error);
-        let mut scored = vec![(5.0, 0.0), (62.0 / 12.0, term as f32)];
-        let got = core.select_scored(
-            5.0,
-            0.0,
-            &mut scored,
-            &mut SmallRng::seed_from_u64(21),
-            None,
-        );
-        assert_eq!(got.target_pitch_log2, expected);
-    }
-    let landscape = Landscape::new(Log2Space::new(20., 2000., 96));
-    let snapshot = melodic_snapshot(&[60., 60., 62., 60.]);
-    let choices = [0.0, 1000.0].map(|field_slope| {
-        core.propose_with_melodic_scorer(
-            5.0,
-            5.0,
-            &landscape,
-            &[],
-            &mut SmallRng::seed_from_u64(21),
-            Some(snapshot),
-            |pitch| field_slope * (pitch - 5.0),
-        )
-        .unwrap()
-        .target_pitch_log2
-    });
-    assert!(choices[0] < snapshot.bounds.1);
-    assert_eq!(choices[1], snapshot.bounds.1);
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn melodic_legal_mapping_deduplicates_before_all_scoring() {
-    let landscape = Landscape::new(Log2Space::new(20., 2000., 96));
-    let mut core = PitchHillClimbPitchCore::new(200., 5., 0.);
-    core.set_temperature(0.0);
-    let snapshot = melodic_snapshot(&[64., 60., 62., 60.]);
-    for sequence in [
-        None,
-        Some(crate::life::own_sequence::SequenceSnapshot {
-            probabilities: [1.0 / 241.0; 241],
-            alphabet: 241,
-            offset: 120,
-            previous_hz: 32.,
-            weight: 1.,
-            bounds_log2: snapshot.bounds,
-            at: 10,
-            version: 1,
-            epoch: 0,
-        }),
-    ] {
-        core.sequence = sequence;
-        core.sequence_enabled = true;
-        core.sequence_trace = true;
-        let selected = core
-            .propose_with_melodic_scorer(
-                5.,
-                5.,
-                &landscape,
-                &[],
-                &mut SmallRng::seed_from_u64(3),
-                Some(snapshot),
-                |p| if p > 5.5 { 100. } else { 0. },
-            )
-            .unwrap();
-        assert!(
-            selected.target_pitch_log2 >= snapshot.bounds.0
-                && selected.target_pitch_log2 <= snapshot.bounds.1
-        );
-        let scratch = core.scratch.borrow();
-        let pitches: Vec<_> = scratch.scored.iter().map(|&(p, _)| p).collect();
-        for (i, &p) in pitches.iter().enumerate() {
-            assert!(!pitches[..i].contains(&p));
-            assert!((snapshot.bounds.0..=snapshot.bounds.1).contains(&p));
-        }
-        assert!(scratch.scored.iter().all(|&(_, v)| v < 100.));
-    }
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn integrated_melodic_sequence_records_and_unknown_context_are_independent() {
-    let landscape = test_landscape(&[(330., 1.), (440., 0.8)]);
-    let perceptual = test_adaptation(landscape.acoustic.space.n_bins());
-    let features = FeaturesNow::from_occupancy_scan(
-        &landscape.acoustic.space,
-        &landscape.acoustic.subjective_intensity,
-    );
-    let current = 330.0f32.log2();
-    let mut core = PitchHillClimbPitchCore::new(200., current, 1000.);
-    core.set_move_cost_coeff(1000.);
-    core.set_temperature(0.0);
-    let mut me = melodic_snapshot(&[96., 96., 98., 96.]);
-    me.bounds = (220.0f32.log2(), 880.0f32.log2());
-    core.melodic = Some(me);
-    core.melodic_trace = true;
-    core.sequence_enabled = true;
-    core.sequence = Some(crate::life::own_sequence::SequenceSnapshot {
-        probabilities: std::array::from_fn(|i| (i + 1) as f64 / 29161.0),
-        alphabet: 241,
-        offset: 120,
-        previous_hz: 330.,
-        weight: 0.05,
-        bounds_log2: me.bounds,
-        at: 10,
-        version: 1,
-        epoch: 0,
-    });
-    let run = |c: &mut PitchHillClimbPitchCore| {
-        let mut rng = SmallRng::seed_from_u64(21);
-        let result = c.propose_target(
-            current,
-            current,
-            330.,
-            1.,
-            &landscape,
-            &perceptual,
-            &features,
-            &[],
-            &mut rng,
-        );
-        (result.target_pitch_log2, rng.random::<u64>())
-    };
-    let actual = run(&mut core);
-    let mut temporal_zero = core.clone();
-    temporal_zero.loo_input.relations =
-        Some(crate::temporal_cognition::harmonic_relations::consumer::test_use(0., true).0);
-    assert_eq!(run(&mut temporal_zero), actual);
-    assert_eq!(
-        core.sequence_decision
-            .borrow()
-            .as_ref()
-            .unwrap()
-            .selected_log2,
-        actual.0
-    );
-    let mut no_me = core.clone();
-    no_me.melodic = None;
-    let without = run(&mut no_me);
-    assert_eq!(
-        core.melodic_decision
-            .borrow()
-            .as_ref()
-            .unwrap()
-            .without_melodic_log2,
-        without.0
-    );
-    let mut quiet = core.clone();
-    quiet.melodic_trace = false;
-    assert_eq!(run(&mut quiet), actual);
-    let mut unknown_tc = core.clone();
-    let mut term = crate::core::tonal_context::Use::new();
-    term.pin(None, 1., me.bounds);
-    unknown_tc.tonal = Some(term);
-    assert_eq!(run(&mut unknown_tc), actual);
-    assert_eq!(
-        unknown_tc.tonal.as_ref().unwrap().selection_known.get(),
-        Some(false)
-    );
-    let mut failed_me = core.clone();
-    failed_me.melodic.as_mut().unwrap().weight = f64::MAX;
-    assert_eq!(run(&mut failed_me), without);
-    assert!(
-        core.melodic_decision
-            .borrow()
-            .as_ref()
-            .unwrap()
-            .old_terms_replaced
-    );
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn melodic_native_replacement_and_independent_failures() {
-    for with_ps in [false, true] {
-        let landscape = test_landscape(&[(330., 1.), (440., 0.8)]);
-        let perceptual = test_adaptation(landscape.acoustic.space.n_bins());
-        let features = FeaturesNow::from_occupancy_scan(
-            &landscape.acoustic.space,
-            &landscape.acoustic.subjective_intensity,
-        );
-        let current = 330.0f32.log2();
-        let mut me = melodic_snapshot(&[96., 96., 98., 96.]);
-        me.bounds = (220.0f32.log2(), 880.0f32.log2());
-        let mut core = PitchHillClimbPitchCore::new(200., current, 1000.);
-        core.set_move_cost_coeff(1000.);
-        core.set_temperature(0.0);
-        core.melodic = Some(me);
-        if with_ps {
-            core.pitch_set = Some(crate::core::tonal_context::pitch_set::Use {
-                snapshot: Some(crate::core::tonal_context::pitch_set::heard_for_test(307.)),
-                weight: 1.,
-                bounds: me.bounds,
-                trace: true,
-                decision: Default::default(),
-                added: Default::default(),
-                tc_failed_added: Default::default(),
-            });
-        }
-        core.melodic_trace = true;
-        let run = |c: &mut PitchHillClimbPitchCore| {
-            let mut rng = SmallRng::seed_from_u64(21);
-            let result = c.propose_target(
-                current,
-                current,
-                330.,
-                1.,
-                &landscape,
-                &perceptual,
-                &features,
-                &[],
-                &mut rng,
-            );
-            (result.target_pitch_log2, rng.random::<u64>())
-        };
-        let chosen = run(&mut core);
-        let mut temporal_zero = core.clone();
-        temporal_zero.loo_input.relations =
-            Some(crate::temporal_cognition::harmonic_relations::consumer::test_use(0., true).0);
-        assert_eq!(run(&mut temporal_zero), chosen);
-        let mut zero_old = core.clone();
-        zero_old.set_tessitura_gravity(0.);
-        zero_old.set_move_cost_coeff(0.);
-        assert_eq!(chosen, run(&mut zero_old));
-        let mut failed_sequence = core.clone();
-        failed_sequence.sequence_enabled = true;
-        failed_sequence.sequence = Some(crate::life::own_sequence::SequenceSnapshot {
-            probabilities: [0.; 241],
-            alphabet: 241,
-            offset: 120,
-            previous_hz: 330.,
-            weight: 1.,
-            bounds_log2: me.bounds,
-            at: 10,
-            version: 1,
-            epoch: 0,
-        });
-        assert_eq!(chosen, run(&mut failed_sequence));
-        assert!(
-            failed_sequence
-                .melodic_decision
-                .borrow()
-                .as_ref()
-                .unwrap()
-                .old_terms_replaced
-        );
-        assert_eq!(
-            failed_sequence
-                .sequence_decision
-                .borrow()
-                .as_ref()
-                .unwrap()
-                .reason,
-            Some("nonfinite_sequence_score")
-        );
-        core.sequence_enabled = true;
-        core.sequence = Some(crate::life::own_sequence::SequenceSnapshot {
-            probabilities: std::array::from_fn(|i| (i + 1) as f64 / 29161.0),
-            alphabet: 241,
-            offset: 120,
-            previous_hz: 330.,
-            weight: 0.1,
-            bounds_log2: me.bounds,
-            at: 10,
-            version: 1,
-            epoch: 0,
-        });
-        let mut legacy = core.clone();
-        legacy.melodic = None;
-        let expected = run(&mut legacy);
-        core.melodic.as_mut().unwrap().weight = f64::MAX;
-        assert_eq!(expected, run(&mut core));
-        assert!(core.sequence_decision.borrow().as_ref().unwrap().active);
-        assert_eq!(
-            core.melodic_decision.borrow().as_ref().unwrap().reason,
-            Some("nonfinite_melodic_score")
-        );
-        core.melodic.as_mut().unwrap().bounds = (20., 21.);
-        assert_eq!(expected, run(&mut core));
-    }
-}
-
 fn test_landscape(peaks_hz: &[(f32, f32)]) -> Landscape {
     let mut landscape = Landscape::new(Log2Space::new(110.0, 880.0, 96));
     let width_cents = 40.0f32;
@@ -2144,330 +1648,6 @@ fn propose_with_scorer_negated_prefers_different_peak() {
     );
 }
 
-#[cfg(feature = "research")]
-#[test]
-#[ignore = "TC1b-measure lock; builds the complete production probe table"]
-fn tonal_prior_context_changes_choice() {
-    use crate::core::tonal_context::{Context, Decoder, Use};
-    let decoder = Arc::new(Decoder::new());
-    let landscape = test_landscape(&[]);
-    let current = 220_f32.log2();
-    let mut selected = Vec::new();
-    for hz in [220., 330.] {
-        let mut heard = Context::new(decoder.clone(), 0);
-        let pcm: Vec<_> = (0..96000)
-            .map(|n| (0.1 * (std::f64::consts::TAU * hz * n as f64 / 48000.).sin()) as f32)
-            .collect();
-        heard.process(&pcm);
-        let snapshot = heard.snapshot().unwrap();
-        let q220 = snapshot.query(220.).unwrap();
-        let q330 = snapshot.query(330.).unwrap();
-        println!("context={hz} q220={q220} q330={q330}");
-        assert_eq!(q220 > q330, hz == 220.);
-        let mut core = PitchHillClimbPitchCore::new(701.955, current, 0.);
-        let mut term = Use::new();
-        term.pin(Some(snapshot), 2., (110_f32.log2(), 440_f32.log2()));
-        core.tonal = Some(term);
-        let mut rng = SmallRng::seed_from_u64(21);
-        let proposal =
-            core.propose_with_scorer(current, current, &landscape, &[], &mut rng, |_| 0.);
-        assert_eq!(
-            core.tonal.as_ref().unwrap().selection_known.get(),
-            Some(true)
-        );
-        println!("context={hz} target={}", proposal.target_pitch_log2.exp2());
-        selected.push(proposal.target_pitch_log2.to_bits());
-    }
-    assert_ne!(selected[0], selected[1]);
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn pitch_set_history_changes_choice_and_unknown_tc_keeps_ps() {
-    let landscape = test_landscape(&[]);
-    let current = 250_f32.log2();
-    let bounds = (100_f32.log2(), 400_f32.log2());
-    let mut selected = Vec::new();
-    for hz in [220., 307.] {
-        let mut core = PitchHillClimbPitchCore::new(10., current, 0.);
-        core.pitch_set = Some(crate::core::tonal_context::pitch_set::Use {
-            snapshot: Some(crate::core::tonal_context::pitch_set::heard_for_test(hz)),
-            weight: 4.,
-            bounds,
-            trace: true,
-            decision: Default::default(),
-            added: Default::default(),
-            tc_failed_added: Default::default(),
-        });
-        let mut rng = SmallRng::seed_from_u64(21);
-        let without = core.propose_with_scorer(current, current, &landscape, &[], &mut rng, |_| 0.);
-        let mut tonal = crate::core::tonal_context::Use::new();
-        tonal.pin(None, 1., bounds);
-        core.tonal = Some(tonal);
-        let mut rng2 = SmallRng::seed_from_u64(21);
-        let with = core.propose_with_scorer(current, current, &landscape, &[], &mut rng2, |_| 0.);
-        assert_eq!(without.target_pitch_log2, with.target_pitch_log2);
-        assert_eq!(rng.random::<u64>(), rng2.random::<u64>());
-        assert_eq!(
-            core.tonal.as_ref().unwrap().selection_known.get(),
-            Some(false)
-        );
-        assert_ne!(with.target_pitch_log2, current);
-        selected.push(with.target_pitch_log2);
-        // SQ failure restores its own term and leaves PS active.
-        core.sequence_enabled = true;
-        core.sequence = Some(crate::life::own_sequence::SequenceSnapshot {
-            probabilities: [0.; 241],
-            alphabet: 241,
-            offset: 120,
-            previous_hz: 250.,
-            weight: 1.,
-            bounds_log2: bounds,
-            at: 0,
-            version: 0,
-            epoch: 0,
-        });
-        let mut rng3 = SmallRng::seed_from_u64(21);
-        let failed_sq =
-            core.propose_with_scorer(current, current, &landscape, &[], &mut rng3, |_| 0.);
-        assert_eq!(failed_sq.target_pitch_log2, with.target_pitch_log2);
-        assert!(!core.sequence_decision.borrow().as_ref().unwrap().active);
-        core.sequence_trace = true;
-        core.sequence
-            .as_mut()
-            .unwrap()
-            .probabilities
-            .fill(1. / 241.);
-        core.propose_with_scorer(current, current, &landscape, &[], &mut rng3, |_| 0.);
-        let decision = core.sequence_decision.borrow();
-        let decision = decision.as_ref().unwrap();
-        assert!(decision.active);
-        assert!(!decision.candidates.is_empty());
-        assert!(decision.precision.is_none());
-    }
-    assert_ne!(selected[0], selected[1]);
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn pitch_set_added_unknown_candidate_disables_only_tc() {
-    let landscape = test_landscape(&[]);
-    let current = 250_f32.log2();
-    let bounds = (100_f32.log2(), 400_f32.log2());
-    let mut core = PitchHillClimbPitchCore::new(10., current, 0.);
-    core.pitch_set = Some(crate::core::tonal_context::pitch_set::Use {
-        snapshot: Some(crate::core::tonal_context::pitch_set::heard_for_test(220.)),
-        weight: 4.,
-        bounds,
-        trace: true,
-        decision: Default::default(),
-        added: Default::default(),
-        tc_failed_added: Default::default(),
-    });
-    let run = |core: &PitchHillClimbPitchCore| {
-        let mut rng = SmallRng::seed_from_u64(21);
-        core.propose_with_scorer(current, current, &landscape, &[], &mut rng, |_| 0.)
-    };
-    let expected = run(&core);
-    let record = core
-        .pitch_set
-        .as_ref()
-        .unwrap()
-        .decision
-        .borrow()
-        .clone()
-        .unwrap();
-    assert!(!record.added_candidates.is_empty());
-    let mut context = crate::core::tonal_context::Context::new(
-        crate::core::tonal_context::Decoder::unqueried_for_test(),
-        0,
-    );
-    context.process(&vec![0.1; 12000]);
-    let mut tonal = crate::core::tonal_context::Use::new();
-    tonal.pin(context.snapshot(), 1., bounds);
-    tonal.seed_query_for_test(current.exp2(), Some(0.));
-    for &(p, _, _) in &record.candidates {
-        if !record.added_candidates.contains(&p) {
-            tonal.seed_query_for_test(p.exp2(), Some(0.));
-        }
-    }
-    core.tonal = Some(tonal);
-    let actual = run(&core);
-    assert_eq!(actual.target_pitch_log2, expected.target_pitch_log2);
-    assert_eq!(
-        core.tonal.as_ref().unwrap().selection_known.get(),
-        Some(false)
-    );
-    assert!(
-        core.pitch_set
-            .as_ref()
-            .unwrap()
-            .decision
-            .borrow()
-            .as_ref()
-            .unwrap()
-            .tc_failed_added
-    );
-}
-
-#[cfg(feature = "research")]
-#[test]
-#[ignore = "PS1_UNIT: independent continuous histories and candidate acceptance"]
-fn pitch_set_independent_candidate_selection() {
-    let root = std::path::PathBuf::from(std::env::var("PS1_UNIT").unwrap());
-    let data: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(root.join("candidate-acceptance.json")).unwrap())
-            .unwrap();
-    let load = |hz: i64| -> Vec<f64> {
-        let d: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(root.join(format!("reference/history-{hz}.json"))).unwrap(),
-        )
-        .unwrap();
-        d["coefficients"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_f64().unwrap())
-            .collect()
-    };
-    let first = load(220);
-    let mut definite = 0;
-    for case in data["cases"].as_array().unwrap() {
-        if case["extraction_uncertain"].as_bool().unwrap()
-            || case["selection_uncertain"].as_bool().unwrap()
-        {
-            continue;
-        }
-        let second = load(case["history"][1].as_i64().unwrap());
-        let mix = case["history"][2].as_f64().unwrap();
-        let memory = crate::core::tonal_context::pitch_set::coefficients_for_test(
-            first
-                .iter()
-                .zip(second)
-                .map(|(a, b)| (1. - mix) * a + mix * b)
-                .collect(),
-        );
-        let hz = case["current_hz"].as_f64().unwrap();
-        let current = hz.log2() as f32;
-        let bounds = (
-            case["bounds"][0].as_f64().unwrap().log2() as f32,
-            case["bounds"][1].as_f64().unwrap().log2() as f32,
-        );
-        let base = |p: f32| {
-            let p = f64::from(p);
-            let target = hz.log2();
-            (-0.12 * (p - target).powi(2) + 0.03 * (3. * p).sin()
-                - 0.02 * (p - (target + 0.1)).powi(2)
-                + 0.01 * (5. * p).cos()) as f32
-        };
-        let mut scored: Vec<_> = [-0.04, 0., 0.04]
-            .into_iter()
-            .map(|d| ((hz.log2() + d) as f32).clamp(bounds.0, bounds.1))
-            .map(|p| (p, base(p)))
-            .collect();
-        for p in memory.candidates(current, bounds).into_iter().flatten() {
-            if !scored
-                .iter()
-                .any(|(x, _)| x.exp2().to_bits() == p.exp2().to_bits())
-            {
-                scored.push((p, base(p)));
-            }
-        }
-        let mut core = PitchHillClimbPitchCore::new(0., current, 0.);
-        core.pitch_set = Some(crate::core::tonal_context::pitch_set::Use {
-            snapshot: Some(memory),
-            weight: case["weight"].as_f64().unwrap(),
-            bounds,
-            trace: false,
-            decision: Default::default(),
-            added: Default::default(),
-            tc_failed_added: Default::default(),
-        });
-        let actual = core.select_with_pitch_set(
-            current,
-            base(current),
-            &mut scored,
-            &mut SmallRng::seed_from_u64(21),
-            None,
-        );
-        let expected = case["reference_hz"].as_f64().unwrap().log2();
-        let allowance =
-            case["position_error_cents"].as_f64().unwrap() / 1200. + 4. * f64::from(f32::EPSILON);
-        assert!(
-            (f64::from(actual.target_pitch_log2) - expected).abs() <= allowance,
-            "{case}"
-        );
-        definite += 1;
-    }
-    println!(
-        "independent candidate extraction and final Rust selection: {definite} definite decisions"
-    );
-    assert!(definite > 0);
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn pitch_set_narrow_range_large_weight_and_shadow_rng() {
-    let landscape = test_landscape(&[]);
-    let current = 220_f32.log2();
-    let mut core = PitchHillClimbPitchCore::new(500., current, 0.);
-    let memory = crate::core::tonal_context::pitch_set::heard_for_test(220.);
-    core.pitch_set = Some(crate::core::tonal_context::pitch_set::Use {
-        snapshot: Some(memory),
-        weight: 1e300,
-        bounds: (219_f32.log2(), 221_f32.log2()),
-        trace: false,
-        decision: Default::default(),
-        added: Default::default(),
-        tc_failed_added: Default::default(),
-    });
-    core.temperature = 0.1;
-    let mut rng = SmallRng::seed_from_u64(19);
-    let mut shadow = rng.clone();
-    let quiet = core.propose_with_scorer(current, current, &landscape, &[], &mut rng, |p| -p);
-    core.pitch_set.as_mut().unwrap().trace = true;
-    let traced = core.propose_with_scorer(current, current, &landscape, &[], &mut shadow, |p| -p);
-    assert_eq!(quiet.target_pitch_log2, traced.target_pitch_log2);
-    assert_eq!(rng.random::<u64>(), shadow.random::<u64>());
-    assert!(traced.salience.is_finite());
-    assert!((219_f32.log2()..=221_f32.log2()).contains(&traced.target_pitch_log2));
-    for &(p, _, _) in &core
-        .pitch_set
-        .as_ref()
-        .unwrap()
-        .decision
-        .borrow()
-        .as_ref()
-        .unwrap()
-        .candidates
-    {
-        assert!((219_f32.log2()..=221_f32.log2()).contains(&p));
-    }
-}
-
-#[cfg(feature = "research")]
-#[test]
-fn tonal_unknown_preserves_candidate_selection_and_rng() {
-    let landscape = test_landscape(&[]);
-    let mut off = PitchHillClimbPitchCore::new(100., 220_f32.log2(), 0.);
-    off.temperature = 1.;
-    let mut unknown = off.clone();
-    let mut term = crate::core::tonal_context::Use::new();
-    term.pin(None, 1e100, (110_f32.log2(), 440_f32.log2()));
-    unknown.tonal = Some(term);
-    let mut a = SmallRng::seed_from_u64(21);
-    let mut b = a.clone();
-    let current = 220_f32.log2();
-    let pa = off.propose_with_scorer(current, current, &landscape, &[], &mut a, |p| p.sin());
-    let pb = unknown.propose_with_scorer(current, current, &landscape, &[], &mut b, |p| p.sin());
-    assert_eq!(
-        pa.target_pitch_log2.to_bits(),
-        pb.target_pitch_log2.to_bits()
-    );
-    assert_eq!(a.random::<u64>(), b.random::<u64>());
-    assert_eq!(unknown.tonal.unwrap().selection_known.get(), Some(false));
-}
-
 #[test]
 fn propose_with_scorer_non_exploratory_plateau_stays_put() {
     let landscape = test_landscape(&[(330.0, 1.0), (550.0, 0.3)]);
@@ -2535,5 +1715,897 @@ fn hr2_global_and_local_filter_before_scoring_and_top_k() {
         );
         assert_eq!(out, vec![expected]);
         assert!(seen.iter().all(|&p| p >= lo && p <= hi));
+    }
+}
+
+#[cfg(feature = "research")]
+mod research {
+    use super::*;
+
+    #[test]
+    fn harmonic_relation_selectors_preserve_zero_and_unknown_rng_states() {
+        use crate::temporal_cognition::harmonic_relations::consumer::test_use;
+        use rand::SeedableRng;
+        for weight in [0., 1.] {
+            let (temporal, pitches) = test_use(weight, false);
+            for seed in 0..32 {
+                let mut a = rand::rngs::SmallRng::seed_from_u64(seed);
+                let mut b = a.clone();
+                let scored = [(pitches[0], -0.3), (pitches[1], 0.8)];
+                let old = sample_softmax_candidate(&scored, 0.5, &mut a);
+                let new = sample_softmax_with_relations(
+                    &scored,
+                    0.5,
+                    &mut b,
+                    crate::life::relation_choice::RelationChoice {
+                        temporal: Some(&temporal),
+                        current: None,
+                    },
+                );
+                assert_eq!(old.to_bits(), new.to_bits());
+                assert_eq!(a.random::<u64>(), b.random::<u64>());
+            }
+        }
+    }
+
+    #[test]
+    fn harmonic_relation_softmax_keeps_native_class_and_conditional_quantile() {
+        use crate::temporal_cognition::harmonic_relations::consumer::test_use;
+        use rand::SeedableRng;
+        for weight in [1e-12, 1., -1.] {
+            let (temporal, pitches) = test_use(weight, true);
+            let current = (pitches[0] + pitches[1]) * 0.5;
+            let scored = [(current, 0.), (pitches[0], 0.), (pitches[1], 0.)];
+            let mut changed = 0;
+            for seed in 0..1024 {
+                let mut a = rand::rngs::SmallRng::seed_from_u64(seed);
+                let mut b = a.clone();
+                let old = sample_softmax_candidate(&scored, 0.5, &mut a);
+                let new = sample_softmax_with_relations(
+                    &scored,
+                    0.5,
+                    &mut b,
+                    crate::life::relation_choice::RelationChoice {
+                        temporal: Some(&temporal),
+                        current: Some(current),
+                    },
+                );
+                assert_eq!(old == current, new == current);
+                assert_eq!(a.random::<u64>(), b.random::<u64>());
+                changed += usize::from(old != new);
+            }
+            if weight == 1e-12 {
+                assert_eq!(
+                    changed, 0,
+                    "vanishing support must not resample destinations"
+                );
+            } else {
+                assert!(
+                    changed > 0,
+                    "signed support must reach the sampled destination"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn harmonic_relation_greedy_and_metropolis_use_the_existing_candidates() {
+        use crate::temporal_cognition::harmonic_relations::consumer::test_use;
+        use rand::SeedableRng;
+        let (temporal, pitches) = test_use(1., true);
+        let mut changed = PitchHillClimbPitchCore::new(100., 440., 0.);
+        let old = changed.clone();
+        changed.loo_input.research.relations = Some(temporal);
+        let mut a = rand::rngs::SmallRng::seed_from_u64(14);
+        let mut b = a.clone();
+        // Relation support for the current pitch cannot turn a baseline move into hold.
+        let scored = vec![(pitches[0], 0.), (pitches[1], 1.)];
+        let before = old.select_scored(
+            pitches[0],
+            0.,
+            &mut scored.clone(),
+            &mut a,
+            Default::default(),
+        );
+        let after = changed.select_scored(
+            pitches[0],
+            0.,
+            &mut scored.clone(),
+            &mut b,
+            Default::default(),
+        );
+        assert_eq!(before.target_pitch_log2, after.target_pitch_log2);
+        assert_eq!(a.random::<u64>(), b.random::<u64>());
+        // It can distinguish two moving destinations without discarding native scores.
+        let current = (pitches[0] + pitches[1]) * 0.5;
+        let scored = vec![(pitches[0], 0.2), (pitches[1], 0.3)];
+        let before =
+            old.select_scored(current, 0., &mut scored.clone(), &mut a, Default::default());
+        let after =
+            changed.select_scored(current, 0., &mut scored.clone(), &mut b, Default::default());
+        assert_eq!(before.target_pitch_log2, pitches[1]);
+        assert_eq!(after.target_pitch_log2, pitches[0]);
+        changed.set_temperature(1.);
+        let mut old = old;
+        old.set_temperature(1.);
+        let mut difference = false;
+        for seed in 0..64 {
+            let mut a = rand::rngs::SmallRng::seed_from_u64(seed);
+            let mut b = a.clone();
+            let scored = vec![(pitches[0], -0.1), (pitches[1], -0.2)];
+            let before =
+                old.select_scored(current, 0., &mut scored.clone(), &mut a, Default::default());
+            let after =
+                changed.select_scored(current, 0., &mut scored.clone(), &mut b, Default::default());
+            assert_eq!(
+                before.target_pitch_log2 == current,
+                after.target_pitch_log2 == current
+            );
+            assert!(
+                after.target_pitch_log2 == current || pitches.contains(&after.target_pitch_log2)
+            );
+            difference |= before.target_pitch_log2 != after.target_pitch_log2;
+            assert_eq!(a.random::<u64>(), b.random::<u64>());
+        }
+        assert!(difference);
+    }
+
+    #[test]
+    fn support_movement_uses_one_loo_reference_and_ignores_mixed_without_loo() {
+        use crate::core::harmonic_support::{Geometry, Snapshot};
+        use crate::core::harmonicity_kernel::HarmonicityParams;
+        let mut landscape = Landscape::new(Log2Space::new(55., 1760., 24));
+        let geometry = Geometry::new(
+            &landscape.acoustic.space,
+            &HarmonicityKernel::new(&landscape.acoustic.space, HarmonicityParams::default()),
+        );
+        let mut density = vec![0.; landscape.acoustic.space.n_bins()];
+        density[72] = 1.;
+        let mut snapshot = Snapshot::new(geometry);
+        snapshot.observe(&density, 1e-12, 512);
+        let snapshot = Arc::new(snapshot);
+        let perceptual = test_adaptation(landscape.acoustic.space.n_bins());
+        let features = FeaturesNow::from_occupancy_scan(
+            &landscape.acoustic.space,
+            &landscape.acoustic.subjective_intensity,
+        );
+        let current = 330.0f32.log2();
+        let mut core = PitchHillClimbPitchCore::new(200., current, 0.);
+        core.move_cost_coeff = 0.;
+        core.crowding_strength = 0.;
+        core.leave_self_out = true;
+        core.loo_input.research.support = Some(snapshot.clone());
+        core.loo_input.research.support_single_density = 1.;
+        for template in [None, Some(Arc::from([(0, 0.4), (24, 0.2)]))] {
+            core.loo_input.research.support_template = template.clone();
+            for axis in 0..3 {
+                landscape.harmonic.research.support_weights = Default::default();
+                landscape.harmonic.research.support_weights.set(axis, 1.);
+                let mut actual_rng = SmallRng::seed_from_u64(735);
+                let mut expected_rng = actual_rng.clone();
+                let expected = core.propose_with_scorer(
+                    current,
+                    current,
+                    &landscape,
+                    &[],
+                    &mut expected_rng,
+                    |pitch| {
+                        template.as_ref().map_or_else(
+                            || {
+                                snapshot.single_partial_value(
+                                    pitch,
+                                    1.,
+                                    landscape.harmonic.research.support_weights,
+                                )
+                            },
+                            |t| {
+                                snapshot.template_value(
+                                    pitch,
+                                    t,
+                                    landscape.harmonic.research.support_weights,
+                                )
+                            },
+                        ) as f32
+                    },
+                );
+                let actual = core.propose_target(
+                    current,
+                    current,
+                    330.,
+                    1.,
+                    &landscape,
+                    &perceptual,
+                    &features,
+                    &[],
+                    &mut actual_rng,
+                );
+                assert_eq!(
+                    actual.target_pitch_log2.to_bits(),
+                    expected.target_pitch_log2.to_bits()
+                );
+                assert_eq!(actual_rng.random::<u64>(), expected_rng.random::<u64>());
+            }
+        }
+        core.leave_self_out = false;
+        let mut a = SmallRng::seed_from_u64(735);
+        let mut b = a.clone();
+        let ignored = core.propose_target(
+            current,
+            current,
+            330.,
+            1.,
+            &landscape,
+            &perceptual,
+            &features,
+            &[],
+            &mut a,
+        );
+        landscape.harmonic.research.support_weights = Default::default();
+        let neutral = core.propose_target(
+            current,
+            current,
+            330.,
+            1.,
+            &landscape,
+            &perceptual,
+            &features,
+            &[],
+            &mut b,
+        );
+        assert_eq!(
+            ignored.target_pitch_log2.to_bits(),
+            neutral.target_pitch_log2.to_bits()
+        );
+        assert_eq!(a.random::<u64>(), b.random::<u64>());
+    }
+
+    #[test]
+    fn melodic_registered_prefix_contrast_and_f32_margin() {
+        let mut core = PitchHillClimbPitchCore::new(200.0, 5.0, 0.0);
+        core.set_temperature(0.0);
+        for (xs, expected) in [
+            ([60., 60., 62., 60.], 5.0),
+            ([64., 60., 62., 60.], 62.0 / 12.0),
+        ] {
+            let snapshot = melodic_snapshot(&xs);
+            let term = snapshot.contribution(62.0 / 12.0, 5.0).unwrap();
+            let round_error = (term as f32 as f64 - term).abs();
+            assert!((term - 0.1).abs() > round_error);
+            let mut scored = vec![(5.0, 0.0), (62.0 / 12.0, term as f32)];
+            let got = core.select_scored(
+                5.0,
+                0.0,
+                &mut scored,
+                &mut SmallRng::seed_from_u64(21),
+                Default::default(),
+            );
+            assert_eq!(got.target_pitch_log2, expected);
+        }
+        let landscape = Landscape::new(Log2Space::new(20., 2000., 96));
+        let snapshot = melodic_snapshot(&[60., 60., 62., 60.]);
+        let choices = [0.0, 1000.0].map(|field_slope| {
+            core.propose_with_melodic_scorer(
+                5.0,
+                5.0,
+                &landscape,
+                &[],
+                &mut SmallRng::seed_from_u64(21),
+                super::super::hill_climb::MelodicScoring::new(Some(snapshot)),
+                |pitch| field_slope * (pitch - 5.0),
+            )
+            .unwrap()
+            .target_pitch_log2
+        });
+        assert!(choices[0] < snapshot.bounds.1);
+        assert_eq!(choices[1], snapshot.bounds.1);
+    }
+
+    #[test]
+    fn melodic_legal_mapping_deduplicates_before_all_scoring() {
+        let landscape = Landscape::new(Log2Space::new(20., 2000., 96));
+        let mut core = PitchHillClimbPitchCore::new(200., 5., 0.);
+        core.set_temperature(0.0);
+        let snapshot = melodic_snapshot(&[64., 60., 62., 60.]);
+        for sequence in [
+            None,
+            Some(crate::life::own_sequence::SequenceSnapshot {
+                probabilities: [1.0 / 241.0; 241],
+                alphabet: 241,
+                offset: 120,
+                previous_hz: 32.,
+                weight: 1.,
+                bounds_log2: snapshot.bounds,
+                at: 10,
+                version: 1,
+                epoch: 0,
+            }),
+        ] {
+            core.research.sequence = sequence;
+            core.research.sequence_enabled = true;
+            core.research.sequence_trace = true;
+            let selected = core
+                .propose_with_melodic_scorer(
+                    5.,
+                    5.,
+                    &landscape,
+                    &[],
+                    &mut SmallRng::seed_from_u64(3),
+                    super::super::hill_climb::MelodicScoring::new(Some(snapshot)),
+                    |p| if p > 5.5 { 100. } else { 0. },
+                )
+                .unwrap();
+            assert!(
+                selected.target_pitch_log2 >= snapshot.bounds.0
+                    && selected.target_pitch_log2 <= snapshot.bounds.1
+            );
+            let scratch = core.scratch.borrow();
+            let pitches: Vec<_> = scratch.scored.iter().map(|&(p, _)| p).collect();
+            for (i, &p) in pitches.iter().enumerate() {
+                assert!(!pitches[..i].contains(&p));
+                assert!((snapshot.bounds.0..=snapshot.bounds.1).contains(&p));
+            }
+            assert!(scratch.scored.iter().all(|&(_, v)| v < 100.));
+        }
+    }
+
+    #[test]
+    fn integrated_melodic_sequence_records_and_unknown_context_are_independent() {
+        let landscape = test_landscape(&[(330., 1.), (440., 0.8)]);
+        let perceptual = test_adaptation(landscape.acoustic.space.n_bins());
+        let features = FeaturesNow::from_occupancy_scan(
+            &landscape.acoustic.space,
+            &landscape.acoustic.subjective_intensity,
+        );
+        let current = 330.0f32.log2();
+        let mut core = PitchHillClimbPitchCore::new(200., current, 1000.);
+        core.set_move_cost_coeff(1000.);
+        core.set_temperature(0.0);
+        let mut me = melodic_snapshot(&[96., 96., 98., 96.]);
+        me.bounds = (220.0f32.log2(), 880.0f32.log2());
+        core.research.melodic = Some(me);
+        core.research.melodic_trace = true;
+        core.research.sequence_enabled = true;
+        core.research.sequence = Some(crate::life::own_sequence::SequenceSnapshot {
+            probabilities: std::array::from_fn(|i| (i + 1) as f64 / 29161.0),
+            alphabet: 241,
+            offset: 120,
+            previous_hz: 330.,
+            weight: 0.05,
+            bounds_log2: me.bounds,
+            at: 10,
+            version: 1,
+            epoch: 0,
+        });
+        let run = |c: &mut PitchHillClimbPitchCore| {
+            let mut rng = SmallRng::seed_from_u64(21);
+            let result = c.propose_target(
+                current,
+                current,
+                330.,
+                1.,
+                &landscape,
+                &perceptual,
+                &features,
+                &[],
+                &mut rng,
+            );
+            (result.target_pitch_log2, rng.random::<u64>())
+        };
+        let actual = run(&mut core);
+        let mut temporal_zero = core.clone();
+        temporal_zero.loo_input.research.relations =
+            Some(crate::temporal_cognition::harmonic_relations::consumer::test_use(0., true).0);
+        assert_eq!(run(&mut temporal_zero), actual);
+        assert_eq!(
+            core.research
+                .sequence_decision
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .selected_log2,
+            actual.0
+        );
+        let mut no_me = core.clone();
+        no_me.research.melodic = None;
+        let without = run(&mut no_me);
+        assert_eq!(
+            core.research
+                .melodic_decision
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .without_melodic_log2,
+            without.0
+        );
+        let mut quiet = core.clone();
+        quiet.research.melodic_trace = false;
+        assert_eq!(run(&mut quiet), actual);
+        let mut unknown_tc = core.clone();
+        let mut term = crate::core::tonal_context::Use::new();
+        term.pin(None, 1., me.bounds);
+        unknown_tc.research.tonal = Some(term);
+        assert_eq!(run(&mut unknown_tc), actual);
+        assert_eq!(
+            unknown_tc
+                .research
+                .tonal
+                .as_ref()
+                .unwrap()
+                .selection_known
+                .get(),
+            Some(false)
+        );
+        let mut failed_me = core.clone();
+        failed_me.research.melodic.as_mut().unwrap().weight = f64::MAX;
+        assert_eq!(run(&mut failed_me), without);
+        assert!(
+            core.research
+                .melodic_decision
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .old_terms_replaced
+        );
+    }
+
+    #[test]
+    fn melodic_native_replacement_and_independent_failures() {
+        for with_ps in [false, true] {
+            let landscape = test_landscape(&[(330., 1.), (440., 0.8)]);
+            let perceptual = test_adaptation(landscape.acoustic.space.n_bins());
+            let features = FeaturesNow::from_occupancy_scan(
+                &landscape.acoustic.space,
+                &landscape.acoustic.subjective_intensity,
+            );
+            let current = 330.0f32.log2();
+            let mut me = melodic_snapshot(&[96., 96., 98., 96.]);
+            me.bounds = (220.0f32.log2(), 880.0f32.log2());
+            let mut core = PitchHillClimbPitchCore::new(200., current, 1000.);
+            core.set_move_cost_coeff(1000.);
+            core.set_temperature(0.0);
+            core.research.melodic = Some(me);
+            if with_ps {
+                core.research.pitch_set = Some(crate::core::tonal_context::pitch_set::Use {
+                    snapshot: Some(crate::core::tonal_context::pitch_set::heard_for_test(307.)),
+                    weight: 1.,
+                    bounds: me.bounds,
+                    trace: true,
+                    decision: Default::default(),
+                    added: Default::default(),
+                    tc_failed_added: Default::default(),
+                });
+            }
+            core.research.melodic_trace = true;
+            let run = |c: &mut PitchHillClimbPitchCore| {
+                let mut rng = SmallRng::seed_from_u64(21);
+                let result = c.propose_target(
+                    current,
+                    current,
+                    330.,
+                    1.,
+                    &landscape,
+                    &perceptual,
+                    &features,
+                    &[],
+                    &mut rng,
+                );
+                (result.target_pitch_log2, rng.random::<u64>())
+            };
+            let chosen = run(&mut core);
+            let mut temporal_zero = core.clone();
+            temporal_zero.loo_input.research.relations =
+                Some(crate::temporal_cognition::harmonic_relations::consumer::test_use(0., true).0);
+            assert_eq!(run(&mut temporal_zero), chosen);
+            let mut zero_old = core.clone();
+            zero_old.set_tessitura_gravity(0.);
+            zero_old.set_move_cost_coeff(0.);
+            assert_eq!(chosen, run(&mut zero_old));
+            let mut failed_sequence = core.clone();
+            failed_sequence.research.sequence_enabled = true;
+            failed_sequence.research.sequence = Some(crate::life::own_sequence::SequenceSnapshot {
+                probabilities: [0.; 241],
+                alphabet: 241,
+                offset: 120,
+                previous_hz: 330.,
+                weight: 1.,
+                bounds_log2: me.bounds,
+                at: 10,
+                version: 1,
+                epoch: 0,
+            });
+            assert_eq!(chosen, run(&mut failed_sequence));
+            assert!(
+                failed_sequence
+                    .research
+                    .melodic_decision
+                    .borrow()
+                    .as_ref()
+                    .unwrap()
+                    .old_terms_replaced
+            );
+            assert_eq!(
+                failed_sequence
+                    .research
+                    .sequence_decision
+                    .borrow()
+                    .as_ref()
+                    .unwrap()
+                    .reason,
+                Some("nonfinite_sequence_score")
+            );
+            core.research.sequence_enabled = true;
+            core.research.sequence = Some(crate::life::own_sequence::SequenceSnapshot {
+                probabilities: std::array::from_fn(|i| (i + 1) as f64 / 29161.0),
+                alphabet: 241,
+                offset: 120,
+                previous_hz: 330.,
+                weight: 0.1,
+                bounds_log2: me.bounds,
+                at: 10,
+                version: 1,
+                epoch: 0,
+            });
+            let mut legacy = core.clone();
+            legacy.research.melodic = None;
+            let expected = run(&mut legacy);
+            core.research.melodic.as_mut().unwrap().weight = f64::MAX;
+            assert_eq!(expected, run(&mut core));
+            assert!(
+                core.research
+                    .sequence_decision
+                    .borrow()
+                    .as_ref()
+                    .unwrap()
+                    .active
+            );
+            assert_eq!(
+                core.research
+                    .melodic_decision
+                    .borrow()
+                    .as_ref()
+                    .unwrap()
+                    .reason,
+                Some("nonfinite_melodic_score")
+            );
+            core.research.melodic.as_mut().unwrap().bounds = (20., 21.);
+            assert_eq!(expected, run(&mut core));
+        }
+    }
+
+    #[test]
+    #[ignore = "TC1b-measure lock; builds the complete production probe table"]
+    fn tonal_prior_context_changes_choice() {
+        use crate::core::tonal_context::{Context, Decoder, Use};
+        let decoder = Arc::new(Decoder::new());
+        let landscape = test_landscape(&[]);
+        let current = 220_f32.log2();
+        let mut selected = Vec::new();
+        for hz in [220., 330.] {
+            let mut heard = Context::new(decoder.clone(), 0);
+            let pcm: Vec<_> = (0..96000)
+                .map(|n| (0.1 * (std::f64::consts::TAU * hz * n as f64 / 48000.).sin()) as f32)
+                .collect();
+            heard.process(&pcm);
+            let snapshot = heard.snapshot().unwrap();
+            let q220 = snapshot.query(220.).unwrap();
+            let q330 = snapshot.query(330.).unwrap();
+            println!("context={hz} q220={q220} q330={q330}");
+            assert_eq!(q220 > q330, hz == 220.);
+            let mut core = PitchHillClimbPitchCore::new(701.955, current, 0.);
+            let mut term = Use::new();
+            term.pin(Some(snapshot), 2., (110_f32.log2(), 440_f32.log2()));
+            core.research.tonal = Some(term);
+            let mut rng = SmallRng::seed_from_u64(21);
+            let proposal =
+                core.propose_with_scorer(current, current, &landscape, &[], &mut rng, |_| 0.);
+            assert_eq!(
+                core.research.tonal.as_ref().unwrap().selection_known.get(),
+                Some(true)
+            );
+            println!("context={hz} target={}", proposal.target_pitch_log2.exp2());
+            selected.push(proposal.target_pitch_log2.to_bits());
+        }
+        assert_ne!(selected[0], selected[1]);
+    }
+
+    #[test]
+    fn pitch_set_history_changes_choice_and_unknown_tc_keeps_ps() {
+        let landscape = test_landscape(&[]);
+        let current = 250_f32.log2();
+        let bounds = (100_f32.log2(), 400_f32.log2());
+        let mut selected = Vec::new();
+        for hz in [220., 307.] {
+            let mut core = PitchHillClimbPitchCore::new(10., current, 0.);
+            core.research.pitch_set = Some(crate::core::tonal_context::pitch_set::Use {
+                snapshot: Some(crate::core::tonal_context::pitch_set::heard_for_test(hz)),
+                weight: 4.,
+                bounds,
+                trace: true,
+                decision: Default::default(),
+                added: Default::default(),
+                tc_failed_added: Default::default(),
+            });
+            let mut rng = SmallRng::seed_from_u64(21);
+            let without =
+                core.propose_with_scorer(current, current, &landscape, &[], &mut rng, |_| 0.);
+            let mut tonal = crate::core::tonal_context::Use::new();
+            tonal.pin(None, 1., bounds);
+            core.research.tonal = Some(tonal);
+            let mut rng2 = SmallRng::seed_from_u64(21);
+            let with =
+                core.propose_with_scorer(current, current, &landscape, &[], &mut rng2, |_| 0.);
+            assert_eq!(without.target_pitch_log2, with.target_pitch_log2);
+            assert_eq!(rng.random::<u64>(), rng2.random::<u64>());
+            assert_eq!(
+                core.research.tonal.as_ref().unwrap().selection_known.get(),
+                Some(false)
+            );
+            assert_ne!(with.target_pitch_log2, current);
+            selected.push(with.target_pitch_log2);
+            // SQ failure restores its own term and leaves PS active.
+            core.research.sequence_enabled = true;
+            core.research.sequence = Some(crate::life::own_sequence::SequenceSnapshot {
+                probabilities: [0.; 241],
+                alphabet: 241,
+                offset: 120,
+                previous_hz: 250.,
+                weight: 1.,
+                bounds_log2: bounds,
+                at: 0,
+                version: 0,
+                epoch: 0,
+            });
+            let mut rng3 = SmallRng::seed_from_u64(21);
+            let failed_sq =
+                core.propose_with_scorer(current, current, &landscape, &[], &mut rng3, |_| 0.);
+            assert_eq!(failed_sq.target_pitch_log2, with.target_pitch_log2);
+            assert!(
+                !core
+                    .research
+                    .sequence_decision
+                    .borrow()
+                    .as_ref()
+                    .unwrap()
+                    .active
+            );
+            core.research.sequence_trace = true;
+            core.research
+                .sequence
+                .as_mut()
+                .unwrap()
+                .probabilities
+                .fill(1. / 241.);
+            core.propose_with_scorer(current, current, &landscape, &[], &mut rng3, |_| 0.);
+            let decision = core.research.sequence_decision.borrow();
+            let decision = decision.as_ref().unwrap();
+            assert!(decision.active);
+            assert!(!decision.candidates.is_empty());
+            assert!(decision.precision.is_none());
+        }
+        assert_ne!(selected[0], selected[1]);
+    }
+
+    #[test]
+    fn pitch_set_added_unknown_candidate_disables_only_tc() {
+        let landscape = test_landscape(&[]);
+        let current = 250_f32.log2();
+        let bounds = (100_f32.log2(), 400_f32.log2());
+        let mut core = PitchHillClimbPitchCore::new(10., current, 0.);
+        core.research.pitch_set = Some(crate::core::tonal_context::pitch_set::Use {
+            snapshot: Some(crate::core::tonal_context::pitch_set::heard_for_test(220.)),
+            weight: 4.,
+            bounds,
+            trace: true,
+            decision: Default::default(),
+            added: Default::default(),
+            tc_failed_added: Default::default(),
+        });
+        let run = |core: &PitchHillClimbPitchCore| {
+            let mut rng = SmallRng::seed_from_u64(21);
+            core.propose_with_scorer(current, current, &landscape, &[], &mut rng, |_| 0.)
+        };
+        let expected = run(&core);
+        let record = core
+            .research
+            .pitch_set
+            .as_ref()
+            .unwrap()
+            .decision
+            .borrow()
+            .clone()
+            .unwrap();
+        assert!(!record.added_candidates.is_empty());
+        let mut context = crate::core::tonal_context::Context::new(
+            crate::core::tonal_context::Decoder::unqueried_for_test(),
+            0,
+        );
+        context.process(&vec![0.1; 12000]);
+        let mut tonal = crate::core::tonal_context::Use::new();
+        tonal.pin(context.snapshot(), 1., bounds);
+        tonal.seed_query_for_test(current.exp2(), Some(0.));
+        for &(p, _, _) in &record.candidates {
+            if !record.added_candidates.contains(&p) {
+                tonal.seed_query_for_test(p.exp2(), Some(0.));
+            }
+        }
+        core.research.tonal = Some(tonal);
+        let actual = run(&core);
+        assert_eq!(actual.target_pitch_log2, expected.target_pitch_log2);
+        assert_eq!(
+            core.research.tonal.as_ref().unwrap().selection_known.get(),
+            Some(false)
+        );
+        assert!(
+            core.research
+                .pitch_set
+                .as_ref()
+                .unwrap()
+                .decision
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .tc_failed_added
+        );
+    }
+
+    #[test]
+    #[ignore = "PS1_UNIT: independent continuous histories and candidate acceptance"]
+    fn pitch_set_independent_candidate_selection() {
+        let root = std::path::PathBuf::from(std::env::var("PS1_UNIT").unwrap());
+        let data: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(root.join("candidate-acceptance.json")).unwrap())
+                .unwrap();
+        let load = |hz: i64| -> Vec<f64> {
+            let d: serde_json::Value = serde_json::from_slice(
+                &std::fs::read(root.join(format!("reference/history-{hz}.json"))).unwrap(),
+            )
+            .unwrap();
+            d["coefficients"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_f64().unwrap())
+                .collect()
+        };
+        let first = load(220);
+        let mut definite = 0;
+        for case in data["cases"].as_array().unwrap() {
+            if case["extraction_uncertain"].as_bool().unwrap()
+                || case["selection_uncertain"].as_bool().unwrap()
+            {
+                continue;
+            }
+            let second = load(case["history"][1].as_i64().unwrap());
+            let mix = case["history"][2].as_f64().unwrap();
+            let memory = crate::core::tonal_context::pitch_set::coefficients_for_test(
+                first
+                    .iter()
+                    .zip(second)
+                    .map(|(a, b)| (1. - mix) * a + mix * b)
+                    .collect(),
+            );
+            let hz = case["current_hz"].as_f64().unwrap();
+            let current = hz.log2() as f32;
+            let bounds = (
+                case["bounds"][0].as_f64().unwrap().log2() as f32,
+                case["bounds"][1].as_f64().unwrap().log2() as f32,
+            );
+            let base = |p: f32| {
+                let p = f64::from(p);
+                let target = hz.log2();
+                (-0.12 * (p - target).powi(2) + 0.03 * (3. * p).sin()
+                    - 0.02 * (p - (target + 0.1)).powi(2)
+                    + 0.01 * (5. * p).cos()) as f32
+            };
+            let mut scored: Vec<_> = [-0.04, 0., 0.04]
+                .into_iter()
+                .map(|d| ((hz.log2() + d) as f32).clamp(bounds.0, bounds.1))
+                .map(|p| (p, base(p)))
+                .collect();
+            for p in memory.candidates(current, bounds).into_iter().flatten() {
+                if !scored
+                    .iter()
+                    .any(|(x, _)| x.exp2().to_bits() == p.exp2().to_bits())
+                {
+                    scored.push((p, base(p)));
+                }
+            }
+            let mut core = PitchHillClimbPitchCore::new(0., current, 0.);
+            core.research.pitch_set = Some(crate::core::tonal_context::pitch_set::Use {
+                snapshot: Some(memory),
+                weight: case["weight"].as_f64().unwrap(),
+                bounds,
+                trace: false,
+                decision: Default::default(),
+                added: Default::default(),
+                tc_failed_added: Default::default(),
+            });
+            let actual = core.select_with_pitch_set(
+                current,
+                base(current),
+                &mut scored,
+                &mut SmallRng::seed_from_u64(21),
+                None,
+            );
+            let expected = case["reference_hz"].as_f64().unwrap().log2();
+            let allowance = case["position_error_cents"].as_f64().unwrap() / 1200.
+                + 4. * f64::from(f32::EPSILON);
+            assert!(
+                (f64::from(actual.target_pitch_log2) - expected).abs() <= allowance,
+                "{case}"
+            );
+            definite += 1;
+        }
+        println!(
+            "independent candidate extraction and final Rust selection: {definite} definite decisions"
+        );
+        assert!(definite > 0);
+    }
+
+    #[test]
+    fn pitch_set_narrow_range_large_weight_and_shadow_rng() {
+        let landscape = test_landscape(&[]);
+        let current = 220_f32.log2();
+        let mut core = PitchHillClimbPitchCore::new(500., current, 0.);
+        let memory = crate::core::tonal_context::pitch_set::heard_for_test(220.);
+        core.research.pitch_set = Some(crate::core::tonal_context::pitch_set::Use {
+            snapshot: Some(memory),
+            weight: 1e300,
+            bounds: (219_f32.log2(), 221_f32.log2()),
+            trace: false,
+            decision: Default::default(),
+            added: Default::default(),
+            tc_failed_added: Default::default(),
+        });
+        core.temperature = 0.1;
+        let mut rng = SmallRng::seed_from_u64(19);
+        let mut shadow = rng.clone();
+        let quiet = core.propose_with_scorer(current, current, &landscape, &[], &mut rng, |p| -p);
+        core.research.pitch_set.as_mut().unwrap().trace = true;
+        let traced =
+            core.propose_with_scorer(current, current, &landscape, &[], &mut shadow, |p| -p);
+        assert_eq!(quiet.target_pitch_log2, traced.target_pitch_log2);
+        assert_eq!(rng.random::<u64>(), shadow.random::<u64>());
+        assert!(traced.salience.is_finite());
+        assert!((219_f32.log2()..=221_f32.log2()).contains(&traced.target_pitch_log2));
+        for &(p, _, _) in &core
+            .research
+            .pitch_set
+            .as_ref()
+            .unwrap()
+            .decision
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .candidates
+        {
+            assert!((219_f32.log2()..=221_f32.log2()).contains(&p));
+        }
+    }
+
+    #[test]
+    fn tonal_unknown_preserves_candidate_selection_and_rng() {
+        let landscape = test_landscape(&[]);
+        let mut off = PitchHillClimbPitchCore::new(100., 220_f32.log2(), 0.);
+        off.temperature = 1.;
+        let mut unknown = off.clone();
+        let mut term = crate::core::tonal_context::Use::new();
+        term.pin(None, 1e100, (110_f32.log2(), 440_f32.log2()));
+        unknown.research.tonal = Some(term);
+        let mut a = SmallRng::seed_from_u64(21);
+        let mut b = a.clone();
+        let current = 220_f32.log2();
+        let pa = off.propose_with_scorer(current, current, &landscape, &[], &mut a, |p| p.sin());
+        let pb =
+            unknown.propose_with_scorer(current, current, &landscape, &[], &mut b, |p| p.sin());
+        assert_eq!(
+            pa.target_pitch_log2.to_bits(),
+            pb.target_pitch_log2.to_bits()
+        );
+        assert_eq!(a.random::<u64>(), b.random::<u64>());
+        assert_eq!(
+            unknown.research.tonal.unwrap().selection_known.get(),
+            Some(false)
+        );
     }
 }

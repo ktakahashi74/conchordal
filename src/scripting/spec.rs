@@ -320,61 +320,6 @@ impl PopulationSpec {
         self.control.pitch.set_move_cost_coeff_clamped(value);
     }
 
-    #[cfg(feature = "research")]
-    pub(super) fn set_phrase_boundary(&mut self, value: FLOAT) {
-        self.control.phonation.phrase_boundary = if value.is_finite() && value >= 0.0 {
-            value
-        } else {
-            self.warn("phrase_boundary() expects a finite nonnegative weight; using 0".into());
-            0.0
-        };
-    }
-
-    #[cfg(feature = "research")]
-    pub(super) fn set_follow_own_sequence(&mut self, value: FLOAT) {
-        self.control.pitch.follow_own_sequence = if value.is_finite() && value >= 0.0 {
-            value
-        } else {
-            self.warn("follow_own_sequence() expects a finite nonnegative weight; using 0".into());
-            0.0
-        };
-    }
-
-    #[cfg(feature = "research")]
-    pub(super) fn set_melodic_continuity(&mut self, value: FLOAT) {
-        self.control.pitch.melodic_continuity = if value.is_finite() && value >= 0.0 {
-            value
-        } else {
-            self.warn("melodic_continuity() expects a finite nonnegative weight; using 0".into());
-            0.0
-        };
-    }
-
-    #[cfg(feature = "research")]
-    pub(super) fn set_follow_tonal_context(&mut self, value: FLOAT) {
-        self.control.pitch.follow_tonal_context = if value.is_finite() && value >= 0.0 {
-            value
-        } else {
-            self.warn("follow_tonal_context() expects a finite nonnegative weight; using 0".into());
-            0.0
-        };
-    }
-
-    #[cfg(feature = "research")]
-    pub(super) fn set_dwell(&mut self, value: FLOAT) {
-        if !(value as f32).is_finite() || value < 0.0 {
-            self.warn(
-                "dwell() expects a finite nonnegative f32 weight; clamped (non-finite becomes 0)"
-                    .into(),
-            );
-        }
-        self.control.pitch.dwell = if (value as f32).is_finite() {
-            value.max(0.0) as f32
-        } else {
-            0.0
-        };
-    }
-
     pub(super) fn set_respond_to_onsets(&mut self, value: FLOAT) {
         self.control.pitch.respond_to_onsets = if (value as f32).is_finite() && value >= 0.0 {
             value as f32
@@ -462,14 +407,6 @@ impl PopulationSpec {
 
     pub(super) fn set_articulation_persistence(&mut self, value: f32) {
         self.control.phonation.articulation_persistence = crate::core::float::sanitize01(value);
-    }
-
-    #[cfg(feature = "research")]
-    pub(super) fn set_tail_roughness_aversion(&mut self, value: f32) {
-        if !value.is_finite() || !(0.0..=1.0).contains(&value) {
-            self.warn("tail_roughness_aversion() expects a finite weight in [0, 1]; clamped (infinities saturate, NaN becomes 0)".into());
-        }
-        self.control.pitch.tail_roughness_aversion = crate::core::float::sanitize01(value);
     }
 
     pub(super) fn set_consonance_movement(&mut self) {
@@ -564,16 +501,6 @@ impl PopulationSpec {
         )?;
         self.rhythm_role = Some(value);
         Ok(())
-    }
-
-    #[cfg(feature = "research")]
-    pub(super) fn set_syncopate(&mut self, amount: f32) {
-        self.control.phonation.syncopate = if amount.is_finite() && amount >= 0.0 {
-            amount
-        } else {
-            self.warn("syncopate() expects a finite nonnegative weight; ignored".into());
-            0.0
-        };
     }
 
     pub(super) fn set_microtiming(&mut self, amount: f32) {
@@ -738,6 +665,75 @@ impl PopulationSpec {
 
     pub(super) fn set_respawn_background_death_rate(&mut self, value: f32) {
         self.respawn_background_death_rate_per_sec = value.max(0.0);
+    }
+}
+
+#[cfg(feature = "research")]
+impl PopulationSpec {
+    pub(super) fn set_phrase_boundary(&mut self, value: FLOAT) {
+        self.control.phonation.research.phrase_boundary = if value.is_finite() && value >= 0.0 {
+            value
+        } else {
+            self.warn("phrase_boundary() expects a finite nonnegative weight; using 0".into());
+            0.0
+        };
+    }
+
+    pub(super) fn set_follow_own_sequence(&mut self, value: FLOAT) {
+        self.control.pitch.research.follow_own_sequence = if value.is_finite() && value >= 0.0 {
+            value
+        } else {
+            self.warn("follow_own_sequence() expects a finite nonnegative weight; using 0".into());
+            0.0
+        };
+    }
+
+    pub(super) fn set_melodic_continuity(&mut self, value: FLOAT) {
+        self.control.pitch.research.melodic_continuity = if value.is_finite() && value >= 0.0 {
+            value
+        } else {
+            self.warn("melodic_continuity() expects a finite nonnegative weight; using 0".into());
+            0.0
+        };
+    }
+
+    pub(super) fn set_follow_tonal_context(&mut self, value: FLOAT) {
+        self.control.pitch.research.follow_tonal_context = if value.is_finite() && value >= 0.0 {
+            value
+        } else {
+            self.warn("follow_tonal_context() expects a finite nonnegative weight; using 0".into());
+            0.0
+        };
+    }
+
+    pub(super) fn set_dwell(&mut self, value: FLOAT) {
+        if !(value as f32).is_finite() || value < 0.0 {
+            self.warn(
+                "dwell() expects a finite nonnegative f32 weight; clamped (non-finite becomes 0)"
+                    .into(),
+            );
+        }
+        self.control.pitch.research.dwell = if (value as f32).is_finite() {
+            value.max(0.0) as f32
+        } else {
+            0.0
+        };
+    }
+
+    pub(super) fn set_tail_roughness_aversion(&mut self, value: f32) {
+        if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+            self.warn("tail_roughness_aversion() expects a finite weight in [0, 1]; clamped (infinities saturate, NaN becomes 0)".into());
+        }
+        self.control.pitch.research.tail_roughness_aversion = crate::core::float::sanitize01(value);
+    }
+
+    pub(super) fn set_syncopate(&mut self, amount: f32) {
+        self.control.phonation.research.syncopate = if amount.is_finite() && amount >= 0.0 {
+            amount
+        } else {
+            self.warn("syncopate() expects a finite nonnegative weight; ignored".into());
+            0.0
+        };
     }
 }
 

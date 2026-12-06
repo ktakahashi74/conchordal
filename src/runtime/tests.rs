@@ -394,15 +394,8 @@ fn scenario_dispatch_after_ten_minutes_uses_audio_frame_time() {
     };
     let scenario = crate::scenario::Scenario {
         #[cfg(feature = "research")]
-        observe_tonal_context: false,
-        #[cfg(feature = "research")]
-        observe_felt_beat: false,
-        #[cfg(feature = "research")]
-        harmonic_relation_sources: None,
-        #[cfg(feature = "research")]
-        expression: None,
-        #[cfg(feature = "research")]
-        expression_cursor: None,
+        research: Default::default(),
+
         temporal_mode: crate::scenario::TemporalMode::Off,
         seed: 1,
         output_gain_db: 0.0,
@@ -413,10 +406,7 @@ fn scenario_dispatch_after_ten_minutes_uses_audio_frame_time() {
         control_update_mode: Default::default(),
         scaffold: Default::default(),
         harmonic_rhythm: 0,
-        #[cfg(feature = "research")]
-        remember_pitch_set: 0.,
-        #[cfg(feature = "research")]
-        pitch_set_position: None,
+
         meter_shaping: Default::default(),
         scene_markers: Vec::new(),
         events: vec![crate::scenario::TimedEvent {
@@ -1030,15 +1020,8 @@ fn unified_habitat_meter_publishes_the_same_beat_to_voice_and_flora() {
         };
         let scenario = crate::scenario::Scenario {
             #[cfg(feature = "research")]
-            observe_tonal_context: false,
-            #[cfg(feature = "research")]
-            observe_felt_beat: false,
-            #[cfg(feature = "research")]
-            harmonic_relation_sources: None,
-            #[cfg(feature = "research")]
-            expression: None,
-            #[cfg(feature = "research")]
-            expression_cursor: None,
+            research: Default::default(),
+
             temporal_mode: crate::scenario::TemporalMode::Off,
             seed: 1,
             output_gain_db: 0.0,
@@ -1049,10 +1032,7 @@ fn unified_habitat_meter_publishes_the_same_beat_to_voice_and_flora() {
             control_update_mode: Default::default(),
             scaffold: Default::default(),
             harmonic_rhythm: 0,
-            #[cfg(feature = "research")]
-            remember_pitch_set: 0.,
-            #[cfg(feature = "research")]
-            pitch_set_position: None,
+
             meter_shaping: Default::default(),
             scene_markers: Vec::new(),
             events: vec![crate::scenario::TimedEvent {
@@ -1167,15 +1147,8 @@ fn realtime_listener_update_does_not_block_on_a_full_queue() {
         };
         let scenario = crate::scenario::Scenario {
             #[cfg(feature = "research")]
-            observe_tonal_context: false,
-            #[cfg(feature = "research")]
-            observe_felt_beat: false,
-            #[cfg(feature = "research")]
-            harmonic_relation_sources: None,
-            #[cfg(feature = "research")]
-            expression: None,
-            #[cfg(feature = "research")]
-            expression_cursor: None,
+            research: Default::default(),
+
             temporal_mode: crate::scenario::TemporalMode::Off,
             seed: 1,
             output_gain_db: 0.0,
@@ -1186,10 +1159,7 @@ fn realtime_listener_update_does_not_block_on_a_full_queue() {
             control_update_mode: Default::default(),
             scaffold: Default::default(),
             harmonic_rhythm: 0,
-            #[cfg(feature = "research")]
-            remember_pitch_set: 0.,
-            #[cfg(feature = "research")]
-            pitch_set_position: None,
+
             meter_shaping: Default::default(),
             scene_markers: Vec::new(),
             events: Vec::new(),

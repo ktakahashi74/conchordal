@@ -722,32 +722,33 @@ impl AppConfig {
             "dcc.coupling_strength must be finite and in [0, 1]"
         );
         #[cfg(feature = "research")]
-        if let Some(body) = self.body_metabolism.filter(|body| body.enabled) {
-            ensure!(
-                body.updates_per_hop > 0,
-                "body_metabolism updates_per_hop must be positive"
-            );
-            ensure!(
-                body.observation_frames > 0,
-                "body_metabolism observation_frames must be positive"
-            );
-            ensure!(
-                body.representative_hold_sec.is_finite() && body.representative_hold_sec > 0.,
-                "body_metabolism representative_hold_sec must be finite and positive"
-            );
-            ensure!(
-                f64::from(body.representative_hold_sec) * f64::from(self.audio.sample_rate)
-                    < u64::MAX as f64,
-                "body_metabolism representative hold exceeds the sample clock"
-            );
-        }
-        #[cfg(feature = "research")]
-        if let Some(ridge) = self.temporal_ridge {
-            ensure!(
-                ridge.means.iter().all(|v| v.is_finite())
-                    && ridge.deviations.iter().all(|v| v.is_finite() && *v >= 0.0),
-                "temporal_ridge requires finite means and finite nonnegative deviations"
-            );
+        {
+            if let Some(body) = self.body_metabolism.filter(|body| body.enabled) {
+                ensure!(
+                    body.updates_per_hop > 0,
+                    "body_metabolism updates_per_hop must be positive"
+                );
+                ensure!(
+                    body.observation_frames > 0,
+                    "body_metabolism observation_frames must be positive"
+                );
+                ensure!(
+                    body.representative_hold_sec.is_finite() && body.representative_hold_sec > 0.,
+                    "body_metabolism representative_hold_sec must be finite and positive"
+                );
+                ensure!(
+                    f64::from(body.representative_hold_sec) * f64::from(self.audio.sample_rate)
+                        < u64::MAX as f64,
+                    "body_metabolism representative hold exceeds the sample clock"
+                );
+            }
+            if let Some(ridge) = self.temporal_ridge {
+                ensure!(
+                    ridge.means.iter().all(|v| v.is_finite())
+                        && ridge.deviations.iter().all(|v| v.is_finite() && *v >= 0.0),
+                    "temporal_ridge requires finite means and finite nonnegative deviations"
+                );
+            }
         }
         ensure!(
             self.audio.sample_rate > 0,
@@ -999,151 +1000,224 @@ impl AppConfig {
 
 #[cfg(test)]
 mod tests {
-    #[test]
     #[cfg(feature = "research")]
-    fn body_metabolism_requires_explicit_budget_and_probe_settings() {
-        assert!(AppConfig::default().body_metabolism.is_none());
-        let missing = "[body_metabolism]\nenabled = true\nobservation_frames = 8\nrepresentative_hold_sec = 1.0\n";
-        assert!(toml::from_str::<AppConfig>(missing).is_err());
-        let valid = "[body_metabolism]\nenabled = true\nupdates_per_hop = 2\nobservation_frames = 8\nrepresentative_hold_sec = 1.0\n";
-        let config: AppConfig = toml::from_str(valid).unwrap();
-        config.validate().unwrap();
-        let zero = valid.replace("updates_per_hop = 2", "updates_per_hop = 0");
-        assert!(
-            toml::from_str::<AppConfig>(&zero)
-                .unwrap()
-                .validate()
-                .is_err()
-        );
-        let typo = valid.replace("updates_per_hop", "update_per_hop");
-        assert!(toml::from_str::<AppConfig>(&typo).is_err());
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn t2_has_no_implicit_author_values_and_requires_its_consumers() {
+    mod research {
         use super::*;
-        let empty: AppConfig = toml::from_str("").unwrap();
-        assert!(empty.temporal_t2.is_none());
-        assert!(!toml::to_string(&empty).unwrap().contains("temporal_t2"));
-        assert!(toml::from_str::<TemporalT2Config>("gain = 1.0").is_err());
-        let explicit = "component_weights = [0.0,0.0,1.0,0.0]\ngain = 1.0\nthreshold = 0.0\nweight_gain = 1.0\nwindow = 'hop_mean'\ncombination = 'positive_component_rise'\nattribution = 'first_hop_mass_fraction'\nunknown = 'suppress'\n";
-        let t2: TemporalT2Config = toml::from_str(explicit).unwrap();
-        crate::temporal_cognition::t2::validate_config(t2).unwrap();
-        let config = AppConfig {
-            #[cfg(feature = "research")]
-            temporal_t2: Some(t2),
-            ..AppConfig::default()
-        };
-        assert!(
-            config
-                .validate()
-                .unwrap_err()
-                .to_string()
-                .contains("temporal_t2 requires")
-        );
-        for field in [
-            "component_weights",
-            "gain",
-            "threshold",
-            "weight_gain",
-            "window",
-            "combination",
-            "attribution",
-            "unknown",
-        ] {
-            let partial = explicit
-                .lines()
-                .filter(|line| !line.starts_with(field))
-                .collect::<Vec<_>>()
-                .join("\n");
+
+        #[test]
+        fn body_metabolism_requires_explicit_budget_and_probe_settings() {
+            assert!(AppConfig::default().body_metabolism.is_none());
+            let missing = "[body_metabolism]\nenabled = true\nobservation_frames = 8\nrepresentative_hold_sec = 1.0\n";
+            assert!(toml::from_str::<AppConfig>(missing).is_err());
+            let valid = "[body_metabolism]\nenabled = true\nupdates_per_hop = 2\nobservation_frames = 8\nrepresentative_hold_sec = 1.0\n";
+            let config: AppConfig = toml::from_str(valid).unwrap();
+            config.validate().unwrap();
+            let zero = valid.replace("updates_per_hop = 2", "updates_per_hop = 0");
             assert!(
-                toml::from_str::<TemporalT2Config>(&partial).is_err(),
-                "{field} must be explicit"
+                toml::from_str::<AppConfig>(&zero)
+                    .unwrap()
+                    .validate()
+                    .is_err()
+            );
+            let typo = valid.replace("updates_per_hop", "update_per_hop");
+            assert!(toml::from_str::<AppConfig>(&typo).is_err());
+        }
+
+        #[test]
+        fn t2_has_no_implicit_author_values_and_requires_its_consumers() {
+            use super::*;
+            let empty: AppConfig = toml::from_str("").unwrap();
+            assert!(empty.temporal_t2.is_none());
+            assert!(!toml::to_string(&empty).unwrap().contains("temporal_t2"));
+            assert!(toml::from_str::<TemporalT2Config>("gain = 1.0").is_err());
+            let explicit = "component_weights = [0.0,0.0,1.0,0.0]\ngain = 1.0\nthreshold = 0.0\nweight_gain = 1.0\nwindow = 'hop_mean'\ncombination = 'positive_component_rise'\nattribution = 'first_hop_mass_fraction'\nunknown = 'suppress'\n";
+            let t2: TemporalT2Config = toml::from_str(explicit).unwrap();
+            crate::temporal_cognition::t2::validate_config(t2).unwrap();
+            let config = AppConfig {
+                temporal_t2: Some(t2),
+                ..AppConfig::default()
+            };
+            assert!(
+                config
+                    .validate()
+                    .unwrap_err()
+                    .to_string()
+                    .contains("temporal_t2 requires")
+            );
+            for field in [
+                "component_weights",
+                "gain",
+                "threshold",
+                "weight_gain",
+                "window",
+                "combination",
+                "attribution",
+                "unknown",
+            ] {
+                let partial = explicit
+                    .lines()
+                    .filter(|line| !line.starts_with(field))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                assert!(
+                    toml::from_str::<TemporalT2Config>(&partial).is_err(),
+                    "{field} must be explicit"
+                );
+            }
+            for c in [
+                TemporalT2Config {
+                    gain: f64::NAN,
+                    ..t2
+                },
+                TemporalT2Config {
+                    threshold: -1.0,
+                    ..t2
+                },
+                TemporalT2Config {
+                    component_weights: [0.0; 4],
+                    ..t2
+                },
+            ] {
+                assert!(crate::temporal_cognition::t2::validate_config(c).is_err());
+            }
+        }
+
+        #[test]
+        fn ridge_diagnostics_require_explicit_finite_scales() {
+            assert!(AppConfig::default().temporal_ridge.is_none());
+            let config =
+                "[temporal_ridge]\nmeans = [0.0, 0.0, 0.0]\ndeviations = [0.05, 4.0, 1.0]\n";
+            let valid: AppConfig = toml::from_str(config).unwrap();
+            valid.validate().unwrap();
+            for text in [
+                "[temporal_ridge]\nmeans = [0.0, 0.0, 0.0]\n",
+                "[temporal_ridge]\ndeviations = [0.05, 4.0, 1.0]\n",
+                "[temporal_ridge]\nmeans = [0.0, 0.0, 0.0]\ndeviatons = [0.05, 4.0, 1.0]\n",
+            ] {
+                assert!(toml::from_str::<AppConfig>(text).is_err());
+            }
+            for value in [f64::NAN, f64::INFINITY, -1.0] {
+                let mut invalid = valid.clone();
+                invalid.temporal_ridge.as_mut().unwrap().deviations[0] = value;
+                assert!(invalid.validate().is_err());
+            }
+            let restored: AppConfig = toml::from_str(&toml::to_string(&valid).unwrap()).unwrap();
+            assert_eq!(
+                restored.temporal_ridge.unwrap().deviations,
+                [0.05, 4.0, 1.0]
             );
         }
-        for c in [
-            TemporalT2Config {
-                gain: f64::NAN,
-                ..t2
-            },
-            TemporalT2Config {
-                threshold: -1.0,
-                ..t2
-            },
-            TemporalT2Config {
-                component_weights: [0.0; 4],
-                ..t2
-            },
-        ] {
-            assert!(crate::temporal_cognition::t2::validate_config(c).is_err());
+
+        #[test]
+        fn onset_comparison_defaults_to_body_and_requires_period_for_arrival() {
+            assert!(AppConfig::default().temporal_onset_comparison.is_none());
+            let bare: AppConfig = toml::from_str("[temporal_onset_comparison]\n").unwrap();
+            bare.validate().unwrap();
+            let bare = bare.temporal_onset_comparison.unwrap();
+            assert_eq!(bare.footprint, FootprintSource::Body);
+            assert!(!bare.arrival);
+            assert!(bare.arrival_weight.is_none());
+
+            let proxy: AppConfig =
+                toml::from_str("[temporal_onset_comparison]\nfootprint = \"proxy\"\n").unwrap();
+            assert_eq!(
+                proxy.temporal_onset_comparison.unwrap().footprint,
+                FootprintSource::Proxy
+            );
+            assert!(
+                toml::from_str::<AppConfig>("[temporal_onset_comparison]\nfootprnt = \"proxy\"\n")
+                    .is_err()
+            );
+
+            let off: AppConfig =
+                toml::from_str("[temporal_onset_comparison]\narrival = false\n").unwrap();
+            off.validate().unwrap();
+            for keys in [
+                "arrival = true",
+                "arrival = true\narrival_weight = 4.0",
+                "arrival_weight = -1.0",
+                "arrival_weight = inf",
+            ] {
+                let config: AppConfig =
+                    toml::from_str(&format!("[temporal_onset_comparison]\n{keys}\n")).unwrap();
+                assert!(config.validate().is_err());
+            }
+        }
+
+        #[test]
+        fn render_prototype_is_a_false_by_default_bool() {
+            let legacy: AppConfig = toml::from_str("").unwrap();
+            assert!(!legacy.render_prototype);
+            assert!(!AppConfig::default().render_prototype);
+            assert!(
+                toml::to_string(&legacy)
+                    .unwrap()
+                    .contains("render_prototype = false")
+            );
+            for enabled in [false, true] {
+                let config: AppConfig =
+                    toml::from_str(&format!("render_prototype = {enabled}\n")).unwrap();
+                assert_eq!(config.render_prototype, enabled);
+                config.validate().unwrap();
+            }
+            assert!(toml::from_str::<AppConfig>("[render_prototype]\n").is_err());
+            assert!(
+                toml::from_str::<AppConfig>("render_prototype = true\nkick_gain = 1.0\n").is_err()
+            );
+        }
+
+        #[test]
+        fn period_configuration_requires_explicit_valid_model_inputs() {
+            let period = TemporalPeriodConfig {
+                model: ArrivalModel::Periodic,
+                horizon_sec: 0.1,
+            };
+            let cfg = AppConfig {
+                temporal_period: Some(period),
+                ..Default::default()
+            };
+            assert!(
+                cfg.validate()
+                    .unwrap_err()
+                    .to_string()
+                    .contains("temporal_acoustic")
+            );
+            for horizon_sec in [f64::NAN, f64::INFINITY, -1., 0., 33.] {
+                assert!(
+                    crate::temporal_cognition::arrival::Engine::new(TemporalPeriodConfig {
+                        horizon_sec,
+                        ..period
+                    })
+                    .is_err()
+                );
+            }
+            let text = toml::to_string(&period).unwrap();
+            let parsed: TemporalPeriodConfig = toml::from_str(&text).unwrap();
+            assert_eq!(parsed.model, period.model);
+            assert_eq!(parsed.horizon_sec, period.horizon_sec);
+            for model in ["hazard", "other_model"] {
+                assert!(
+                    toml::from_str::<TemporalPeriodConfig>(&text.replace("periodic", model))
+                        .is_err()
+                );
+            }
+            assert!(
+                toml::from_str::<TemporalPeriodConfig>(
+                    &text.replace("horizon_sec", "horizon_secs")
+                )
+                .is_err()
+            );
+            for field in ["coefficients", "means", "deviations"] {
+                assert!(
+                    toml::from_str::<TemporalPeriodConfig>(&format!("{text}\n{field} = []\n"))
+                        .is_err()
+                );
+            }
         }
     }
+
     use super::*;
     use std::fs;
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn ridge_diagnostics_require_explicit_finite_scales() {
-        assert!(AppConfig::default().temporal_ridge.is_none());
-        let config = "[temporal_ridge]\nmeans = [0.0, 0.0, 0.0]\ndeviations = [0.05, 4.0, 1.0]\n";
-        let valid: AppConfig = toml::from_str(config).unwrap();
-        valid.validate().unwrap();
-        for text in [
-            "[temporal_ridge]\nmeans = [0.0, 0.0, 0.0]\n",
-            "[temporal_ridge]\ndeviations = [0.05, 4.0, 1.0]\n",
-            "[temporal_ridge]\nmeans = [0.0, 0.0, 0.0]\ndeviatons = [0.05, 4.0, 1.0]\n",
-        ] {
-            assert!(toml::from_str::<AppConfig>(text).is_err());
-        }
-        for value in [f64::NAN, f64::INFINITY, -1.0] {
-            let mut invalid = valid.clone();
-            invalid.temporal_ridge.as_mut().unwrap().deviations[0] = value;
-            assert!(invalid.validate().is_err());
-        }
-        let restored: AppConfig = toml::from_str(&toml::to_string(&valid).unwrap()).unwrap();
-        assert_eq!(
-            restored.temporal_ridge.unwrap().deviations,
-            [0.05, 4.0, 1.0]
-        );
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn onset_comparison_defaults_to_body_and_requires_period_for_arrival() {
-        assert!(AppConfig::default().temporal_onset_comparison.is_none());
-        let bare: AppConfig = toml::from_str("[temporal_onset_comparison]\n").unwrap();
-        bare.validate().unwrap();
-        let bare = bare.temporal_onset_comparison.unwrap();
-        assert_eq!(bare.footprint, FootprintSource::Body);
-        assert!(!bare.arrival);
-        assert!(bare.arrival_weight.is_none());
-
-        let proxy: AppConfig =
-            toml::from_str("[temporal_onset_comparison]\nfootprint = \"proxy\"\n").unwrap();
-        assert_eq!(
-            proxy.temporal_onset_comparison.unwrap().footprint,
-            FootprintSource::Proxy
-        );
-        assert!(
-            toml::from_str::<AppConfig>("[temporal_onset_comparison]\nfootprnt = \"proxy\"\n")
-                .is_err()
-        );
-
-        let off: AppConfig =
-            toml::from_str("[temporal_onset_comparison]\narrival = false\n").unwrap();
-        off.validate().unwrap();
-        for keys in [
-            "arrival = true",
-            "arrival = true\narrival_weight = 4.0",
-            "arrival_weight = -1.0",
-            "arrival_weight = inf",
-        ] {
-            let config: AppConfig =
-                toml::from_str(&format!("[temporal_onset_comparison]\n{keys}\n")).unwrap();
-            assert!(config.validate().is_err());
-        }
-    }
 
     fn unique_path(name: &str) -> std::path::PathBuf {
         let mut p = std::env::temp_dir();
@@ -1156,27 +1230,6 @@ mod tests {
                 .as_nanos()
         ));
         p
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn render_prototype_is_a_false_by_default_bool() {
-        let legacy: AppConfig = toml::from_str("").unwrap();
-        assert!(!legacy.render_prototype);
-        assert!(!AppConfig::default().render_prototype);
-        assert!(
-            toml::to_string(&legacy)
-                .unwrap()
-                .contains("render_prototype = false")
-        );
-        for enabled in [false, true] {
-            let config: AppConfig =
-                toml::from_str(&format!("render_prototype = {enabled}\n")).unwrap();
-            assert_eq!(config.render_prototype, enabled);
-            config.validate().unwrap();
-        }
-        assert!(toml::from_str::<AppConfig>("[render_prototype]\n").is_err());
-        assert!(toml::from_str::<AppConfig>("render_prototype = true\nkick_gain = 1.0\n").is_err());
     }
 
     #[test]
@@ -1516,53 +1569,6 @@ mod tests {
         let error = AppConfig::load_or_default(path.to_str()).unwrap_err();
         assert!(format!("{error:#}").contains("Nyquist"));
         fs::remove_file(path).unwrap();
-    }
-
-    #[test]
-    #[cfg(feature = "research")]
-    fn period_configuration_requires_explicit_valid_model_inputs() {
-        let period = TemporalPeriodConfig {
-            model: ArrivalModel::Periodic,
-            horizon_sec: 0.1,
-        };
-        let cfg = AppConfig {
-            #[cfg(feature = "research")]
-            temporal_period: Some(period),
-            ..Default::default()
-        };
-        assert!(
-            cfg.validate()
-                .unwrap_err()
-                .to_string()
-                .contains("temporal_acoustic")
-        );
-        for horizon_sec in [f64::NAN, f64::INFINITY, -1., 0., 33.] {
-            assert!(
-                crate::temporal_cognition::arrival::Engine::new(TemporalPeriodConfig {
-                    horizon_sec,
-                    ..period
-                })
-                .is_err()
-            );
-        }
-        let text = toml::to_string(&period).unwrap();
-        let parsed: TemporalPeriodConfig = toml::from_str(&text).unwrap();
-        assert_eq!(parsed.model, period.model);
-        assert_eq!(parsed.horizon_sec, period.horizon_sec);
-        for model in ["hazard", "other_model"] {
-            assert!(
-                toml::from_str::<TemporalPeriodConfig>(&text.replace("periodic", model)).is_err()
-            );
-        }
-        assert!(
-            toml::from_str::<TemporalPeriodConfig>(&text.replace("horizon_sec", "horizon_secs"))
-                .is_err()
-        );
-        for field in ["coefficients", "means", "deviations"] {
-            assert!(
-                toml::from_str::<TemporalPeriodConfig>(&format!("{text}\n{field} = []\n")).is_err()
-            );
-        }
     }
 
     #[test]

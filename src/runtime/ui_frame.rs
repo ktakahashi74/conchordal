@@ -141,7 +141,7 @@ pub(super) fn build_runtime_ui_frame(input: RuntimeUiFrameInput<'_>) -> UiFrame 
             let freq_hz = agent.body.base_freq_hz();
             VoiceStateInfo {
                 #[cfg(feature = "research")]
-                support_template: agent.support.template.clone(),
+                support_template: agent.research.support.template.clone(),
                 #[cfg(not(feature = "research"))]
                 support_template: None,
                 support: input

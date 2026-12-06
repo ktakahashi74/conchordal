@@ -12,12 +12,11 @@ pub(crate) struct FeltConfig {
 impl FeltConfig {
     pub(crate) fn from_scene(config: &AppConfig, scenario: &Scenario) -> Self {
         let period_guard = scenario.events.iter().flat_map(|e| &e.actions).any(
-            |action| matches!(action, Action::Spawn { spec, .. } if spec.control.phonation.syncopate > 0.0),
+            |action| matches!(action, Action::Spawn { spec, .. } if spec.control.phonation.research.syncopate > 0.0),
         );
-        let params = config
-            .analysis
-            .felt_beat
-            .or_else(|| (scenario.observe_felt_beat || period_guard).then(FeltBeatParams::default));
+        let params = config.analysis.felt_beat.or_else(|| {
+            (scenario.research.observe_felt_beat || period_guard).then(FeltBeatParams::default)
+        });
         Self {
             params,
             period_guard,
@@ -25,7 +24,7 @@ impl FeltConfig {
     }
 
     pub(crate) fn weight(control: &PhonationControl) -> f32 {
-        control.syncopate
+        control.research.syncopate
     }
 
     pub(crate) fn setup_meter(&self, meter: &mut MeterNetwork, fs: f32, hop: usize) {
@@ -41,7 +40,7 @@ impl FeltConfig {
     #[cfg(feature = "native")]
     pub(crate) fn before_action(action: &Action, meter: &mut MeterNetwork) {
         if let Action::Spawn { spec, .. } = action
-            && spec.control.phonation.syncopate > 0.0
+            && spec.control.phonation.research.syncopate > 0.0
         {
             meter.enable_felt_period_guard();
         }

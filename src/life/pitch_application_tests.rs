@@ -310,7 +310,7 @@ fn dwell_keeps_glide_in_real_seconds_while_proposals_are_stopped() {
     let mut trajectories = Vec::new();
     for weight in [0.0, 1.0] {
         let (mut v, _, r, _) = setup(512, false);
-        v.effective_control.pitch.dwell = weight;
+        v.effective_control.pitch.research.dwell = weight;
         v.effective_control.pitch.pitch_apply_mode = PitchApplyMode::Glide;
         v.effective_control.pitch.pitch_glide_tau_sec = 0.25;
         v.effective_control.pitch.proposal_interval_sec = Some(100.0);

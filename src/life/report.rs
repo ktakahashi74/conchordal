@@ -861,54 +861,6 @@ impl JsonlReporter {
         })
     }
 
-    #[cfg(feature = "research")]
-    pub(crate) fn write_pitch_set(
-        &mut self,
-        voice_id: u64,
-        generation: u32,
-        sample_rate: u32,
-        record: &crate::core::tonal_context::pitch_set::Decision,
-    ) -> Result<(), String> {
-        self.write_record(&ReportRecord::PitchSet {
-            voice_id,
-            generation,
-            sample_rate,
-            record,
-        })
-    }
-
-    #[cfg(feature = "research")]
-    pub(crate) fn write_tonal_context(
-        &mut self,
-        voice_id: u64,
-        generation: u32,
-        sample_rate: u32,
-        record: &crate::core::tonal_context::Record,
-    ) -> Result<(), String> {
-        self.write_record(&ReportRecord::TonalContext {
-            voice_id,
-            generation,
-            sample_rate,
-            record,
-        })
-    }
-
-    #[cfg(feature = "research")]
-    pub(crate) fn write_dwell(
-        &mut self,
-        voice_id: u64,
-        generation: u32,
-        sample_rate: u32,
-        state: &crate::life::voice::pitch_controller::DwellRecord,
-    ) -> Result<(), String> {
-        self.write_record(&ReportRecord::Dwell {
-            voice_id,
-            generation,
-            sample_rate,
-            state,
-        })
-    }
-
     pub(crate) fn write_respond(
         &mut self,
         voice_id: u64,
@@ -922,107 +874,6 @@ impl JsonlReporter {
             sample_rate,
             record,
         })
-    }
-
-    #[cfg(feature = "research")]
-    pub(crate) fn write_phrase_boundary(
-        &mut self,
-        boundary: &crate::life::phrase_boundary::Boundary,
-    ) -> Result<(), String> {
-        self.write_record(&ReportRecord::PhraseBoundary { boundary })
-    }
-
-    #[cfg(feature = "research")]
-    pub(crate) fn write_phrase_execution(
-        &mut self,
-        receipt: &crate::life::phrase_boundary::Receipt,
-    ) -> Result<(), String> {
-        self.write_record(&ReportRecord::PhraseExecution { receipt })
-    }
-
-    #[cfg(feature = "research")]
-    pub(crate) fn write_melodic_continuity(
-        &mut self,
-        voice_id: u64,
-        generation: u32,
-        sample_rate: u32,
-        me: &mut crate::life::melodic_continuity::MelodicContinuity,
-        emit_executions: bool,
-    ) -> Result<(), String> {
-        let changed = !me.executions.is_empty() || !me.decisions.is_empty();
-        for record in me.executions.drain(..) {
-            if emit_executions {
-                self.write_record(&ReportRecord::SelfExecution {
-                    sample_rate,
-                    record: &record,
-                })?;
-            }
-        }
-        for record in me.decisions.drain(..) {
-            self.write_record(&ReportRecord::MelodicContinuity {
-                voice_id,
-                generation,
-                sample_rate,
-                record: &record,
-            })?;
-        }
-        if changed {
-            self.write_record(&ReportRecord::MelodicContinuityState {
-                voice_id,
-                generation,
-                epoch: me.epoch,
-                retained_onsets: me.prefix.n,
-                resource_stopped: me.resource_stopped,
-                reason: me.reason,
-            })?;
-        }
-        Ok(())
-    }
-
-    #[cfg(feature = "research")]
-    pub(crate) fn write_own_sequence(
-        &mut self,
-        voice_id: u64,
-        generation: u32,
-        sample_rate: u32,
-        sequence: &mut crate::life::own_sequence::OwnSequence,
-        decisions: &mut Vec<crate::life::own_sequence::SequenceDecision>,
-    ) -> Result<(), String> {
-        let changed = !sequence.executions.is_empty() || !decisions.is_empty();
-        for record in sequence.executions.drain(..) {
-            self.write_record(&ReportRecord::SelfExecution {
-                sample_rate,
-                record: &record,
-            })?;
-        }
-        for record in sequence.learning.drain(..) {
-            self.write_record(&ReportRecord::OwnSequenceLearning {
-                voice_id,
-                generation,
-                sample_rate,
-                record: &record,
-            })?;
-        }
-        for record in decisions.drain(..) {
-            self.write_record(&ReportRecord::OwnSequence {
-                voice_id,
-                generation,
-                sample_rate,
-                record: &record,
-            })?;
-        }
-        if changed {
-            self.write_record(&ReportRecord::OwnSequenceState {
-                voice_id,
-                generation,
-                epoch: sequence.epoch,
-                history_version: sequence.version,
-                retained_intervals: sequence.model.symbols.len(),
-                resource_stopped: sequence.resource_stopped,
-                reason: sequence.reason,
-            })?;
-        }
-        Ok(())
     }
 
     pub(crate) fn write_span_gap(
@@ -1279,6 +1130,151 @@ impl JsonlReporter {
         writer
             .write_all(b"\n")
             .map_err(|err| format!("write report newline: {err}"))?;
+        Ok(())
+    }
+}
+
+#[cfg(feature = "research")]
+impl JsonlReporter {
+    pub(crate) fn write_pitch_set(
+        &mut self,
+        voice_id: u64,
+        generation: u32,
+        sample_rate: u32,
+        record: &crate::core::tonal_context::pitch_set::Decision,
+    ) -> Result<(), String> {
+        self.write_record(&ReportRecord::PitchSet {
+            voice_id,
+            generation,
+            sample_rate,
+            record,
+        })
+    }
+
+    pub(crate) fn write_tonal_context(
+        &mut self,
+        voice_id: u64,
+        generation: u32,
+        sample_rate: u32,
+        record: &crate::core::tonal_context::Record,
+    ) -> Result<(), String> {
+        self.write_record(&ReportRecord::TonalContext {
+            voice_id,
+            generation,
+            sample_rate,
+            record,
+        })
+    }
+
+    pub(crate) fn write_dwell(
+        &mut self,
+        voice_id: u64,
+        generation: u32,
+        sample_rate: u32,
+        state: &crate::life::voice::pitch_controller::DwellRecord,
+    ) -> Result<(), String> {
+        self.write_record(&ReportRecord::Dwell {
+            voice_id,
+            generation,
+            sample_rate,
+            state,
+        })
+    }
+
+    pub(crate) fn write_phrase_boundary(
+        &mut self,
+        boundary: &crate::life::phrase_boundary::Boundary,
+    ) -> Result<(), String> {
+        self.write_record(&ReportRecord::PhraseBoundary { boundary })
+    }
+
+    pub(crate) fn write_phrase_execution(
+        &mut self,
+        receipt: &crate::life::phrase_boundary::Receipt,
+    ) -> Result<(), String> {
+        self.write_record(&ReportRecord::PhraseExecution { receipt })
+    }
+
+    pub(crate) fn write_melodic_continuity(
+        &mut self,
+        voice_id: u64,
+        generation: u32,
+        sample_rate: u32,
+        me: &mut crate::life::melodic_continuity::MelodicContinuity,
+        emit_executions: bool,
+    ) -> Result<(), String> {
+        let changed = !me.executions.is_empty() || !me.decisions.is_empty();
+        for record in me.executions.drain(..) {
+            if emit_executions {
+                self.write_record(&ReportRecord::SelfExecution {
+                    sample_rate,
+                    record: &record,
+                })?;
+            }
+        }
+        for record in me.decisions.drain(..) {
+            self.write_record(&ReportRecord::MelodicContinuity {
+                voice_id,
+                generation,
+                sample_rate,
+                record: &record,
+            })?;
+        }
+        if changed {
+            self.write_record(&ReportRecord::MelodicContinuityState {
+                voice_id,
+                generation,
+                epoch: me.epoch,
+                retained_onsets: me.prefix.n,
+                resource_stopped: me.resource_stopped,
+                reason: me.reason,
+            })?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn write_own_sequence(
+        &mut self,
+        voice_id: u64,
+        generation: u32,
+        sample_rate: u32,
+        sequence: &mut crate::life::own_sequence::OwnSequence,
+        decisions: &mut Vec<crate::life::own_sequence::SequenceDecision>,
+    ) -> Result<(), String> {
+        let changed = !sequence.executions.is_empty() || !decisions.is_empty();
+        for record in sequence.executions.drain(..) {
+            self.write_record(&ReportRecord::SelfExecution {
+                sample_rate,
+                record: &record,
+            })?;
+        }
+        for record in sequence.learning.drain(..) {
+            self.write_record(&ReportRecord::OwnSequenceLearning {
+                voice_id,
+                generation,
+                sample_rate,
+                record: &record,
+            })?;
+        }
+        for record in decisions.drain(..) {
+            self.write_record(&ReportRecord::OwnSequence {
+                voice_id,
+                generation,
+                sample_rate,
+                record: &record,
+            })?;
+        }
+        if changed {
+            self.write_record(&ReportRecord::OwnSequenceState {
+                voice_id,
+                generation,
+                epoch: sequence.epoch,
+                history_version: sequence.version,
+                retained_intervals: sequence.model.symbols.len(),
+                resource_stopped: sequence.resource_stopped,
+                reason: sequence.reason,
+            })?;
+        }
         Ok(())
     }
 }

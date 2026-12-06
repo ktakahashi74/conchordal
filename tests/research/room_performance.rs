@@ -136,8 +136,11 @@ fn acquire() {
             .voices
             .iter()
             .map(|v| {
-                assert_eq!(v.effective_control.pitch.tail_roughness_aversion, 0.);
-                assert_eq!(v.effective_control.phonation.syncopate, 0.);
+                assert_eq!(
+                    v.effective_control.pitch.research.tail_roughness_aversion,
+                    0.
+                );
+                assert_eq!(v.effective_control.phonation.research.syncopate, 0.);
                 (
                     v.id(),
                     v.metadata.generation,

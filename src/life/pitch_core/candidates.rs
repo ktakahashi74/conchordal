@@ -1,5 +1,6 @@
 use crate::core::harmonic_ratios::{HARMONIC_RATIOS, ratio_to_f32};
 use crate::core::landscape::Landscape;
+use crate::life::relation_choice::RelationChoice;
 use rand::{Rng, RngExt};
 
 pub(super) const DEFAULT_LOCAL_WINDOW_CENTS: f32 = 240.0;
@@ -208,25 +209,14 @@ pub(super) fn sample_softmax_candidate<R: Rng + Clone>(
     temperature: f32,
     rng: &mut R,
 ) -> f32 {
-    sample_softmax_with_relations(
-        scored,
-        temperature,
-        rng,
-        #[cfg(feature = "research")]
-        None,
-        #[cfg(feature = "research")]
-        None,
-    )
+    sample_softmax_with_relations(scored, temperature, rng, RelationChoice::default())
 }
 
 pub(super) fn sample_softmax_with_relations<R: Rng + Clone>(
     scored: &[(f32, f32)],
     temperature: f32,
     rng: &mut R,
-    #[cfg(feature = "research")] temporal: Option<
-        &crate::temporal_cognition::harmonic_relations::consumer::Use,
-    >,
-    #[cfg(feature = "research")] current: Option<f32>,
+    _relations: RelationChoice<'_>,
 ) -> f32 {
     if scored.is_empty() {
         return 0.0;
@@ -266,7 +256,8 @@ pub(super) fn sample_softmax_with_relations<R: Rng + Clone>(
     #[cfg(feature = "research")]
     let mut conditional_draw = None;
     #[cfg(feature = "research")]
-    if let Some(temporal) = temporal.filter(|u| u.active()) {
+    if let Some(temporal) = _relations.temporal.filter(|u| u.active()) {
+        let current = _relations.current;
         let mut shadow = rng.clone();
         let reference = sample_softmax_candidate(scored, temperature, &mut shadow);
         let baseline = scored.iter().position(|(p, _)| *p == reference).unwrap();

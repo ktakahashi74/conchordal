@@ -244,63 +244,74 @@ impl Flora {
                 lane.retirement_decay = decay;
             }
             #[cfg(feature = "research")]
-            if let Some(use_relations) = &self.harmonic.consumer {
-                use_relations.set_sample(tick);
-            }
-            #[cfg(feature = "research")]
-            if let Some(recorder) = &self.harmonic.recorder {
-                use crate::temporal_cognition::harmonic_relations::{
-                    OPPORTUNITY, Source, runtime::Record,
-                };
-                if self.harmonic.weight > 0. {
-                    let missing = self.harmonic.query_version > 0
-                        && self.harmonic.consumer.as_ref().is_none_or(|u| !u.active());
-                    recorder.opportunity_stats(2, 1, missing);
-                    let lanes = self
-                        .lanes
-                        .iter()
-                        .filter(|l| l.tonal && l.mode == Mode::Current)
-                        .count();
-                    recorder.opportunity_stats(1, lanes as u64, missing);
-                    if missing {
-                        recorder.flora_unavailable(
-                            tick,
-                            self.id,
-                            self.harmonic.query_version,
-                            f64::from(self.fs),
-                            1 + lanes as u64,
-                            self.harmonic.availability,
-                        );
-                    }
+            {
+                if let Some(use_relations) = &self.harmonic.research.consumer {
+                    use_relations.set_sample(tick);
                 }
-                recorder.record(Record {
-                    sample: tick,
-                    source: None,
-                    flags: OPPORTUNITY,
-                    trajectory: None,
-                });
-                for lane in self
-                    .lanes
-                    .iter()
-                    .filter(|l| l.tonal && l.mode == Mode::Current)
-                {
+                if let Some(recorder) = &self.harmonic.research.recorder {
+                    use crate::temporal_cognition::harmonic_relations::{
+                        OPPORTUNITY, Source, runtime::Record,
+                    };
+                    if self.harmonic.research.weight > 0. {
+                        let missing = self.harmonic.research.query_version > 0
+                            && self
+                                .harmonic
+                                .research
+                                .consumer
+                                .as_ref()
+                                .is_none_or(|u| !u.active());
+                        recorder.opportunity_stats(2, 1, missing);
+                        let lanes = self
+                            .lanes
+                            .iter()
+                            .filter(|l| l.tonal && l.mode == Mode::Current)
+                            .count();
+                        recorder.opportunity_stats(1, lanes as u64, missing);
+                        if missing {
+                            recorder.flora_unavailable(
+                                tick,
+                                self.id,
+                                self.harmonic.research.query_version,
+                                f64::from(self.fs),
+                                1 + lanes as u64,
+                                self.harmonic.research.availability,
+                            );
+                        }
+                    }
                     recorder.record(Record {
                         sample: tick,
-                        source: Some(Source {
-                            kind: crate::life::owner::FLORA,
-                            id: self.id,
-                            generation: lane.generation,
-                        }),
+                        source: None,
                         flags: OPPORTUNITY,
                         trajectory: None,
                     });
+                    for lane in self
+                        .lanes
+                        .iter()
+                        .filter(|l| l.tonal && l.mode == Mode::Current)
+                    {
+                        recorder.record(Record {
+                            sample: tick,
+                            source: Some(Source {
+                                kind: crate::life::owner::FLORA,
+                                id: self.id,
+                                generation: lane.generation,
+                            }),
+                            flags: OPPORTUNITY,
+                            trajectory: None,
+                        });
+                    }
                 }
-            }
-            #[cfg(feature = "research")]
-            if let Some(use_relations) = self.harmonic.consumer.as_ref().filter(|u| u.active()) {
-                use_relations.set_sample(tick);
-                if let Some(next) = next {
-                    self.harmonic.act_now = use_relations.allow_now(next);
+                if let Some(use_relations) = self
+                    .harmonic
+                    .research
+                    .consumer
+                    .as_ref()
+                    .filter(|u| u.active())
+                {
+                    use_relations.set_sample(tick);
+                    if let Some(next) = next {
+                        self.harmonic.act_now = use_relations.allow_now(next);
+                    }
                 }
             }
             self.update_tones();

@@ -3,6 +3,205 @@ use crate::scenario::control::ControlUpdate;
 use crate::scenario::{DurationConfig, OnsetConfig, PhonationClockConfig, PhonationConfig};
 
 mod tests {
+    #[cfg(feature = "research")]
+    mod research {
+        use super::*;
+
+        #[test]
+        fn deferred_participation_skip_preserves_pending_pitch_and_tone() {
+            for steady in [false, true] {
+                (|| {
+                    use crate::core::temporal_expectation::TemporalForecast;
+                    let (mut v, tb, r, mut out) = deferred();
+                    if steady {
+                        use_steady(&mut v);
+                    }
+                    emit(&mut v, &tb, &r, 0, &mut out);
+                    let freq = v.body.base_freq_hz();
+                    adoption(&mut v, 512, 440.0);
+                    v.phonation_engine.set_onset_comparison(Some(
+                        crate::config::TemporalOnsetComparisonConfig::default(),
+                    ));
+                    v.phonation_engine.set_decision_trace(true);
+                    let forecast =
+                        TemporalForecast::energy_fixture(48_000, 0, |_| [10.0, 0.0, 0.0]);
+                    v.phonation_engine
+                        .set_temporal_context(Some(&forecast), [1.0, 0.0, 0.0]);
+                    for frame in 1..100 {
+                        emit(&mut v, &tb, &r, frame * 512, &mut out);
+                        if v.phonation_engine
+                            .drain_participation_decisions()
+                            .any(|d| d.skipped)
+                        {
+                            assert!(out.onsets.is_empty());
+                            assert!(!out.cmds.iter().any(|c| matches!(c, ToneCmd::Off { .. })));
+                            assert_eq!(v.body.base_freq_hz().to_bits(), freq.to_bits());
+                            assert_eq!(
+                                v.participation_pitch.pending.unwrap().to_bits(),
+                                440.0f32.log2().to_bits()
+                            );
+                            assert_eq!(v.active_render_notes.len(), 1);
+                            return;
+                        }
+                    }
+                    panic!("fixture must skip");
+                })();
+            }
+        }
+
+        #[test]
+        fn sustained_participation_skip_keeps_the_current_tone() {
+            for steady in [false, true] {
+                {
+                    use crate::core::temporal_expectation::TemporalForecast;
+                    let (mut v, tb, r, mut out) = setup(false);
+                    if steady {
+                        use_steady(&mut v);
+                    }
+                    v.phonation_engine.set_onset_comparison(Some(
+                        crate::config::TemporalOnsetComparisonConfig::default(),
+                    ));
+                    v.phonation_engine.set_decision_trace(true);
+                    let forecast =
+                        TemporalForecast::energy_fixture(48_000, 0, |_| [10.0, 0.0, 0.0]);
+                    v.phonation_engine
+                        .set_temporal_context(Some(&forecast), [1.0, 0.0, 0.0]);
+                    let mut saw_skip = false;
+                    for frame in 0..100 {
+                        emit(&mut v, &tb, &r, frame * 512, &mut out);
+                        if v.phonation_engine
+                            .drain_participation_decisions()
+                            .any(|d| d.skipped)
+                        {
+                            saw_skip = true;
+                            assert!(out.onsets.is_empty());
+                            assert!(!out.cmds.iter().any(|c| matches!(c, ToneCmd::Off { .. })));
+                            assert!(v.phonation_engine.has_active_notes());
+                            assert_eq!(v.active_render_notes.len(), 1);
+                            break;
+                        }
+                    }
+                    assert!(saw_skip);
+                };
+            }
+        }
+
+        #[test]
+        fn rest_intent_consumes_opportunities_without_cost_skip_or_prediction() {
+            let (mut v, tb, r, mut out) = rest_setup(1.);
+            v.phonation_engine.set_onset_comparison(Some(
+                crate::config::TemporalOnsetComparisonConfig::default(),
+            ));
+            v.phonation_engine.set_decision_trace(true);
+            let forecast = crate::core::temporal_expectation::TemporalForecast::energy_fixture(
+                48000,
+                0,
+                |_| [10., 0., 0.],
+            );
+            v.phonation_engine
+                .set_temporal_context(Some(&forecast), [1., 0., 0.]);
+            let mut suppressed = 0;
+            for at in (0..120000).step_by(512) {
+                emit(&mut v, &tb, &r, at, &mut out);
+                for d in v.phonation_engine.drain_participation_decisions() {
+                    if !d.onset_allowed {
+                        suppressed += 1;
+                        assert!(!d.skipped);
+                    }
+                }
+                assert_eq!(
+                    v.phonation_engine.drain_participation_predictions().count(),
+                    0
+                );
+            }
+            assert!(suppressed > 0);
+        }
+
+        #[test]
+        fn bounded_skip_preserves_pending_pitch_and_tone() {
+            for steady in [false, true] {
+                (|| {
+                    use crate::core::temporal_expectation::TemporalForecast;
+                    let (mut v, tb, r, mut out) = bounded_fixture(false);
+                    if steady {
+                        use_steady(&mut v);
+                    }
+                    bounded_emit(&mut v, &tb, &r, 0, &mut out);
+                    let freq = v.body.base_freq_hz();
+                    adoption(&mut v, 512, 440.0);
+                    v.phonation_engine.set_onset_comparison(Some(
+                        crate::config::TemporalOnsetComparisonConfig::default(),
+                    ));
+                    v.phonation_engine.set_decision_trace(true);
+                    let forecast =
+                        TemporalForecast::energy_fixture(48_000, 0, |_| [10.0, 0.0, 0.0]);
+                    v.phonation_engine
+                        .set_temporal_context(Some(&forecast), [1.0, 0.0, 0.0]);
+                    for frame in 1..100 {
+                        bounded_emit(&mut v, &tb, &r, frame * 512, &mut out);
+                        if v.phonation_engine
+                            .drain_participation_decisions()
+                            .any(|d| d.skipped)
+                        {
+                            assert!(out.onsets.is_empty());
+                            assert!(!out.cmds.iter().any(|c| matches!(c, ToneCmd::Off { .. })));
+                            assert_eq!(v.body.base_freq_hz().to_bits(), freq.to_bits());
+                            assert_eq!(
+                                v.participation_pitch.pending.unwrap().to_bits(),
+                                440.0f32.log2().to_bits()
+                            );
+                            assert_eq!(v.active_render_notes.len(), 1);
+                            return;
+                        }
+                    }
+                    panic!("fixture must skip");
+                })();
+            }
+        }
+
+        #[test]
+        fn articulation_persistence_cost_skip_cannot_be_forced_into_an_on() {
+            for steady in [false, true] {
+                {
+                    use crate::core::temporal_expectation::TemporalForecast;
+                    for p in [0.5, 0.75, 0.875] {
+                        let (mut v, tb, r, mut out) = articulation_persistence_fixture(p);
+                        if steady {
+                            use_steady(&mut v);
+                        }
+                        bounded_emit(&mut v, &tb, &r, 0, &mut out);
+                        let actual = v.participation_pitch.last_onset_log2;
+                        let forecast =
+                            TemporalForecast::energy_fixture(48_000, 0, |_| [10.0, 0.0, 0.0]);
+                        v.phonation_engine.set_onset_comparison(Some(
+                            crate::config::TemporalOnsetComparisonConfig::default(),
+                        ));
+                        v.phonation_engine.set_decision_trace(true);
+                        v.phonation_engine
+                            .set_temporal_context(Some(&forecast), [1.0, 0.0, 0.0]);
+                        let mut skipped = false;
+                        for at in (512..51200).step_by(512) {
+                            bounded_emit(&mut v, &tb, &r, at, &mut out);
+                            if v.phonation_engine
+                                .drain_participation_decisions()
+                                .any(|d| d.skipped)
+                            {
+                                assert!(out.tones.is_empty());
+                                assert!(out.onsets.is_empty());
+                                assert!(!out.cmds.iter().any(|c| matches!(c, ToneCmd::Off { .. })));
+                                assert_eq!(v.participation_pitch.last_onset_log2, actual);
+                                assert_eq!(v.active_render_notes.len(), 1);
+                                skipped = true;
+                                break;
+                            }
+                        }
+                        assert!(skipped);
+                    }
+                };
+            }
+        }
+    }
+
     use super::*;
     fn setup(entrain: bool) -> (Voice, Timebase, MeterState, PhonationBatch) {
         let mut control = VoiceControl::default();
@@ -226,8 +425,7 @@ mod tests {
             0.1,
             None,
             None,
-            #[cfg(feature = "research")]
-            None,
+            Default::default(),
             &mut out,
         );
         assert!(out.tones.is_empty() && out.onsets.is_empty());
@@ -272,47 +470,6 @@ mod tests {
         assert!(!out.cmds.iter().any(
             |c| matches!(c, ToneCmd::Update { update, .. } if update.target_freq_hz.is_some())
         ));
-    }
-    #[test]
-    #[cfg(feature = "research")]
-    fn deferred_participation_skip_preserves_pending_pitch_and_tone() {
-        for steady in [false, true] {
-            (|| {
-                use crate::core::temporal_expectation::TemporalForecast;
-                let (mut v, tb, r, mut out) = deferred();
-                if steady {
-                    use_steady(&mut v);
-                }
-                emit(&mut v, &tb, &r, 0, &mut out);
-                let freq = v.body.base_freq_hz();
-                adoption(&mut v, 512, 440.0);
-                v.phonation_engine.set_onset_comparison(Some(
-                    crate::config::TemporalOnsetComparisonConfig::default(),
-                ));
-                v.phonation_engine.set_decision_trace(true);
-                let forecast = TemporalForecast::energy_fixture(48_000, 0, |_| [10.0, 0.0, 0.0]);
-                v.phonation_engine
-                    .set_temporal_context(Some(&forecast), [1.0, 0.0, 0.0]);
-                for frame in 1..100 {
-                    emit(&mut v, &tb, &r, frame * 512, &mut out);
-                    if v.phonation_engine
-                        .drain_participation_decisions()
-                        .any(|d| d.skipped)
-                    {
-                        assert!(out.onsets.is_empty());
-                        assert!(!out.cmds.iter().any(|c| matches!(c, ToneCmd::Off { .. })));
-                        assert_eq!(v.body.base_freq_hz().to_bits(), freq.to_bits());
-                        assert_eq!(
-                            v.participation_pitch.pending.unwrap().to_bits(),
-                            440.0f32.log2().to_bits()
-                        );
-                        assert_eq!(v.active_render_notes.len(), 1);
-                        return;
-                    }
-                }
-                panic!("fixture must skip");
-            })();
-        }
     }
     #[test]
     fn deferred_participation_lifecycle_cancels_pending_and_future_adoptions() {
@@ -518,42 +675,6 @@ mod tests {
             assert!(out.tones.is_empty());
             assert!(out.cmds.iter().any(|c| matches!(c, ToneCmd::Off { .. })));
             assert!(v.participation_pitch.rearticulations.is_empty());
-        }
-    }
-    #[test]
-    #[cfg(feature = "research")]
-    fn sustained_participation_skip_keeps_the_current_tone() {
-        for steady in [false, true] {
-            {
-                use crate::core::temporal_expectation::TemporalForecast;
-                let (mut v, tb, r, mut out) = setup(false);
-                if steady {
-                    use_steady(&mut v);
-                }
-                v.phonation_engine.set_onset_comparison(Some(
-                    crate::config::TemporalOnsetComparisonConfig::default(),
-                ));
-                v.phonation_engine.set_decision_trace(true);
-                let forecast = TemporalForecast::energy_fixture(48_000, 0, |_| [10.0, 0.0, 0.0]);
-                v.phonation_engine
-                    .set_temporal_context(Some(&forecast), [1.0, 0.0, 0.0]);
-                let mut saw_skip = false;
-                for frame in 0..100 {
-                    emit(&mut v, &tb, &r, frame * 512, &mut out);
-                    if v.phonation_engine
-                        .drain_participation_decisions()
-                        .any(|d| d.skipped)
-                    {
-                        saw_skip = true;
-                        assert!(out.onsets.is_empty());
-                        assert!(!out.cmds.iter().any(|c| matches!(c, ToneCmd::Off { .. })));
-                        assert!(v.phonation_engine.has_active_notes());
-                        assert_eq!(v.active_render_notes.len(), 1);
-                        break;
-                    }
-                }
-                assert!(saw_skip);
-            };
         }
     }
     #[test]
@@ -846,36 +967,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "research")]
-    fn rest_intent_consumes_opportunities_without_cost_skip_or_prediction() {
-        let (mut v, tb, r, mut out) = rest_setup(1.);
-        v.phonation_engine
-            .set_onset_comparison(Some(crate::config::TemporalOnsetComparisonConfig::default()));
-        v.phonation_engine.set_decision_trace(true);
-        let forecast =
-            crate::core::temporal_expectation::TemporalForecast::energy_fixture(48000, 0, |_| {
-                [10., 0., 0.]
-            });
-        v.phonation_engine
-            .set_temporal_context(Some(&forecast), [1., 0., 0.]);
-        let mut suppressed = 0;
-        for at in (0..120000).step_by(512) {
-            emit(&mut v, &tb, &r, at, &mut out);
-            for d in v.phonation_engine.drain_participation_decisions() {
-                if !d.onset_allowed {
-                    suppressed += 1;
-                    assert!(!d.skipped);
-                }
-            }
-            assert_eq!(
-                v.phonation_engine.drain_participation_predictions().count(),
-                0
-            );
-        }
-        assert!(suppressed > 0);
-    }
-
-    #[test]
     fn rest_gate_snap_keeps_latest_target_through_continue_tail_and_gap() {
         let (mut v, tb, r, mut out) = rest_setup(1.);
         v.apply_patch(&ControlUpdate {
@@ -1045,8 +1136,7 @@ mod tests {
             0.8,
             None,
             Some(bounded_space()),
-            #[cfg(feature = "research")]
-            None,
+            Default::default(),
             out,
         );
     }
@@ -1317,8 +1407,7 @@ mod tests {
             0.1,
             None,
             Some(bounded_space()),
-            #[cfg(feature = "research")]
-            None,
+            Default::default(),
             &mut out,
         );
         assert!(out.onsets.is_empty());
@@ -1374,47 +1463,6 @@ mod tests {
         let counts = crate::runtime_profile::finish_allocations().unwrap();
         assert!(!out.onsets.is_empty());
         assert_eq!((counts.count, counts.bytes), (0, 0));
-    }
-    #[test]
-    #[cfg(feature = "research")]
-    fn bounded_skip_preserves_pending_pitch_and_tone() {
-        for steady in [false, true] {
-            (|| {
-                use crate::core::temporal_expectation::TemporalForecast;
-                let (mut v, tb, r, mut out) = bounded_fixture(false);
-                if steady {
-                    use_steady(&mut v);
-                }
-                bounded_emit(&mut v, &tb, &r, 0, &mut out);
-                let freq = v.body.base_freq_hz();
-                adoption(&mut v, 512, 440.0);
-                v.phonation_engine.set_onset_comparison(Some(
-                    crate::config::TemporalOnsetComparisonConfig::default(),
-                ));
-                v.phonation_engine.set_decision_trace(true);
-                let forecast = TemporalForecast::energy_fixture(48_000, 0, |_| [10.0, 0.0, 0.0]);
-                v.phonation_engine
-                    .set_temporal_context(Some(&forecast), [1.0, 0.0, 0.0]);
-                for frame in 1..100 {
-                    bounded_emit(&mut v, &tb, &r, frame * 512, &mut out);
-                    if v.phonation_engine
-                        .drain_participation_decisions()
-                        .any(|d| d.skipped)
-                    {
-                        assert!(out.onsets.is_empty());
-                        assert!(!out.cmds.iter().any(|c| matches!(c, ToneCmd::Off { .. })));
-                        assert_eq!(v.body.base_freq_hz().to_bits(), freq.to_bits());
-                        assert_eq!(
-                            v.participation_pitch.pending.unwrap().to_bits(),
-                            440.0f32.log2().to_bits()
-                        );
-                        assert_eq!(v.active_render_notes.len(), 1);
-                        return;
-                    }
-                }
-                panic!("fixture must skip");
-            })();
-        }
     }
     #[test]
     fn bounded_live_modes_cancel_unrendered_requests_without_extra_on() {
@@ -1833,55 +1881,12 @@ mod tests {
                 0.8,
                 None,
                 Some(space),
-                #[cfg(feature = "research")]
-                None,
+                Default::default(),
                 &mut out,
             );
         }
         let counts = crate::runtime_profile::finish_allocations().expect("profile-alloc");
         assert_eq!((counts.count, counts.bytes), (0, 0));
-    }
-    #[test]
-    #[cfg(feature = "research")]
-    fn articulation_persistence_cost_skip_cannot_be_forced_into_an_on() {
-        for steady in [false, true] {
-            {
-                use crate::core::temporal_expectation::TemporalForecast;
-                for p in [0.5, 0.75, 0.875] {
-                    let (mut v, tb, r, mut out) = articulation_persistence_fixture(p);
-                    if steady {
-                        use_steady(&mut v);
-                    }
-                    bounded_emit(&mut v, &tb, &r, 0, &mut out);
-                    let actual = v.participation_pitch.last_onset_log2;
-                    let forecast =
-                        TemporalForecast::energy_fixture(48_000, 0, |_| [10.0, 0.0, 0.0]);
-                    v.phonation_engine.set_onset_comparison(Some(
-                        crate::config::TemporalOnsetComparisonConfig::default(),
-                    ));
-                    v.phonation_engine.set_decision_trace(true);
-                    v.phonation_engine
-                        .set_temporal_context(Some(&forecast), [1.0, 0.0, 0.0]);
-                    let mut skipped = false;
-                    for at in (512..51200).step_by(512) {
-                        bounded_emit(&mut v, &tb, &r, at, &mut out);
-                        if v.phonation_engine
-                            .drain_participation_decisions()
-                            .any(|d| d.skipped)
-                        {
-                            assert!(out.tones.is_empty());
-                            assert!(out.onsets.is_empty());
-                            assert!(!out.cmds.iter().any(|c| matches!(c, ToneCmd::Off { .. })));
-                            assert_eq!(v.participation_pitch.last_onset_log2, actual);
-                            assert_eq!(v.active_render_notes.len(), 1);
-                            skipped = true;
-                            break;
-                        }
-                    }
-                    assert!(skipped);
-                }
-            };
-        }
     }
     #[cfg(feature = "profile-alloc")]
     #[test]
@@ -1902,8 +1907,7 @@ mod tests {
                 0.8,
                 None,
                 Some(space),
-                #[cfg(feature = "research")]
-                None,
+                Default::default(),
                 &mut a,
             );
         }
@@ -1917,8 +1921,7 @@ mod tests {
                 0.8,
                 None,
                 Some(space),
-                #[cfg(feature = "research")]
-                None,
+                Default::default(),
                 &mut b,
             );
         }

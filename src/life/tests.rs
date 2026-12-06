@@ -102,15 +102,8 @@ fn conductor_returns_finish_for_worker_on_time() {
     };
     let scenario = Scenario {
         #[cfg(feature = "research")]
-        observe_tonal_context: false,
-        #[cfg(feature = "research")]
-        observe_felt_beat: false,
-        #[cfg(feature = "research")]
-        harmonic_relation_sources: None,
-        #[cfg(feature = "research")]
-        expression: None,
-        #[cfg(feature = "research")]
-        expression_cursor: None,
+        research: Default::default(),
+
         seed: 0,
         output_gain_db: 0.0,
         room: None,
@@ -121,10 +114,7 @@ fn conductor_returns_finish_for_worker_on_time() {
         control_update_mode: crate::scenario::ControlUpdateMode::SnapshotPhased,
         scaffold: crate::scenario::ScaffoldConfig::Off,
         harmonic_rhythm: 0,
-        #[cfg(feature = "research")]
-        remember_pitch_set: 0.,
-        #[cfg(feature = "research")]
-        pitch_set_position: None,
+
         meter_shaping: crate::core::meter::MeterShaping::default(),
         scene_markers: Vec::new(),
         events: vec![event],
@@ -146,15 +136,8 @@ fn conductor_returns_finish_for_worker_on_time() {
 fn conductor_keeps_future_events_queued_in_order() {
     let scenario = Scenario {
         #[cfg(feature = "research")]
-        observe_tonal_context: false,
-        #[cfg(feature = "research")]
-        observe_felt_beat: false,
-        #[cfg(feature = "research")]
-        harmonic_relation_sources: None,
-        #[cfg(feature = "research")]
-        expression: None,
-        #[cfg(feature = "research")]
-        expression_cursor: None,
+        research: Default::default(),
+
         seed: 0,
         output_gain_db: 0.0,
         room: None,
@@ -165,10 +148,7 @@ fn conductor_keeps_future_events_queued_in_order() {
         control_update_mode: crate::scenario::ControlUpdateMode::SnapshotPhased,
         scaffold: crate::scenario::ScaffoldConfig::Off,
         harmonic_rhythm: 0,
-        #[cfg(feature = "research")]
-        remember_pitch_set: 0.,
-        #[cfg(feature = "research")]
-        pitch_set_position: None,
+
         meter_shaping: crate::core::meter::MeterShaping::default(),
         scene_markers: Vec::new(),
         events: vec![
@@ -1058,20 +1038,10 @@ fn indefinite_conductor_dispatches_tick_boundaries() {
     let a = 1u64 << 40;
     let mut scenario = Scenario {
         #[cfg(feature = "research")]
-        observe_tonal_context: false,
-        #[cfg(feature = "research")]
-        observe_felt_beat: false,
-        #[cfg(feature = "research")]
-        harmonic_relation_sources: None,
-        #[cfg(feature = "research")]
-        expression: None,
-        #[cfg(feature = "research")]
-        expression_cursor: None,
+        research: Default::default(),
+
         harmonic_rhythm: 0,
-        #[cfg(feature = "research")]
-        remember_pitch_set: 0.0,
-        #[cfg(feature = "research")]
-        pitch_set_position: None,
+
         seed: 0,
         output_gain_db: 0.0,
         room: None,

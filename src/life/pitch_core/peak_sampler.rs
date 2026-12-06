@@ -201,22 +201,13 @@ impl PitchCore for PitchPeakSamplerCore {
         } else {
             None
         };
-        #[cfg(feature = "research")]
-        let support = self
-            .loo_input
-            .support
-            .clone()
-            .filter(|_| leave_self_out && landscape.harmonic.support_weights.active());
-        #[cfg(feature = "research")]
-        let single_density = self.loo_input.support_single_density;
-        #[cfg(feature = "research")]
-        let support_template = self.loo_input.support_template.clone();
+        let support = self.loo_input.support_scorer(landscape, leave_self_out);
         let mut scorer = |pitch_log2: f32| -> f32 {
-            let scan = loo_scan.as_deref();
-            #[cfg(feature = "research")]
-            let scan = self
-                .loo_input
-                .candidate_scan(&landscape.acoustic.space, pitch_log2, scan);
+            let scan = self.loo_input.candidate_scan(
+                &landscape.acoustic.space,
+                pitch_log2,
+                loo_scan.as_deref(),
+            );
             let base = adjusted_pitch_score_impl(
                 pitch_log2,
                 current_pitch_log2,
@@ -238,28 +229,7 @@ impl PitchCore for PitchPeakSamplerCore {
                 neighbor_pitch_log2,
                 neighbor_salience,
             );
-            #[cfg(feature = "research")]
-            let base = support.as_ref().map_or(base, |s| {
-                (f64::from(base)
-                    + support_template.as_ref().map_or_else(
-                        || {
-                            s.single_partial_value(
-                                pitch_log2,
-                                single_density,
-                                landscape.harmonic.support_weights,
-                            )
-                        },
-                        |template| {
-                            s.template_value(
-                                pitch_log2,
-                                template,
-                                landscape.harmonic.support_weights,
-                            )
-                        },
-                    ))
-                .clamp(-f64::from(f32::MAX), f64::from(f32::MAX)) as f32
-            });
-            base
+            support.score(pitch_log2, base)
         };
 
         let mut candidates =
@@ -301,7 +271,12 @@ impl PitchCore for PitchPeakSamplerCore {
         let improvement = best_score - current_adjusted;
 
         #[cfg(feature = "research")]
-        let temporal = self.loo_input.relations.as_ref().filter(|u| u.active());
+        let temporal = self
+            .loo_input
+            .research
+            .relations
+            .as_ref()
+            .filter(|u| u.active());
         let target_pitch_log2 = if self.temperature > 0.0 {
             let native = |rng: &mut R| {
                 sample_softmax_candidate(&scored, self.temperature, rng).clamp(fmin, fmax)
@@ -312,8 +287,10 @@ impl PitchCore for PitchPeakSamplerCore {
                     &scored,
                     self.temperature,
                     rng,
-                    Some(temporal),
-                    Some(current_target_log2),
+                    crate::life::relation_choice::RelationChoice {
+                        temporal: Some(temporal),
+                        current: Some(current_target_log2),
+                    },
                 )
                 .clamp(fmin, fmax)
             } else {
@@ -333,7 +310,7 @@ impl PitchCore for PitchPeakSamplerCore {
                 .map(|(i, _)| i)
                 .unwrap();
             #[cfg(feature = "research")]
-            let baseline = temporal.map_or(baseline, |u| {
+            let selected = temporal.map_or(baseline, |u| {
                 // max_by chooses the last tie, so retain that candidate order.
                 scored.len()
                     - 1
@@ -342,7 +319,9 @@ impl PitchCore for PitchPeakSamplerCore {
                         (Some(p), u.source(), f64::from(s), p == current_target_log2)
                     })
             });
-            scored[baseline].0.clamp(fmin, fmax)
+            #[cfg(not(feature = "research"))]
+            let selected = baseline;
+            scored[selected].0.clamp(fmin, fmax)
         };
 
         TargetProposal {

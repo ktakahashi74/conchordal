@@ -40,16 +40,15 @@ impl Flora {
 
     pub(crate) fn on_space_change(&mut self, space: &Log2Space) {
         #[cfg(feature = "research")]
-        if !self.support.choice_scan.is_empty() {
-            {
-                self.support.choice_scan.resize(space.n_bins(), 0.);
-            }
-            {
-                self.support.native_scores.resize(space.n_bins(), 0.);
-            }
-        }
-        #[cfg(feature = "research")]
         {
+            if !self.support.choice_scan.is_empty() {
+                {
+                    self.support.choice_scan.resize(space.n_bins(), 0.);
+                }
+                {
+                    self.support.native_scores.resize(space.n_bins(), 0.);
+                }
+            }
             self.support.active = false;
         }
         if !self.biomass_mass_scan.is_empty() {
@@ -236,115 +235,114 @@ impl Flora {
     pub(crate) fn advance(&mut self, landscape: &Landscape) {
         #[cfg(feature = "research")]
         {
-            self.harmonic.weight = landscape
+            self.harmonic.research.weight = landscape
                 .harmonic
+                .research
                 .relations_weight
                 .abs()
-                .max(landscape.harmonic.continuation_weight.abs());
-        }
-        #[cfg(feature = "research")]
-        {
-            self.harmonic.query_version = landscape.harmonic.query_version;
-        }
-        #[cfg(feature = "research")]
-        if landscape.harmonic.relations_weight != 0. || landscape.harmonic.continuation_weight != 0.
-        {
-            use crate::core::harmonic_support::preview::Observer;
-            use crate::temporal_cognition::harmonic_relations::consumer::Use;
-            let excluded = self.needs_hr_observer() && self.rendered_samples > 0;
-            let snapshot = if excluded {
-                landscape
-                    .ecology
-                    .observation(crate::life::owner::flora(self.id))
-                    .and_then(|s| s.perception.as_ref())
-                    .and_then(|s| s.support.clone())
-            } else {
-                landscape.harmonic.support.clone()
-            };
-            let baseline_present = snapshot.is_some();
-            self.harmonic.availability =
-                crate::temporal_cognition::harmonic_relations::runtime::Availability::from_decision(
-                    landscape.harmonic.relations.as_deref(),
-                );
-            Use::refresh(
-                &mut self.harmonic.consumer,
-                landscape,
-                None,
-                if excluded {
-                    Observer::Excluded(crate::life::owner::flora(self.id))
+                .max(landscape.harmonic.research.continuation_weight.abs());
+            self.harmonic.research.query_version = landscape.harmonic.research.query_version;
+            if landscape.harmonic.research.relations_weight != 0.
+                || landscape.harmonic.research.continuation_weight != 0.
+            {
+                use crate::core::harmonic_support::preview::Observer;
+                use crate::temporal_cognition::harmonic_relations::consumer::Use;
+                let excluded = self.needs_hr_observer() && self.rendered_samples > 0;
+                let snapshot = if excluded {
+                    landscape
+                        .ecology
+                        .observation(crate::life::owner::flora(self.id))
+                        .and_then(|s| s.perception.as_ref())
+                        .and_then(|s| s.support.clone())
                 } else {
-                    Observer::Mixed
-                },
-                snapshot,
-                Some(self.support.template.clone()),
-                0.,
-                self.fs,
-                landscape.harmonic.now_sample,
-            );
-            if baseline_present && let Some(use_relations) = &self.harmonic.consumer {
-                self.harmonic.availability = use_relations.availability();
-            }
-            if self.harmonic.cells.capacity() < self.cells.len() {
-                self.harmonic
-                    .cells
-                    .reserve(self.cells.len() - self.harmonic.cells.len());
-            }
-        } else {
-            // Both weights are zero: refresh clears weight, continuation and decision.
-            crate::temporal_cognition::harmonic_relations::consumer::Use::refresh(
-                &mut self.harmonic.consumer,
-                landscape,
-                None,
-                crate::core::harmonic_support::preview::Observer::Mixed,
-                None,
-                None,
-                0.,
-                self.fs,
-                landscape.harmonic.now_sample,
-            );
-        }
-        #[cfg(feature = "research")]
-        {
-            self.support.active = false;
-        }
-        #[cfg(feature = "research")]
-        {
-            self.support.action = None;
-        }
-        #[cfg(feature = "research")]
-        if landscape.harmonic.support_weights.active() {
-            let snapshot = if !self.needs_hr_observer() || self.rendered_samples == 0 {
-                landscape.harmonic.support.as_ref()
-            } else {
-                landscape
-                    .ecology
-                    .observation(crate::life::owner::flora(self.id))
-                    .and_then(|s| s.perception.as_ref())
-                    .and_then(|s| s.support.as_ref())
-            };
-            if let Some(snapshot) = snapshot {
-                tracing::trace!(
-                    support_evaluation = "body_partials",
-                    flora_id = self.id,
-                    "support Flora choice scan"
+                    landscape.harmonic.support.clone()
+                };
+                let baseline_present = snapshot.is_some();
+                self.harmonic.research.availability =
+                    crate::temporal_cognition::harmonic_relations::runtime::Availability::from_decision(
+                        landscape.harmonic.research.relations.as_deref(),
+                    );
+                Use::refresh(
+                    &mut self.harmonic.research.consumer,
+                    landscape,
+                    None,
+                    if excluded {
+                        Observer::Excluded(crate::life::owner::flora(self.id))
+                    } else {
+                        Observer::Mixed
+                    },
+                    snapshot,
+                    Some(self.support.template.clone()),
+                    0.,
+                    self.fs,
+                    landscape.harmonic.now_sample,
                 );
-                self.space
-                    .assert_scan_len_named(&self.support.choice_scan, "flora_support_choice_scan");
-                for (i, value) in self.support.choice_scan.iter_mut().enumerate() {
-                    *value = (f64::from(landscape.acoustic.consonance_representation.beta)
-                        * landscape
-                            .harmonic
-                            .support_weights
-                            .value(snapshot.template_features(i, &self.support.template)))
-                    .clamp(-f64::MAX, f64::MAX);
+                if baseline_present && let Some(use_relations) = &self.harmonic.research.consumer {
+                    self.harmonic.research.availability = use_relations.availability();
                 }
-                {
-                    self.support.active = true;
+                if self.harmonic.research.cells.capacity() < self.cells.len() {
+                    self.harmonic
+                        .research
+                        .cells
+                        .reserve(self.cells.len() - self.harmonic.research.cells.len());
                 }
-                if crate::life::support_action::active(landscape.harmonic.support_weights) {
+            } else {
+                // Both weights are zero: refresh clears weight, continuation and decision.
+                crate::temporal_cognition::harmonic_relations::consumer::Use::refresh(
+                    &mut self.harmonic.research.consumer,
+                    landscape,
+                    None,
+                    crate::core::harmonic_support::preview::Observer::Mixed,
+                    None,
+                    None,
+                    0.,
+                    self.fs,
+                    landscape.harmonic.now_sample,
+                );
+            }
+            self.support.active = false;
+            self.support.action = None;
+            if landscape.harmonic.research.support_weights.active() {
+                let snapshot = if !self.needs_hr_observer() || self.rendered_samples == 0 {
+                    landscape.harmonic.support.as_ref()
+                } else {
+                    landscape
+                        .ecology
+                        .observation(crate::life::owner::flora(self.id))
+                        .and_then(|s| s.perception.as_ref())
+                        .and_then(|s| s.support.as_ref())
+                };
+                if let Some(snapshot) = snapshot {
+                    tracing::trace!(
+                        support_evaluation = "body_partials",
+                        flora_id = self.id,
+                        "support Flora choice scan"
+                    );
+                    self.space.assert_scan_len_named(
+                        &self.support.choice_scan,
+                        "flora_support_choice_scan",
+                    );
+                    for (i, value) in self.support.choice_scan.iter_mut().enumerate() {
+                        *value = (f64::from(landscape.acoustic.consonance_representation.beta)
+                            * landscape
+                                .harmonic
+                                .research
+                                .support_weights
+                                .value(snapshot.template_features(i, &self.support.template)))
+                        .clamp(-f64::MAX, f64::MAX);
+                    }
                     {
-                        self.support.action =
-                            Some((snapshot.clone(), landscape.harmonic.support_weights));
+                        self.support.active = true;
+                    }
+                    if crate::life::support_action::active(
+                        landscape.harmonic.research.support_weights,
+                    ) {
+                        {
+                            self.support.action = Some((
+                                snapshot.clone(),
+                                landscape.harmonic.research.support_weights,
+                            ));
+                        }
                     }
                 }
             }

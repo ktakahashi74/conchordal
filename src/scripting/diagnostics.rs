@@ -9,6 +9,7 @@ pub(crate) struct Credit {
     pub bytes: usize,
 }
 
+#[cfg(feature = "native")]
 impl Credit {
     pub fn fits(self, available: Self) -> bool {
         self.actions <= available.actions && self.bytes <= available.bytes

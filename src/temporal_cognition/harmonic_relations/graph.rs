@@ -1,12 +1,14 @@
 use super::*;
 use std::collections::VecDeque;
 
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum EdgeKind {
     Order,
     Continuation(Source),
     Simultaneous(Source, Source),
 }
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct EdgeId {
     pub from: u64,
@@ -30,6 +32,10 @@ pub(super) struct Interval {
 pub(super) struct Anchor {
     pub id: u64,
     pub node: u64,
+    #[allow(
+        dead_code,
+        reason = "Keep the registered anchor storage size used in resource reports"
+    )]
     pub slot: usize,
     pub len: usize,
     pub residual: f64,
@@ -47,6 +53,13 @@ pub(super) struct Motion {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Chunk {
     pub id: u64,
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "Tests inspect this field in the production graph layout"
+        )
+    )]
     pub episode: u64,
     pub first: u64,
     pub last: u64,
@@ -628,6 +641,7 @@ impl Graph {
     }
 }
 
+#[cfg(test)]
 /// Attribute views borrow the graph's shared trajectory records instead of copying them per edge.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct EdgeAttributes {
@@ -640,6 +654,7 @@ pub(super) struct EdgeAttributes {
     pub timbre: [Value; 2],
     pub source_continuity: Option<Source>,
 }
+#[cfg(test)]
 impl Graph {
     /// All edges are determined by adjacent nodes and their shared source records.
     pub fn edges(&self) -> impl Iterator<Item = EdgeId> + '_ {

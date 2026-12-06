@@ -22,6 +22,7 @@ pub(super) struct RuntimeUiFrameInput<'a> {
     pub(super) fs: f32,
 }
 
+#[cfg(feature = "native")]
 pub(super) fn build_initial_ui_frame(
     scenario_name: &str,
     conductor: &Conductor,
@@ -44,10 +45,7 @@ pub(super) fn build_initial_ui_frame(
         listener_rhythm: Vec::new(),
         landscape: current_landscape.clone_for_ui(),
         meta: SimulationMeta {
-            #[cfg(feature = "native")]
             script: conductor.score.as_ref().map(|s| s.stream.status()),
-            #[cfg(not(feature = "native"))]
-            script: None,
             time_sec: now_tick as f64 / fs as f64,
             end: conductor.end(),
             population_count: pop.population_count(),

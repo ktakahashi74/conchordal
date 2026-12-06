@@ -4,6 +4,7 @@ use super::*;
 /// Immutable per-run settings and shared control flags for the worker thread.
 pub(super) struct WorkerConfig {
     pub(super) felt: crate::core::felt_config::FeltConfig,
+    #[cfg(feature = "native")]
     pub(super) harmonic_relations: Option<(Arc<crate::core::harmonic_support::Geometry>, usize)>,
     /// Reserve the habitat audio-only meter (Flora, harmonic rhythm, Rain follow_meter).
     pub(super) render_prototype: crate::life::sound::render_prototype::RenderPrototype,
@@ -13,6 +14,7 @@ pub(super) struct WorkerConfig {
     /// Gain the host applies before its limiter; reported levels include it.
     pub(super) output_gain: f32,
     pub(super) wait_user_exit: bool,
+    #[cfg(feature = "native")]
     pub(super) start_flag: Arc<AtomicBool>,
     pub(super) exiting: Arc<AtomicBool>,
     pub(super) end_request: Arc<AtomicBool>,
@@ -85,8 +87,10 @@ pub(super) struct PlaybackLifecycle {
     pub(super) end_sequence: Option<EndSequence>,
     pub(super) finish_logged: bool,
     pub(super) finished: bool,
+    #[cfg(feature = "native")]
     pub(super) finalized: bool,
     pub(super) scenario_end_tick: Option<Tick>,
+    #[cfg(feature = "native")]
     pub(super) script_error_reported: bool,
     pub(super) failures: Vec<String>,
 }
@@ -115,6 +119,7 @@ pub(super) struct ListenerSync {
 
 pub(super) struct TemporalState {
     pub(super) observation: TemporalObservation,
+    #[cfg(feature = "native")]
     pub(super) harmonic_relations:
         Option<crate::temporal_cognition::harmonic_relations::runtime::Runtime>,
     // The ecology follows habitat flux. ListenerTwin observes presentation separately.
@@ -183,6 +188,7 @@ impl WorkerState {
         self.lifecycle.playback_state = PlaybackState::Ending;
     }
 
+    #[cfg(feature = "native")]
     fn exit_during_recovery(&self, cfg: &WorkerConfig) -> bool {
         cfg.audio_counters
             .as_ref()
@@ -207,7 +213,8 @@ impl WorkerState {
         let expression = conductor.expression;
         pop.expression = expression;
         pop.harmonic_rhythm = cfg.harmonic_rhythm > 0;
-        let mut current_landscape: Landscape = landscape;
+        #[cfg(feature = "native")]
+        let mut landscape = landscape;
         #[cfg(feature = "native")]
         let harmonic_relations = cfg.harmonic_relations.as_ref().map(|(geometry, sources)| {
             let runtime = crate::temporal_cognition::harmonic_relations::runtime::Runtime::new(
@@ -216,11 +223,10 @@ impl WorkerState {
                 cfg.hop,
                 *sources,
             );
-            current_landscape.harmonic.recorder = Some(runtime.recorder.clone());
+            landscape.harmonic.recorder = Some(runtime.recorder.clone());
             runtime
         });
-        #[cfg(not(feature = "native"))]
-        let harmonic_relations = None;
+        let current_landscape = landscape;
         let log_space = current_landscape.acoustic.space.clone();
         let timebase = crate::core::timebase::Timebase {
             fs: cfg.fs,
@@ -304,8 +310,10 @@ impl WorkerState {
                 end_sequence: None,
                 finish_logged: false,
                 finished: false,
+                #[cfg(feature = "native")]
                 finalized: false,
                 scenario_end_tick: None,
+                #[cfg(feature = "native")]
                 script_error_reported: false,
                 failures: Vec::new(),
             },
@@ -330,6 +338,7 @@ impl WorkerState {
             },
             temporal: TemporalState {
                 observation: Default::default(),
+                #[cfg(feature = "native")]
                 harmonic_relations,
                 meter,
                 harmonic_clock,
@@ -679,6 +688,7 @@ pub(super) fn process_hop(
 
     let population_start = state.profile.as_ref().map(|_| Instant::now());
     state.current_landscape.harmonic.now_sample = now_tick;
+    #[cfg(feature = "native")]
     if let Some(relations) = &mut state.temporal.harmonic_relations
         && let Some(support) = state.current_landscape.harmonic.support.clone()
     {
@@ -723,6 +733,7 @@ pub(super) fn process_hop(
             JsonlReporter::publish_room_hop,
         );
     }
+    #[cfg(feature = "native")]
     if let Some(relations) = &mut state.temporal.harmonic_relations {
         relations.collect(now_tick + cfg.hop as u64);
     }

@@ -601,7 +601,7 @@ impl ScriptContext {
         }
     }
 
-    pub(super) fn push_scene_marker(&mut self, name: &str, position: Position) {
+    pub(super) fn push_scene_marker(&mut self, name: &str, _position: Position) {
         let order = self.next_event_order;
         self.next_event_order += 1;
         #[cfg(feature = "native")]
@@ -611,7 +611,7 @@ impl ScriptContext {
             if name.len() > stream.capacity.bytes {
                 self.fail_emission(ScriptError::new(
                     "score item exceeds the ring capacity",
-                    Some(position),
+                    Some(_position),
                 ));
                 return;
             }
@@ -620,7 +620,7 @@ impl ScriptContext {
                 time: self.cursor,
                 order,
             })) {
-                error.position = Some(position);
+                error.position = Some(_position);
                 self.fail_emission(error);
             }
             return;
@@ -1747,6 +1747,7 @@ impl ScriptContext {
         Ok(())
     }
 
+    #[cfg(feature = "native")]
     pub(super) fn bound_token() -> Box<EvalAltResult> {
         EvalAltResult::ErrorTerminated("score bound reached".into(), Position::NONE).into()
     }

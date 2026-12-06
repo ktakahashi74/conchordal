@@ -12,29 +12,18 @@ mod local {
         capacity: usize,
     }
     pub(crate) type Sender<T> = Rc<Slot<T>>;
+    #[cfg(feature = "research")]
     pub(crate) type Receiver<T> = Rc<Slot<T>>;
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub(crate) enum TryRecvError {
         Empty,
-        Disconnected,
     }
     pub(crate) enum TrySendError<T> {
         Full(T),
-        Disconnected(T),
-    }
-    impl<T> TrySendError<T> {
-        pub(crate) fn into_inner(self) -> T {
-            match self {
-                Self::Full(v) | Self::Disconnected(v) => v,
-            }
-        }
     }
     impl<T> std::fmt::Debug for TrySendError<T> {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str(match self {
-                Self::Full(_) => "pending buffer full",
-                Self::Disconnected(_) => "native transport closed",
-            })
+            f.write_str("pending buffer full")
         }
     }
     impl<T> std::fmt::Display for TrySendError<T> {

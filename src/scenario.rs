@@ -870,6 +870,7 @@ impl Action {
         }
     }
 
+    #[cfg(feature = "native")]
     pub(crate) fn set_founder_basin(&mut self, rate: f32) {
         if let Self::Spawn { spec, .. } = self
             && let PhonationTiming::Coupled(timing) = &mut spec.control.phonation.spec.timing

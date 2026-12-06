@@ -99,6 +99,7 @@ impl Input {
                     output.state.dropped = Some([from, end]);
                     output.state.dropped_frames += 1;
                 }
+                #[cfg(feature = "native")]
                 Err(TrySendError::Disconnected(_)) => {}
             }
         }

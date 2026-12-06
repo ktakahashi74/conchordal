@@ -605,6 +605,7 @@ impl Tap {
             match self.tx.as_ref().unwrap().try_send(event) {
                 Ok(()) => (),
                 Err(TrySendError::Full(_)) => self.dropped_frames += 1,
+                #[cfg(feature = "native")]
                 Err(TrySendError::Disconnected(_)) => {
                     self.snapshot.lock().expect("observation snapshot").state =
                         ObservationState::Failed

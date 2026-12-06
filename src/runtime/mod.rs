@@ -60,6 +60,7 @@ thread_local! {
     static UI_FRAME_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+#[cfg(feature = "native")]
 const UI_CHANNEL_CAPACITY: usize = 16;
 const UI_MIN_INTERVAL: Duration = Duration::from_millis(33);
 

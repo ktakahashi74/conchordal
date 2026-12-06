@@ -131,6 +131,7 @@ impl StepEngine {
                 ui_tx: Some(ui_tx),
                 listener_forced: true,
                 wait_user_exit: false,
+                #[cfg(feature = "native")]
                 start_playing: true,
                 #[cfg(feature = "native")]
                 audio_prod: None,
@@ -145,6 +146,7 @@ impl StepEngine {
                 telemetry: false,
                 audio_counters: None,
             },
+            #[cfg(feature = "native")]
             true,
         )
         .map_err(error)?;

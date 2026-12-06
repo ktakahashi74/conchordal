@@ -929,6 +929,7 @@ pub(super) fn render_and_route_audio(
                     state.listener.listener_min_valid_frame = state.frame_idx.saturating_add(1);
                     debug!("listener analysis backlog full; dropped presentation hop");
                 }
+                #[cfg(feature = "native")]
                 Err(TrySendError::Disconnected(_)) => {
                     warn!("listener analysis worker disconnected");
                     channels.presentation_to_listener_tx = None;

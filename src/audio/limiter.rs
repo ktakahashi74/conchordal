@@ -162,6 +162,7 @@ impl Limiter {
         self
     }
 
+    #[cfg(feature = "native")]
     pub(crate) fn stats(&self) -> LimiterStats {
         self.stats
     }

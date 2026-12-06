@@ -4,6 +4,10 @@ use graph::Graph;
 use matching::{Prediction, hellinger};
 
 #[derive(Clone, Copy, Debug, Default)]
+#[allow(
+    dead_code,
+    reason = "Derived records retain the production layout used for resource accounting and scientific tests"
+)]
 pub(crate) struct Arrival {
     pub categorical: bool,
     pub predictive: bool,
@@ -16,6 +20,10 @@ pub(crate) struct Arrival {
     pub successor: u64,
 }
 #[derive(Clone, Copy, Debug, Default)]
+#[allow(
+    dead_code,
+    reason = "Derived records retain the production layout used for resource accounting and scientific tests"
+)]
 pub(crate) struct CompetitionReduction {
     pub difference: Value,
     pub before_mass: Value,
@@ -24,6 +32,10 @@ pub(crate) struct CompetitionReduction {
     pub added: usize,
 }
 #[derive(Clone, Copy, Debug, Default)]
+#[allow(
+    dead_code,
+    reason = "Derived records retain the production layout used for resource accounting and scientific tests"
+)]
 pub(crate) struct Continuity {
     pub source: Source,
     pub retained: bool,
@@ -34,6 +46,13 @@ pub(crate) struct Continuity {
     pub displacement: Value,
 }
 #[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "Scientific tests read fields from the production relation records"
+    )
+)]
 pub(crate) struct Cadence {
     pub arrival: bool,
     pub retention: bool,
@@ -41,6 +60,7 @@ pub(crate) struct Cadence {
     pub boundary: bool,
     pub inactivity: bool,
 }
+#[cfg(test)]
 impl Cadence {
     pub fn candidate(self) -> bool {
         self.arrival && (self.retention || self.articulation || self.boundary || self.inactivity)
@@ -53,6 +73,10 @@ pub(crate) enum OrnamentRole {
     DelayedApproach,
 }
 #[derive(Clone, Copy, Debug)]
+#[allow(
+    dead_code,
+    reason = "Derived records retain the production layout used for resource accounting and scientific tests"
+)]
 pub(crate) struct Ornament {
     pub source: Source,
     pub intermediate: u64,
@@ -60,6 +84,13 @@ pub(crate) struct Ornament {
     pub residence: f64,
 }
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "Scientific tests read fields from the production relation records"
+    )
+)]
 pub(crate) struct Substitution {
     pub alternative: u64,
     pub predecessor: f64,
@@ -67,8 +98,14 @@ pub(crate) struct Substitution {
     pub observed_successor: bool,
 }
 #[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "Scientific tests read fields from the production relation records"
+    )
+)]
 pub(crate) struct Pivot {
-    pub state: u64,
     pub contexts: [u64; KMAX],
     pub count: usize,
     pub from: u64,
@@ -92,7 +129,6 @@ pub(crate) struct Relations {
     pub leading_context: u64,
     last_arrival: bool,
     last_predictive_arrival: bool,
-    last_snapshot: u64,
     last_time: f64,
 }
 impl Relations {
@@ -110,7 +146,6 @@ impl Relations {
             leading_context: 0,
             last_arrival: false,
             last_predictive_arrival: false,
-            last_snapshot: 0,
             last_time: 0.,
         }
     }
@@ -396,7 +431,6 @@ impl Relations {
         };
         self.last_predictive_arrival = predictive_arrival;
         self.last_arrival = arrival;
-        self.last_snapshot = o.acoustic.snapshot;
         self.last_time = o.time;
     }
     fn substitute(
@@ -521,7 +555,6 @@ impl Relations {
         let count = contexts.evidence.iter().filter(|w| **w > 0.).count();
         if count > 1 && self.pivot.is_none_or(|p| p.transition_end.is_some()) {
             let mut pivot = Pivot {
-                state: self.last_snapshot,
                 from: self.leading_context,
                 start: time,
                 ..Pivot::default()

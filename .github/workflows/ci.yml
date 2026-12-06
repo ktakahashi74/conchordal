@@ -57,16 +57,16 @@ jobs:
       - name: Check core and web libraries
         if: matrix.os == 'ubuntu-latest'
         run: |
-          cargo check --lib --no-default-features
-          cargo check --lib --no-default-features --features web
+          RUSTFLAGS='-D warnings' cargo check --lib --no-default-features
+          RUSTFLAGS='-D warnings' cargo check --lib --no-default-features --features web
 
       # The browser GUI and engine wrapper must compile for their actual wasm target.
       - name: Check browser GUI and engine
         if: matrix.os == 'ubuntu-latest'
         run: |
           rustup target add wasm32-unknown-unknown
-          RUSTFLAGS='-C target-feature=+simd128' cargo check --manifest-path gui/Cargo.toml --target wasm32-unknown-unknown --features browser --lib
-          RUSTFLAGS='-C target-feature=+simd128' cargo check --manifest-path crates/conchordal-web/Cargo.toml --target wasm32-unknown-unknown
+          RUSTFLAGS='-D warnings -C target-feature=+simd128' cargo check --manifest-path gui/Cargo.toml --target wasm32-unknown-unknown --features browser --lib
+          RUSTFLAGS='-D warnings -C target-feature=+simd128' cargo check --manifest-path crates/conchordal-web/Cargo.toml --target wasm32-unknown-unknown
 
       - name: Tests
         run: cargo test

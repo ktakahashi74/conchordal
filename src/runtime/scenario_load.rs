@@ -1,5 +1,6 @@
 use super::*;
 
+#[cfg(feature = "native")]
 #[inline]
 pub(super) fn cmp_time_order(
     a_time: f64,
@@ -413,6 +414,7 @@ pub(super) fn load_scenario(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[cfg(feature = "native")]
 pub(super) fn validate_run_bounds(
     scenario: &Scenario,
     duration: Option<f64>,

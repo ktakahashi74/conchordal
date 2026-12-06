@@ -12,7 +12,9 @@ pub(crate) use temporal::TemporalMeterSample;
 #[path = "report/felt.rs"]
 mod felt;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+#[cfg(feature = "native")]
+use std::collections::BTreeSet;
 #[cfg(feature = "native")]
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -128,6 +130,7 @@ pub(crate) struct HopTimingSample {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg(any(test, feature = "native"))]
 pub struct RhythmSummary {
     pub time_sec: f64,
     pub window_start_sec: f64,
@@ -247,6 +250,7 @@ enum ReportRecord<'a> {
         reason: Option<&'static str>,
     },
     Flora(crate::life::flora::FloraReport<'a>),
+    #[cfg(feature = "native")]
     Meta {
         seed: u64,
         hop_timing_scope: &'static str,
@@ -467,6 +471,7 @@ enum ReportRecord<'a> {
         raw_score_scan: &'a [f32],
         eff_score_scan: &'a [f32],
     },
+    #[cfg(feature = "native")]
     RhythmSummary {
         time_sec: f64,
         window_start_sec: f64,
@@ -485,6 +490,7 @@ enum ReportRecord<'a> {
         one_over_f_slope: Option<f32>,
         ioi_one_over_f_slope: Option<f32>,
     },
+    #[cfg(feature = "native")]
     ListenerConfidenceSummary {
         window_start_sec: f64,
         window_end_sec: f64,
@@ -536,6 +542,7 @@ impl JsonlReporter {
 
     /// Header record identifying the effective scenario seed, written first
     /// so a report can be matched back to a `--seed` replay.
+    #[cfg(feature = "native")]
     pub fn write_meta(&mut self, seed: u64) -> Result<(), String> {
         self.write_record(&ReportRecord::Meta {
             seed,
@@ -1114,6 +1121,7 @@ impl JsonlReporter {
         })
     }
 
+    #[cfg(feature = "native")]
     pub fn write_rhythm_summary(&mut self) -> Result<(), String> {
         if self.rhythm_summary_written {
             return Ok(());
@@ -1141,6 +1149,7 @@ impl JsonlReporter {
     /// is a process, so a grand mean over the run blurs warmup, settled lock,
     /// and voice die-off together; the peak and a late-window mean capture the
     /// shape instead.
+    #[cfg(feature = "native")]
     pub fn write_listener_confidence_summary(&mut self) -> Result<(), String> {
         let samples = &self.listener_beat_confidence;
         if samples.is_empty() {
@@ -1176,6 +1185,7 @@ impl JsonlReporter {
         })
     }
 
+    #[cfg(feature = "native")]
     fn write_summary_record(&mut self, summary: &RhythmSummary) -> Result<(), String> {
         self.write_record(&ReportRecord::RhythmSummary {
             time_sec: summary.time_sec,
@@ -1197,6 +1207,7 @@ impl JsonlReporter {
         })
     }
 
+    #[cfg(feature = "native")]
     pub fn flush(&mut self) -> Result<(), String> {
         self.writer
             .flush()
@@ -1258,6 +1269,7 @@ pub fn summarize_rhythm_onsets(
     summarize_rhythm(onsets, &[], population_id)
 }
 
+#[cfg(any(test, feature = "native"))]
 pub fn summarize_rhythm(
     onsets: &[OnsetSample],
     observations: &[RhythmObservation],
@@ -1345,6 +1357,7 @@ pub fn summarize_rhythm(
     }
 }
 
+#[cfg(any(test, feature = "native"))]
 #[derive(Debug, Clone, Copy)]
 struct RhythmObservationSummary {
     mean: Option<f32>,
@@ -1352,6 +1365,7 @@ struct RhythmObservationSummary {
     sync_emergence_sec: Option<f64>,
 }
 
+#[cfg(any(test, feature = "native"))]
 fn summarize_rhythm_observations(
     observations: &[RhythmObservation],
 ) -> Option<RhythmObservationSummary> {
@@ -1384,6 +1398,7 @@ fn summarize_rhythm_observations(
     })
 }
 
+#[cfg(any(test, feature = "native"))]
 fn sync_emergence_sec(values: &[(f64, f32)], threshold: f32, min_duration_sec: f64) -> Option<f64> {
     let mut run_start = None;
     for &(time_sec, order) in values {
@@ -1399,6 +1414,7 @@ fn sync_emergence_sec(values: &[(f64, f32)], threshold: f32, min_duration_sec: f
     None
 }
 
+#[cfg(any(test, feature = "native"))]
 fn estimate_one_over_f_slope(times: &[f64]) -> Option<f32> {
     if times.len() < 8 {
         return None;
@@ -1423,10 +1439,12 @@ fn estimate_one_over_f_slope(times: &[f64]) -> Option<f32> {
     estimate_series_power_slope(&counts)
 }
 
+#[cfg(any(test, feature = "native"))]
 fn estimate_ioi_one_over_f_slope(iois: &[f32]) -> Option<f32> {
     estimate_series_power_slope(iois)
 }
 
+#[cfg(any(test, feature = "native"))]
 fn estimate_voice_ioi_one_over_f_slope(onsets: &[&OnsetSample]) -> Option<f32> {
     let mut by_voice: BTreeMap<(u64, u64, u32), Vec<f64>> = BTreeMap::new();
     for onset in onsets {
@@ -1452,6 +1470,7 @@ fn estimate_voice_ioi_one_over_f_slope(onsets: &[&OnsetSample]) -> Option<f32> {
     mean_and_std(&slopes).map(|(mean, _)| mean)
 }
 
+#[cfg(any(test, feature = "native"))]
 fn estimate_series_power_slope(values: &[f32]) -> Option<f32> {
     let mut values: Vec<f32> = values
         .iter()
@@ -1485,6 +1504,7 @@ fn estimate_series_power_slope(values: &[f32]) -> Option<f32> {
     linear_regression_slope(&xs, &ys)
 }
 
+#[cfg(any(test, feature = "native"))]
 fn linear_regression_slope(xs: &[f32], ys: &[f32]) -> Option<f32> {
     if xs.len() != ys.len() || xs.len() < 3 {
         return None;
@@ -1502,6 +1522,7 @@ fn linear_regression_slope(xs: &[f32], ys: &[f32]) -> Option<f32> {
     (var > f32::EPSILON).then_some(cov / var)
 }
 
+#[cfg(any(test, feature = "native"))]
 fn mean_and_std(values: &[f32]) -> Option<(f32, f32)> {
     if values.is_empty() {
         return None;

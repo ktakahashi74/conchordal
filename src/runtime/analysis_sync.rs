@@ -54,6 +54,7 @@ pub(super) fn merge_latest_analysis_results(
                 latest_audio = None;
             }
             Err(TryRecvError::Empty) => break,
+            #[cfg(feature = "native")]
             Err(TryRecvError::Disconnected) => {
                 unavailable = true;
                 current_landscape.harmonic.support = None;
@@ -215,7 +216,10 @@ pub(super) fn observe_listener_analysis_results(
         return (None, false);
     };
     let mut latest_state = None;
+    #[cfg(feature = "native")]
     let mut disconnected = false;
+    #[cfg(not(feature = "native"))]
+    let disconnected = false;
     // Finish the queued batch without chasing an active producer on the audio thread.
     let pending = rx.len().max(1);
     for _ in 0..pending {
@@ -248,6 +252,7 @@ pub(super) fn observe_listener_analysis_results(
             Err(TryRecvError::Empty) => break,
             // Same hazard as the main analysis path: under deterministic render the
             // caller waits on `analysis_ok`, so a dead listener thread would hang it.
+            #[cfg(feature = "native")]
             Err(TryRecvError::Disconnected) => {
                 disconnected = true;
                 break;
@@ -528,6 +533,7 @@ pub(super) fn apply_pending_landscape_update(
                 match tx.try_send(update) {
                     Ok(()) => {}
                     Err(TrySendError::Full(update)) => *pending = Some(update),
+                    #[cfg(feature = "native")]
                     Err(TrySendError::Disconnected(_)) => {
                         warn!("listener analysis update disconnected");
                     }

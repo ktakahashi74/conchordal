@@ -3,8 +3,15 @@
 //! - Amplitude uses 20*log10(·) and dB to ratio uses /20.
 //!   EPS_POWER is applied to avoid log10(0).
 
-/// Minimum power floor for log conversions.
-pub const EPS_POWER: f32 = 1e-20;
+#[cfg(any(test, feature = "native"))]
+#[path = "db/amplitude.rs"]
+mod amplitude;
+#[path = "db/floor.rs"]
+mod db_floor;
+
+#[cfg(any(test, feature = "native"))]
+pub use amplitude::amp_to_db;
+pub use db_floor::EPS_POWER;
 
 /// Convert dB to a power ratio.
 pub fn db_to_power_ratio(db: f32) -> f32 {
@@ -20,11 +27,6 @@ pub fn db_to_amp_ratio(db: f32) -> f32 {
 /// Convert power ratio to dB (10*log10).
 pub fn power_to_db(p: f32) -> f32 {
     10.0 * (p.max(EPS_POWER)).log10()
-}
-
-/// Convert amplitude ratio to dB (20*log10).
-pub fn amp_to_db(a: f32) -> f32 {
-    20.0 * (a.max(EPS_POWER.sqrt())).log10()
 }
 
 #[cfg(test)]

@@ -1,25 +1,36 @@
 //! Author-rule temporal relations over heard support and executed source events.
 //! The adapter, background worker and consumers preserve observation provenance.
-#![allow(dead_code)]
 
+#[cfg(any(test, feature = "native"))]
 mod adapter;
 pub(crate) mod consumer;
+#[cfg(any(test, feature = "native"))]
 mod context;
+#[cfg(any(test, feature = "native"))]
 mod derived;
+#[cfg(any(test, feature = "native"))]
 mod graph;
+#[cfg(any(test, feature = "native"))]
 mod index;
 mod matching;
 pub(crate) mod runtime;
 
+#[cfg(any(test, feature = "native"))]
 use context::Contexts;
+#[cfg(any(test, feature = "native"))]
 use derived::Relations;
+#[cfg(any(test, feature = "native"))]
 use graph::Graph;
+#[cfg(any(test, feature = "native"))]
 use matching::Matcher;
 pub(crate) use matching::Prediction;
 
+#[cfg(any(test, feature = "native"))]
 pub(crate) const TMAX: f64 = 600.0;
 pub(crate) const UMAX: usize = 38_400;
+#[cfg(any(test, feature = "native"))]
 pub(crate) const SMAX: usize = 16;
+#[cfg(any(test, feature = "native"))]
 pub(crate) const KMAX: usize = 16;
 pub(crate) const HMAX: usize = 16;
 
@@ -45,9 +56,11 @@ impl Value {
             ..Self::default()
         }
     }
+    #[cfg(any(test, feature = "native"))]
     fn checked(self) -> bool {
         !self.valid || (self.value.is_finite() && self.error.is_finite() && self.error >= 0.)
     }
+    #[cfg(any(test, feature = "native"))]
     fn difference(self, previous: Self) -> Self {
         Self {
             value: self.value - previous.value,
@@ -67,6 +80,7 @@ pub(crate) struct Bin {
     pub index: usize,
     pub mass: f32,
 }
+#[cfg(any(test, feature = "native"))]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Support<'a> {
     pub bins: &'a [Bin],
@@ -75,6 +89,7 @@ pub(crate) struct Support<'a> {
     pub bound: bool,
     pub valid: bool,
 }
+#[cfg(any(test, feature = "native"))]
 impl Default for Support<'_> {
     fn default() -> Self {
         Self {
@@ -112,12 +127,14 @@ pub(crate) const ONSET: u8 = 1;
 pub(crate) const OFFSET: u8 = 2;
 pub(crate) const OPPORTUNITY: u8 = 4;
 pub(crate) const BOUNDARY: u8 = 8;
+#[cfg(any(test, feature = "native"))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Event {
     pub source: Option<Source>,
     pub flags: u8,
 }
 
+#[cfg(any(test, feature = "native"))]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Observation<'a> {
     pub time: f64,
@@ -129,6 +146,7 @@ pub(crate) struct Observation<'a> {
     pub events: &'a [Event],
 }
 
+#[cfg(any(test, feature = "native"))]
 #[derive(Clone, Debug)]
 pub(crate) struct Load {
     pub sample_rate: u32,
@@ -138,11 +156,13 @@ pub(crate) struct Load {
     /// Producer-declared bound, including a possible dense shape.
     pub sparse_entries: usize,
 }
+#[cfg(any(test, feature = "native"))]
 #[derive(Clone, Copy, Debug)]
 struct Limits {
     seconds: f64,
     records: usize,
 }
+#[cfg(any(test, feature = "native"))]
 impl Default for Limits {
     fn default() -> Self {
         Self {
@@ -151,7 +171,15 @@ impl Default for Limits {
         }
     }
 }
+#[cfg(any(test, feature = "native"))]
 #[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "Resource accounting and its tests share this snapshot"
+    )
+)]
 pub(crate) struct Resources {
     pub node_capacity: usize,
     pub edge_capacity: usize,
@@ -170,12 +198,14 @@ pub(crate) struct Resources {
 }
 
 /// Removable centered moments; no tolerance is inserted at zero scale.
+#[cfg(any(test, feature = "native"))]
 #[derive(Clone, Copy, Debug, Default)]
 struct Moments {
     n: usize,
     mean: f64,
     m2: f64,
 }
+#[cfg(any(test, feature = "native"))]
 impl Moments {
     fn add(&mut self, x: f64) {
         self.n += 1;
@@ -233,6 +263,7 @@ impl Kernel {
             (-0.5 * self.sum / self.valid as f64).exp()
         }
     }
+    #[cfg(any(test, feature = "native"))]
     fn coverage(self) -> f64 {
         if self.requested == 0 {
             0.
@@ -240,11 +271,13 @@ impl Kernel {
             self.valid as f64 / self.requested as f64
         }
     }
+    #[cfg(any(test, feature = "native"))]
     fn weight(self) -> f64 {
         self.coverage() * self.compatibility()
     }
 }
 
+#[cfg(any(test, feature = "native"))]
 pub(crate) struct Model {
     graph: Graph,
     matcher: Matcher,
@@ -258,6 +291,7 @@ pub(crate) struct Model {
     correspondence_enabled: bool,
     last_time: Option<f64>,
 }
+#[cfg(any(test, feature = "native"))]
 impl Model {
     pub fn new(load: Load) -> Result<Self, &'static str> {
         Self::with_limits(load, Limits::default())
@@ -282,6 +316,7 @@ impl Model {
         })
     }
     /// Querying never registers observations or updates statistics.
+    #[cfg(test)]
     pub fn predict(
         &mut self,
         query: &[Observation<'_>],
@@ -420,21 +455,11 @@ impl Model {
         }
         Ok(())
     }
-    pub fn relations(&self) -> &Relations {
-        &self.relations
-    }
-    pub fn contexts(&self) -> &[Option<context::Context>; KMAX] {
-        &self.contexts.active
-    }
-    pub fn support_context(&self, global: bool, normalized: &mut [f64]) -> (f64, f64, bool) {
-        let c = if global { &self.global } else { &self.local };
-        assert_eq!(normalized.len(), c.values.len());
-        let known = c.normalized(normalized);
-        (c.mass(), c.unknown_mass, known && c.input_valid)
-    }
+    #[cfg(test)]
     pub fn freeze_learning(&mut self) {
         self.learning = false;
     }
+    #[cfg(test)]
     pub fn remove_correspondences(&mut self) {
         self.correspondence_enabled = false;
         self.contexts.evidence.fill(0.);
@@ -464,19 +489,19 @@ impl Model {
     }
 }
 
+#[cfg(any(test, feature = "native"))]
 struct Accumulator {
-    input_valid: bool,
     values: Vec<f64>,
     half_decay: f64,
     unknown_mass: f64,
     coordinate_version: Option<u64>,
 }
+#[cfg(any(test, feature = "native"))]
 impl Accumulator {
     fn new(b: usize, half_decay: f64) -> Self {
         Self {
             values: vec![0.; b],
             half_decay,
-            input_valid: false,
             unknown_mass: 0.,
             coordinate_version: None,
         }
@@ -487,8 +512,6 @@ impl Accumulator {
             self.unknown_mass = 0.;
             self.coordinate_version = Some(o.acoustic.coordinate_version);
         }
-        self.input_valid =
-            o.acoustic.mass.valid && (o.acoustic.mass.value == 0. || o.support.valid);
         let a = 2_f64.powf(-dt / self.half_decay);
         for x in &mut self.values {
             *x *= a;
@@ -506,19 +529,9 @@ impl Accumulator {
             }
         }
     }
+    #[cfg(test)]
     fn mass(&self) -> f64 {
         self.values.iter().sum::<f64>() + self.unknown_mass
-    }
-    fn normalized(&self, out: &mut [f64]) -> bool {
-        let mass = self.mass();
-        if mass == 0. {
-            out.fill(0.);
-            return false;
-        }
-        for (out, value) in out.iter_mut().zip(&self.values) {
-            *out = value / mass;
-        }
-        true
     }
 }
 

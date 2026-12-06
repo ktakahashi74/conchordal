@@ -137,6 +137,7 @@ pub(super) struct WiringOptions {
     /// Enables listener analysis even without DCC coupling (GUI display / report).
     pub(super) listener_forced: bool,
     pub(super) wait_user_exit: bool,
+    #[cfg(feature = "native")]
     pub(super) start_playing: bool,
     #[cfg(feature = "native")]
     pub(super) audio_prod: Option<ringbuf::HeapProd<f32>>,
@@ -329,7 +330,7 @@ pub(super) fn prepare_runtime(
     prepared: PreparedScore,
     stop_flag: Arc<AtomicBool>,
     opts: WiringOptions,
-    inline: bool,
+    #[cfg(feature = "native")] inline: bool,
 ) -> Result<PreparedRuntime<impl FnOnce(&WorkerConfig) -> WorkerState + use<>>, String> {
     let PreparedScore {
         scenario,
@@ -348,6 +349,7 @@ pub(super) fn prepare_runtime(
         ui_tx,
         listener_forced,
         wait_user_exit,
+        #[cfg(feature = "native")]
         start_playing,
         #[cfg(feature = "native")]
         audio_prod,
@@ -658,6 +660,7 @@ pub(super) fn prepare_runtime(
             loo_populations.push(id);
         }
     }
+    #[cfg(feature = "native")]
     let harmonic_relations = harmonic_relations_enabled.then(|| {
         let sources = scenario.harmonic_relation_sources.unwrap_or_else(|| {
             scenario
@@ -685,17 +688,19 @@ pub(super) fn prepare_runtime(
     });
     let felt = crate::core::felt_config::FeltConfig::from_scene(config, &scenario);
     let output_gain = config.output_gain(scenario.output_gain_db, !scenario.sites.is_empty());
-    let mut conductor =
-        Conductor::from_scenario(scenario, crate::core::timebase::Timebase { fs, hop });
-
+    let conductor = Conductor::from_scenario(scenario, crate::core::timebase::Timebase { fs, hop });
     #[cfg(feature = "native")]
-    {
+    let conductor = {
+        let mut conductor = conductor;
         conductor.score = score;
-    }
+        conductor
+    };
+    #[cfg(feature = "native")]
     let start_flag = Arc::new(AtomicBool::new(start_playing));
 
     let cfg = WorkerConfig {
         felt,
+        #[cfg(feature = "native")]
         harmonic_relations,
         render_prototype: crate::life::sound::render_prototype::RenderPrototype::from_config(
             config,
@@ -705,7 +710,8 @@ pub(super) fn prepare_runtime(
         scenario_name: scenario_label,
         output_gain,
         wait_user_exit,
-        start_flag: start_flag.clone(),
+        #[cfg(feature = "native")]
+        start_flag,
         exiting: stop_flag,
         end_request,
         duration_tick: duration_sec

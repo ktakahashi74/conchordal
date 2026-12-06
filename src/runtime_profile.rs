@@ -10,14 +10,19 @@ pub(crate) use temporal::{BackgroundTemporalProfile, TemporalMeterProfile};
 pub(crate) use temporal::{BodyWorkerProfile, SharedWorkerProfile};
 
 #[cfg(feature = "native")]
-use std::fs::File;
-use std::io::{BufWriter, Write};
-use std::sync::{Arc, atomic::Ordering};
+use std::{
+    fs::File,
+    io::{BufWriter, Write},
+    sync::{Arc, atomic::Ordering},
+};
 
 use serde::Serialize;
 
-use crate::audio::telemetry::{AudioCallbackCounters, AudioDeviceInfo};
+#[cfg(feature = "native")]
+use crate::audio::telemetry::AudioCallbackCounters;
+use crate::audio::telemetry::AudioDeviceInfo;
 
+#[cfg(feature = "native")]
 pub(crate) const PROFILE_HOP_CAPACITY: usize = 100_000;
 
 #[derive(Clone, Copy, Debug, Default, Serialize)]
@@ -78,6 +83,7 @@ pub(crate) struct RunProfile {
     #[serde(skip)]
     #[cfg(feature = "native")]
     file: File,
+    #[cfg(feature = "native")]
     #[serde(skip)]
     audio_counters: Option<Arc<AudioCallbackCounters>>,
     schema_version: u32,

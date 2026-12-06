@@ -866,6 +866,7 @@ impl AppConfig {
         }
     }
 
+    #[cfg(feature = "native")]
     fn format_f32_compact(x: f32) -> String {
         let mut s = format!("{:.6}", x);
         while s.contains('.') && s.ends_with('0') {
@@ -900,6 +901,7 @@ impl AppConfig {
         self.dcc.max_temperature_bonus = Self::round_f32(self.dcc.max_temperature_bonus);
     }
 
+    #[cfg(feature = "native")]
     fn rounded(mut self) -> Self {
         self.round_f32_inplace();
         self

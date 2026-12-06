@@ -84,6 +84,7 @@ fn partition_erb_cells(space: &Log2Space, erb_scan: &[f32], extent_hz: (f32, f32
     cells
 }
 
+#[cfg(feature = "native")]
 pub(crate) fn harmonic_source_bound(
     space: &Log2Space,
     extent_hz: (f32, f32),

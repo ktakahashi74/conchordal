@@ -21,6 +21,7 @@ pub(crate) struct Decision {
     pub shape_variance: f64,
     pub expires_at: f64,
 }
+#[cfg(any(test, feature = "native"))]
 impl Decision {
     pub(crate) fn new(prediction: Prediction, variances: [f64; 9], shape_variance: f64) -> Self {
         Self {

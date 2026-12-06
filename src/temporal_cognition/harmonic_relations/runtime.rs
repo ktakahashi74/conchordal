@@ -1,10 +1,14 @@
 //! Executed-record adapter and an independent, nonblocking prediction worker.
-use super::{adapter::Adapter, consumer::Decision, *};
-use crate::clock::Instant;
-use crate::core::harmonic_support::{Geometry, Snapshot, preview::Observer};
 #[cfg(feature = "native")]
-use crate::handoff::bounded;
-use crate::handoff::{Receiver, Sender, TrySendError};
+use super::adapter::Adapter;
+use super::{consumer::Decision, *};
+#[cfg(feature = "native")]
+use crate::clock::Instant;
+#[cfg(feature = "native")]
+use crate::core::harmonic_support::{Geometry, Snapshot, preview::Observer};
+use crate::handoff::Sender;
+#[cfg(feature = "native")]
+use crate::handoff::{Receiver, TrySendError, bounded};
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
@@ -13,6 +17,13 @@ use std::sync::{
 use std::thread::JoinHandle;
 
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(
+    not(feature = "native"),
+    allow(
+        dead_code,
+        reason = "Shared event producers build the same records, which the native worker reads"
+    )
+)]
 pub(crate) struct Record {
     pub sample: u64,
     pub source: Option<Source>,
@@ -100,6 +111,7 @@ impl FirstFloraMiss {
         }
         self.state.store(2, Ordering::Release);
     }
+    #[cfg(feature = "native")]
     fn snapshot(&self) -> serde_json::Value {
         match self.state.load(Ordering::Acquire) {
             0 => return serde_json::Value::Null,
@@ -209,6 +221,7 @@ pub(crate) fn record_opportunity(
     }
 }
 
+#[cfg(feature = "native")]
 enum Input {
     Record(Record),
     Snapshot(Arc<Snapshot>),
@@ -216,12 +229,14 @@ enum Input {
     Finish,
 }
 
+#[cfg(feature = "native")]
 struct Publication {
     decision: Arc<Decision>,
     ready: Instant,
     boundary: u64,
 }
 
+#[cfg(feature = "native")]
 #[derive(Default)]
 struct WorkMetrics {
     timestamp_groups: AtomicU64,
@@ -248,6 +263,7 @@ struct WorkMetrics {
     unavailable_reasons: [AtomicU64; 6],
 }
 
+#[cfg(feature = "native")]
 pub(crate) struct Runtime {
     pub recorder: Recorder,
     records: Receiver<Record>,
@@ -257,7 +273,6 @@ pub(crate) struct Runtime {
     input: Option<Sender<Input>>,
     output: Receiver<Publication>,
     metrics: Arc<WorkMetrics>,
-    #[cfg(feature = "native")]
     thread: Option<JoinHandle<()>>,
     expected_query: u64,
     requested_query: Arc<AtomicU64>,
@@ -280,8 +295,8 @@ pub(crate) struct Runtime {
     pub max_observed_sources: Arc<AtomicU64>,
 }
 
+#[cfg(feature = "native")]
 impl Runtime {
-    #[cfg(feature = "native")]
     pub(crate) fn new(
         geometry: Arc<Geometry>,
         sample_rate: u32,
@@ -618,7 +633,6 @@ impl Runtime {
         }
     }
 
-    #[cfg(feature = "native")]
     pub(crate) fn finish(&mut self) {
         if self.thread.is_none() {
             return;
@@ -628,7 +642,6 @@ impl Runtime {
         if let Some(input) = self.input.take() {
             let _ = input.send(Input::Finish);
         }
-        #[cfg(feature = "native")]
         if let Some(thread) = self.thread.take()
             && thread.join().is_err()
         {
@@ -639,7 +652,6 @@ impl Runtime {
             .store(join_start.elapsed().as_nanos() as u64, Ordering::Relaxed);
     }
 
-    #[cfg(feature = "native")]
     pub(crate) fn summary(&self) -> serde_json::Value {
         let memory = |r: Resources| {
             serde_json::json!({
@@ -917,14 +929,14 @@ impl Runtime {
     }
 }
 
+#[cfg(feature = "native")]
 impl Drop for Runtime {
     fn drop(&mut self) {
-        #[cfg(feature = "native")]
         self.finish();
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
     use crate::core::{

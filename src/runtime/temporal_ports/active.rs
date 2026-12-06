@@ -364,6 +364,7 @@ pub(super) fn finish_analysis(
                 for _ in inbox.rx.try_iter() {}
                 match channels.analysis_result_rx.try_recv() {
                     Ok(_) => {}
+                    #[cfg(feature = "native")]
                     Err(crate::handoff::TryRecvError::Disconnected) => break,
                     Err(crate::handoff::TryRecvError::Empty) => {
                         thread::sleep(Duration::from_micros(200))
@@ -472,6 +473,7 @@ pub(super) fn update_meter(
                         break;
                     }
                 }
+                #[cfg(feature = "native")]
                 Err(crate::handoff::TryRecvError::Disconnected) => {
                     failure = Some("raw T2 producer disconnected");
                     break;

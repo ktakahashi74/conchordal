@@ -29,6 +29,7 @@ pub struct Conductor {
     pub(crate) expression: Option<crate::scenario::expression::Expression>,
     #[cfg(feature = "native")]
     pub(crate) score: Option<crate::scripting::score::ScriptSession>,
+    #[cfg(feature = "native")]
     pub(crate) current_scene: Option<String>,
     event_queue: VecDeque<QueuedEvent>,
     end: Option<f64>,
@@ -74,6 +75,7 @@ impl Conductor {
             expression: s.expression,
             #[cfg(feature = "native")]
             score: None,
+            #[cfg(feature = "native")]
             current_scene: None,
             event_queue: events.into(),
             end,

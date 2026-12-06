@@ -1,12 +1,15 @@
 use super::*;
+#[cfg(any(test, feature = "native"))]
 use graph::{Anchor, Graph};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg(any(test, feature = "native"))]
 pub(crate) struct Pair {
     pub query: u8,
     pub history: u8,
 }
 #[derive(Clone, Copy, Debug)]
+#[cfg(any(test, feature = "native"))]
 pub(crate) struct Mapping {
     pub endpoint: u64,
     pub pairs: [Pair; SMAX],
@@ -35,6 +38,7 @@ pub(crate) struct Mapping {
     previous_timing_error: f64,
     previous_trajectory: Option<Trajectory>,
 }
+#[cfg(any(test, feature = "native"))]
 impl Default for Mapping {
     fn default() -> Self {
         Self {
@@ -65,12 +69,14 @@ impl Default for Mapping {
         }
     }
 }
+#[cfg(any(test, feature = "native"))]
 impl Mapping {
     pub(super) fn weight(&self) -> f64 {
         self.compatibility_weight / self.alternatives
     }
 }
 
+#[cfg(any(test, feature = "native"))]
 #[derive(Clone, Copy)]
 struct Cell {
     mappings: [Mapping; HMAX],
@@ -79,6 +85,7 @@ struct Cell {
     endpoint_counts: [(u64, usize); 6 * HMAX],
     endpoints: usize,
 }
+#[cfg(any(test, feature = "native"))]
 impl Default for Cell {
     fn default() -> Self {
         Self {
@@ -90,6 +97,7 @@ impl Default for Cell {
         }
     }
 }
+#[cfg(any(test, feature = "native"))]
 impl Cell {
     fn propose(&mut self, endpoint: u64) {
         self.count += 1.;
@@ -137,6 +145,7 @@ impl Cell {
         self.mappings[pos] = m;
     }
 }
+#[cfg(any(test, feature = "native"))]
 fn better(a: &Mapping, b: &Mapping) -> bool {
     b.compatibility_weight
         .total_cmp(&a.compatibility_weight)
@@ -151,39 +160,56 @@ fn better(a: &Mapping, b: &Mapping) -> bool {
 #[derive(Clone, Debug)]
 pub(crate) struct Atom {
     pub weight: f64,
+    #[cfg(any(test, feature = "native"))]
     pub mapping: Mapping,
+    #[cfg(any(test, feature = "native"))]
     pub successor: u64,
     pub acoustic: Acoustic,
     pub time: Value,
     pub bins: Vec<Bin>,
     pub residual: f64,
     pub shape_error: f64,
+    #[cfg(any(test, feature = "native"))]
     pub shape_bound: bool,
     pub shape_valid: bool,
+    #[cfg(any(test, feature = "native"))]
     pub absolute_trajectories: Vec<Trajectory>,
     pub trajectories: Vec<Trajectory>,
+    #[cfg(any(test, feature = "native"))]
     pub source_version: u64,
+    #[cfg(any(test, feature = "native"))]
     pub absolute_acoustic: Acoustic,
+    #[cfg(any(test, feature = "native"))]
     pub absolute_time: f64,
 }
 #[derive(Clone, Debug)]
 pub(crate) struct Prediction {
     pub atoms: Vec<Atom>,
     pub len: usize,
+    #[cfg(any(test, feature = "native"))]
     pub unknown: f64,
+    #[cfg(any(test, feature = "native"))]
     pub model_version: u64,
     pub query_version: u64,
     pub issued_at: f64,
     pub coordinate_version: u64,
+    #[cfg(any(test, feature = "native"))]
     pub searched_endpoints: usize,
+    #[cfg(any(test, feature = "native"))]
     pub variances: [f64; 9],
+    #[cfg(any(test, feature = "native"))]
     pub shape_variance: f64,
+    #[cfg(any(test, feature = "native"))]
     pub arrival_variances: [f64; 4],
+    #[cfg(any(test, feature = "native"))]
     pub arrival_shape_variance: f64,
+    #[cfg(any(test, feature = "native"))]
     pub arrival_pitch_variances: Vec<(Source, f64)>,
+    #[cfg(any(test, feature = "native"))]
     pub arrival_expires_at: f64,
 }
 impl Prediction {
+    #[cfg(any(test, feature = "native"))]
     pub fn new(b: usize, sources: usize) -> Self {
         Self {
             atoms: (0..HMAX)
@@ -220,9 +246,11 @@ impl Prediction {
             arrival_expires_at: f64::INFINITY,
         }
     }
+    #[cfg(test)]
     pub fn for_query(&self, version: u64) -> Option<&Self> {
         (self.query_version == version).then_some(self)
     }
+    #[cfg(any(test, feature = "native"))]
     pub fn bytes(&self) -> usize {
         self.atoms.capacity() * size_of::<Atom>()
             + self.arrival_pitch_variances.capacity() * size_of::<(Source, f64)>()
@@ -238,6 +266,7 @@ impl Prediction {
     }
 }
 
+#[cfg(any(test, feature = "native"))]
 pub(super) struct Matcher {
     pub best: [Mapping; HMAX],
     pub len: usize,
@@ -250,6 +279,7 @@ pub(super) struct Matcher {
     #[cfg(test)]
     extensions: usize,
 }
+#[cfg(any(test, feature = "native"))]
 impl Matcher {
     pub fn new() -> Self {
         Self {
@@ -449,6 +479,7 @@ impl Matcher {
         }
     }
     /// A bounded aligned seed, also used by private definition tests.
+    #[cfg(test)]
     pub fn endpoint(&mut self, g: &Graph, q: &[Observation<'_>], end: &Anchor) -> f64 {
         if q.is_empty() {
             return 0.;
@@ -661,6 +692,7 @@ impl Matcher {
     }
 }
 
+#[cfg(any(test, feature = "native"))]
 impl Prediction {
     fn arrival_uncertainty(&mut self, current: &[Trajectory]) {
         let atoms = &self.atoms[..self.len];
@@ -700,6 +732,7 @@ impl Prediction {
 
 // Pairwise sample variance of the conditional empirical successors. Alternative
 // mappings of one observation cannot supply a second independent sample.
+#[cfg(any(test, feature = "native"))]
 fn conditional_variance(atoms: &[Atom], distance: impl Fn(&Atom, &Atom) -> Option<f64>) -> f64 {
     let scale = atoms.iter().map(|a| a.weight).fold(0., f64::max);
     if scale == 0. {
@@ -725,6 +758,7 @@ fn conditional_variance(atoms: &[Atom], distance: impl Fn(&Atom, &Atom) -> Optio
     }
 }
 // A source interval can continue across another source's structural event.
+#[cfg(any(test, feature = "native"))]
 fn types(o: &Observation<'_>, source: Option<Source>) -> u8 {
     o.events
         .iter()
@@ -738,10 +772,12 @@ fn types(o: &Observation<'_>, source: Option<Source>) -> u8 {
             |a, e| a | e.flags,
         )
 }
+#[cfg(any(test, feature = "native"))]
 fn trajectory<'a>(o: &Observation<'a>, source: Option<Source>) -> Option<&'a Trajectory> {
     o.trajectories.iter().find(|t| Some(t.source) == source)
 }
 #[derive(Clone, Copy, Debug, Default)]
+#[cfg(any(test, feature = "native"))]
 struct Fit {
     weighted: f64,
     precision: f64,
@@ -750,6 +786,7 @@ struct Fit {
     bounded: bool,
     error_sum: f64,
 }
+#[cfg(any(test, feature = "native"))]
 impl Fit {
     fn push(&mut self, value: f64, error: f64, bound: bool) {
         self.bounded |= bound;
@@ -785,6 +822,7 @@ impl Fit {
     }
 }
 
+#[cfg(any(test, feature = "native"))]
 fn source_bindings(
     a: &Observation<'_>,
     b: &Observation<'_>,
@@ -817,6 +855,7 @@ fn source_bindings(
     }
     (bindings, len)
 }
+#[cfg(any(test, feature = "native"))]
 fn acoustic_terms(g: &Graph, a: &Observation<'_>, b: &Observation<'_>) -> [Kernel; 4] {
     let mut terms = [Kernel::default(); 4];
     let same = a.acoustic.coordinate_version == b.acoustic.coordinate_version;
@@ -846,6 +885,7 @@ fn acoustic_terms(g: &Graph, a: &Observation<'_>, b: &Observation<'_>) -> [Kerne
     terms
 }
 
+#[cfg(any(test, feature = "native"))]
 fn append(g: &Graph, a: &Observation<'_>, index: usize, end: &Anchor, m: &mut Mapping) -> bool {
     if m.len == SMAX {
         return false;
@@ -1012,6 +1052,7 @@ fn append(g: &Graph, a: &Observation<'_>, index: usize, end: &Anchor, m: &mut Ma
     };
     true
 }
+#[cfg(any(test, feature = "native"))]
 pub(super) fn hellinger(a: &[Bin], b: &[Bin]) -> f64 {
     let (mut i, mut j, mut sum) = (0, 0, 0.);
     let am = a.iter().map(|b| f64::from(b.mass)).sum::<f64>();

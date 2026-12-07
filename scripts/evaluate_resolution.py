@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the three scripted resolution interventions in sample 17, Emergence and Resolution."""
+"""Compare the three scripted resolution interventions in sample 11, Emergence and Resolution."""
 
 import argparse
 import array
@@ -223,7 +223,7 @@ def main(argv=None):
     output = (args.output or root / "target" / "resolution-evaluation" / stamp).resolve()
     if output.exists():
         parser.error(f"output already exists: {output}")
-    source_path = root / "samples" / "17_emergence_and_resolution.rhai"
+    source_path = root / "samples" / "11_emergence_and_resolution.rhai"
     source = source_path.read_text(encoding="utf-8")
     source_sha256 = hashlib.sha256(source.encode("utf-8")).hexdigest()
     variants = {}

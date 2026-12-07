@@ -1,4 +1,4 @@
-"""Shared source contract and measurement windows for sample 17, Emergence and Resolution."""
+"""Shared source contract and measurement windows for sample 11, Emergence and Resolution."""
 
 import re
 

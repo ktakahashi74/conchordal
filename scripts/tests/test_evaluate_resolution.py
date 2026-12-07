@@ -21,7 +21,7 @@ SPEC.loader.exec_module(resolution)
 class ResolutionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.source = (SCRIPTS.parent / "samples" / "17_emergence_and_resolution.rhai").read_text(encoding="utf-8")
+        cls.source = (SCRIPTS.parent / "samples" / "11_emergence_and_resolution.rhai").read_text(encoding="utf-8")
 
     def test_all_eight_variants_remove_only_disabled_operations(self):
         for values in itertools.product((0, 1), repeat=3):
@@ -136,7 +136,7 @@ class ResolutionTests(unittest.TestCase):
     def test_source_digest_is_fixed_before_rendering(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            source_path = root / "samples" / "17_emergence_and_resolution.rhai"
+            source_path = root / "samples" / "11_emergence_and_resolution.rhai"
             source_path.parent.mkdir()
             source_path.write_text(self.source, encoding="utf-8")
             output = root / "campaign"
@@ -161,7 +161,7 @@ class ResolutionTests(unittest.TestCase):
     def test_aggregation_failure_marks_manifest_failed(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            source_path = root / "samples" / "17_emergence_and_resolution.rhai"
+            source_path = root / "samples" / "11_emergence_and_resolution.rhai"
             source_path.parent.mkdir()
             source_path.write_text(self.source, encoding="utf-8")
             output = root / "campaign"

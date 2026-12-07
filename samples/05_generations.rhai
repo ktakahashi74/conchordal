@@ -1,4 +1,4 @@
-// Sample 7 — Generations
+// Sample 5 — Generations
 // Voices live, starve, and are reborn where harmony can hold them.
 
 output_gain(1.5);

@@ -292,7 +292,7 @@ class ArtifactTests(unittest.TestCase):
         self.assertEqual(sentinel.read_text(), "keep")
 
     def test_emergence_windows_follow_current_interventions_and_reject_drift(self):
-        source = self.directory / "17_emergence_and_resolution.rhai"
+        source = self.directory / "11_emergence_and_resolution.rhai"
         original = (SCRIPTS.parent / "samples" / source.name).read_text()
         source.write_text(original)
 
@@ -320,7 +320,7 @@ class ArtifactTests(unittest.TestCase):
         with patch.object(beta, "snapshot", return_value={"source_files": {}}), \
                 patch.object(beta, "execute", side_effect=fake_render):
             self.assertEqual(beta.main([*args, "--output", str(output)]), 0)
-        metrics = json.loads((output / "00_17_emergence_and_resolution/seed-21/metrics.json").read_text())
+        metrics = json.loads((output / "00_11_emergence_and_resolution/seed-21/metrics.json").read_text())
         windows = metrics["report"]["script_operation_windows"]["windows"]
         self.assertEqual([(r["start_sec"], r["end_sec"]) for r in windows],
                          [(2.3, 11.7), (11.7, 15.0), (15.0, 20.3), (20.3, 23.6), (24.9, 30.2)])

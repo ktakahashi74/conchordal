@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render a blinded, matched-seed flow-amplitude comparison for sample 17, Emergence and Resolution."""
+"""Render a blinded, matched-seed flow-amplitude comparison for sample 11, Emergence and Resolution."""
 
 import argparse
 import datetime as dt
@@ -114,7 +114,7 @@ def main(argv=None):
     output = (args.output or root / "target" / "resolution-evaluation" / f"flow-amplitude-{stamp}").resolve()
     if output.exists():
         parser.error(f"output already exists: {output}")
-    source_path = root / "samples" / "17_emergence_and_resolution.rhai"
+    source_path = root / "samples" / "11_emergence_and_resolution.rhai"
     manifest = None
     try:
         source = source_path.read_text(encoding="utf-8")

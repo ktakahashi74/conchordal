@@ -1,4 +1,4 @@
-// Sample 13 — Flow
+// Sample 9 — Flow
 // Time without a beat, falling along the field.
 
 // Flow voices barely couple, so no beat forms: the priors stay gentle.

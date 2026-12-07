@@ -1,4 +1,4 @@
-// Sample 16 — Autumn Cycle
+// Sample 10 — Autumn Cycle
 // A directed harmony; the season turns and comes home.
 
 output_gain(-2.0);

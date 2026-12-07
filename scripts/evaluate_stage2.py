@@ -302,7 +302,7 @@ def main(argv=None):
             base = tomllib.loads((root / "config.toml").read_text(encoding="utf-8"))
             sources = {}
             if args.assay == "measure":
-                original = (root / "samples/12_murmuration.rhai").read_text(encoding="utf-8")
+                original = (root / "samples/08_murmuration.rhai").read_text(encoding="utf-8")
                 sources = {f"measure_{label}": measure_source(original, amount)
                            for label, amount in (("off", 0), ("on", 1))}
                 conditions = [("paired", 0, None)]

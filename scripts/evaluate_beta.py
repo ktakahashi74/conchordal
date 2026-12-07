@@ -24,7 +24,7 @@ import wave
 import sample_emergence
 
 
-DEFAULT_SAMPLES = ["11_heartbeat", "12_murmuration", "13_flow", "17_emergence_and_resolution"]
+DEFAULT_SAMPLES = ["07_heartbeat", "08_murmuration", "09_flow", "11_emergence_and_resolution"]
 RHYTHM_FIELDS = "time_sec window_start_sec window_end_sec onset_density_hz".split()
 RHYTHM_OPTIONAL = ("ioi_mean_sec ioi_cv beat_stability mean_plv kuramoto_order_mean "
                    "kuramoto_order_max sync_emergence_sec burstiness one_over_f_slope "
@@ -547,7 +547,7 @@ def main(argv=None):
             if not dest.exists():
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, dest)
-            if source.stem == "17_emergence_and_resolution":
+            if source.stem == "11_emergence_and_resolution":
                 sample_emergence.validate_source(dest.read_text(encoding="utf-8"))
             selected.append({"original_path": str(source), "snapshot_path": str(relative),
                              "sha256": sha256(dest), "sample": source.stem,
@@ -614,7 +614,7 @@ def main(argv=None):
                     hop_frames = round(timing["hop_budget_us"] * case["audio"]["sample_rate"] / 1e6)
                     if hop_frames <= 0 or case["audio"]["frames"] != timing["total_count"] * hop_frames:
                         raise ValueError("WAV frame count does not match reported hop timings")
-                    if sample["sample"] == "17_emergence_and_resolution":
+                    if sample["sample"] == "11_emergence_and_resolution":
                         windows = []
                         for label, (lo, hi) in sample_emergence.STANDARD_WINDOWS.items():
                             series = [r for r in case["report"]["listener"]["series"] if lo <= r["time_sec"] < hi]

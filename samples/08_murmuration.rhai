@@ -1,4 +1,4 @@
-// Sample 12 — Murmuration
+// Sample 8 — Murmuration
 // A flock without a conductor: each voice keeps its own pace, listens, and lets
 // its cadence lean toward recurrences it hears. No shared beat is targeted.
 

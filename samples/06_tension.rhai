@@ -1,4 +1,4 @@
-// Sample 8 — Tension
+// Sample 6 — Tension
 // The voices settle onto consonance, grow restless and stray, then cool and
 // settle again.
 

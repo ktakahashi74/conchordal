@@ -164,6 +164,5 @@ Two distinct loops shape a piece:
   needed, adjust the scenario, and perform again (see
   [Performance](../tutorial/observing.md)).
 
-Samples for this chapter: `samples/05_gravity.rhai` (sound reshapes the
-terrain), `samples/06_settling.rhai` (placement, then movement), and
-`samples/07_generations.rhai` (energy, death, and replacement).
+Sample for this chapter: `samples/05_generations.rhai` (energy, death, and
+replacement).

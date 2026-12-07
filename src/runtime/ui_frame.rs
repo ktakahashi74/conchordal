@@ -426,19 +426,8 @@ mod habitat_tests {
                 vec![("moss", 17), ("rainfall", 19), ("lichen", 25)],
             ),
             (
-                "09_three_windows",
-                include_str!("../../samples/09_three_windows.rhai"),
-                25.0,
-                vec![
-                    ("ground", 24),
-                    ("strand", 25),
-                    ("strand", 27),
-                    ("strand", 29),
-                ],
-            ),
-            (
-                "12_murmuration",
-                include_str!("../../samples/12_murmuration.rhai"),
+                "08_murmuration",
+                include_str!("../../samples/08_murmuration.rhai"),
                 10.0,
                 vec![("field_anchor", 48), ("colony", 51), ("late_colony", 54)],
             ),

@@ -150,20 +150,20 @@ Then run a sample scenario in release mode (recommended for real-time DSP):
 ```bash
 git clone https://github.com/ktakahashi74/conchordal.git
 cd conchordal
-cargo run --release -- samples/17_emergence_and_resolution.rhai
+cargo run --release -- samples/11_emergence_and_resolution.rhai
 ```
 
-The alpha ships with seventeen samples under `samples/`, numbered in the order
+The alpha ships with eleven samples under `samples/`, numbered in the order
 of the chapters of the [Rhai scripting guide](https://www.conchordal.org/docs/rhai/):
 
 ```bash
 cargo run --release -- samples/01_a_single_voice.rhai
-cargo run --release -- samples/11_heartbeat.rhai
-cargo run --release -- samples/17_emergence_and_resolution.rhai
+cargo run --release -- samples/07_heartbeat.rhai
+cargo run --release -- samples/11_emergence_and_resolution.rhai
 ```
 
 See [`samples/README.md`](samples/README.md) for the chapter-by-chapter list.
-The samples are API and behavior demonstrations, not musical works; five of
+The samples are API and behavior demonstrations, not musical works; two of
 them are first composed scenes. `samples/demo/` holds the pieces performed on
 the demo page, and a fuller set of compositions arrives with the beta.
 `samples/research/` holds comparison assays outside the path.
@@ -236,7 +236,7 @@ the output gain.
 Without a room declaration, a 48 kHz performance uses `presentation` (other
 rates play dry). With the room off or dry, the default is **+4.0 dB**. At 0 dB, 54 full dry
 renders of the then 18 top-level samples with seeds 21, 22 and 23 gave a maximum
-limiter input peak of 0.6136277318000793 (`14_stone_and_wire.rhai`, seed 22),
+limiter input peak of 0.6136277318000793 (`14_stone_and_wire.rhai`, since removed, seed 22),
 giving 4.066421943023734 dB before rounding.
 
 In York Minster's `presentation`, a score without sites places every source 12 m
@@ -255,7 +255,7 @@ These are York Minster values. The other rooms (`room(mode, kind)` or
 `[room].kind`) were calibrated by the same procedure in `presentation` on
 2026-12-01: **-0.5 dB** for `maes_howe` (maximum peak 1.0191162), **-6.5 dB** for
 `st_andrews_lyddington` (1.9562916) and **-11.0 dB** for `r1_reactor_hall`
-(3.2897434), each from `14_stone_and_wire.rhai`. `both` uses the same value for
+(3.2897434), each from `14_stone_and_wire.rhai` (since removed). `both` uses the same value for
 these rooms. The York control in the same run gave 1.3240182 (-2.6 dB before
 rounding); its adopted default stays -5.0 dB.
 Other scripts, seeds and gain settings can engage the limiter.
@@ -295,7 +295,7 @@ with the separate `conchordal-render` binary:
 
 ```bash
 cargo run --release --bin conchordal-render -- \
-    samples/17_emergence_and_resolution.rhai -o performance.wav --seed <SEED>
+    samples/11_emergence_and_resolution.rhai -o performance.wav --seed <SEED>
 ```
 
 The renderer shares the core engine but is not the real-time instrument.

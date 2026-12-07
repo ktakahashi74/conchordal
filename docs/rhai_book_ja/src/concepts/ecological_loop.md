@@ -117,4 +117,4 @@ wait(20.0);
 - **実行時フィードバック** — 放射された音が Landscape を変え、その場が Voice の動きと生存を自律的に変える。
 - **人による改訂** — 実行して聴き、必要なら JSONL レポートを読み、シナリオを修正して再び演奏する（手順は [演奏](../tutorial/observing.md) を参照）。
 
-この章に対応するサンプルは、`samples/05_gravity.rhai`（音が地形を作り変える）、`samples/06_settling.rhai`（配置のあとの移動）、`samples/07_generations.rhai`（エネルギー、死亡、世代交代）である。
+この章に対応するサンプルは `samples/05_generations.rhai`（エネルギー、死亡、世代交代）である。

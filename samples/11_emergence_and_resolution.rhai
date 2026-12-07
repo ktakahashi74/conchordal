@@ -1,4 +1,4 @@
-// Sample 17 — Emergence and Resolution
+// Sample 11 — Emergence and Resolution
 // One arc: the search heats up and the reference register lifts;
 // then the search cools as the reference returns.
 

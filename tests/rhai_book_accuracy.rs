@@ -205,7 +205,7 @@ fn performance_chapter_teaches_execution_and_replay_before_reports() {
 
     let wait = Args::try_parse_from([
         "conchordal",
-        "samples/07_generations.rhai",
+        "samples/05_generations.rhai",
         "--wait-user-start",
         "--wait-user-exit=false",
     ])
@@ -215,7 +215,7 @@ fn performance_chapter_teaches_execution_and_replay_before_reports() {
 
     let silent = Args::try_parse_from([
         "conchordal",
-        "samples/07_generations.rhai",
+        "samples/05_generations.rhai",
         "--nogui",
         "--play=false",
         "--report",

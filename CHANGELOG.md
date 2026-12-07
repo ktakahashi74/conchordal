@@ -2,20 +2,22 @@
 
 ## Unreleased
 
-- Renumber the samples in the order of the chapters of the Rhai guide, and
-  list them by chapter in `samples/README.md` and the guide's Curated Samples
-  page. Remove `16_open_court.rhai`: it used no word the other samples lack,
-  and the author had judged that it does not function as music
-  (`docs/design-notes/rain.md`). The seventeen remaining scripts sound the
-  same: seed-21 renders are identical before and after. Old to new:
-  `03_gravity` to `05`, `04_tension` to `08`, `05_settling` to `06`,
-  `06_bells` to `10`, `07_heartbeat` to `11`, `08_murmuration` to `12`,
-  `09_rain` to `13_flow` (renamed because it uses `flow()`, not the Rain
-  inhabitant), `10_generations` to `07`, `11_autumn_cycle` to `16`,
-  `12_emergence_and_resolution` to `17`, `13_three_windows` to `09`,
-  `17_flora` to `03` and `18_rain_on_glass` to `04`; 01, 02, 14 and 15 keep
-  their numbers. The scene-wide meter settings of samples 11, 12, 13 and 17
-  moved from inside `section()` to the top of the script. Under
+- Reduce the samples from eighteen to eleven and renumber them in the order of
+  the chapters of the Rhai guide; `samples/README.md` and the guide's Curated
+  Samples page list them by chapter. The set is kept small for now because a
+  published sample is hard to withdraw. Removed: `03_gravity`, `05_settling`,
+  `06_bells`, `13_three_windows`, `14_stone_and_wire`, `15_folded_air` and
+  `16_open_court`. With them `measure_accent()`, `modal_table()`,
+  `stiff_string_modes()`, `rest()`, `gate_snap()` and
+  `articulation_persistence()` appear in no sample; `reattack_above()`,
+  `proposal_interval()` and `leave_self_out()` appear only in the demo pieces.
+  Old to new: `04_tension` to `06`, `09_rain` to `09_flow` (renamed because it
+  uses `flow()`, not the Rain inhabitant), `10_generations` to `05`,
+  `11_autumn_cycle` to `10`, `12_emergence_and_resolution` to `11`, `17_flora`
+  to `03` and `18_rain_on_glass` to `04`; 01, 02, 07 and 08 keep their numbers.
+  The renumbering changes no sound: seed-21 renders of the renumbered scripts
+  are identical before and after. The scene-wide meter settings of samples 7,
+  8, 9 and 11 moved from inside `section()` to the top of the script. Under
   `samples/research/`, the comparison points behind the demo pieces moved to
   `demo_line/` and `demo_rain/`, and `brain_seq_authored_event.rhai` became
   `authored_event.rhai`.

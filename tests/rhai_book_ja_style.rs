@@ -128,10 +128,7 @@ const ALLOWED_BARE_ASCII_WORDS: &[&str] = &[
     // Official English titles of the curated samples in reference/samples.md
     "Single",
     "Constellation",
-    "Gravity",
     "Tension",
-    "Settling",
-    "Bells",
     "Heartbeat",
     "Murmuration",
     "Flow",
@@ -141,12 +138,6 @@ const ALLOWED_BARE_ASCII_WORDS: &[&str] = &[
     "Emergence",
     "and",
     "Resolution",
-    "Three",
-    "Windows",
-    "Stone",
-    "Wire",
-    "Folded",
-    "Air",
     "on",
     "Glass",
 ];

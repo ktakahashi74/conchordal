@@ -32,21 +32,24 @@ jobs:
           ref: ${{ github.event.release.tag_name || inputs.tag }}
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master as of 2026-12-07
         with:
           toolchain: '1.100.1'
           targets: wasm32-unknown-unknown
 
       - name: Install wasm-bindgen
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
         with:
           tool: wasm-bindgen@0.2.130
 
       - name: Install Binaryen
         env:
           BINARYEN_VERSION: '123'
+          # sha256 of binaryen-version_123-x86_64-linux.tar.gz, as published with the release.
+          BINARYEN_SHA256: e959f2170af4c20c552e9de3a0253704d6a9d2766e8fdb88e4d6ac4bae9388fe
         run: |
           curl --fail --location --retry 3 "https://github.com/WebAssembly/binaryen/releases/download/version_$BINARYEN_VERSION/binaryen-version_$BINARYEN_VERSION-x86_64-linux.tar.gz" -o "$RUNNER_TEMP/binaryen.tar.gz"
+          echo "$BINARYEN_SHA256  $RUNNER_TEMP/binaryen.tar.gz" | sha256sum --check --strict -
           tar xzf "$RUNNER_TEMP/binaryen.tar.gz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/binaryen-version_$BINARYEN_VERSION/bin" >> "$GITHUB_PATH"
 

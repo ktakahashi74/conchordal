@@ -458,14 +458,14 @@ mod habitat_tests {
             let entries: Vec<_> = order.iter().map(|&i| frame.entry_text(i)).collect();
             println!("{name}: {}", entries.join(" | "));
             if name == "colony" {
-                assert_eq!(entries, ["voice L18 (16)"]);
+                assert_eq!(entries, ["voice L18 (8)"]);
                 assert_eq!(
                     frame
                         .points
                         .iter()
                         .map(|p| p.inhabitant_id)
                         .collect::<Vec<_>>(),
-                    (1..=16).collect::<Vec<_>>()
+                    (1..=8).collect::<Vec<_>>()
                 );
             }
         }

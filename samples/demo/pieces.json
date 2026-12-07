@@ -8,8 +8,8 @@
       "ja": "Colony"
     },
     "authored": {
-      "en": "The score specifies the body (six harmonic partials), the range (68–824 Hz), the colony size (16), the 2–3 Hz tempo prior, a listener that minds roughness strongly, and the entry of one Voice every 0.4 seconds, all on 237 Hz. The survival economy and the 10-cent spacing of newborns follow the simulation of the ALIFE 2026 paper.",
-      "ja": "スコアでは発音体（6つの倍音）、音域（68–824 Hz）、群体の個体数（16）、2–3 Hz のテンポの事前範囲、粗さを強く嫌う聴き手、そして 0.4 秒ごとに 1 体ずつすべて 237 Hz から入る開始を指定している。生存の収支と新生個体の 10 セント間隔は ALIFE 2026 論文のシミュレーションに倣っている。"
+      "en": "The score specifies the body (six harmonic partials), the range (68–824 Hz), the colony size (8), the 2–3 Hz tempo prior, a listener that minds roughness strongly, and the entry of one Voice every 0.4 seconds, all on 237 Hz. The survival economy and the 10-cent spacing of newborns follow the simulation of the ALIFE 2026 paper.",
+      "ja": "スコアでは発音体（6つの倍音）、音域（68–824 Hz）、群体の個体数（8）、2–3 Hz のテンポの事前範囲、粗さを強く嫌う聴き手、そして 0.4 秒ごとに 1 体ずつすべて 237 Hz から入る開始を指定している。生存の収支と新生個体の 10 セント間隔は ALIFE 2026 論文のシミュレーションに倣っている。"
     },
     "generated": {
       "en": "Each Voice spends energy steadily and regains it by the consonance where it stands; one that runs out leaves. Its replacement is born on a consonance peak in the range at least 10 cents from every living Voice and enters on the shared beat, one per beat. Only the opening unison is written; the chord it opens into is not.",

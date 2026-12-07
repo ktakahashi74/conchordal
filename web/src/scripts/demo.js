@@ -242,7 +242,10 @@ function stop() {
     update({ state: 'idle' });
   }).catch(failure).finally(() => { busy = false; controls(); });
 }
-byId('fullscreen').onclick = async () => {
+const fullscreen = byId('fullscreen');
+// iPhone Safari offers no element full screen; drop the button rather than fail on press.
+if (!document.fullscreenEnabled) fullscreen.remove();
+fullscreen.onclick = async () => {
   byId('error').hidden = true;
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
@@ -253,7 +256,7 @@ byId('fullscreen').onclick = async () => {
   }
 };
 document.addEventListener('fullscreenchange', () => {
-  byId('fullscreen').textContent = document.fullscreenElement ? text('Leave full screen', '全画面を終了') : text('Full screen', '全画面');
+  fullscreen.textContent = document.fullscreenElement ? text('Leave full screen', '全画面を終了') : text('Full screen', '全画面');
 });
 // The embedded canvas must not trap the document's scroll gesture.
 byId('gui').addEventListener('wheel', (event) => {

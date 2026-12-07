@@ -13124,3 +13124,17 @@ No play had an underrun. In all three versions each play had one hop over the 10
 - **Bit-identity, tests, and allocations:**
   - Native 23-piece PCM SHA-256 gate (18 standard études + 4 demos + `motion-bodies`, seed 42) and WASM 4-demo PCM SHA-256 gate: **100 % bit-identical**.
   - Default `cargo test`: 45 suites, 1385 passed / 0 failed; `--features research`: 45 suites, 1842 passed / 0 failed; `profile-alloc` steady-state Tone slice + untracked self-sound filtering: **(0 allocs, 0 bytes)**; `fmt`, `clippy` (default + research), and `web` feature check all pass with 0 warnings.
+
+### 9.3.155 2026-12-07: A 1/f pitch fluctuation replaces the 5 Hz vibrato; `motion(cents)`, and Weave at 0.5 cents RMS (SUSTAIN-EXPRESSION-20261207, adopted)
+
+**Decision.** The author adopted two points on 2026-12-07. First, `MotionClock` drops the 5 Hz sinusoidal vibrato and its 8-sample pink jitter for one 1/f pitch fluctuation; `noise()` moves to 24.5 cents RMS, the RMS of the old ±34.6-cent sine. Second, the composer word is `motion(cents)`, in cents RMS, for harmonic bodies, live-patchable like `brightness` and `spread`. The default is `0`. Evidence label: Author rule (the fine pitch motion of harmonic bodies, `timbre.md`). It claims no auditory principle or DCC mechanism.
+
+**Purpose and limit.** Slow fluctuation, independent in each Voice, breaks the beat-free straight fusion of consonant or identical pitches and the identical-rate grid beats of §9.3.144. All partials move by one ratio `(1 + δ)`, so a single dry tone gets no change in the levels of its partials relative to each other. The effect lies in the non-stationary beats between Voices.
+
+**Implementation (`15b0c140`).** Six piecewise-linear zero-mean octaves span about 0.09–2.9 Hz (shortest period 0.17 s) and are held on 64-sample age blocks. `BankForecast` integrates the held offsets in closed form, O(1) per query, and `Tone::render_steady_slice` keeps its SIMD path. The failure cap is 200 cents RMS. `add_vibrato_energy` is removed.
+
+**Checks.** With `motion = 0`, the eleven samples and the four demo pieces render SHA-256 bit-identical to `6ec1f14e` (seed 1, 15 s); `motion-bodies`, which uses `noise()`, gets a new reference. On Weave over 8 seeds, neither 2.0 nor 0.5 cents RMS adds limiter gain reduction (0 dB), and the beat stays at 1.90 Hz. A 3000-hop WASM benchmark of Weave gives a mean hop of 2.500 ms at 0.5 cents against 2.521 ms at 0. Records: `.orchestration/units/SUSTAIN-EXPRESSION-20261207/d1/d1-report.md`.
+
+**Audition.** The author compared 0, 0.5, 1.0 and 2.0 cents RMS on Weave (24–54 s, RMS matched), found 2.0 slightly too unsteady and chose 0.5 (`1187c210`).
+
+**Integration.** The design deferred main until after the 12-25 simplification period. On 2026-12-07 the author put both commits into v0.6.1; they were merged into `work/v061-20261207` as `e0a46eae`. In the browser the full-length Weave run had a mean hop of 3.7 ms and no underrun.

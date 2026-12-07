@@ -9764,3 +9764,17 @@ Part 1 は worker の段（部屋と合成）を下げた。Line では 0.99 →
 - **ビット一致・テスト・確保検査**:
   - ネイティブ 23 曲（標準 18 曲＋デモ 4 曲＋`motion-bodies`、seed 42）および WASM デモ 4 曲すべてで **PCM SHA-256 100 % ビット一致**。
   - 既定全テスト 1385 passed / 0 failed、`--features research` 全テスト 1842 passed / 0 failed、`profile-alloc` の定常 `Tone` スライス＋非参加追跡フィルタで **(0 allocs, 0 bytes)**、`fmt` / `clippy`（default・research）/ `web` チェックすべて警告 0。
+
+### 9.3.155 2026-12-07：5 Hz のビブラートを 1/f の音高の揺らぎに替え、`motion(cents)` を公開し、Weave を 0.5 cents RMS にした（SUSTAIN-EXPRESSION-20261207、採択）
+
+**決定。** 作者は 2026-12-07 に二点を採った。一つは、`MotionClock` の 5 Hz の正弦のビブラートと 8 サンプルのピンク雑音の揺れをやめ、一つの 1/f の音高の揺らぎにすること。`noise()` は、旧来の ±34.6 cents の正弦と同じ RMS の 24.5 cents RMS に移る。もう一つは、作曲者の語を `motion(cents)` とすること。単位は cents RMS で、harmonic の身体に使え、`brightness`・`spread` と同じく演奏中に変えられる。既定は `0`。根拠の区分は Author rule（harmonic の身体の細かな音高の動き、`timbre.md`）で、聴覚の原理や DCC の機構とは主張しない。
+
+**目的と限界。** Voice ごとに独立した遅い揺らぎで、協和音程や同じ音高がうなりなしに一直線に融ける状態と、§9.3.144 の格子による同じ速さのうなりを崩す。全倍音を一つの比 `(1 + δ)` で動かすので、乾いた単音では倍音どうしの強さの比は変わらない。効くのは Voice のあいだの定常でないうなりである。
+
+**実装（`15b0c140`）。** 区分線形で平均 0 の六つのオクターブが約 0.09〜2.9 Hz（最短の周期 0.17 秒）にわたり、64 サンプルの年齢の区間ごとに値を保つ。`BankForecast` は保たれた値を閉じた式で積分し、一回の問い合わせは O(1) で済む。`Tone::render_steady_slice` の SIMD の道は残る。壊れる点として上限を 200 cents RMS に置いた。`add_vibrato_energy` は消した。
+
+**検査。** `motion = 0` では、十一の sample とデモの四曲が `6ec1f14e` と SHA-256 で一致した（seed 1、15 秒）。`noise()` を使う `motion-bodies` は基準を取り直した。Weave の 8 seed では、2.0 でも 0.5 でもリミッタの圧縮は 0 dB のままで、拍は 1.90 Hz から動かなかった。Weave の 3000 hop の WASM の計測では、一 hop の平均が 0 で 2.521 ms、0.5 で 2.500 ms だった。記録は `.orchestration/units/SUSTAIN-EXPRESSION-20261207/d1/d1-report.md`。
+
+**試聴。** 作者は Weave（24〜54 秒、RMS を揃えた）で 0、0.5、1.0、2.0 cents RMS を聴き比べ、2.0 は「若干ゆらぎすぎている」として 0.5 を選んだ（`1187c210`）。
+
+**統合。** 設計では main への統合を 12-25 の簡素化の期間の後としていた。作者は 2026-12-07 に二つの commit を v0.6.1 に入れることにし、`work/v061-20261207` に `e0a46eae` として merge した。ブラウザーでの Weave の全長の再生は、一 hop の平均 3.7 ms、音切れ 0 だった。

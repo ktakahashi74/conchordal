@@ -16,8 +16,11 @@
 
 ## 作者を待つもの
 
-1. **実際の音の出力での受入。** 作者の部屋のChromeかFirefoxで、前面のtabにして三曲を鳴らす。M5 Airでの測定（WP-6）もここに入る。blancheの前面のChromeは、11-17に表示のGPUを落とした経路なので使わない。
-2. **CloudflareのTransform Rule。** ページのheaderを付ける一度だけの設定で、作者のloginが要る。
+12-07に公開の前の検査を終えた（四曲、`2fcd8e7b`。`.orchestration/units/RELEASE-PREP-20261207/`）。公開の順と手順はその単位の `release-checklist.md` にある。
+
+0. **四曲の確定。** Weaveは12-07の13:01に五つのVoiceの形でcommitされた（`7cab2baa`）。同じ日に、別のセッションが四曲を短くする変更（台本、`pieces.json`、`DemoPage.astro`）とsampleの並べ直し（`work/samples-restructure-20261207`）を進めている（どちらも未commit）。確定してcommitした木で、CIと同じ検査とデモの検査をもう一度回す。12-07に `cargo update` を掛け、検査を通してcommitした（`e5f87c8b`）。
+1. **実際の音の出力での受入。** 作者の部屋のChromeかFirefoxで、前面のtabにして四曲を鳴らす。M5 Airでの測定（WP-6）もここに入る。blancheの前面のChromeは、11-17に表示のGPUを落とした経路なので使わない。
+2. **CloudflareのTransform Ruleと、計測用のWorkerの配備。** 12-07に作者が済ませた。12:51に、`/demo/`・`/ja/demo/`・`/demo-assets/` の応答に三つのheaderが付き、Homeには付かないことと、`/demo/metrics` がGETに405を返すことを確かめた。圧縮とM5の確認は公開の後に行う。
 3. **v0.6.0のtag、push、Release、サイトの配備の許可。** 1と2の後に問う。
 
 ## 日付の来る後始末

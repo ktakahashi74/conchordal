@@ -20,10 +20,16 @@
   uses the body's default sustained phonation with `endurance()`, `recovery()`
   and `consonance_viability()` for continuous energy drain, recharge and death.
   `respawn_spacing(cents)`, neutral at zero, keeps `respawn_consonance()`
-  replacements apart from living Voices; Colony uses 10 cents. Under
-  `harmonic_rhythm(N)`, replacements enter one per shared opportunity, after
-  hearing the previous replacement; departures are not delayed
-  (ledger §9.3.144, §9.3.148, §9.3.149).
+  replacements apart from living Voices: it prefers consonance peaks at least
+  that far from every living Voice and displaces a replacement only when no such
+  peak exists; Colony uses 10 cents. Under `harmonic_rhythm(N)`, replacements
+  enter one per shared opportunity, after hearing the previous replacement;
+  departures are not delayed (ledger §9.3.144, §9.3.148, §9.3.149, §9.3.153).
+
+- Add the demo piece Weave: five sustained harmonic Voices start on consonance
+  peaks in 330–622 Hz and move, each in its own `flow()` time, to the consonant
+  pitch each hears without itself, avoiding neighbours. Its three sections
+  raise and lower the search temperature.
 
 - Make `respawn_consonance()` draw peaks within the `respawn_settle()` range
   instead of the founders' placement range. A founder at one fixed frequency
@@ -120,8 +126,14 @@
   The browser build script runs an optional `wasm-opt -O3` pass when installed;
   release-asset CI installs Binaryen and checks SIMD support (ledger §9.3.151).
 
+- Keep a Voice's own-sound history only when its timing reads participation,
+  render steady oscillators in 64-sample slices, and use SIMD for groups of
+  fewer than eight partials. Output is bit-identical (ledger §9.3.154).
+
 - Perform the committed demo scores unchanged and remove the Room toggle. Line
-  and Rain now declare `room("both")`; Colony uses the presentation default.
+  declares `room("both", "st_andrews_lyddington")` and Weave
+  `room("presentation", "st_andrews_lyddington")`; Rain and Colony use the
+  default presentation room.
   Honor Global Privacy Control on entry, remove old stored opt-ins and store only
   an opt-out. Show the exact counter record that is sent, including the ending
   and any separately approved hardware report. Reject malformed counter records

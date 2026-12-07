@@ -327,6 +327,15 @@ WP-5／WP-5R の `web/src/pages/demo.astro`、`web/src/components/DemoPage.astro
 - blanche の headless Chrome 158 で、三曲を全長で各 2 回鳴らした（外の job で load average は 12〜16。三曲は同じ負荷の中で交互に取った）。6 回とも自然に終わり、underrun 0、欠けた frame 0。一 hop の平均は Colony 3.37 ms（p99 5.0 ms）、Line 4.07〜4.10 ms、Rain 4.32〜4.34 ms。Colony は既存の二曲より軽い。
 - 宣言した受入（前面の tab での実際の音、M5）は、三曲についてまだ行っていない。
 
+**2026-12-07 の記録（四曲、公開の前の検査）**。記録は `.orchestration/units/RELEASE-PREP-20261207/`。木は `work/release-wrapup-20261205` の `2fcd8e7b` で、別の worktree に写して検査した。
+- 四曲目の Weave（`samples/demo/weave.rhai`）は、12-07 に `d8215201` で入った。採った経緯は台帳と単位の記録に無い。同じ朝から、別のセッションが Weave の台本と目録の文を直している（未 commit）。この記録の Weave は `2fcd8e7b` の版である。
+- CI の ubuntu の job と同じ検査が通った。fmt、clippy（既定と research）、plotcheck、core と web の library、browser の GUI と engine の wasm、`cargo test --features research`（1,835 件通過）、profile-alloc と release の回復のテスト（合わせて 2,053 件通過）、python のテスト（499 件）、二つの book。既定の `cargo test` は同じ木で 07:51 に通っている（1,379 件）。
+- asset の組み立て、org の build（9 page、うちデモ 2）、smoke（四曲と日本語の page、20 秒、音切れ 0）、受け口の検査が通った。
+- blanche の headless Chrome 158 で、四曲を全長で各 2 回鳴らした。8 回とも自然に終わり、underrun 0、欠けた frame 0 だった。一 hop の平均は、負荷が下がった後の回で Colony 2.39〜2.41 ms、Line 2.6 ms、Rain 3.13 ms、Weave 3.2 ms だった。
+- 1 回目の組は、外の job と research のテストで load average が 111 まで上がった時間に当たり、一 hop の平均は Line 4.81 ms、Rain 5.69 ms まで延び、先行の最小は 1,381 ms まで下がった。その組の Colony では、終わりの性能カウンターの送信を、終了から 1.5 秒の記録の窓で受け取れなかった（演奏は自然に終わった）。負荷が下がった後（load average 10〜15）に Colony だけを 2 回鳴らし直し、2 回とも送信が 1 件ずつ届いた。遅れて窓の外に届いたのか、送られなかったのかは確かめていない。
+- 同じ日の午後に、Weave は五つの Voice の形に変わり（`7cab2baa`）、性能の変更（`820f932e`、台帳 §9.3.154）と依存の更新（`e5f87c8b`）が入った。依存の更新は、`2fcd8e7b` に lockfile だけを変えた木で同じ検査を通した（全長は各曲 1 回、音切れ 0）。公開する木が決まった後に、検査をもう一度回す。
+- 宣言した受入（前面の tab での実際の音、M5）は、四曲についてまだ行っていない。公開の順と手順は `RELEASE-PREP-20261207/release-checklist.md`。
+
 **作者の判断**：
 - 載せる曲の採択（作品の約束、§9.3.129）。
 - 演奏の場の文言（作者名義の文章）の確認。

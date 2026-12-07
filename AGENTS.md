@@ -337,13 +337,16 @@ For orchestration, pass/fail timing, or long jobs on blanche, read [operations/o
   those needed now.
 
 ## Git Operation Policy
-- Never create a commit unless the user explicitly asks for a commit in that turn.
+- Commit on a worktree branch without waiting for a commit request when the work is
+  reversible and the next step is settled. Commit only the files relevant to the task.
 - Before creating any commit, always run `cargo clippy -- -D warnings` and confirm it passes.
-- If a commit is requested, commit only the files relevant to the requested task.
 - While several sessions share the main checkout, commit from a worktree branch, never in
   the shared checkout, to isolate each session's index and changes. The tracked hook
   `.githooks/pre-commit` runs `cargo fmt --all -- --check` and never changes the index;
   enable it with `git config core.hooksPath .githooks`.
+- Push to `origin` only on the author's go-ahead for that work. The allow entries in
+  `.claude/settings.local.json` remove the permission prompt for the pull and push
+  commands; they do not replace the go-ahead.
 - Before every push, integrate the remote first with `git pull --rebase --autostash`.
   Two machines and several agents push to `main`.
 - If two appends to a record file (e.g. `docs/roadmap/**`) conflict, keep both entries,

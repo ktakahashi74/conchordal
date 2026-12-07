@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.1 — 2026-12-07
 
 - Replace the 5 Hz vibrato and the 8-sample pink jitter of harmonic bodies with
   a 1/f pitch fluctuation: six piecewise-linear zero-mean octaves spanning about

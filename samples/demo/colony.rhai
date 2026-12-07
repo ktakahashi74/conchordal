@@ -1,6 +1,6 @@
 // Colony
 
-output_gain(-3.0);
+output_gain(-0.5);
 temporal_basin(2.0, 3.0);
 harmonic_rhythm(1);
 set_roughness_aversion(8.0);
@@ -14,10 +14,10 @@ let voice = harmonic()
     .respawn_settle(consonance(68.0, 824.0));
 
 let colony = [];
-for i in 0..16 {
+for i in 0..8 {
     colony.push(place(voice, at(237.0)));
     wait(0.4);
 }
-wait(79.6);
+wait(82.8);
 release(colony);
 wait(4.0);

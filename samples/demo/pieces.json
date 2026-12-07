@@ -62,12 +62,12 @@
       "ja": "Weave"
     },
     "authored": {
-      "en": "The score specifies four sustained harmonic Voices in two pairs stepping every three and four beats, their pitch range (130–587 Hz), neighbor avoidance, a roughness-averse listener, and three sections that warm and cool the search temperature.",
-      "ja": "スコアでは 3 拍・4 拍周期で離散的に音程を変える 2 組 4 声の倍音 Voice、音域（130–587 Hz）、近傍回避、粗さを嫌う聴き手、そして探索温度を上下させる 3 つのセクションを指定している。"
+      "en": "The score specifies five sustained harmonic Voices (six partials) in a close midrange (330–622 Hz) renewing independently, neighbor avoidance, a roughness-averse listener, and three sections that warm and cool the search temperature.",
+      "ja": "スコアでは密集した中音域（330–622 Hz）で独立した周期で音程を更新する 5 声の倍音 Voice（6 倍音）、近傍回避、粗さを嫌う聴き手、そして探索温度を上下させる 3 つのセクションを指定している。"
     },
     "generated": {
-      "en": "Each Voice hears the Consonance Field without its own sound, selects its next consonant pitch while sustaining the current one, and jumps cleanly to that pitch on its beat. No pitch, chord or melody is written.",
-      "ja": "各 Voice は自分の音を除いた Consonance Field を聴き、今の音を伸ばしながら次に移る協和音高を選び、自分の拍が来ると滑らず離散的にその音高へ跳ぶ。音高も和音も旋律も書いていない。"
+      "en": "Each Voice hears the Consonance Field without its own sound, chooses its next consonant pitch away from its neighbors while holding the current one, and steps cleanly to that pitch at its next renewal. No pitch, chord or melody is written.",
+      "ja": "各 Voice は自分の音を除いた Consonance Field を聴き、今の音を伸ばしながら他声と重ならない次の協和音高を選び、自身の更新タイミングで滑らず離散的にその音高へ移る。音高も和音も旋律も書いていない。"
     },
     "authored_harmony": null
   }

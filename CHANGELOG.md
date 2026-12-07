@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- Replace the 5 Hz vibrato and the 8-sample pink jitter of harmonic bodies with
+  a 1/f pitch fluctuation: six piecewise-linear zero-mean octaves spanning about
+  0.09–2.9 Hz, held on 64-sample age blocks. `motion(cents)` sets its depth in
+  cents RMS on harmonic founders and live Populations (default `0`); `noise()`
+  uses `24.5`. Scripts that use neither `motion()` nor `noise()` render
+  bit-identically.
+- The demo piece Weave uses `motion(0.5)`.
+- Drop the demo page's Full screen button where the browser offers no element
+  full screen (iPhone Safari), instead of reporting an error on press.
+- Build with Rust 1.100.1. `libm` is now a dependency of the `research` feature
+  only.
+- Pin the third-party GitHub Actions to commits and check the Binaryen download
+  of the demo build against its published sha256.
+
 ## 0.6.0 — 2026-12-07
 
 - Reduce the samples from eighteen to eleven and renumber them in the order of

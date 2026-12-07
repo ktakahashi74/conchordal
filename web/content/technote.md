@@ -259,10 +259,10 @@ The Life Engine simulates three acoustic inhabitants inside the shared habitat�
 Each Voice projects a spectral footprint through one of three `BodyMethod` types:
 
 - **`Sine`**: pure sinusoidal oscillator, minimal spectral spread.
-- **`Harmonic`**: additive partial series governed by `TimbreGenotype`—`stiffness` (inharmonic stretching), `brightness` (spectral slope), `comb` (even-harmonic attenuation), `damping` (energy-dependent thinning of upper partials via a slow ~0.5 s energy envelope), `vibrato_rate`/`vibrato_depth`, `jitter` (1/f FM fluctuation), `unison`/`spread` (detuned layers spanning $\pm 24\cdot\mathrm{spread}$ cents with normalized weights $\mathrm{spread}^{|u|}$), and harmonic vs. metallic partial series.
+- **`Harmonic`**: additive partial series governed by `TimbreGenotype`—`stiffness` (inharmonic stretching), `brightness` (spectral slope), `comb` (even-harmonic attenuation), `damping` (energy-dependent thinning of upper partials via a slow ~0.5 s energy envelope), `jitter` (1/f pitch fluctuation in cents RMS, set by `motion(cents)`), `unison`/`spread` (detuned layers spanning $\pm 24\cdot\mathrm{spread}$ cents with normalized weights $\mathrm{spread}^{|u|}$), and harmonic vs. metallic partial series.
 - **`Modal`**: damped resonator bank (`ModalEngine`) supporting `harmonic`, `odd`, `power`, `stiff_string`, `custom`, `modal_table`, and landscape-derived mode patterns.
 
-`AnyBackend` dispatches `Sine` and `Harmonic` to a cache-friendly struct-of-arrays `OscillatorBank` (64-sample pitch refresh, 8-sample vibrato/motion refresh) and `Modal` to a Damped Modified Coupled Form `ModalEngine`.
+`AnyBackend` dispatches `Sine` and `Harmonic` to a cache-friendly struct-of-arrays `OscillatorBank` (64-sample pitch and 1/f motion refresh) and `Modal` to a Damped Modified Coupled Form `ModalEngine`.
 
 The default renderer applies output ADSR directly to body output. Setting `render_prototype = true` selects an excitation renderer that shapes excitation before body radiation: `Sine` and `Harmonic` respond immediately and stop radiating at effective Off, while `Modal` retains mode-specific free decay after Off, separating effective Off from final Tone disposal.
 

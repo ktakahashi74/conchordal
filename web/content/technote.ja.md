@@ -259,10 +259,10 @@ $$ T^+ = T^-\left(1 + \eta_p\,g\,\frac{\sin\epsilon_{j-1}}{2\pi}\right), \qquad 
 各 Voice は三種の `BodyMethod` のいずれかを通じてスペクトルを放射する。
 
 - **`Sine`**：単一正弦発振器。最小のスペクトル広がりを持つ。
-- **`Harmonic`**：`TimbreGenotype` に従う加算部分音列。`stiffness`（非調和伸張）、`brightness`（高次減衰傾き）、`comb`（偶数倍音抑圧）、`damping`（約 $0.5\,\mathrm{s}$ の緩やかなエネルギー包絡に伴う高次減衰）、`vibrato_rate`/`vibrato_depth`、`jitter`（1/f FM 揺らぎ）、`unison`/`spread`（$\pm 24\cdot\mathrm{spread}$ セント範囲に正規化重み $\mathrm{spread}^{|u|}$ で配置したデチューン層）、および調和／金属部分音列を備える。
+- **`Harmonic`**：`TimbreGenotype` に従う加算部分音列。`stiffness`（非調和伸張）、`brightness`（高次減衰傾き）、`comb`（偶数倍音抑圧）、`damping`（約 $0.5\,\mathrm{s}$ の緩やかなエネルギー包絡に伴う高次減衰）、`jitter`（`motion(cents)` で指定する 1/f の音高揺らぎ、セント RMS）、`unison`/`spread`（$\pm 24\cdot\mathrm{spread}$ セント範囲に正規化重み $\mathrm{spread}^{|u|}$ で配置したデチューン層）、および調和／金属部分音列を備える。
 - **`Modal`**：減衰結合共振器バンク（`ModalEngine`）。`harmonic`, `odd`, `power`, `stiff_string`, `custom`, `modal_table` および場由来モード配列に対応する。
 
-`AnyBackend` は `Sine`・`Harmonic` を構造体配列型 `OscillatorBank`（音高更新 64 サンプル周期、ビブラート・揺らぎ更新 8 サンプル周期）へ、`Modal` を減衰変形結合型 `ModalEngine` へ振り分ける。
+`AnyBackend` は `Sine`・`Harmonic` を構造体配列型 `OscillatorBank`（音高と 1/f 揺らぎの更新 64 サンプル周期）へ、`Modal` を減衰変形結合型 `ModalEngine` へ振り分ける。
 
 既定レンダラは身体出力へ直接 ADSR を掛ける。設定 `render_prototype = true` で選べる励起レンダラでは ADSR が身体への入力励起のみを整形し、`Sine`・`Harmonic` は実効 Off で直ちに無音になる一方、`Modal` はモード固有の自由減衰を保ち続け、実効 Off と Tone 破棄が分離される。
 

@@ -17,6 +17,8 @@ export class BrowserPlayer {
       throw new Error("Buffer must be between 50 and 8000 ms");
     }
     seed ??= crypto.getRandomValues(new Uint32Array(1))[0];
+    // iOS mutes the default (ambient) session under the silent switch.
+    if (navigator.audioSession) navigator.audioSession.type = "playback";
     const context = new AudioContext({ sampleRate, latencyHint: "interactive" });
     const session = { context, snapshots: [], playedFrames: 0 };
     this.session = session;

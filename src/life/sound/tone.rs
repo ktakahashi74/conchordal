@@ -666,6 +666,149 @@ impl Tone {
         sample
     }
 
+    pub(crate) fn render_steady_slice(
+        &mut self,
+        start_tick: Tick,
+        dt: f32,
+        rhythms: &[MeterState],
+        out: &mut [f32],
+    ) -> bool {
+        use super::oscillator_bank::PITCH_REFRESH_PERIOD_SAMPLES;
+        if out.len() <= 1 || rhythms.len() < out.len() {
+            return false;
+        }
+        let Some(last_tick) = start_tick.checked_add((out.len() - 1) as Tick) else {
+            return false;
+        };
+        if self.prototype.enabled()
+            || !self.started
+            || self.pending_trigger.is_some()
+            || self.pending_impulse_energy != 0.0
+            || !self.pending_updates.is_empty()
+            || !self.current_pitch_hz.is_finite()
+            || self.current_pitch_hz < 1.0
+            || self.next_pitch_hz().to_bits() != self.current_pitch_hz.to_bits()
+        {
+            return false;
+        }
+        let is_sine = match &self.backend {
+            AnyBackend::Oscillator(bank) if !bank.is_moving() && bank.attack_idle() => {
+                bank.is_sine()
+            }
+            _ => return false,
+        };
+        let drive_mode = self.backend.drive_mode();
+        if !matches!(drive_mode, DriveMode::None | DriveMode::Deterministic) {
+            return false;
+        }
+
+        let pitch = self.current_pitch_hz.max(1.0);
+        let mut carrier = [0.0f32; PITCH_REFRESH_PERIOD_SAMPLES];
+        let mut amp_buf = [0.0f32; PITCH_REFRESH_PERIOD_SAMPLES];
+        let mut sig_amp = [0.0f32; PITCH_REFRESH_PERIOD_SAMPLES];
+        let mut drive_buf = [0.0f32; PITCH_REFRESH_PERIOD_SAMPLES];
+        let mut active_buf = [false; PITCH_REFRESH_PERIOD_SAMPLES];
+
+        let mut pos = 0;
+        while pos < out.len() {
+            let tick0 = start_tick + pos as Tick;
+            self.advance_amp_smoothing();
+            let amp0 = self.current_amp.max(0.0);
+            let gain0 = self.gain_at(tick0);
+            let mut signal0 = self.articulation_signal(&rhythms[pos], dt);
+            signal0.amplitude *= gain0;
+            let active0 = signal0.is_active && signal0.amplitude > 0.0;
+            let drive0 = match drive_mode {
+                DriveMode::None => 0.0,
+                DriveMode::Deterministic => self.continuous_drive * signal0.amplitude,
+                DriveMode::Noisy => unreachable!("excluded by drive_mode guard"),
+            };
+            amp_buf[0] = amp0;
+            sig_amp[0] = signal0.amplitude;
+            drive_buf[0] = drive0;
+            active_buf[0] = active0;
+
+            let (p, n, len) = match &mut self.backend {
+                AnyBackend::Oscillator(bank) => {
+                    bank.begin_constant_pitch_segment(pitch, drive0, out.len() - pos)
+                }
+                _ => unreachable!("excluded by backend guard"),
+            };
+
+            for k in 1..len {
+                let idx = pos + k;
+                let tick = start_tick + idx as Tick;
+                self.advance_amp_smoothing();
+                let amp = self.current_amp.max(0.0);
+                let gain = self.gain_at(tick);
+                let mut signal = self.articulation_signal(&rhythms[idx], dt);
+                signal.amplitude *= gain;
+                let active = signal.is_active && signal.amplitude > 0.0;
+                let drive = match drive_mode {
+                    DriveMode::None => 0.0,
+                    DriveMode::Deterministic => self.continuous_drive * signal.amplitude,
+                    DriveMode::Noisy => unreachable!("excluded by drive_mode guard"),
+                };
+                amp_buf[k] = amp;
+                sig_amp[k] = signal.amplitude;
+                drive_buf[k] = drive;
+                active_buf[k] = active;
+            }
+
+            let AnyBackend::Oscillator(bank) = &mut self.backend else {
+                unreachable!("excluded by backend guard");
+            };
+            for &d in &drive_buf[1..len] {
+                bank.advance_spectral_env_sample(d);
+            }
+            carrier[..len].fill(0.0);
+            bank.render_segment_unit_carrier(&mut carrier[..len]);
+
+            for k in 0..len {
+                let amp = amp_buf[k];
+                let mut raw = 0.0f32;
+                if amp.is_finite() {
+                    let drive_gain = bank.excitation_gain(drive_buf[k]);
+                    raw += amp.max(0.0) * drive_gain * carrier[k];
+                }
+                if !active_buf[k] {
+                    #[cfg(test)]
+                    {
+                        self.radiated_amplitude = 0.0;
+                    }
+                    out[pos + k] = self.phrase_state.apply_gain(0.0);
+                    continue;
+                }
+                #[cfg(test)]
+                {
+                    self.radiated_amplitude = amp.max(0.0)
+                        * sig_amp[k]
+                        * if is_sine {
+                            1.0 + self.sine_impulse_boost
+                        } else {
+                            bank.excitation_gain_for_test()
+                        };
+                }
+                let mut sample = raw * sig_amp[k];
+                if is_sine {
+                    sample *= 1.0 + self.sine_impulse_boost;
+                    self.sine_impulse_boost *= impulse_boost_decay(self.sample_dt);
+                }
+                out[pos + k] = self.phrase_state.apply_gain(sample);
+            }
+
+            bank.finish_constant_pitch_segment(p, n, len);
+            pos += len;
+        }
+
+        if let AnyBackend::Oscillator(bank) = &mut self.backend {
+            bank.at_tick(last_tick);
+            #[cfg(debug_assertions)]
+            bank.debug_assert_state_norms_sane();
+        }
+        true
+    }
+
     pub fn render_block(
         &mut self,
         start_tick: Tick,
@@ -1014,12 +1157,16 @@ impl Tone {
         pitch
     }
 
-    fn advance_smoothing(&mut self) {
+    fn advance_amp_smoothing(&mut self) {
         self.current_amp = smooth_step(self.current_amp, self.target_amp, self.amp_alpha);
         if !self.current_amp.is_finite() {
             self.current_amp = self.target_amp;
         }
         self.current_amp = self.current_amp.max(0.0);
+    }
+
+    fn advance_smoothing(&mut self) {
+        self.advance_amp_smoothing();
 
         // Smooth pitch in log2 space so equal semitone steps take equal time.
         self.current_pitch_hz = self.next_pitch_hz();
@@ -2496,5 +2643,365 @@ mod tests {
         // In sustain phase: gain should be 1.0
         let g = tone.gain_at(50);
         assert!((g - 1.0).abs() < 1e-6, "sustain without adsr: {g}");
+    }
+
+    #[test]
+    fn render_steady_slice_matches_render_tick_bits_and_state() {
+        use std::sync::Arc;
+        let tb = Timebase {
+            fs: 48_000.0,
+            hop: 512,
+        };
+        let dt = 1.0 / tb.fs;
+        let mut rhythms = Vec::with_capacity(512);
+        let mut r = MeterState::default();
+        for _ in 0..512 {
+            rhythms.push(r);
+            r.advance_in_place(dt);
+        }
+
+        let cases: Vec<(
+            &str,
+            BodyKind,
+            Option<usize>,
+            f32,
+            f32,
+            Option<RenderModulatorSpec>,
+        )> = vec![
+            ("sine_unmod_boost", BodyKind::Sine, None, 0.0, 0.25, None),
+            (
+                "sine_sway",
+                BodyKind::Sine,
+                None,
+                0.0,
+                0.0, // signed-zero amp=0 with negative carrier
+                Some(RenderModulatorSpec::DroneSway {
+                    phase: 0.7,
+                    sway_rate: 0.35,
+                }),
+            ),
+            ("harm_1", BodyKind::Harmonic, Some(1), 5.0, 0.2, None),
+            ("harm_2", BodyKind::Harmonic, Some(2), 5.0, 0.2, None),
+            ("harm_4", BodyKind::Harmonic, Some(4), 5.0, 0.2, None),
+            (
+                "harm_6_colony_sway",
+                BodyKind::Harmonic,
+                Some(6),
+                10.0,
+                0.035,
+                Some(RenderModulatorSpec::DroneSway {
+                    phase: 1.2,
+                    sway_rate: 0.22,
+                }),
+            ),
+            ("harm_8", BodyKind::Harmonic, Some(8), 4.0, 0.15, None),
+            ("harm_12", BodyKind::Harmonic, Some(12), 2.0, 0.12, None),
+        ];
+
+        for (label, kind, modes, cont_drive, amp_val, modulator) in cases {
+            let snapshot = BodySnapshot {
+                kind,
+                attack_noise: 0.0,
+                amp_scale: 1.0,
+                brightness: 0.35,
+                inharmonic: 0.0,
+                spread: 0.0,
+                unison: 1,
+                motion: 0.0,
+                ratios: modes.map(|n| Arc::from((1..=n).map(|k| k as f32).collect::<Vec<_>>())),
+            };
+            let adsr = Some(ToneAdsr {
+                attack_sec: 0.002,
+                decay_sec: 0.004,
+                sustain_level: 0.6,
+                release_sec: 0.003,
+            });
+            // Short hold so the 512-sample steady slice crosses active -> release -> inactive (gain == 0).
+            let mut actual = Tone::from_parts(
+                tb,
+                0,
+                220,
+                237.0,
+                amp_val.max(0.05),
+                Some(snapshot),
+                modulator,
+                adsr,
+            )
+            .expect("tone");
+            actual.set_continuous_drive(cont_drive);
+            actual.trigger_impulse(1.0);
+            // Warm up 10 samples to start tone, settle pitch, and exercise offset counters.
+            for t in 0..10u64 {
+                actual.render_tick(t, tb.fs, dt, &rhythms[t as usize]);
+            }
+            if amp_val == 0.0 {
+                actual.current_amp = 0.0;
+                actual.target_amp = 0.0;
+            }
+            let mut expected = actual.clone();
+
+            // Exercise steady slice across 450 samples (spanning active, release, and inactive ticks).
+            let start = 10u64;
+            let len = 450usize;
+            let mut out_a = vec![0.0f32; len];
+            let mut out_e = vec![0.0f32; len];
+            assert!(
+                actual.render_steady_slice(start, dt, &rhythms[10..10 + len], &mut out_a),
+                "{label}: expected steady slice fast path"
+            );
+            for k in 0..len {
+                out_e[k] = expected.render_tick(start + k as u64, tb.fs, dt, &rhythms[10 + k]);
+            }
+            assert_eq!(
+                out_a.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                out_e.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                "{label}: steady slice output bits"
+            );
+            assert_eq!(
+                actual.radiated_amplitude.to_bits(),
+                expected.radiated_amplitude.to_bits(),
+                "{label}: radiated_amplitude"
+            );
+            assert_eq!(
+                actual.sine_impulse_boost.to_bits(),
+                expected.sine_impulse_boost.to_bits(),
+                "{label}: sine_impulse_boost"
+            );
+
+            // Follow with ordinary render_tick calls to confirm identical post-slice state.
+            for k in 0..32usize {
+                let tick = start + len as u64 + k as u64;
+                let sa = actual.render_tick(tick, tb.fs, dt, &rhythms[10 + len + k]);
+                let se = expected.render_tick(tick, tb.fs, dt, &rhythms[10 + len + k]);
+                assert_eq!(sa.to_bits(), se.to_bits(), "{label}: follow-up {k}");
+            }
+            assert_eq!(
+                actual.radiated_amplitude.to_bits(),
+                expected.radiated_amplitude.to_bits(),
+                "{label}: follow-up radiated_amplitude"
+            );
+        }
+
+        // Also verify pre-decay radiated_amplitude on an active Sine sample with nonzero boost.
+        let sine_snap = BodySnapshot {
+            kind: BodyKind::Sine,
+            attack_noise: 0.0,
+            amp_scale: 1.0,
+            brightness: 0.0,
+            inharmonic: 0.0,
+            spread: 0.0,
+            unison: 1,
+            motion: 0.0,
+            ratios: None,
+        };
+        let mut sa =
+            Tone::from_parts(tb, 0, 2000, 440.0, 0.3, Some(sine_snap), None, None).expect("sine");
+        sa.trigger_impulse(1.0);
+        sa.render_tick(0, tb.fs, dt, &rhythms[0]);
+        assert!(sa.sine_impulse_boost > 0.0);
+        let mut se = sa.clone();
+        let mut buf_a = [0.0f32; 70];
+        let mut buf_e = [0.0f32; 70];
+        assert!(sa.render_steady_slice(1, dt, &rhythms[1..71], &mut buf_a));
+        for k in 0..70 {
+            buf_e[k] = se.render_tick(1 + k as u64, tb.fs, dt, &rhythms[1 + k]);
+        }
+        assert_eq!(
+            buf_a.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            buf_e.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            sa.radiated_amplitude.to_bits(),
+            se.radiated_amplitude.to_bits()
+        );
+        assert_eq!(
+            sa.sine_impulse_boost.to_bits(),
+            se.sine_impulse_boost.to_bits()
+        );
+    }
+
+    #[test]
+    fn render_steady_slice_attack_cleanup_and_spectral_projection() {
+        use crate::core::log2space::Log2Space;
+        use std::sync::Arc;
+        let tb = Timebase {
+            fs: 48_000.0,
+            hop: 512,
+        };
+        let dt = 1.0 / tb.fs;
+        let rhythms = vec![MeterState::default(); 512];
+        let snapshot = BodySnapshot {
+            kind: BodyKind::Harmonic,
+            attack_noise: 0.25,
+            amp_scale: 1.0,
+            brightness: 0.2,
+            inharmonic: 0.0,
+            spread: 0.0,
+            unison: 1,
+            motion: 0.0,
+            ratios: Some(Arc::from(vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0])),
+        };
+        let mut actual =
+            Tone::from_parts(tb, 0, 48_000, 220.0, 0.2, Some(snapshot), None, None).expect("tone");
+        actual.trigger_impulse(1.0);
+        let mut expected = actual.clone();
+
+        // Advance until the attack burst has emitted its last sounding sample (remaining == 0, burst still Some).
+        let mut tick = 0u64;
+        loop {
+            let sa = actual.render_tick(tick, tb.fs, dt, &rhythms[0]);
+            let se = expected.render_tick(tick, tb.fs, dt, &rhythms[0]);
+            assert_eq!(sa.to_bits(), se.to_bits());
+            tick += 1;
+            let AnyBackend::Oscillator(bank) = &actual.backend else {
+                unreachable!();
+            };
+            // On the sample right after the final sounding sample, burst is STILL Some until cleanup.
+            if bank.attack_idle() {
+                break;
+            }
+            // While burst is present (including the silent cleanup sample), fast path MUST refuse.
+            let mut probe = [0.0f32; 8];
+            assert!(
+                !actual.render_steady_slice(tick, dt, &rhythms[..8], &mut probe),
+                "fast path must refuse while attack burst is active or pending cleanup at tick={tick}"
+            );
+            assert!(
+                tick < 20_000,
+                "attack burst should finish well within 20k samples"
+            );
+        }
+
+        // Now burst is cleared: fast path must engage and match render_tick + project_spectral bit-for-bit.
+        let mut out_a = [0.0f32; 128];
+        let mut out_e = [0.0f32; 128];
+        assert!(actual.render_steady_slice(tick, dt, &rhythms[..128], &mut out_a));
+        for k in 0..128 {
+            out_e[k] = expected.render_tick(tick + k as u64, tb.fs, dt, &rhythms[k]);
+        }
+        assert_eq!(
+            out_a.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            out_e.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+        );
+
+        let space = Log2Space::new(55.0, 4_000.0, 24);
+        let mut spec_a = vec![0.0f32; space.n_bins()];
+        let mut spec_e = vec![0.0f32; space.n_bins()];
+        let sig = ArticulationSignal {
+            amplitude: 1.0,
+            strike_gain: 1.0,
+            is_active: true,
+            relaxation: 0.0,
+            tension: 0.0,
+        };
+        if let (AnyBackend::Oscillator(ba), AnyBackend::Oscillator(be)) =
+            (&mut actual.backend, &mut expected.backend)
+        {
+            ba.project_spectral(&mut spec_a, &space, &sig);
+            be.project_spectral(&mut spec_e, &space, &sig);
+        }
+        assert_eq!(
+            spec_a.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            spec_e.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn render_steady_slice_refuses_non_steady_and_preserves_state() {
+        use std::sync::Arc;
+        let tb = Timebase {
+            fs: 48_000.0,
+            hop: 512,
+        };
+        let dt = 1.0 / tb.fs;
+        let rhythms = vec![MeterState::default(); 32];
+        let make_started = |motion: f32| {
+            let snap = BodySnapshot {
+                kind: BodyKind::Harmonic,
+                attack_noise: 0.0,
+                amp_scale: 1.0,
+                brightness: 0.2,
+                inharmonic: 0.0,
+                spread: 0.0,
+                unison: 1,
+                motion,
+                ratios: Some(Arc::from(vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0])),
+            };
+            let mut tone =
+                Tone::from_parts(tb, 0, 4000, 220.0, 0.2, Some(snap), None, None).expect("tone");
+            tone.trigger_impulse(1.0);
+            tone.render_tick(0, tb.fs, dt, &rhythms[0]);
+            tone
+        };
+
+        // 1. out.len() <= 1
+        let mut t = make_started(0.0);
+        let mut one = [0.0f32; 1];
+        assert!(!t.render_steady_slice(1, dt, &rhythms[..1], &mut one));
+
+        // 2. unstarted
+        let mut t = Tone::from_parts(tb, 0, 4000, 220.0, 0.2, None, None, None).unwrap();
+        let mut buf = [0.0f32; 16];
+        assert!(!t.render_steady_slice(0, dt, &rhythms[..16], &mut buf));
+
+        // 3. pending_trigger
+        let mut t = make_started(0.0);
+        t.arm_onset_trigger(0.5);
+        assert!(!t.render_steady_slice(1, dt, &rhythms[..16], &mut buf));
+
+        // 4. pending_impulse_energy
+        let mut t = make_started(0.0);
+        t.trigger_impulse(0.5);
+        assert!(!t.render_steady_slice(1, dt, &rhythms[..16], &mut buf));
+
+        // 5. pending_updates
+        let mut t = make_started(0.0);
+        assert!(t.schedule_update(
+            5,
+            ToneUpdate {
+                target_amp: Some(0.1),
+                ..Default::default()
+            }
+        ));
+        assert!(!t.render_steady_slice(1, dt, &rhythms[..16], &mut buf));
+
+        // 6. gliding pitch
+        let mut t = make_started(0.0);
+        t.set_smoothing_tau_sec(0.05);
+        t.apply_update(&ToneUpdate {
+            target_freq_hz: Some(330.0),
+            ..Default::default()
+        });
+        assert!(!t.render_steady_slice(1, dt, &rhythms[..16], &mut buf));
+
+        // 7. moving bank
+        let mut t = make_started(0.2);
+        assert!(!t.render_steady_slice(1, dt, &rhythms[..16], &mut buf));
+
+        // 8. Resonator backend
+        let modal_snap = BodySnapshot {
+            kind: BodyKind::Modal,
+            attack_noise: 0.0,
+            amp_scale: 1.0,
+            brightness: 0.2,
+            inharmonic: 0.0,
+            spread: 0.0,
+            unison: 1,
+            motion: 0.0,
+            ratios: Some(Arc::from(vec![1.0, 2.0, 3.0])),
+        };
+        let mut t =
+            Tone::from_parts(tb, 0, 4000, 220.0, 0.2, Some(modal_snap), None, None).expect("modal");
+        t.trigger_impulse(1.0);
+        t.render_tick(0, tb.fs, dt, &rhythms[0]);
+        assert!(!t.render_steady_slice(1, dt, &rhythms[..16], &mut buf));
+
+        // 9. prototype enabled (research feature)
+        #[cfg(feature = "research")]
+        {
+            let mut t = make_started(0.0);
+            t.enable_phase3();
+            assert!(!t.render_steady_slice(1, dt, &rhythms[..16], &mut buf));
+        }
     }
 }

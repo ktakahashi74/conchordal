@@ -340,6 +340,15 @@ struct SelfSound {
     history: OwnSoundHistory,
 }
 
+enum SelfSoundSlot {
+    Tracked(usize),
+    Untracked {
+        source_id: u64,
+        generation: u32,
+        used: bool,
+    },
+}
+
 pub struct RenderFrame<'a> {
     pub(crate) sites: Option<&'a SiteBuses>,
     pub presentation: &'a [f32],
@@ -434,6 +443,7 @@ pub struct ScheduleRenderer {
     tones: TonePool,
     cutoff_tick: Option<Tick>,
     self_sound: Vec<Option<Box<SelfSound>>>,
+    self_sound_slots: Vec<Option<SelfSoundSlot>>,
     pub(crate) body_capture: BodyCapture,
     pub(crate) profile: Option<RenderProfile>,
 }
@@ -566,6 +576,11 @@ impl ResearchScheduleRenderer {
         } else {
             sample * self.expression_gain[index]
         }
+    }
+
+    fn tracks_per_tick(&self, rt: &RoutedTone, observe_phrase: bool) -> bool {
+        self.harmonic_recorder.is_some()
+            || (observe_phrase && rt.tone.phrase_state.phrase.is_some())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -785,6 +800,11 @@ impl ResearchScheduleRenderer {
     }
 
     #[inline(always)]
+    fn tracks_per_tick(&self, _: &RoutedTone, _: bool) -> bool {
+        false
+    }
+
+    #[inline(always)]
     #[allow(clippy::too_many_arguments)]
     fn render_tick(
         &mut self,
@@ -870,6 +890,7 @@ impl ScheduleRenderer {
             tones: TonePool::new(),
             cutoff_tick: None,
             self_sound: Vec::new(),
+            self_sound_slots: Vec::new(),
             body_capture: Default::default(),
             profile: None,
         }
@@ -909,9 +930,23 @@ impl ScheduleRenderer {
         fork
     }
 
+    #[cfg(test)]
     pub(crate) fn prepare_self_sound(
         &mut self,
         ids: impl Iterator<Item = (u64, u32, u32)>,
+        now: Tick,
+        observer: &AcousticTemporalExpectation,
+    ) {
+        self.prepare_self_sound_with_tracking(
+            ids.map(|(id, generation, site_id)| (id, generation, site_id, true)),
+            now,
+            observer,
+        );
+    }
+
+    pub(crate) fn prepare_self_sound_with_tracking(
+        &mut self,
+        ids: impl Iterator<Item = (u64, u32, u32, bool)>,
         now: Tick,
         observer: &AcousticTemporalExpectation,
     ) {
@@ -921,45 +956,98 @@ impl ScheduleRenderer {
         for sound in self.self_sound.iter_mut().flatten() {
             sound.used = false;
         }
-        for (id, generation, site_id) in ids {
-            if let Some(sound) = self
-                .self_sound
-                .iter_mut()
-                .flatten()
-                .find(|sound| sound.source_id == id && sound.generation == generation)
-            {
-                sound.used = true;
-                continue;
+        for slot in self.self_sound_slots.iter_mut().flatten() {
+            if let SelfSoundSlot::Untracked { used, .. } = slot {
+                *used = false;
             }
-            debug_assert!(
-                self.tones
-                    .keys()
-                    .all(|key| key.source_id != id || key.generation != generation),
-                "self tracking must start before this source sounds"
-            );
-            let sound = Box::new(SelfSound {
-                site_id,
-                source_id: id,
-                generation,
-                used: true,
-                body: vec![0.0; self.time.hop],
-                habitat: vec![0.0; self.time.hop],
-                history: self.sites.as_ref().map_or_else(
-                    || OwnSoundHistory::new(observer, now),
-                    |s| s.birth_energy(site_id).newborn(now),
-                ),
-            });
-            let slot = if let Some(slot) = self.self_sound.iter().position(Option::is_none) {
-                self.self_sound[slot] = Some(sound);
-                slot
-            } else {
-                self.self_sound.push(Some(sound));
-                self.self_sound.len() - 1
-            };
-            for (key, tone) in &mut self.tones {
-                if key.source_id == id && key.generation == generation {
-                    tone.self_slot = Some(slot);
+        }
+        for (id, generation, site_id, track) in ids {
+            if track {
+                if let Some(sound) = self
+                    .self_sound
+                    .iter_mut()
+                    .flatten()
+                    .find(|sound| sound.source_id == id && sound.generation == generation)
+                {
+                    sound.used = true;
+                    continue;
                 }
+                debug_assert!(
+                    self.tones
+                        .keys()
+                        .all(|key| key.source_id != id || key.generation != generation),
+                    "self tracking must start before this source sounds"
+                );
+                let sound = Box::new(SelfSound {
+                    site_id,
+                    source_id: id,
+                    generation,
+                    used: true,
+                    body: vec![0.0; self.time.hop],
+                    habitat: vec![0.0; self.time.hop],
+                    history: self.sites.as_ref().map_or_else(
+                        || OwnSoundHistory::new(observer, now),
+                        |s| s.birth_energy(site_id).newborn(now),
+                    ),
+                });
+                let slot = if let Some(slot) = self.self_sound.iter().position(Option::is_none) {
+                    self.self_sound[slot] = Some(sound);
+                    slot
+                } else {
+                    self.self_sound.push(Some(sound));
+                    self.self_sound.len() - 1
+                };
+                let entry = SelfSoundSlot::Tracked(slot);
+                if let Some(u_slot) = self.self_sound_slots.iter().position(Option::is_none) {
+                    self.self_sound_slots[u_slot] = Some(entry);
+                } else {
+                    self.self_sound_slots.push(Some(entry));
+                }
+                for (key, tone) in &mut self.tones {
+                    if key.source_id == id && key.generation == generation {
+                        tone.self_slot = Some(slot);
+                    }
+                }
+            } else {
+                if let Some(SelfSoundSlot::Untracked { used, .. }) = self
+                    .self_sound_slots
+                    .iter_mut()
+                    .flatten()
+                    .find(|entry| match entry {
+                        SelfSoundSlot::Untracked {
+                            source_id,
+                            generation: g,
+                            ..
+                        } => *source_id == id && *g == generation,
+                        SelfSoundSlot::Tracked(_) => false,
+                    })
+                {
+                    *used = true;
+                    continue;
+                }
+                crate::core::history_prediction::advance_observer_phase();
+                let entry = SelfSoundSlot::Untracked {
+                    source_id: id,
+                    generation,
+                    used: true,
+                };
+                if let Some(u_slot) = self.self_sound_slots.iter().position(Option::is_none) {
+                    self.self_sound_slots[u_slot] = Some(entry);
+                } else {
+                    self.self_sound_slots.push(Some(entry));
+                }
+            }
+        }
+        for entry in &mut self.self_sound_slots {
+            let retire = match entry.as_ref() {
+                Some(SelfSoundSlot::Tracked(slot)) => self.self_sound[*slot]
+                    .as_ref()
+                    .is_none_or(|sound| !sound.used),
+                Some(SelfSoundSlot::Untracked { used, .. }) => !*used,
+                None => false,
+            };
+            if retire {
+                *entry = None;
             }
         }
         for (slot, sound) in self.self_sound.iter_mut().enumerate() {
@@ -979,11 +1067,30 @@ impl ScheduleRenderer {
         observer: &AcousticTemporalExpectation,
         now: Tick,
     ) {
-        for sound in self.self_sound.iter_mut().flatten() {
-            sound.history = self.sites.as_ref().map_or_else(
-                || OwnSoundHistory::new(observer, now),
-                |s| s.birth_energy(sound.site_id).newborn(now),
-            );
+        if self.self_sound_slots.is_empty() {
+            for sound in self.self_sound.iter_mut().flatten() {
+                sound.history = self.sites.as_ref().map_or_else(
+                    || OwnSoundHistory::new(observer, now),
+                    |s| s.birth_energy(sound.site_id).newborn(now),
+                );
+            }
+            return;
+        }
+        // Walk the unified slot table so observer phases advance in the exact baseline order.
+        for entry in self.self_sound_slots.iter().flatten() {
+            match entry {
+                SelfSoundSlot::Tracked(slot) => {
+                    if let Some(sound) = self.self_sound[*slot].as_mut() {
+                        sound.history = self.sites.as_ref().map_or_else(
+                            || OwnSoundHistory::new(observer, now),
+                            |s| s.birth_energy(sound.site_id).newborn(now),
+                        );
+                    }
+                }
+                SelfSoundSlot::Untracked { .. } => {
+                    crate::core::history_prediction::advance_observer_phase();
+                }
+            }
         }
     }
 
@@ -1335,37 +1442,51 @@ impl ScheduleRenderer {
             // Each sample still accumulates in ToneKey order, starting from zero.
             #[allow(clippy::for_kv_map)] // The test-only execution observer uses the key.
             for (_key, rt) in &mut self.tones {
-                for (idx, sample) in self.scratch_pcm[range.clone()].iter_mut().enumerate() {
-                    let tick = first + idx as Tick;
-                    #[cfg(test)]
-                    let before = rt.tone.harmonic_execution_state();
-                    *sample = self.research.render_tick(
-                        *_key,
-                        rt,
-                        tick,
-                        end,
-                        fs,
+                #[cfg(test)]
+                let allow_steady_slice = self.harmonic_execution.is_none()
+                    && !self.research.tracks_per_tick(rt, observe_phrase);
+                #[cfg(not(test))]
+                let allow_steady_slice = !self.research.tracks_per_tick(rt, observe_phrase);
+                if !allow_steady_slice
+                    || !rt.tone.render_steady_slice(
+                        first,
                         dt,
-                        &self.scratch_rhythms[range.start + idx],
-                        observe_phrase,
-                    );
-                    #[cfg(test)]
-                    if let Some(trace) = &mut self.harmonic_execution {
-                        let after = rt.tone.harmonic_execution_state();
-                        if before.1.to_bits() != after.1.to_bits() {
-                            trace.push((
-                                tick,
-                                _key.source_id,
-                                _key.tone_id,
-                                "pitch_update",
-                                after.1,
-                            ));
-                        }
-                        if before.0 && tick == rt.tone.phrase_release() {
-                            trace.push((tick, _key.source_id, _key.tone_id, "off", after.1));
-                        }
-                        if !before.0 && after.0 {
-                            trace.push((tick, _key.source_id, _key.tone_id, "on", after.1));
+                        &self.scratch_rhythms[range.clone()],
+                        &mut self.scratch_pcm[range.clone()],
+                    )
+                {
+                    for (idx, sample) in self.scratch_pcm[range.clone()].iter_mut().enumerate() {
+                        let tick = first + idx as Tick;
+                        #[cfg(test)]
+                        let before = rt.tone.harmonic_execution_state();
+                        *sample = self.research.render_tick(
+                            *_key,
+                            rt,
+                            tick,
+                            end,
+                            fs,
+                            dt,
+                            &self.scratch_rhythms[range.start + idx],
+                            observe_phrase,
+                        );
+                        #[cfg(test)]
+                        if let Some(trace) = &mut self.harmonic_execution {
+                            let after = rt.tone.harmonic_execution_state();
+                            if before.1.to_bits() != after.1.to_bits() {
+                                trace.push((
+                                    tick,
+                                    _key.source_id,
+                                    _key.tone_id,
+                                    "pitch_update",
+                                    after.1,
+                                ));
+                            }
+                            if before.0 && tick == rt.tone.phrase_release() {
+                                trace.push((tick, _key.source_id, _key.tone_id, "off", after.1));
+                            }
+                            if !before.0 && after.0 {
+                                trace.push((tick, _key.source_id, _key.tone_id, "on", after.1));
+                            }
                         }
                     }
                 }
@@ -4142,6 +4263,200 @@ mod tests {
             println!("T37_CAPTURE_ALLOC tone={tone:?} counts={counts:?} hops=300");
             assert_eq!((counts.count, counts.bytes), (0, 0));
         }
+    }
+
+    #[test]
+    fn untracked_self_sound_skips_history_and_preserves_observer_phase_across_restarts() {
+        fn run(filter_non_participating: bool) -> (Vec<usize>, Vec<(u64, u64)>, Vec<u32>) {
+            std::thread::spawn(move || {
+                let time = Timebase {
+                    fs: 48_000.0,
+                    hop: 512,
+                };
+                let mut renderer = ScheduleRenderer::new(time);
+                let mut observer = AcousticTemporalExpectation::new(48_000).unwrap();
+                let mut tracked_counts = Vec::new();
+                let mut phases = Vec::new();
+                let mut pcm_bits = Vec::new();
+
+                // Mixed roster: voice 1 (non-part), voice 2 (part), voice 3 (non-part);
+                // then voice 1 retires and voice 4 (part) respawns into the recycled slot;
+                // then a discontinuity triggers restart_self_histories; then voice 5 (part) spawns.
+                let rosters: &[&[(u64, u32, bool)]] = &[
+                    &[(1, 0, false), (2, 0, true), (3, 0, false)],
+                    &[(1, 0, false), (2, 0, true), (3, 0, false)],
+                    &[(2, 0, true), (3, 0, false), (4, 1, true)],
+                    &[(2, 0, true), (3, 0, false), (4, 1, true)],
+                    &[(2, 0, true), (3, 0, false), (4, 1, true), (5, 0, true)],
+                ];
+                let mut now = 0u64;
+                for (step, roster) in rosters.iter().enumerate() {
+                    if step == 3 {
+                        now += 4096;
+                        observer.align_to(now);
+                        renderer.restart_self_histories(&observer, now);
+                    }
+                    renderer.prepare_self_sound_with_tracking(
+                        roster.iter().map(|&(id, generation, is_part)| {
+                            (
+                                id,
+                                generation,
+                                0,
+                                if filter_non_participating {
+                                    is_part
+                                } else {
+                                    true
+                                },
+                            )
+                        }),
+                        now,
+                        &observer,
+                    );
+                    tracked_counts.push(renderer.self_sound.iter().flatten().count());
+                    if filter_non_participating {
+                        for &(id, generation, is_part) in *roster {
+                            assert_eq!(
+                                renderer.self_sound_history(id, generation).is_some(),
+                                is_part,
+                                "step={step} id={id}"
+                            );
+                        }
+                    }
+                    for &(id, generation, is_part) in *roster {
+                        if is_part {
+                            let h = renderer
+                                .self_sound_history(id, generation)
+                                .expect("participating voice tracked");
+                            phases.push(h.external.reference_identity());
+                        }
+                    }
+                    let mut batches = Vec::new();
+                    if step == 0 {
+                        let mut b = outcome_batch(BodyKind::Harmonic);
+                        b.source_id = 1;
+                        b.source_generation = 0;
+                        b.tones[0].onset = now;
+                        b.tones[0].hold_ticks = Some(10_000);
+                        batches.push(b);
+                    }
+                    let frame = renderer
+                        .render_with_source_pcm(
+                            &batches,
+                            now,
+                            &MeterState::default(),
+                            &mut [],
+                            std::iter::empty(),
+                            |_, _, _, _| {},
+                        )
+                        .unwrap();
+                    pcm_bits.extend(frame.habitat.iter().map(|x| x.to_bits()));
+                    observer.process(now, frame.habitat, |_| {});
+                    now += time.hop as u64;
+                }
+                (tracked_counts, phases, pcm_bits)
+            })
+            .join()
+            .unwrap()
+        }
+
+        let (filtered_counts, filtered_phases, filtered_pcm) = run(true);
+        let (all_counts, all_phases, all_pcm) = run(false);
+        assert_eq!(filtered_counts, vec![1, 1, 2, 2, 3]);
+        assert_eq!(all_counts, vec![3, 3, 3, 3, 4]);
+        assert_eq!(filtered_phases, all_phases);
+        assert_eq!(filtered_pcm, all_pcm);
+    }
+
+    #[cfg(feature = "profile-alloc")]
+    #[test]
+    fn steady_tone_slice_and_self_sound_filtering_allocate_zero() {
+        let time = Timebase {
+            fs: 48_000.0,
+            hop: 512,
+        };
+        let mut renderer = ScheduleRenderer::new(time);
+        let mut observer = AcousticTemporalExpectation::new(48_000).unwrap();
+        let mut batches = Vec::new();
+        for id in 1..=16u64 {
+            let mut b = outcome_batch(BodyKind::Harmonic);
+            b.source_id = id;
+            b.source_generation = 0;
+            b.tones[0].onset = 0;
+            b.tones[0].hold_ticks = Some(48_000);
+            b.tones[0].freq_hz = 110.0 + id as f32 * 17.0;
+            batches.push(b);
+        }
+        let roster: Vec<(u64, u32, u32, bool)> = (1..=16u64).map(|id| (id, 0, 0, false)).collect();
+        // Warm up hop 0 (tone spawning + initial untracked slot table + settle pitch).
+        for hop in 0..2u64 {
+            let now = hop * time.hop as u64;
+            renderer.prepare_self_sound_with_tracking(roster.iter().copied(), now, &observer);
+            let hop_batches = if hop == 0 { batches.as_slice() } else { &[] };
+            let frame = renderer
+                .render_with_source_pcm(
+                    hop_batches,
+                    now,
+                    &MeterState::default(),
+                    &mut [],
+                    std::iter::empty(),
+                    |_, _, _, _| {},
+                )
+                .unwrap();
+            observer.process(now, frame.habitat, |_| {});
+        }
+        assert_eq!(renderer.self_sound.iter().flatten().count(), 0);
+        crate::runtime_profile::begin_allocations();
+        for hop in 2..64u64 {
+            let now = hop * time.hop as u64;
+            renderer.prepare_self_sound_with_tracking(roster.iter().copied(), now, &observer);
+            let frame = renderer
+                .render_with_source_pcm(
+                    &[],
+                    now,
+                    &MeterState::default(),
+                    &mut [],
+                    std::iter::empty(),
+                    |_, _, _, _| {},
+                )
+                .unwrap();
+            observer.process(now, frame.habitat, |_| {});
+        }
+        let counts = crate::runtime_profile::finish_allocations().unwrap();
+        assert_eq!(
+            (counts.count, counts.bytes),
+            (0, 0),
+            "steady tone slice + untracked self-sound filtering must allocate zero"
+        );
+    }
+
+    #[cfg(feature = "research")]
+    #[test]
+    fn tracks_per_tick_refuses_steady_slice_for_research_observers() {
+        let time = Timebase {
+            fs: 48_000.0,
+            hop: 512,
+        };
+        let mut renderer = ScheduleRenderer::new(time);
+        let mut batch = outcome_batch(BodyKind::Harmonic);
+        batch.tones[0].onset = 0;
+        batch.tones[0].hold_ticks = Some(4000);
+        renderer.apply_phonation_batches(&[batch], 0);
+        let rt = renderer.tones.values_mut().next().expect("routed tone");
+        assert!(!renderer.research.tracks_per_tick(rt, false));
+        assert!(!renderer.research.tracks_per_tick(rt, true));
+
+        // Phrase observation on a phrase-bearing tone must require per-tick execution.
+        rt.tone.phrase_state.phrase =
+            Some(crate::life::phrase_boundary::PhraseTone { reservation: None });
+        assert!(!renderer.research.tracks_per_tick(rt, false));
+        assert!(renderer.research.tracks_per_tick(rt, true));
+        rt.tone.phrase_state.phrase = None;
+
+        // Active harmonic_recorder must require per-tick execution even when observe_phrase is false.
+        let (recorder, _rx) =
+            crate::temporal_cognition::harmonic_relations::runtime::Recorder::channel();
+        renderer.research.harmonic_recorder = Some(recorder);
+        assert!(renderer.research.tracks_per_tick(rt, false));
     }
 }
 

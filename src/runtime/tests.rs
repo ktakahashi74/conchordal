@@ -1218,3 +1218,75 @@ fn realtime_listener_update_does_not_block_on_a_full_queue() {
         .recv_timeout(Duration::from_secs(60))
         .expect("real-time listener update blocked or failed");
 }
+
+#[test]
+fn runtime_filters_self_sound_without_offline_body_probe() {
+    let script = r#"
+        seed(21);
+        let drone = place(sine().sustain().anchor().amp(0.05), at(220.0));
+        let actor = place(sine().entrained().anchor().cycles(1).amp(0.05), at(330.0));
+        wait(0.2);
+        release([drone, actor]);
+        wait(0.1);
+    "#;
+    let config = AppConfig::default();
+    let (scenario, _) = crate::scripting::ScriptHost::compile_source(script, Some(21)).unwrap();
+    let score = wiring::prepare_score(&config, 48_000, scenario, false).unwrap();
+    let (wav_tx, _wav_rx) = bounded(4);
+    let prepared = wiring::prepare_runtime(
+        &config,
+        48_000,
+        "self_sound_filter_test".into(),
+        score,
+        Arc::new(AtomicBool::new(false)),
+        wiring::WiringOptions {
+            score: None,
+            end_request: Arc::new(AtomicBool::new(false)),
+            duration_sec: None,
+            offline_body_probe: None,
+            raw_t2_delay: Duration::ZERO,
+            ui_tx: None,
+            listener_forced: false,
+            wait_user_exit: false,
+            start_playing: true,
+            audio_prod: None,
+            wav_tx: Some(wav_tx),
+            reporter: None,
+            deterministic_analysis: true,
+            deterministic_footprints: true,
+            guard_meter: None,
+            underrun_frames: None,
+            reserve_runtime_ids_through: 0,
+            profile: None,
+            telemetry: false,
+            audio_counters: None,
+        },
+        true,
+    )
+    .unwrap();
+    let mut state = (prepared.state)(&prepared.cfg);
+    let mut channels = prepared.channels;
+    let mut analysis = prepared.analysis_handle;
+    assert!(state.offline_body_probe.is_none());
+    for _ in 0..4 {
+        process_hop(&prepared.cfg, &mut channels, &mut state).unwrap();
+        assert!(analysis.step());
+    }
+    assert_eq!(state.pop.voices.len(), 2);
+    let mut non_part = 0usize;
+    let mut part = 0usize;
+    for voice in &state.pop.voices {
+        let tracked = state
+            .schedule_renderer
+            .self_sound_history(voice.id(), voice.metadata.generation)
+            .is_some();
+        if voice.phonation_engine.uses_participation() {
+            assert!(tracked, "participating voice must be tracked");
+            part += 1;
+        } else {
+            assert!(!tracked, "non-participating voice must not be tracked");
+            non_part += 1;
+        }
+    }
+    assert_eq!((non_part, part), (1, 1));
+}

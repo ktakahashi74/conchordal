@@ -248,13 +248,19 @@ pub(super) fn advance_population(
                 .schedule_renderer
                 .restart_self_histories(observer, now_tick);
         }
-        // Track from birth, including before a later switch into participation.
-        state.schedule_renderer.prepare_self_sound(
+        // Track participating voices from birth; non-participating voices reserve their
+        // observer phase without allocating or updating OwnSoundHistory.
+        #[cfg(test)]
+        let track_all_voices = state.offline_body_probe.is_some();
+        #[cfg(not(test))]
+        let track_all_voices = false;
+        state.schedule_renderer.prepare_self_sound_with_tracking(
             state.pop.voices.iter().map(|voice| {
                 (
                     voice.id(),
                     voice.metadata.generation,
                     voice.effective_control.body.site_id,
+                    track_all_voices || voice.phonation_engine.uses_participation(),
                 )
             }),
             now_tick,

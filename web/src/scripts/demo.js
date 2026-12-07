@@ -161,8 +161,16 @@ document.querySelector('a[href="#demo-sent"]').onclick = () => { byId('sent').op
 
 // ---- Playback ----
 function controls() {
-  byId('start').disabled = busy || !player || !!player.session;
-  byId('stop').disabled = !player || (!busy && !player.session && player.result.state === 'idle');
+  const startButton = byId('start');
+  const stopButton = byId('stop');
+  const active = document.activeElement;
+  startButton.disabled = busy || !player || !!player.session;
+  stopButton.disabled = !player || (!busy && !player.session && player.result.state === 'idle');
+  if (active === startButton && startButton.disabled && !stopButton.disabled) {
+    stopButton.focus({ preventScroll: true });
+  } else if (active === stopButton && stopButton.disabled && !startButton.disabled) {
+    startButton.focus({ preventScroll: true });
+  }
 }
 function failure(error) {
   state.dataset.state = 'error';
@@ -231,6 +239,7 @@ function start(id = selected) {
 }
 function stop() {
   byId('error').hidden = true;
+  const returnFocus = document.activeElement === byId('stop');
   ++epoch;
   byId('repeat').checked = false;
   busy = true;
@@ -240,7 +249,13 @@ function stop() {
     await stopping;
     gui.reset();
     update({ state: 'idle' });
-  }).catch(failure).finally(() => { busy = false; controls(); });
+  }).catch(failure).finally(() => {
+    busy = false;
+    controls();
+    if (returnFocus && document.activeElement === byId('stop') && !byId('start').disabled) {
+      byId('start').focus({ preventScroll: true });
+    }
+  });
 }
 const fullscreen = byId('fullscreen');
 // iPhone Safari offers no element full screen; drop the button rather than fail on press.

@@ -18,21 +18,21 @@ let lichen = flora().resonant().amp(0.025).fade(8.0)
 let field = place(moss, random(98.0, 1568.0));
 wait(2.0);
 let first = place(line, consonance(147.0, 587.0).peak());
-section("germination", || { wait(24.0); });
+section("germination", || { wait(16.0); });
 
 release(first);
 wait(12.0);
 let second = place(line, consonance(147.0, 587.0).peak());
-section("second light", || { field.amp(0.04); wait(20.0); });
+section("second light", || { field.amp(0.04); wait(15.0); });
 
 let crust = place(lichen, consonance(392.0, 3136.0));
-section("canopy", || { field.amp(0.05); wait(26.0); });
+section("canopy", || { field.amp(0.05); wait(16.0); });
 
 release(second);
 wait(12.0);
 let third = place(line, consonance(147.0, 587.0).peak());
 release(crust);
-section("after", || { field.amp(0.04); wait(21.0); });
+section("after", || { field.amp(0.04); wait(11.0); });
 
 release([field, third]);
 wait(3.0);

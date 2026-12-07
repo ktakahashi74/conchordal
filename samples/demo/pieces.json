@@ -2,7 +2,7 @@
   {
     "id": "colony",
     "score": "colony.rhai",
-    "duration_sec": 120,
+    "duration_sec": 90,
     "title": {
       "en": "Colony",
       "ja": "Colony"
@@ -20,7 +20,7 @@
   {
     "id": "line-moss-response",
     "score": "line-moss-response.rhai",
-    "duration_sec": 120,
+    "duration_sec": 90,
     "title": {
       "en": "Line",
       "ja": "Line"
@@ -38,14 +38,14 @@
   {
     "id": "rain-moss",
     "score": "rain-moss.rhai",
-    "duration_sec": 120,
+    "duration_sec": 90,
     "title": {
       "en": "Rain",
       "ja": "Rain"
     },
     "authored": {
-      "en": "The score specifies the ranges and levels, the sections, the rain's entry (from 0.5 to 6 impacts per second over the first 46 seconds), its 1/f sway and how strongly it follows the beat.",
-      "ja": "スコアでは音域と音量、セクション構成、雨（rain）の入り方（最初の 46 秒で毎秒 0.5 回から 6 回へ上がる）、1/f の揺らぎ、そして拍に従う強さを指定している。"
+      "en": "The score specifies the ranges and levels, the sections, the rain's entry (from 0.5 to 6 impacts per second over the first 33 seconds), its 1/f sway and how strongly it follows the beat.",
+      "ja": "スコアでは音域と音量、セクション構成、雨（rain）の入り方（最初の 33 秒で毎秒 0.5 回から 6 回へ上がる）、1/f の揺らぎ、そして拍に従う強さを指定している。"
     },
     "generated": {
       "en": "The rain hears the beat in the habitat, its own drops included, and leans its drops toward where the beat is expected; gathered drops strengthen that beat, and when the rain thins it loosens. The moss and the lichen are born only on beats they hear, at places the field offers. No beat or drop time is written.",
@@ -56,7 +56,7 @@
   {
     "id": "weave",
     "score": "weave.rhai",
-    "duration_sec": 120,
+    "duration_sec": 90,
     "title": {
       "en": "Weave",
       "ja": "Weave"

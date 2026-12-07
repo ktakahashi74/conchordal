@@ -18,14 +18,14 @@ let field = place(moss, random(98.0, 1568.0));
 wait(1.5);
 let shower = place(rainfall.rate(0.5), consonance(150.0, 3520.0));
 section("germination", || {
-    shower.rate(ramp(0.5, 6.0, 46.0).exp());
-    wait(47.0);
+    shower.rate(ramp(0.5, 6.0, 33.0).exp());
+    wait(34.0);
 });
 
 let crust = place(lichen, consonance(392.0, 3136.0));
-section("canopy", || { field.amp(0.05); wait(45.0); });
+section("canopy", || { field.amp(0.05); wait(30.0); });
 
-section("thinning", || { field.amp(0.04); wait(16.0); });
+section("thinning", || { field.amp(0.04); wait(12.5); });
 
 release([crust, shower]);
 wait(6.0);

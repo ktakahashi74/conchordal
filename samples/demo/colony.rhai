@@ -18,6 +18,6 @@ for i in 0..16 {
     colony.push(place(voice, at(237.0)));
     wait(0.4);
 }
-wait(109.6);
+wait(79.6);
 release(colony);
 wait(4.0);

@@ -15,17 +15,17 @@ let voice = harmonic()
 
 let voices = place(voice, consonance(330.0, 622.0).count(5));
 section("opening", || {
-    wait(32.0);
+    wait(24.0);
 });
 
 section("motion", || {
     voices.temperature(0.25);
-    wait(36.0);
+    wait(28.0);
 });
 
 section("settling", || {
     voices.temperature(0.0);
-    wait(46.0);
+    wait(32.0);
 });
 
 release(voices);

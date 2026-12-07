@@ -164,3 +164,5 @@ wait(8.0);
 ## 場面で聴いた周期性の記憶
 
 場面の動作より前に `remember_pitch_set(weight)`（研究ビルド専用、既定 `0`）を宣言すると、48 kHz の解析バスから聴いた周期性の分布を累積記憶する。自由移動する `seek_consonance()` の Voice が記憶内の強い山と最寄りの山を候補へ加えるため、固定の音階や音名格子を導入せずに、場面で繰り返し現れた音域が有機的に戻ってくる。その他の高次記憶や和声文脈の仕組みは [音楽記憶と形式](memory_and_form.md) を参照。
+
+この章に対応するサンプルは、`samples/02_constellation.rhai`（配置）と `samples/06_tension.rhai`（`temperature()`）である。

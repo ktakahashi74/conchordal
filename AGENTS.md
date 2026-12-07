@@ -295,7 +295,7 @@ Do not add them as general musical support or merely to make synchronization
 easier. Routing a beat carrier only to the habitat bus does not exempt it.
 The current top-level exception is `07_heartbeat.rhai`, which demonstrates
 explicit synchronization. Research scaffolds require synchronization to be an
-explicit experimental variable, as in `temporal_scaffolding_*`.
+explicit experimental variable.
 This restriction concerns dedicated synchronization support, not pitch-only
 `anchor()` or the collective's own `metric()` / `entrained()` behavior.
 

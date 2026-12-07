@@ -1,4 +1,4 @@
-// Sample 11 — Autumn Cycle
+// Sample 10 — Autumn Cycle
 // A directed harmony; the season turns and comes home.
 
 output_gain(-2.0);
@@ -23,6 +23,7 @@ let step = |root, dur| {
     flush();
 };
 
+// The roots are written; the field places the three upper Voices of each step.
 section("Autumn Cycle", || {
     play(step, 110.0, 1.6);
     play(step, 146.83, 1.6);

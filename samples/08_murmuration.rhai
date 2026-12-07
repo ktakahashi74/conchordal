@@ -2,6 +2,11 @@
 // A flock without a conductor: each voice keeps its own pace, listens, and lets
 // its cadence lean toward recurrences it hears. No shared beat is targeted.
 
+// The meter's prior: medium attractor depth, tempo band 1.6–2.0 Hz.
+// Entrained voices do not target its beat.
+meter_stability(0.45);
+temporal_basin(1.6, 2.0);
+
 let root_hz = 196.0;
 
 let field_anchor = harmonic()
@@ -40,11 +45,6 @@ let late_colony = colony
     .avoid_neighbors(0.70);
 
 section("murmuration", || {
-    // The meter's prior: medium attractor depth, tempo band 1.6–2.0 Hz.
-    // Entrained voices do not target its beat.
-    meter_stability(0.45);
-    temporal_basin(1.6, 2.0);
-
     let root = place(field_anchor, at(root_hz).count(1));
     wait(1.3);
 

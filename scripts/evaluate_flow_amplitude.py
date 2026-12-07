@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render a blinded, matched-seed flow-amplitude comparison for sample 12."""
+"""Render a blinded, matched-seed flow-amplitude comparison for sample 11, Emergence and Resolution."""
 
 import argparse
 import datetime as dt
@@ -17,19 +17,19 @@ import wave
 
 import evaluate_beta as beta
 import evaluate_resolution as resolution
-import sample12
+import sample_emergence
 
 
-INTERVENTION_SEC, RELEASE_SEC = sample12.WINDOWS["early_resolution"]
-EXCERPT_START_SEC = sample12.FLOW_START_SEC
+INTERVENTION_SEC, RELEASE_SEC = sample_emergence.WINDOWS["early_resolution"]
+EXCERPT_START_SEC = sample_emergence.FLOW_START_SEC
 AMPLITUDES = {"unchanged": 0.020, "reduced": 0.014}
 
 
 def amplitude_source(source, condition):
-    sample12.validate_source(source)
+    sample_emergence.validate_source(source)
     if (source.count("let flow_particles = modal()\n    .amp(0.020)\n") != 1
             or len(re.findall(r"\bflow\.amp\s*\(", source)) != 1):
-        raise ValueError("sample 12 flow amplitude changed; review the comparison")
+        raise ValueError("Emergence and Resolution flow amplitude changed; review the comparison")
     return source.replace("    flow.amp(0.014);\n",
                           f"    flow.amp({AMPLITUDES[condition]:.3f});\n", 1)
 
@@ -114,7 +114,7 @@ def main(argv=None):
     output = (args.output or root / "target" / "resolution-evaluation" / f"flow-amplitude-{stamp}").resolve()
     if output.exists():
         parser.error(f"output already exists: {output}")
-    source_path = root / "samples" / "12_emergence_and_resolution.rhai"
+    source_path = root / "samples" / "11_emergence_and_resolution.rhai"
     manifest = None
     try:
         source = source_path.read_text(encoding="utf-8")
@@ -157,7 +157,7 @@ def main(argv=None):
 
 AUDITION_HTML = """<!doctype html>
 <html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sample 12 — 音量 A/B</title>
+<title>Emergence and Resolution — 音量 A/B</title>
 <style>
 :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #101819; color: #e5eeeb; }
 body { max-width: 760px; margin: 3rem auto; padding: 0 1.2rem 4rem; line-height: 1.7; }

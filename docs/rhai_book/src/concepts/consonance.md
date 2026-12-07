@@ -220,3 +220,6 @@ nearest remembered peaks among their pitch candidates, letting recurring
 registers persist organically without introducing a fixed scale or pitch-class
 grid. See [Musical Memory and Form](memory_and_form.md) for the other memory
 and harmonic-context layers.
+
+Samples for this chapter: `samples/02_constellation.rhai` (placement) and
+`samples/06_tension.rhai` (`temperature()`).

@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- Reduce the samples from eighteen to eleven and renumber them in the order of
+  the chapters of the Rhai guide; `samples/README.md` and the guide's Curated
+  Samples page list them by chapter. The set is kept small for now because a
+  published sample is hard to withdraw. Removed: `03_gravity`, `05_settling`,
+  `06_bells`, `13_three_windows`, `14_stone_and_wire`, `15_folded_air` and
+  `16_open_court`. With them `measure_accent()`, `modal_table()`,
+  `stiff_string_modes()`, `rest()`, `gate_snap()` and
+  `articulation_persistence()` appear in no sample; `reattack_above()`,
+  `proposal_interval()` and `leave_self_out()` appear only in the demo pieces.
+  Old to new: `04_tension` to `06`, `09_rain` to `09_flow` (renamed because it
+  uses `flow()`, not the Rain inhabitant), `10_generations` to `05`,
+  `11_autumn_cycle` to `10`, `12_emergence_and_resolution` to `11`, `17_flora`
+  to `03` and `18_rain_on_glass` to `04`; 01, 02, 07 and 08 keep their numbers.
+  The renumbering changes no sound: seed-21 renders of the renumbered scripts
+  are identical before and after. The scene-wide meter settings of samples 7,
+  8, 9 and 11 moved from inside `section()` to the top of the script.
+
+- Reduce `samples/research/` from 100 scripts to 26: the assays that a test or
+  an evaluation script reads, and the documented Hereditary Adaptation set.
+  Removed: the 65 comparison points behind the demo pieces (`demo_p1*`,
+  `demo_rain_*`), `temporal_scaffolding_{off,shared,scrambled}` (the shared and
+  scrambled scripts rendered identical audio in the current engine),
+  `flora_basin_{slow,fast}`, `brain_seq_authored_event`,
+  `consonance_field_control`, `drift_flow` and `hillclimb_stable_convergence`.
+  All of them remain in the git history. No bundled script now calls
+  `scaffold_off()`, `scaffold_shared()` or `scaffold_scrambled()`.
+
 - Compile the candidate-layer and harmonic-extension words only with the
   `research` feature: `listener_profile`, `expressive_section`, `dwell`,
   `phrase_boundary`, `follow_tonal_context`, `observe_tonal_context`,

@@ -195,3 +195,7 @@ Two scene-wide initial settings shape that meter without ever scheduling a note:
 
 For melodic sequence memory, local phrase boundaries, harmonic rhythm, and
 expressive endings, see [Musical Memory and Form](memory_and_form.md).
+
+Samples for this chapter: `samples/07_heartbeat.rhai` (`metric()`),
+`samples/08_murmuration.rhai` (`entrained()`) and `samples/09_flow.rhai`
+(`flow()`) set the three timing verbs side by side.

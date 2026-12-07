@@ -1502,7 +1502,7 @@ fn endless_onset_history_starts_before_future_consumers() {
 #[test]
 fn numerical_reference_on_bundled_sample_histories() {
     use crate::core::history_prediction::reference;
-    for sample in ["01_a_single_voice", "08_murmuration", "09_rain"] {
+    for sample in ["01_a_single_voice", "08_murmuration", "09_flow"] {
         let scenario =
             compile_scenario_from_script(Path::new(&format!("samples/{sample}.rhai")), Some(21))
                 .unwrap();

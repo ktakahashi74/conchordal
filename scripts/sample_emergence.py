@@ -1,4 +1,4 @@
-"""Shared source contract and measurement windows for the current sample 12."""
+"""Shared source contract and measurement windows for sample 11, Emergence and Resolution."""
 
 import re
 
@@ -44,15 +44,15 @@ def validate_source(source):
     for fragments in FACTORS.values():
         for fragment in fragments:
             if source.count(fragment) != 1:
-                raise ValueError(f"sample 12 drift: expected exactly one {fragment.strip()!r}")
+                raise ValueError(f"Emergence and Resolution drift: expected exactly one {fragment.strip()!r}")
     # The ID reservation is tied to these three placements: 1 + 8 + 9.
     if (any(source.count(fragment) != 1 for fragment in COMMON_PLACEMENTS)
             or len(re.findall(r"\bplace\s*\(", source)) != 3):
-        raise ValueError("sample 12 placements changed; review the runtime ID reservation")
+        raise ValueError("Emergence and Resolution placements changed; review the runtime ID reservation")
     waits = re.findall(r"(?m)^\s*wait\(([^)]+)\);$", source)
     if waits != WAIT_SEQUENCE:
-        raise ValueError("sample 12 wait sequence changed; review the measurement windows")
+        raise ValueError("Emergence and Resolution wait sequence changed; review the measurement windows")
     for fragment, count in OPERATION_WAIT_COUNTS:
         if (source.count(fragment) != 1 or re.findall(r"(?m)^\s*wait\(([^)]+)\);$",
                                                      source[:source.index(fragment)]) != waits[:count]):
-            raise ValueError(f"sample 12 operation timing changed: {fragment.strip()}")
+            raise ValueError(f"Emergence and Resolution operation timing changed: {fragment.strip()}")

@@ -1,4 +1,4 @@
-// Sample 17 — Flora
+// Sample 3 — Flora
 // A sounding Population shapes the terrain; Flora grows around it.
 // The halo can settle into a held spectrum. No beat carrier is used.
 

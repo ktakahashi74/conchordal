@@ -1,5 +1,9 @@
-// Sample 9 — Rain
+// Sample 9 — Flow
 // Time without a beat, falling along the field.
+
+// Flow voices barely couple, so no beat forms: the priors stay gentle.
+meter_stability(0.1);
+temporal_basin(1.0, 2.6);
 
 let root_hz = 146.83;
 
@@ -34,11 +38,7 @@ let stream = harmonic()
     .avoid_neighbors(0.55)
     .adsr(0.045, 0.540, 0.62, 1.10);
 
-section("rain", || {
-    // Flow voices barely couple, so no beat forms: the priors stay gentle.
-    meter_stability(0.1);
-    temporal_basin(1.0, 2.6);
-
+section("flow", || {
     let root = place(field_anchor, at(root_hz).count(1));
     wait(1.3);
 

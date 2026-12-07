@@ -25,16 +25,17 @@ fn top_level_samples_are_unseeded_and_research_assays_are_seeded() {
             path.display()
         );
     }
-    assert_eq!(sample_count, 18, "expected the eighteen top-level samples");
+    assert_eq!(sample_count, 11, "expected the eleven top-level samples");
 
     let mut research_count = 0;
-    for entry in fs::read_dir(Path::new("samples/research")).expect("read research dir") {
-        let path = entry.expect("research entry").path();
+    for entry in walkdir::WalkDir::new("samples/research") {
+        let entry = entry.expect("research entry");
+        let path = entry.path();
         if !path.is_file() || path.extension().and_then(|s| s.to_str()) != Some("rhai") {
             continue;
         }
         research_count += 1;
-        let contents = fs::read_to_string(&path)
+        let contents = fs::read_to_string(path)
             .unwrap_or_else(|err| panic!("failed to read {}: {err}", path.display()));
         assert!(
             has_seed_statement(&contents),

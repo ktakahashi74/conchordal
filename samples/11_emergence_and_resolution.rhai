@@ -1,12 +1,14 @@
-// Sample 12 — Emergence and Resolution
+// Sample 11 — Emergence and Resolution
 // One arc: the search heats up and the reference register lifts;
 // then the search cools as the reference returns.
 
 output_gain(-1.0);
+meter_stability(0.85);
+temporal_basin(1.8, 2.2);
 
 let root_hz = 110.0;
 
-// Hidden harmonic ground: defines the consonance landscape the agents resolve
+// Hidden harmonic ground: defines the consonance landscape the Voices resolve
 // toward. Sensed by the ecology, not presented directly.
 let field_anchor = harmonic()
     .send(habitat_bus)
@@ -54,8 +56,6 @@ let flow_particles = modal()
 
 section("emergence and resolution", || {
     // I. Genesis: consonant ground rises from silence.
-    meter_stability(0.85);
-    temporal_basin(1.8, 2.2);
     let root = place(field_anchor, at(root_hz).count(1));
     wait(2.3);
 

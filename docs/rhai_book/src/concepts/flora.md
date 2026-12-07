@@ -89,5 +89,5 @@ seeded at the scene's `temporal_basin()` center (`2` Hz by default):
 | `respond_to_onsets` | nonnegative weight | `0` | Initial only |
 | `send` | `Bus` or `BusSet` | Both buses | Initial only |
 
-See `samples/17_flora.rhai` and `samples/demo/` for full scenes featuring
+See `samples/03_flora.rhai` and `samples/demo/` for full scenes featuring
 Flora. Next: [Rain — Impacts and What They Strike](rain.md).

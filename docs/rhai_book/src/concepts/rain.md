@@ -94,5 +94,5 @@ to log-uniform).
 | `objects_follow_drops` | `true` / `false` | `false` | Initial only |
 | `send` | `Bus` or `BusSet` | Both buses | Initial only |
 
-See `samples/18_rain_on_glass.rhai` and `samples/demo/` for full scenes
+See `samples/04_rain_on_glass.rhai` and `samples/demo/` for full scenes
 featuring Rain. Next: [Voice and Landscape — Sound–Environment Feedback](ecological_loop.md).

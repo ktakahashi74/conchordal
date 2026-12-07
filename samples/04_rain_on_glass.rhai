@@ -1,4 +1,4 @@
-// Sample 18 — Rain on Glass
+// Sample 4 — Rain on Glass
 // Impacts fall without a beat, their density swaying as 1/f.
 // The bars they strike drift toward a field that is never heard,
 // and follow it when it turns.

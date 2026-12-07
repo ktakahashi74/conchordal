@@ -3,6 +3,10 @@
 
 output_gain(-4.0);
 
+// A deep attractor in a ~2 Hz tempo region: the pulse forms readily.
+meter_stability(0.85);
+temporal_basin(1.8, 2.2);
+
 let root_hz = 220.0;
 
 let field_anchor = harmonic()
@@ -46,10 +50,6 @@ let offbeat = consonant_pulse
     .adsr(0.010, 0.100, 0.55, 0.26);
 
 section("heartbeat", || {
-    // A deep attractor in a ~2 Hz tempo region: the pulse forms readily.
-    meter_stability(0.85);
-    temporal_basin(1.8, 2.2);
-
     let root = place(field_anchor, at(root_hz).count(1));
     wait(1.0);
 

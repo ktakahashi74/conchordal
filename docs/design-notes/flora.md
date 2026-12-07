@@ -1883,7 +1883,7 @@ note's evidence.
 - `tests/flora_invariance.rs`, `tests/flora_assays.rs`, their fixtures and
   `samples/research/flora_*.rhai` hold regression checks and opt-in measurements.
   `FLORA_ASSAY_OUTPUT_DIR` selects a persistent acquisition directory outside `target/`.
-- `samples/17_flora.rhai` is the unseeded composition; the English and Japanese
+- `samples/03_flora.rhai` is the unseeded composition; the English and Japanese
   concept pages are `docs/rhai_book*/src/concepts/flora.md`.
 
 **What to carry over unchanged.** The cell partition and decomposition, the lane

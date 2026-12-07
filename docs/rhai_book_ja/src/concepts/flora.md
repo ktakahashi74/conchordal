@@ -57,4 +57,4 @@ Flora は Voice（既定 `false`）と異なり、既定で `leave_self_out(true
 | `respond_to_onsets` | 非負の重み | `0` | 初期設定専用 |
 | `send` | `Bus` または `BusSet` | 両バス | 初期設定専用 |
 
-実例は `samples/17_flora.rhai` および `samples/demo/` を参照。次章は [Rain — 打撃と共鳴体](rain.md) である。
+実例は `samples/03_flora.rhai` および `samples/demo/` を参照。次章は [Rain — 打撃と共鳴体](rain.md) である。

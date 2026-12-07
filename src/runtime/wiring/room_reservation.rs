@@ -251,7 +251,7 @@ mod tests {
     #[test]
     fn sample_colony_deadline_and_finite_fallback() {
         let (s, _) = ScriptHost::compile_source(
-            include_str!("../../../samples/12_emergence_and_resolution.rhai"),
+            include_str!("../../../samples/11_emergence_and_resolution.rhai"),
             Some(21),
         )
         .unwrap();

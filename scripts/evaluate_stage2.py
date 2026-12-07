@@ -24,7 +24,7 @@ from evaluate_rt import config_text
 
 def measure_source(source, amount):
     if source.count(".entrained()") != 2 or ".measure_accent(" in source:
-        raise ValueError("sample 08 timing changed; review the accent comparison")
+        raise ValueError("Murmuration timing changed; review the accent comparison")
     return source.replace(".entrained()", f".entrained().measure_accent({amount:.1f})")
 
 

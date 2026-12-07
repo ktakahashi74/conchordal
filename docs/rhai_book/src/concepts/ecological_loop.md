@@ -163,3 +163,6 @@ Two distinct loops shape a piece:
 - **Human revision** happens between runs: listen, inspect a JSONL report if
   needed, adjust the scenario, and perform again (see
   [Performance](../tutorial/observing.md)).
+
+Sample for this chapter: `samples/05_generations.rhai` (energy, death, and
+replacement).

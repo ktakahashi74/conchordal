@@ -16,7 +16,7 @@ import evaluate_flow_amplitude as amplitude
 
 class FlowAmplitudeTests(unittest.TestCase):
     def test_pair_changes_only_the_amplitude_patch_and_rejects_source_drift(self):
-        source = (SCRIPTS.parent / "samples" / "12_emergence_and_resolution.rhai").read_text()
+        source = (SCRIPTS.parent / "samples" / "11_emergence_and_resolution.rhai").read_text()
         self.assertEqual(amplitude.amplitude_source(source, "reduced"), source)
         control = amplitude.amplitude_source(source, "unchanged")
         self.assertEqual(control.replace("    flow.amp(0.020);\n", "    flow.amp(0.014);\n"), source)

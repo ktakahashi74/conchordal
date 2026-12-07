@@ -348,7 +348,7 @@ $$ f_{\mathrm{eff}} = (1 - \ell)\,f_{\mathrm{int}} + \ell\,f_{\mathrm{beat}}, \q
 
 ### 音長、休止、滞留、およびオンセット応答
 
-音長はタイミングと独立に指定する（`sustain()`, `cycles(n)`, `adaptive_duration()`）。`sustain()` と `entrained()`/`flow()`、有限音長、さらに `rest(periods)` を組み合わせると、各音のリリース余韻が完全に消えた時点から固有周期の `periods` 倍だけ休止したのち参加を再開する。
+音長はタイミングと独立に指定する（`sustain()`, `cycles(n)`）。`sustain()` と `entrained()`/`flow()`、有限音長、さらに `rest(periods)` を組み合わせると、各音のリリース余韻が完全に消えた時点から固有周期の `periods` 倍だけ休止したのち参加を再開する。
 
 局所環境と時間を結ぶ三つの初期作者規則（いずれも既定 $0$）がある。
 
@@ -431,7 +431,7 @@ Conchordal はリアルタイム音声合成と数値聴覚解析を両立する
 Conductor は [Rhai](https://rhai.rs/) を組み込み、作曲者がマクロ構造・初期条件・聴取者文化事前分布を記述し、ミクロな音高とリズムを生態系へ委ねる境界を提供する。作曲・記述法の全容は Rhai ガイド（`docs/rhai_book_ja`、公開パス `/ja/docs/rhai/`）に譲り、ここでは設計上の二つの軸だけをまとめる。
 
 - **明示的な寿命区分**：再利用可能な設計図（`PopulationSpec`, `FloraSpec`, `RainSpec`）は `place(spec, placement)` を境に生きたハンドル（`Population`, `Flora`, `Rain`）へ転じ、`release()` またはスコープ終了（`section`, `play`）で閉じる。実行ハンドルは時間変化 `ramp(from, to, sec)` を含むライブ更新のみを受け付け、初期化契約とライブ制御を明確に分離する。
-- **軸別排他の型付き中間表現**：`PopulationSpec` のビルダーは、タイミング（`metric`/`entrained`/`flow`）、音長（`sustain`/`cycles`/`adaptive_duration`/`rest`）、音高行動（`anchor`/`seek_consonance`）、音高適用（`glide`/`gate_snap`/`reattack_above`）、代謝、再生産の各軸を呼び出し順に依存せず記録し、`place()` で一度に解決・検証する。
+- **軸別排他の型付き中間表現**：`PopulationSpec` のビルダーは、タイミング（`metric`/`entrained`/`flow`）、音長（`sustain`/`cycles`/`rest`）、音高行動（`anchor`/`seek_consonance`）、音高適用（`glide`/`gate_snap`/`reattack_above`）、代謝、再生産の各軸を呼び出し順に依存せず記録し、`place()` で一度に解決・検証する。
 
 全体操作としては、聴覚地形・時間地形の調整（`set_roughness_aversion`, `set_harmonicity_preference`, `set_pitch_objective`, `set_global_coupling`, `meter_stability`, `temporal_basin`, `harmonic_rhythm`, `room`, `site`）と時間進行（`wait`, `flush`, `seed`, `section`, `play`, `parallel`, `endless`）を備える。
 

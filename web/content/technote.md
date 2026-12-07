@@ -348,7 +348,7 @@ An optional **T2 preprocessing path** implements an AMT 1.6 auditory modulation 
 
 ### Duration, Rest, Dwell, and Onset Response
 
-Note length is configured independently of timing: `sustain()` (held until release or replacement), `cycles(n)` (multiples of the intrinsic period), or `adaptive_duration()` (consonance-modulated hold length). Combining `sustain()` + `entrained()`/`flow()` + finite duration + `rest(periods)` lets each note complete its full release tail, then wait `periods` intrinsic cycles before reopening participation.
+Note length is configured independently of timing: `sustain()` (held until release or replacement) or `cycles(n)` (multiples of the intrinsic period). Combining `sustain()` + `entrained()`/`flow()` + finite duration + `rest(periods)` lets each note complete its full release tail, then wait `periods` intrinsic cycles before reopening participation.
 
 Three initial-only author rules (all default $0$) couple timing to local habitat dynamics:
 
@@ -431,7 +431,7 @@ Every simulation hop executes one deterministic perception–action cycle:
 The Conductor embeds [Rhai](https://rhai.rs/) so the composer shapes macro-form, initial conditions, and listener enculturation while micro-structure emerges locally. The authoring surface is documented completely in the Rhai Guide (`docs/rhai_book`, published at `/docs/rhai/`); architecturally it rests on two principles:
 
 - **Explicit Lifetimes**: reusable blueprints (`PopulationSpec`, `FloraSpec`, `RainSpec`) become live runtime handles (`Population`, `Flora`, `Rain`) exclusively at `place(spec, placement)`, and terminate cleanly at `release()` or scope exit (`section`, `play`). Live handles expose only runtime patches (including time-varying `ramp(from, to, sec)` envelopes), keeping initialization contracts cleanly separated from live control.
-- **Typed Exclusive Per-Axis IR**: builder methods on `PopulationSpec` write orthogonal axes—timing (`metric`/`entrained`/`flow`), duration (`sustain`/`cycles`/`adaptive_duration`/`rest`), pitch behavior (`anchor`/`seek_consonance`), pitch application (`glide`/`gate_snap`/`reattack_above`), lifecycle, and respawn—independently of call order, resolved and validated once at `place()`.
+- **Typed Exclusive Per-Axis IR**: builder methods on `PopulationSpec` write orthogonal axes—timing (`metric`/`entrained`/`flow`), duration (`sustain`/`cycles`/`rest`), pitch behavior (`anchor`/`seek_consonance`), pitch application (`glide`/`gate_snap`/`reattack_above`), lifecycle, and respawn—independently of call order, resolved and validated once at `place()`.
 
 Director-level calls shape global terrain (`set_roughness_aversion`, `set_harmonicity_preference`, `set_pitch_objective`, `set_global_coupling`, `meter_stability`, `temporal_basin`, `harmonic_rhythm`, `room`, `site`) and timeline structure (`wait`, `flush`, `seed`, `section`, `play`, `parallel`, `endless`).
 

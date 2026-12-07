@@ -9,6 +9,10 @@
   uses `24.5`. Scripts that use neither `motion()` nor `noise()` render
   bit-identically.
 - The demo piece Weave uses `motion(0.5)`.
+- The demo piece Colony starts eight Voices instead of sixteen, with
+  `output_gain(-0.5)` instead of `-3.0`. Line raises its sustain from 0.25 to
+  0.55 and declares `room("both", "r1_reactor_hall")` instead of
+  `st_andrews_lyddington`.
 - Drop the demo page's Full screen button where the browser offers no element
   full screen (iPhone Safari), instead of reporting an error on press.
 - Build with Rust 1.100.1. `libm` is now a dependency of the `research` feature

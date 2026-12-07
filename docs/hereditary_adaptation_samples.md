@@ -51,8 +51,3 @@
 
 - 論文: arXiv:2603.25637 実験 E6 / E6b
 - コード: `src/life/community.rs` (respawn / viability), `src/life/pitch_core.rs` (hill-climb)
-
-## 関連サンプル群
-
-- `temporal_scaffolding_{off,shared,scrambled}.rhai`: 論文 Temporal Scaffolding 軸の 3 変種
-  (`set_scaffold_off / shared / scrambled` × `rhythm_coupling_vitality` + `rhythm_reward(attack_phase_match)`)

@@ -285,8 +285,6 @@ fn bundled_finite_scores_equal_incremental_scores_v3() {
     for dir in [
         "samples",
         "samples/research",
-        "samples/research/demo_line",
-        "samples/research/demo_rain",
         "tests/scripts",
         #[cfg(feature = "research")]
         "tests/scripts/research",

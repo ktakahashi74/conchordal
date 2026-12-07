@@ -17,10 +17,17 @@
   to `03` and `18_rain_on_glass` to `04`; 01, 02, 07 and 08 keep their numbers.
   The renumbering changes no sound: seed-21 renders of the renumbered scripts
   are identical before and after. The scene-wide meter settings of samples 7,
-  8, 9 and 11 moved from inside `section()` to the top of the script. Under
-  `samples/research/`, the comparison points behind the demo pieces moved to
-  `demo_line/` and `demo_rain/`, and `brain_seq_authored_event.rhai` became
-  `authored_event.rhai`.
+  8, 9 and 11 moved from inside `section()` to the top of the script.
+
+- Reduce `samples/research/` from 100 scripts to 26: the assays that a test or
+  an evaluation script reads, and the documented Hereditary Adaptation set.
+  Removed: the 65 comparison points behind the demo pieces (`demo_p1*`,
+  `demo_rain_*`), `temporal_scaffolding_{off,shared,scrambled}` (the shared and
+  scrambled scripts rendered identical audio in the current engine),
+  `flora_basin_{slow,fast}`, `brain_seq_authored_event`,
+  `consonance_field_control`, `drift_flow` and `hillclimb_stable_convergence`.
+  All of them remain in the git history. No bundled script now calls
+  `scaffold_off()`, `scaffold_shared()` or `scaffold_scrambled()`.
 
 - Compile the candidate-layer and harmonic-extension words only with the
   `research` feature: `listener_profile`, `expressive_section`, `dwell`,

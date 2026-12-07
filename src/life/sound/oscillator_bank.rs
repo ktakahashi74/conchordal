@@ -21,11 +21,11 @@ use crate::life::sound::{BodyKind, BodySnapshot};
 use crate::life::voice::ArticulationSignal;
 use crate::scenario::{HarmonicMode, TimbreGenotype};
 use crate::synth::SynthError;
-use fearless_simd::{Level, Simd, dispatch, f32x8, prelude::*};
+use fearless_simd::{Level, Simd, dispatch, f32x4, f32x8, prelude::*};
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
-const PITCH_REFRESH_PERIOD_SAMPLES: usize = 64;
+pub(super) const PITCH_REFRESH_PERIOD_SAMPLES: usize = 64;
 
 // Slow spectral-energy envelope for state->timbre coupling (TimbreGenotype.damping).
 // Instant attack tracks the drive; slow release lets a ringing note darken toward
@@ -435,6 +435,12 @@ impl OscillatorBank {
         self.attack.as_ref()?.noise.burst
     }
 
+    pub(crate) fn attack_idle(&self) -> bool {
+        self.attack
+            .as_ref()
+            .is_none_or(|state| state.noise.is_idle())
+    }
+
     pub(crate) fn attack_sample(
         &mut self,
         pitch: f32,
@@ -636,7 +642,7 @@ impl OscillatorBank {
     }
 
     #[cfg(debug_assertions)]
-    fn debug_assert_state_norms_sane(&self) {
+    pub(super) fn debug_assert_state_norms_sane(&self) {
         for idx in 0..self.active_lane_len {
             let norm_sq = self.x[idx] * self.x[idx] + self.y[idx] * self.y[idx];
             debug_assert!(
@@ -658,9 +664,10 @@ impl OscillatorBank {
 
     #[inline(always)]
     fn process_sample_lanes<S: Simd>(&mut self, simd: S) -> f32 {
+        let active = self.active_lane_len;
         let mut out = 0.0;
         let mut idx = 0;
-        while idx + 8 <= self.active_lane_len {
+        while idx + 8 <= active {
             let lanes = idx..idx + 8;
             let load = |values: &[f32]| f32x8::from_slice(simd, &values[lanes.clone()]);
             let (x0, y0, c, s) = (
@@ -678,7 +685,42 @@ impl OscillatorBank {
             }
             idx += 8;
         }
-        for idx in idx..self.active_lane_len {
+        let rem = active - idx;
+        if rem >= 5 {
+            debug_assert!(idx + 8 <= self.lane_len_simd);
+            let padded = idx..idx + 8;
+            let load = |values: &[f32]| f32x8::from_slice(simd, &values[padded.clone()]);
+            let (x0, y0, c, s) = (
+                load(&self.x),
+                load(&self.y),
+                load(&self.rot_c),
+                load(&self.rot_s),
+            );
+            let x1 = (c * x0 - s * y0).to_array();
+            let y1 = (s * x0 + c * y0).to_array();
+            self.x[idx..active].copy_from_slice(&x1[..rem]);
+            self.y[idx..active].copy_from_slice(&y1[..rem]);
+            for k in 0..rem {
+                out += self.gain_mask[idx + k] * y1[k];
+            }
+        } else if rem >= 2 {
+            debug_assert!(idx + 4 <= self.lane_len_simd);
+            let padded = idx..idx + 4;
+            let load = |values: &[f32]| f32x4::from_slice(simd, &values[padded.clone()]);
+            let (x0, y0, c, s) = (
+                load(&self.x),
+                load(&self.y),
+                load(&self.rot_c),
+                load(&self.rot_s),
+            );
+            let x1 = (c * x0 - s * y0).to_array();
+            let y1 = (s * x0 + c * y0).to_array();
+            self.x[idx..active].copy_from_slice(&x1[..rem]);
+            self.y[idx..active].copy_from_slice(&y1[..rem]);
+            for k in 0..rem {
+                out += self.gain_mask[idx + k] * y1[k];
+            }
+        } else if rem == 1 {
             let (x0, y0) = (self.x[idx], self.y[idx]);
             let (c, s) = (self.rot_c[idx], self.rot_s[idx]);
             let x1 = c * x0 - s * y0;
@@ -690,8 +732,172 @@ impl OscillatorBank {
         out
     }
 
+    /// Rotates active lanes across a constant-rotation segment in registers, accumulating
+    /// individual weighted lanes in ascending order to match `process_sample_basic` bit for bit.
+    /// Caller must zero-initialize `out` and perform sample-0 refresh/norm beforehand.
+    pub(crate) fn render_segment_unit_carrier(&mut self, out: &mut [f32]) {
+        if self.active_lane_len == 0 || out.is_empty() {
+            return;
+        }
+        dispatch!(Level::baseline(), simd => {
+            self.render_segment_lanes(simd, out);
+        });
+    }
+
+    #[inline(always)]
+    fn render_segment_lanes<S: Simd>(&mut self, simd: S, out: &mut [f32]) {
+        let active = self.active_lane_len;
+        let mut base = 0;
+        while base + 8 <= active {
+            let lanes = base..base + 8;
+            let load = |values: &[f32]| f32x8::from_slice(simd, &values[lanes.clone()]);
+            let (mut x, mut y) = (load(&self.x), load(&self.y));
+            let (c, s, gain) = (load(&self.rot_c), load(&self.rot_s), load(&self.gain_mask));
+            for sample in out.iter_mut() {
+                let x1 = c * x - s * y;
+                let y1 = s * x + c * y;
+                x = x1;
+                y = y1;
+                let weighted = (gain * y1).to_array();
+                for w in weighted {
+                    *sample += w;
+                }
+            }
+            x.store_slice(&mut self.x[lanes.clone()]);
+            y.store_slice(&mut self.y[lanes]);
+            base += 8;
+        }
+        let rem = active - base;
+        if rem >= 5 {
+            debug_assert!(base + 8 <= self.lane_len_simd);
+            let padded = base..base + 8;
+            let load = |values: &[f32]| f32x8::from_slice(simd, &values[padded.clone()]);
+            let (mut x, mut y) = (load(&self.x), load(&self.y));
+            let (c, s, gain) = (load(&self.rot_c), load(&self.rot_s), load(&self.gain_mask));
+            for sample in out.iter_mut() {
+                let x1 = c * x - s * y;
+                let y1 = s * x + c * y;
+                x = x1;
+                y = y1;
+                let weighted = (gain * y1).to_array();
+                for &w in &weighted[..rem] {
+                    *sample += w;
+                }
+            }
+            self.x[base..active].copy_from_slice(&x.to_array()[..rem]);
+            self.y[base..active].copy_from_slice(&y.to_array()[..rem]);
+        } else if rem >= 2 {
+            debug_assert!(base + 4 <= self.lane_len_simd);
+            let padded = base..base + 4;
+            let load = |values: &[f32]| f32x4::from_slice(simd, &values[padded.clone()]);
+            let (mut x, mut y) = (load(&self.x), load(&self.y));
+            let (c, s, gain) = (load(&self.rot_c), load(&self.rot_s), load(&self.gain_mask));
+            for sample in out.iter_mut() {
+                let x1 = c * x - s * y;
+                let y1 = s * x + c * y;
+                x = x1;
+                y = y1;
+                let weighted = (gain * y1).to_array();
+                for &w in &weighted[..rem] {
+                    *sample += w;
+                }
+            }
+            self.x[base..active].copy_from_slice(&x.to_array()[..rem]);
+            self.y[base..active].copy_from_slice(&y.to_array()[..rem]);
+        } else if rem == 1 {
+            let (mut x, mut y) = (self.x[base], self.y[base]);
+            let (c, s, gain) = (self.rot_c[base], self.rot_s[base], self.gain_mask[base]);
+            for sample in out.iter_mut() {
+                let x1 = c * x - s * y;
+                let y1 = s * x + c * y;
+                x = x1;
+                y = y1;
+                *sample += gain * y1;
+            }
+            self.x[base] = x;
+            self.y[base] = y;
+        }
+    }
+
+    pub(crate) fn begin_constant_pitch_segment(
+        &mut self,
+        nominal_pitch_hz: f32,
+        drive0: f32,
+        remaining: usize,
+    ) -> (usize, usize, usize) {
+        let p = self.pitch_counter;
+        let refreshed = p == 0 || self.needs_pitch_state_refresh(nominal_pitch_hz);
+        if refreshed {
+            self.refresh_pitch_state(nominal_pitch_hz);
+        }
+        if self.spectral_damping_active {
+            self.advance_spectral_env(drive0);
+            if refreshed {
+                self.apply_spectral_damping();
+            }
+        }
+        self.advance_norm_correction();
+        let n = self.norm_counter;
+        let extra = (remaining - 1)
+            .min(PITCH_REFRESH_PERIOD_SAMPLES - 1 - p)
+            .min((PITCH_REFRESH_PERIOD_SAMPLES - n) % PITCH_REFRESH_PERIOD_SAMPLES);
+        (p, n, 1 + extra)
+    }
+
+    pub(crate) fn finish_constant_pitch_segment(&mut self, p: usize, n: usize, len: usize) {
+        self.pitch_counter = (p + len) % PITCH_REFRESH_PERIOD_SAMPLES;
+        self.norm_counter = (n + len - 1) % PITCH_REFRESH_PERIOD_SAMPLES;
+    }
+
+    pub(crate) fn is_moving(&self) -> bool {
+        self.moving
+    }
+
+    pub(crate) fn advance_spectral_env_sample(&mut self, drive: f32) {
+        if self.spectral_damping_active {
+            self.advance_spectral_env(drive);
+        }
+    }
+
     pub fn render_block(&mut self, drive: &[f32], ctrl: ToneControlBlock, out: &mut [f32]) {
         if out.is_empty() {
+            return;
+        }
+
+        if out.len() > 1
+            && ctrl.pitch_hz.step == 0.0
+            && ctrl.pitch_hz.start.is_finite()
+            && !self.moving
+        {
+            let nominal_pitch_hz = ctrl.pitch_hz.start.max(1.0);
+            let mut carrier = [0.0f32; PITCH_REFRESH_PERIOD_SAMPLES];
+            let mut pos = 0;
+            while pos < out.len() {
+                let drive0 = drive.get(pos).copied().unwrap_or(0.0);
+                let (p, n, len) =
+                    self.begin_constant_pitch_segment(nominal_pitch_hz, drive0, out.len() - pos);
+                if self.spectral_damping_active {
+                    for k in 1..len {
+                        let d = drive.get(pos + k).copied().unwrap_or(0.0);
+                        self.advance_spectral_env(d);
+                    }
+                }
+                carrier[..len].fill(0.0);
+                self.render_segment_unit_carrier(&mut carrier[..len]);
+                for (k, &sample) in carrier[..len].iter().enumerate() {
+                    let idx = pos + k;
+                    let amp = ctrl.amp.start + ctrl.amp.step * idx as f32;
+                    let drive_sample = drive.get(idx).copied().unwrap_or(0.0);
+                    if amp.is_finite() {
+                        let drive_gain = self.excitation_gain(drive_sample);
+                        out[idx] += amp.max(0.0) * drive_gain * sample;
+                    }
+                }
+                self.finish_constant_pitch_segment(p, n, len);
+                pos += len;
+            }
+            #[cfg(debug_assertions)]
+            self.debug_assert_state_norms_sane();
             return;
         }
 
@@ -1757,6 +1963,164 @@ mod tests {
         assert_eq!(bank.spectral_env, 0.0);
         for idx in 0..bank.active_lane_len {
             assert_eq!(bank.gain_mask[idx], bank.base_gain[idx]);
+        }
+    }
+
+    #[test]
+    fn render_block_matches_per_sample_basic_across_tails_and_edge_cases() {
+        let assert_same_state = |label: &str, a: &OscillatorBank, b: &OscillatorBank| {
+            assert_eq!(
+                a.active_lane_len, b.active_lane_len,
+                "{label}: active_lane_len"
+            );
+            assert_eq!(a.pitch_counter, b.pitch_counter, "{label}: pitch_counter");
+            assert_eq!(a.norm_counter, b.norm_counter, "{label}: norm_counter");
+            assert_eq!(a.rebuild_count, b.rebuild_count, "{label}: rebuild_count");
+            assert_eq!(
+                a.drive_env.to_bits(),
+                b.drive_env.to_bits(),
+                "{label}: drive_env"
+            );
+            assert_eq!(
+                a.spectral_env.to_bits(),
+                b.spectral_env.to_bits(),
+                "{label}: spectral_env"
+            );
+            assert_eq!(
+                a.x.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                b.x.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                "{label}: x (including frozen culled lanes)"
+            );
+            assert_eq!(
+                a.y.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                b.y.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                "{label}: y (including frozen culled lanes)"
+            );
+            assert_eq!(
+                a.gain_mask.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                b.gain_mask.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                "{label}: gain_mask"
+            );
+        };
+
+        // 1. All lane counts / tail remainders + independently offset (pitch_counter, norm_counter)
+        //    + nonzero initial output + short drive slice + continuation.
+        for lanes in [1usize, 2, 3, 4, 5, 6, 7, 8, 9, 12, 16, 24] {
+            for (init_p, init_n) in [(0, 0), (63, 0), (0, 63), (63, 63), (17, 41)] {
+                let mut snapshot = harmonic_snapshot(0.0);
+                snapshot.ratios =
+                    Some(Arc::from((1..=lanes).map(|k| k as f32).collect::<Vec<_>>()));
+                let mut actual = OscillatorBank::from_snapshot(48_000.0, &snapshot).unwrap();
+                actual.seed_phases(100 + lanes as u64);
+                actual.pitch_counter = init_p;
+                actual.norm_counter = init_n;
+                // Pre-initialize at a different pitch to exercise pitch-triggered norm reset on sample 0.
+                let mut warmup = [0.0f32; 1];
+                actual.render_block(&[0.5], steady_ctrl(220.0, 0.25), &mut warmup);
+                actual.pitch_counter = init_p;
+                actual.norm_counter = init_n;
+                let mut expected = actual.clone();
+
+                let drive = [0.75f32; 37]; // deliberately shorter than out (145)
+                let ctrl = ToneControlBlock {
+                    pitch_hz: ControlRamp {
+                        start: 330.0,
+                        step: 0.0,
+                    },
+                    amp: ControlRamp {
+                        start: 0.2,
+                        step: 0.001,
+                    },
+                };
+                let mut out_actual: Vec<f32> = (0..145).map(|i| (i as f32 - 70.0) * 1e-3).collect();
+                let mut out_expected = out_actual.clone();
+                actual.render_block(&drive, ctrl, &mut out_actual);
+                expected.render_block_for_test(&drive, ctrl, &mut out_expected, false);
+
+                let tag = format!("lanes={lanes} p={init_p} n={init_n}");
+                assert_eq!(
+                    out_actual.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                    out_expected.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                    "{tag}: output bits"
+                );
+                assert_same_state(&tag, &actual, &expected);
+
+                // Continue with ordinary single-sample rendering to catch any latent counter drift.
+                for step in 0..8 {
+                    let mut sa = [0.0f32; 1];
+                    let mut se = [0.0f32; 1];
+                    let d = [if step == 3 { 0.4 } else { 0.0 }];
+                    actual.render_block(&d, steady_ctrl(330.0, 0.3), &mut sa);
+                    expected.render_block_for_test(&d, steady_ctrl(330.0, 0.3), &mut se, false);
+                    assert_eq!(sa[0].to_bits(), se[0].to_bits(), "{tag}: cont {step}");
+                }
+                assert_same_state(&format!("{tag} cont"), &actual, &expected);
+            }
+        }
+
+        // 2. Zero active lanes, Nyquist cull -> uncull (frozen culled lanes), signed-zero amp=0,
+        //    and NaN / Inf amp skipping both excitation_gain and output addition.
+        let mut snapshot = harmonic_snapshot(0.0);
+        snapshot.ratios = Some(Arc::from(vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]));
+        let mut actual = OscillatorBank::from_snapshot(48_000.0, &snapshot).unwrap();
+        actual.seed_phases(777);
+        let mut expected = actual.clone();
+
+        // High pitch culls upper lanes (6000 Hz * 4 = 24000 > 23520 -> 3 active, 3 culled).
+        let drive = [0.8f32; 96];
+        let mut a1 = [0.0f32; 96];
+        let mut e1 = [0.0f32; 96];
+        actual.render_block(&drive, steady_ctrl(6_000.0, 0.5), &mut a1);
+        expected.render_block_for_test(&drive, steady_ctrl(6_000.0, 0.5), &mut e1, false);
+        assert_eq!(actual.active_lane_len, 3);
+        assert_eq!(
+            a1.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            e1.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+        );
+        assert_same_state("culled", &actual, &expected);
+
+        // Zero active lanes (above Nyquist: 30_000 Hz).
+        let mut a_zero = [0.25f32; 70];
+        let mut e_zero = a_zero;
+        actual.render_block(&drive[..70], steady_ctrl(30_000.0, 0.5), &mut a_zero);
+        expected.render_block_for_test(
+            &drive[..70],
+            steady_ctrl(30_000.0, 0.5),
+            &mut e_zero,
+            false,
+        );
+        assert_eq!(actual.active_lane_len, 0);
+        assert_eq!(
+            a_zero.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            e_zero.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+        );
+        assert_same_state("zero_lanes", &actual, &expected);
+
+        // Uncull back to all 6 lanes, signed-zero (amp == 0.0, negative carrier -> +0.0).
+        let mut a_sz = [0.0f32; 80];
+        let mut e_sz = [0.0f32; 80];
+        actual.render_block(&drive[..80], steady_ctrl(220.0, 0.0), &mut a_sz);
+        expected.render_block_for_test(&drive[..80], steady_ctrl(220.0, 0.0), &mut e_sz, false);
+        assert_eq!(actual.active_lane_len, 6);
+        assert_eq!(
+            a_sz.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            e_sz.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+        );
+        assert_same_state("uncull_signed_zero", &actual, &expected);
+
+        // Non-finite amp (NaN, +Inf, -Inf) must skip both excitation_gain and output addition.
+        for bad_amp in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut a_bad = [0.125f32; 32];
+            let mut e_bad = a_bad;
+            let ctrl = steady_ctrl(220.0, bad_amp);
+            actual.render_block(&[1.0; 32], ctrl, &mut a_bad);
+            expected.render_block_for_test(&[1.0; 32], ctrl, &mut e_bad, false);
+            assert_eq!(
+                a_bad.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                e_bad.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                "bad_amp={bad_amp}"
+            );
+            assert_same_state(&format!("bad_amp={bad_amp}"), &actual, &expected);
         }
     }
 }

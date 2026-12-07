@@ -9739,3 +9739,28 @@ Part 1 は worker の段（部屋と合成）を下げた。Line では 0.99 →
 - 検査の 21 曲（`respawn_spacing == 0`）：既定ビルドで 21/21 PCM bit 一致。
 
 **作者判断（2026-12-07 採用）。** 4–16 Hz 変調が 1.13 → 0.59 dB へ下がるため Fable から §9.3.144 の「直線的・固い」響きに近づく懸念が示されていたが、試聴用 30 秒 WAV（`.orchestration/units/COLONY-BEAT-20261207/audition-{base,new}-seed1-30to60s.wav`）の聴き比べの結果、作者は本変更を採用した。
+
+<a id="wasm-opt-phase2-20261207"></a>
+### 9.3.154 2026-12-07：WASM・ネイティブ共通のビット一致最適化（`OwnSoundHistory` 条件付き追跡と `Tone`/`OscillatorBank` 64 サンプルブロック化、WASM-OPT-PHASE2）
+
+**経緯と Astra レビュー。** §9.3.151 の後にデモ 4 曲（Colony・Line・Rain・Weave）を実測したところ、Colony の `worker` 段が `OwnSoundHistory` の無条件追跡（非参加 Voice 16 声すべてで毎 hop 2 本の `DorsalStream` と 57 特徴の `HistoryEnergyPrediction` を実行）と `Tone` の 1 サンプル刻み呼び出し・`OscillatorBank` の 8 レーン未満スカラ落ちによって膨らんでいた。聴覚フィルタバンク（`Bank::read_lanes`）の 128-bit 向け幅変更（`f32x4`/`f32x8`）を含めた 3 項目の設計書を `gpt-6-astra`（reasoning effort `high`）で独立レビューし（`.orchestration/units/WASM-OPT-PHASE2-20261207/astra-review.md`、Verdict: `revise`）、全 6 件の必須指摘（`next_observer()` の Cholesky 再分解位相の厳密保存、`attack_noise` の最終無音フレームの burst クリア、符号付きゼロと出力加算の維持、`(p, n)` の一意な区間長契約、NEON 据え置き、および `Tone` ブロック化の増分実測と境界テスト拡充）を反映した。
+
+**変更（local branch `work/wasm-opt-phase2-20261207`、基点 `2fcd8e7b`）。** すべて既存の音声 PCM とビット完全一致。
+1. **非参加 Voice の `OwnSoundHistory` 省略（`src/core/history_prediction.rs`、`src/life/schedule_renderer.rs`、`src/runtime/phases.rs`）**: 実行時に `OwnSoundHistory` を読むのは `uses_participation()`（`PhonationClock::Participation`）を持つ Voice のみである。`ScheduleRenderer` に統合スロット表 `self_sound_slots` を持ち、非参加 Voice は `OwnSoundHistory`・PCM バッファ・自己除外部屋ストリームを持たずに `advance_observer_phase()` だけでスレッド局所 `next_observer()` の位相順を誕生時・再起動（`restart_self_histories`）とも厳密に保存する。`#[cfg(test)]` の `offline_body_probe` 経由（V7 精度試験）は全声追跡を維持する。非参加 Voice が `room("both")` で不要な自己専用部屋ストリームを確保しなくなるため、資源テレメトリ（`room_streams.peak`）は減少する（`strict_room_readers` 試験を非参加 6→5 の削減と参加 Voice 両側境界の検証へ更新）。
+2. **聴覚フィルタバンク幅の実測判定（不採用・無変更）**: `conchordal_web.wasm`（`+simd128`）で `f32x16`・`f32x8`・`f32x4` を V8 実測したところ、最も重い Weave（6 バンク同時）で `ecology`/`listener` は `f32x16` が `1.363/0.290 ms`、`f32x8` が `1.367/0.299 ms`、`f32x4` が `1.380/0.308 ms` と `f32x16` が最速であった。規約に従い `src/core/auditory_frontend.rs` は現行 `f32x16` のまま変更しなかった。
+3. **`OscillatorBank` の 8 レーン未満 SIMD 化＋`Tone::render_steady_slice` 64 サンプルブロック化（`src/life/sound/attack_noise.rs`、`oscillator_bank.rs`、`tone.rs`、`schedule_renderer.rs`）**: `OscillatorBank` に 5–7 レーン（`f32x8` パディング読み・部分書き戻し）と 2–4 レーン（`f32x4`）の末尾 SIMD、および 64 サンプル間のレジスタ常駐回転カーネルを追加した。`Tone::render_steady_slice` で定常発音スライスを 64 サンプル区間へまとめ、増分計測で Colony WASM `worker` を 3a の `0.575 ms` から `0.388 ms`（−32.5 %）へさらに縮めたため採用した。
+
+**実測（基点 `2fcd8e7b` 対最終版、ABBA 交互、48 kHz / hop 512、seed 21、Ryzen 9 9950X、load average 2.4–6.5）。**
+- **ネイティブ 1 スレッド `StepEngine`（平均 ms / hop、カッコ内は `worker` 段）**:
+  - Colony：`0.737 → 0.501 ms`（−32.0 %、`worker 0.511 → 0.280 ms` −45.2 %、p99 `1.425 → 1.002 ms`）
+  - Weave：`0.897 → 0.826 ms`（−7.8 %、`worker 0.274 → 0.209 ms` −23.5 %、p99 `1.313 → 1.219 ms`）
+  - Line：`0.780 → 0.767 ms`（−1.7 %、`worker 0.443 → 0.433 ms` −2.3 %）
+  - Rain（Voice 0 体）：`0.919 → 0.914 ms`（−0.5 %、`worker 0.464 → 0.463 ms`）
+- **実ビルド `conchordal_web.wasm`（`+simd128`、Node V8、`BrowserEngine::step` 合計［limiter＋clone 込み］、カッコ内は `StepEngine` `worker` 段）**:
+  - Colony：`1.391 → 0.958 ms`（−31.1 %、`worker 0.804 → 0.382 ms` −52.5 %、p99 `2.438 → 1.849 ms`）
+  - Weave：`2.074 → 1.969 ms`（−5.1 %、`worker 0.430 → 0.315 ms` −26.9 %、p99 `2.873 → 2.702 ms`）
+  - Line：`1.570 → 1.542 ms`（−1.8 %、`worker 0.685 → 0.657 ms` −4.1 %）
+  - Rain（Voice 0 体）：`worker 0.683 → 0.683 ms`（合計 `1.873 → 1.943 ms` は無変更の `ecology` 段で 1 回目に発生したホスト負荷ジッタ `1.043 ms`、2 回目は `1.885 ms`）
+- **ビット一致・テスト・確保検査**:
+  - ネイティブ 23 曲（標準 18 曲＋デモ 4 曲＋`motion-bodies`、seed 42）および WASM デモ 4 曲すべてで **PCM SHA-256 100 % ビット一致**。
+  - 既定全テスト 1385 passed / 0 failed、`--features research` 全テスト 1842 passed / 0 failed、`profile-alloc` の定常 `Tone` スライス＋非参加追跡フィルタで **(0 allocs, 0 bytes)**、`fmt` / `clippy`（default・research）/ `web` チェックすべて警告 0。

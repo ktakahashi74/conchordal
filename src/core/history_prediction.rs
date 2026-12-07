@@ -28,6 +28,12 @@ fn next_observer() -> u64 {
     })
 }
 
+/// Reserve one thread-local observer phase slot without instantiating a predictor.
+/// Keeps refactorization cadence identical when non-participating voices omit self-history.
+pub(crate) fn advance_observer_phase() {
+    let _ = next_observer();
+}
+
 pub(crate) fn freeze_status() -> (u64, u64) {
     FREEZE_STATUS.with(Cell::get)
 }

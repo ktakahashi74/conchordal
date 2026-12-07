@@ -957,6 +957,8 @@ mod strict_room_readers {
 
     #[test]
     fn consecutive_respawns_include_both_sides_of_cleanup_in_the_room_bound() {
+        // Non-participating voice skips self_sound (no pre-cleanup self-sound reader),
+        // so peak drops from 6 to 5 while staying strictly within the conservative bound 6.
         let script = r#"place(sine().sustain().anchor().leave_self_out(true)
             .respawn_random().respawn_capacity(1).respawn_background_death_rate(100000.0),at(330));
             wait(1);"#;
@@ -976,7 +978,32 @@ mod strict_room_readers {
             .unwrap()
             .counts();
         assert!(seen.len() > 10);
-        assert_eq!((counts.reserved, counts.peak), (6, 6));
+        assert_eq!((counts.reserved, counts.peak), (6, 5));
+
+        // Participating voice retains both pre-cleanup self_sound and post-cleanup LOO readers,
+        // exercising both sides of cleanup within the reserved room bound.
+        let part_script = r#"place(sine().entrained().anchor().cycles(1).leave_self_out(true)
+            .respawn_random().respawn_capacity(1).respawn_background_death_rate(100000.0),at(330));
+            wait(1);"#;
+        let mut part_step = StepEngine::new(part_script, CONFIG, Some(21), 48000).unwrap();
+        let mut part_seen = std::collections::BTreeSet::new();
+        for _ in 0..15 {
+            assert_eq!(part_step.step(&mut pcm), StepStatus::Running);
+            part_seen.extend(part_step.runtime.state.pop.voices.iter().map(|v| v.id()));
+        }
+        let part_counts = part_step
+            .runtime
+            .state
+            .schedule_renderer
+            .room
+            .as_ref()
+            .unwrap()
+            .counts();
+        assert!(part_seen.len() > 10);
+        assert!(
+            part_counts.peak >= 6 && part_counts.peak <= part_counts.reserved,
+            "participating respawns should exercise both sides of cleanup within bound: {part_counts:?}"
+        );
     }
 
     #[test]

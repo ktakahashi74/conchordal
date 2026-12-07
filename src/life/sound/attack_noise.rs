@@ -56,6 +56,10 @@ pub(crate) struct NoiseRender {
 }
 
 impl NoiseRender {
+    pub(crate) fn is_idle(&self) -> bool {
+        self.burst.is_none() && self.remaining == 0
+    }
+
     pub(crate) fn start(&mut self, burst: Burst) {
         self.burst = Some(burst);
         self.end_tick = burst.end();

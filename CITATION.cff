@@ -5,8 +5,8 @@ type: software
 authors:
   - family-names: "Takahashi"
     given-names: "Koichi"
-version: 0.5.0
-date-released: 2026-10-18
+version: 0.6.0
+date-released: 2026-12-07
 repository-code: "https://github.com/ktakahashi74/conchordal"
 url: "https://www.conchordal.org/"
 license:

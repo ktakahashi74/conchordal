@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 — 2026-12-07
 
 - Reduce the samples from eighteen to eleven and renumber them in the order of
   the chapters of the Rhai guide; `samples/README.md` and the guide's Curated

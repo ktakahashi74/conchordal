@@ -14,9 +14,10 @@ const source = `https://github.com/ktakahashi74/conchordal/blob/${build.tag ?? b
 const loadMb = Math.round(build.wasmBytes / 1e6);
 const releaseTag = build.tag ?? `v${build.version}-dev`;
 const release = `${releaseTag} alpha`;
-const length = (sec: number) => ja
-  ? (sec < 60 ? `${Math.round(sec / 10) * 10}秒` : `${Math.round(sec / 60)}分`)
-  : (sec < 60 ? `${Math.round(sec / 10) * 10} s` : `${Math.round(sec / 60)} min`);
+const length = (sec: number) => {
+  const total = Math.round(sec);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+};
 const version = build.tag
   ? `Conchordal ${build.tag}`
   : ja

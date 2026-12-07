@@ -491,7 +491,7 @@ fn draw_hop_gauge(ui: &mut egui::Ui, meta: &crate::viewdata::SimulationMeta) {
         );
     }
     let label = ui.label(
-        egui::RichText::new("Hop")
+        egui::RichText::new("Load")
             .size(11.0)
             .color(ui.visuals().weak_text_color()),
     );
@@ -1446,7 +1446,7 @@ mod layout_tests {
         let active = texts(&frame, &salience);
 
         let title = find(&active, "Conchordal").expect("header title");
-        let hop_label = find(&active, "Hop").expect("hop label");
+        let hop_label = find(&active, "Load").expect("load label");
         let readout = find(&active, " 39%").expect("hop readout");
         assert!(
             (hop_label.center().y - title.center().y).abs() < 6.0,

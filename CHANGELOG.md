@@ -36,7 +36,7 @@
   previously sent replacements across the whole Voice range. Random and
   hereditary candidate rules are unchanged (ledger §9.3.148).
 
-- Show a hop gauge at the right of the GUI header, in the native GUI and the
+- Show a load gauge at the right of the GUI header, in the native GUI and the
   browser demo: the mean processing time per hop as a percentage of the
   real-time budget, with a bar and a mark for the recent peak. Hovering shows
   the times in milliseconds and the slow-hop count.

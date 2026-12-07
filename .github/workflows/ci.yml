@@ -71,14 +71,49 @@ jobs:
       - name: Tests
         run: cargo test
 
+  # The research build and the allocation, release and script checks run beside the
+  # three-platform build instead of after it on the Ubuntu runner.
+  research:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libpipewire-0.3-dev libclang-dev libudev-dev libwayland-dev libxkbcommon-dev libfontconfig1-dev pkg-config
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master as of 2026-12-07
+        with:
+          toolchain: '1.100.1'
+          components: clippy
+
+      - name: Cache cargo
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
       - name: Research feature
-        if: matrix.os == 'ubuntu-latest'
         run: |
           cargo clippy --all-targets --features research -- -D warnings
           cargo test --features research
 
+  profile-and-scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libpipewire-0.3-dev libclang-dev libudev-dev libwayland-dev libxkbcommon-dev libfontconfig1-dev pkg-config
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master as of 2026-12-07
+        with:
+          toolchain: '1.100.1'
+
+      - name: Cache cargo
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
       - name: Set up Python
-        if: matrix.os == 'ubuntu-latest'
         uses: actions/setup-python@v5
         with:
           python-version-file: scripts/.python-version
@@ -86,31 +121,26 @@ jobs:
           cache-dependency-path: scripts/requirements.txt
 
       - name: Python tests
-        if: matrix.os == 'ubuntu-latest'
         run: |
           python -m pip install -r scripts/requirements.txt
           python -m unittest discover -s scripts/tests -p 'test_*.py'
 
       - name: Runtime allocation profile tests
-        if: matrix.os == 'ubuntu-latest'
         run: |
           cargo test --features profile-alloc --lib
           cargo test --features profile-alloc --test runtime_profile_binary
 
       - name: Release recovery tests
-        if: matrix.os == 'ubuntu-latest'
         env:
           CARGO_PROFILE_RELEASE_LTO: 'false'
         run: 'cargo test --release --lib -- life:: scripting::'
 
       - name: Install mdbook
-        if: matrix.os == 'ubuntu-latest'
         uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
         with:
           tool: mdbook@0.5.2
 
       - name: Build books
-        if: matrix.os == 'ubuntu-latest'
         run: |
           mdbook build docs/rhai_book
           mdbook build docs/rhai_book_ja

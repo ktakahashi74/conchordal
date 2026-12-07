@@ -1,5 +1,16 @@
 use super::*;
 
+const HOP_EMA_ALPHA: f32 = 0.2;
+
+fn hops_per_second(hop_duration: Duration) -> u32 {
+    let sec = hop_duration.as_secs_f64();
+    if sec.is_finite() && sec > 0.0 {
+        (1.0 / sec).round().clamp(1.0, 10_000.0) as u32
+    } else {
+        1
+    }
+}
+
 pub(super) struct AudioMonitor {
     pub(super) min_occupancy: Option<usize>,
     pub(super) max_peak: f32,
@@ -13,6 +24,17 @@ pub(super) struct AudioMonitor {
     hop_count: u64,
     hop_total: Duration,
     hop_max: Duration,
+    hop_ema_ms: f32,
+    hop_ema_seeded: bool,
+    hop_window_max_ms: f32,
+    hop_prev_window_max_ms: f32,
+    hop_window_count: u32,
+    last_hop_elapsed: Duration,
+    last_hop_slow: bool,
+    last_hop_prev_ema_ms: f32,
+    last_hop_prev_seeded: bool,
+    last_hop_prev_window_max_ms: f32,
+    last_hop_stats_reset: bool,
     min_watermark_margin_sec: Option<f64>,
     last_rebuilds: u64,
     /// Lifecycle totals at the last telemetry line; lines report the interval difference.
@@ -37,6 +59,17 @@ impl AudioMonitor {
             hop_count: 0,
             hop_total: Duration::ZERO,
             hop_max: Duration::ZERO,
+            hop_ema_ms: 0.0,
+            hop_ema_seeded: false,
+            hop_window_max_ms: 0.0,
+            hop_prev_window_max_ms: 0.0,
+            hop_window_count: 0,
+            last_hop_elapsed: Duration::ZERO,
+            last_hop_slow: false,
+            last_hop_prev_ema_ms: 0.0,
+            last_hop_prev_seeded: false,
+            last_hop_prev_window_max_ms: 0.0,
+            last_hop_stats_reset: false,
             min_watermark_margin_sec: None,
             last_rebuilds: 0,
             last_lifecycle: (0, 0),
@@ -82,6 +115,25 @@ impl AudioMonitor {
         self.hop_count += 1;
         self.hop_total += chunk_elapsed;
         self.hop_max = self.hop_max.max(chunk_elapsed);
+        let elapsed_ms = (chunk_elapsed.as_secs_f64() * 1000.0) as f32;
+        if self.hop_window_count >= hops_per_second(hop_duration) {
+            self.hop_prev_window_max_ms = self.hop_window_max_ms;
+            self.hop_window_max_ms = 0.0;
+            self.hop_window_count = 0;
+        }
+        self.last_hop_elapsed = chunk_elapsed;
+        self.last_hop_slow = chunk_elapsed > hop_duration;
+        self.last_hop_prev_ema_ms = self.hop_ema_ms;
+        self.last_hop_prev_seeded = self.hop_ema_seeded;
+        self.last_hop_prev_window_max_ms = self.hop_window_max_ms;
+        self.hop_ema_ms = if self.hop_ema_seeded {
+            self.hop_ema_ms + HOP_EMA_ALPHA * (elapsed_ms - self.hop_ema_ms)
+        } else {
+            self.hop_ema_seeded = true;
+            elapsed_ms
+        };
+        self.hop_window_max_ms = self.hop_window_max_ms.max(elapsed_ms);
+        self.hop_window_count = self.hop_window_count.saturating_add(1);
         #[cfg(feature = "native")]
         let watermark_margin = if telemetry {
             score.and_then(|stream| {
@@ -128,7 +180,9 @@ impl AudioMonitor {
             self.slow_hops_total += 1;
         }
 
-        if self.last_stats_log.elapsed() >= crate::audio::telemetry::STATS_INTERVAL {
+        let stats_reset = self.last_stats_log.elapsed() >= crate::audio::telemetry::STATS_INTERVAL;
+        self.last_hop_stats_reset = stats_reset;
+        if stats_reset {
             if underrun_frames.is_some() && self.slow_chunks > 0 {
                 warn!(
                     "[t={:.6}] Audio hop slow: {} hops over budget {:?} in stats interval",
@@ -209,6 +263,43 @@ impl AudioMonitor {
             self.min_watermark_margin_sec = None;
             self.last_stats_log = Instant::now();
         }
+    }
+
+    /// Upgrade the most recent hop sample when inline analysis runs after `process_hop`.
+    pub(super) fn extend_last_hop(&mut self, hop_duration: Duration, total_elapsed: Duration) {
+        if !self.hop_ema_seeded || total_elapsed <= self.last_hop_elapsed {
+            return;
+        }
+        let total_ms = (total_elapsed.as_secs_f64() * 1000.0) as f32;
+        self.hop_ema_ms = if self.last_hop_prev_seeded {
+            self.last_hop_prev_ema_ms + HOP_EMA_ALPHA * (total_ms - self.last_hop_prev_ema_ms)
+        } else {
+            total_ms
+        };
+        self.hop_window_max_ms = self.last_hop_prev_window_max_ms.max(total_ms);
+        if !self.last_hop_slow && total_elapsed > hop_duration {
+            self.slow_hops_total += 1;
+            if !self.last_hop_stats_reset {
+                self.slow_chunks += 1;
+            }
+            self.last_hop_slow = true;
+        }
+        if !self.last_hop_stats_reset {
+            self.hop_total = self
+                .hop_total
+                .saturating_sub(self.last_hop_elapsed)
+                .saturating_add(total_elapsed);
+            self.hop_max = self.hop_max.max(total_elapsed);
+        }
+        self.last_hop_elapsed = total_elapsed;
+    }
+
+    pub(super) fn hop_ema_ms(&self) -> f32 {
+        self.hop_ema_ms
+    }
+
+    pub(super) fn hop_peak_ms(&self) -> f32 {
+        self.hop_window_max_ms.max(self.hop_prev_window_max_ms)
     }
 }
 
@@ -404,5 +495,55 @@ mod tests {
             assert_eq!(monitor.min_watermark_margin_sec, None);
         }
         assert_eq!(monitor.last_lifecycle, pop.lifecycle_totals());
+    }
+
+    #[test]
+    fn hop_gauge_tracks_ema_rolling_peak_and_inline_extension() {
+        let mut monitor = AudioMonitor::new();
+        let pop = Community::new(crate::core::timebase::Timebase {
+            fs: 48_000.0,
+            hop: 512,
+        });
+        let budget = Duration::from_millis(10);
+        let feed = |monitor: &mut AudioMonitor, elapsed: Duration| {
+            monitor.update(
+                0.0,
+                0,
+                512,
+                budget,
+                512,
+                0,
+                0.0,
+                elapsed,
+                Duration::ZERO,
+                Duration::ZERO,
+                None,
+                false,
+                false,
+                None,
+                &pop,
+                None,
+            );
+        };
+
+        // First hop seeds EMA directly; inline extension replaces it and flags slow hops.
+        feed(&mut monitor, Duration::from_millis(4));
+        assert!((monitor.hop_ema_ms() - 4.0).abs() < 1e-4);
+        assert_eq!(monitor.slow_hops_total, 0);
+        monitor.extend_last_hop(budget, Duration::from_millis(12));
+        assert!((monitor.hop_ema_ms() - 12.0).abs() < 1e-4);
+        assert!((monitor.hop_peak_ms() - 12.0).abs() < 1e-4);
+        assert_eq!(monitor.slow_hops_total, 1);
+
+        // Subsequent hop updates EMA from the extended value (12.0 -> 12 + 0.2*(2 - 12) = 10.0).
+        feed(&mut monitor, Duration::from_millis(2));
+        assert!((monitor.hop_ema_ms() - 10.0).abs() < 1e-4);
+        assert!((monitor.hop_peak_ms() - 12.0).abs() < 1e-4);
+
+        // After two full 1-second buckets (200 hops at 10 ms), the old 12 ms peak ages out.
+        for _ in 0..200 {
+            feed(&mut monitor, Duration::from_millis(2));
+        }
+        assert!((monitor.hop_peak_ms() - 2.0).abs() < 1e-4);
     }
 }

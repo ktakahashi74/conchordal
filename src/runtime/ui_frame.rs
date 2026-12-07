@@ -50,6 +50,9 @@ pub(super) fn build_initial_ui_frame(
             end: conductor.end(),
             population_count: pop.population_count(),
             slow_hops: 0,
+            hop_budget_ms: 0.0,
+            hop_ms: 0.0,
+            hop_peak_ms: 0.0,
             voice_count: pop.voices.len(),
             event_queue_len: conductor.pending_events(),
             estimator_freezes: crate::core::history_prediction::freeze_status().0,
@@ -201,6 +204,9 @@ pub(super) fn build_runtime_ui_frame(input: RuntimeUiFrameInput<'_>) -> UiFrame 
             end: input.conductor.end(),
             population_count: input.pop.population_count(),
             slow_hops: 0,
+            hop_budget_ms: 0.0,
+            hop_ms: 0.0,
+            hop_peak_ms: 0.0,
             voice_count: input.pop.voices.len(),
             event_queue_len: input.conductor.pending_events(),
             estimator_freezes: crate::core::history_prediction::freeze_status().0,
@@ -348,6 +354,9 @@ pub(super) fn send_runtime_ui_frame(
     });
     frame.listener_rhythm = state.ui.ui_rhythm_hops.iter().copied().collect();
     frame.meta.slow_hops = state.ui.monitor.slow_hops_total;
+    frame.meta.hop_budget_ms = cfg.hop_duration.as_secs_f32() * 1000.0;
+    frame.meta.hop_ms = state.ui.monitor.hop_ema_ms();
+    frame.meta.hop_peak_ms = state.ui.monitor.hop_peak_ms();
     if let Some(counters) = &cfg.audio_counters {
         frame.meta.audio_xruns = counters.xruns_total.load(Ordering::Relaxed);
         frame.meta.audio_rebuilds = counters.rebuilds_total.load(Ordering::Relaxed);

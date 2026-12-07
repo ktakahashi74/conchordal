@@ -391,6 +391,7 @@ pub(super) fn worker_loop(
             state.lifecycle.playback_state,
             cfg.fs,
         );
+        initial_frame.meta.hop_budget_ms = cfg.hop_duration.as_secs_f32() * 1000.0;
         state
             .temporal
             .observation

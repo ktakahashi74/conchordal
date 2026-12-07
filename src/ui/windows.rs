@@ -401,6 +401,105 @@ fn peak_level_color(ui: &egui::Ui, peak_level: f32) -> Color32 {
     }
 }
 
+fn hop_load_color(ratio: f32) -> Color32 {
+    if ratio >= 1.0 {
+        Color32::from_rgb(235, 95, 85)
+    } else if ratio >= 0.70 {
+        Color32::from_rgb(235, 200, 75)
+    } else {
+        Color32::from_rgb(80, 200, 130)
+    }
+}
+
+fn draw_hop_gauge(ui: &mut egui::Ui, meta: &crate::viewdata::SimulationMeta) {
+    let budget = meta.hop_budget_ms;
+    let active = budget.is_finite()
+        && budget > 0.0
+        && ((meta.hop_ms.is_finite() && meta.hop_ms > 0.0)
+            || (meta.hop_peak_ms.is_finite() && meta.hop_peak_ms > 0.0));
+    let hop_ms = if active && meta.hop_ms.is_finite() {
+        meta.hop_ms.max(0.0)
+    } else {
+        0.0
+    };
+    let peak_ms = if active && meta.hop_peak_ms.is_finite() {
+        meta.hop_peak_ms.max(hop_ms)
+    } else {
+        hop_ms
+    };
+    let ratio = if active { hop_ms / budget } else { 0.0 };
+    let peak_ratio = if active { peak_ms / budget } else { 0.0 };
+    let text = if active {
+        let pct = (ratio * 100.0).round().clamp(0.0, 999.0) as u32;
+        format!("{pct:>3}%")
+    } else {
+        " --%".to_string()
+    };
+    let text_color = if active && (peak_ratio >= 1.0 || ratio >= 0.70) {
+        hop_load_color(peak_ratio.max(ratio))
+    } else {
+        ui.visuals().text_color()
+    };
+    let tooltip = if active {
+        format!(
+            "Hop time: {hop_ms:.2} ms avg, {peak_ms:.2} ms peak / {budget:.2} ms budget ({:.0}% avg, {:.0}% peak) · slow hops: {}",
+            ratio * 100.0,
+            peak_ratio * 100.0,
+            meta.slow_hops
+        )
+    } else {
+        "Hop time relative to the real-time audio budget".to_string()
+    };
+
+    // Caller lays this out right-to-left so it sits flush with the top-right edge.
+    let readout_width = rhythm_label_width(&text);
+    let readout = ui
+        .allocate_ui_with_layout(
+            Vec2::new(readout_width, 16.0),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.label(
+                    egui::RichText::new(text)
+                        .monospace()
+                        .size(11.0)
+                        .color(text_color),
+                );
+            },
+        )
+        .response;
+    let (rect, bar) = ui.allocate_exact_size(Vec2::new(52.0, 10.0), egui::Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 2.0, ui.visuals().extreme_bg_color);
+    painter.rect_stroke(
+        rect,
+        2.0,
+        ui.visuals().window_stroke(),
+        egui::StrokeKind::Inside,
+    );
+    let inner = rect.shrink(2.0);
+    if active {
+        let fill_w = (ratio.clamp(0.0, 1.0) * inner.width()).max(1.0);
+        let fill = egui::Rect::from_min_size(inner.left_top(), Vec2::new(fill_w, inner.height()));
+        painter.rect_filled(fill, 1.0, hop_load_color(ratio).gamma_multiply(0.8));
+        let peak_x = inner.left() + peak_ratio.clamp(0.0, 1.0) * inner.width();
+        painter.line_segment(
+            [
+                egui::pos2(peak_x, inner.top()),
+                egui::pos2(peak_x, inner.bottom()),
+            ],
+            egui::Stroke::new(2.0, hop_load_color(peak_ratio)),
+        );
+    }
+    let label = ui.label(
+        egui::RichText::new("Hop")
+            .size(11.0)
+            .color(ui.visuals().weak_text_color()),
+    );
+    readout.on_hover_text(tooltip.as_str());
+    bar.on_hover_text(tooltip.as_str());
+    label.on_hover_text(tooltip.as_str());
+}
+
 fn draw_system_diagnostics(ui: &mut egui::Ui, frame: &UiFrame) {
     ui.horizontal_wrapped(|ui| {
         ui.heading("System");
@@ -805,6 +904,9 @@ pub fn main_window(
             ui.label(format!("Scenario: {scenario}"));
             ui.separator();
             ui.label(format!("Scene: {scene}"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                draw_hop_gauge(ui, &frame.meta);
+            });
         });
 
         ui.horizontal(|ui| {
@@ -1331,6 +1433,40 @@ mod layout_tests {
         );
         for tick in ["0", "-12", "-30", "-60"] {
             assert!(find(&after, tick).is_some(), "missing meter tick {tick}");
+        }
+    }
+
+    #[test]
+    fn hop_gauge_renders_in_header_without_shifting_layout() {
+        let (mut frame, salience) = running();
+        let idle = texts(&frame, &salience);
+        frame.meta.hop_budget_ms = 10.666_667;
+        frame.meta.hop_ms = 4.2;
+        frame.meta.hop_peak_ms = 6.5;
+        let active = texts(&frame, &salience);
+
+        let title = find(&active, "Conchordal").expect("header title");
+        let hop_label = find(&active, "Hop").expect("hop label");
+        let readout = find(&active, " 39%").expect("hop readout");
+        assert!(
+            (hop_label.center().y - title.center().y).abs() < 6.0,
+            "hop label {hop_label:?} not aligned with header {title:?}"
+        );
+        assert!(
+            readout.right() > 1100.0,
+            "hop gauge not right-aligned: {readout:?}"
+        );
+        assert_eq!(
+            find(&idle, "Roughness / Harmonicity").map(|r| r.top()),
+            find(&active, "Roughness / Harmonicity").map(|r| r.top()),
+            "hop gauge shifted lower plots"
+        );
+        assert!(
+            find(&active, "-6").is_none(),
+            "-6 meter tick should be omitted"
+        );
+        for tick in ["0", "-12", "-30", "-60"] {
+            assert!(find(&active, tick).is_some(), "missing meter tick {tick}");
         }
     }
 }

@@ -36,6 +36,11 @@
   previously sent replacements across the whole Voice range. Random and
   hereditary candidate rules are unchanged (ledger §9.3.148).
 
+- Show a hop gauge at the right of the GUI header, in the native GUI and the
+  browser demo: the mean processing time per hop as a percentage of the
+  real-time budget, with a bar and a mark for the recent peak. Hovering shows
+  the times in milliseconds and the slow-hop count.
+
 - Show the GUI's peak level, level meters and waveform, and the engine's peak
   warnings, after the output gain. Previously they read the mix before the gain,
   so a piece with a negative `output_gain()` appeared clipped while its output

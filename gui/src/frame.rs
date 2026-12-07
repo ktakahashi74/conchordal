@@ -159,6 +159,12 @@ pub struct SimulationMeta {
     pub end: Option<f64>,
     pub population_count: usize,
     pub slow_hops: u64,
+    #[serde(default)]
+    pub hop_budget_ms: f32,
+    #[serde(default)]
+    pub hop_ms: f32,
+    #[serde(default)]
+    pub hop_peak_ms: f32,
     pub voice_count: usize,
     pub event_queue_len: usize,
     pub estimator_freezes: u64,

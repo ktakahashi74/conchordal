@@ -227,8 +227,7 @@ impl StepEngine {
         if cfg.end_request.load(Ordering::SeqCst) && !state.lifecycle.finish_begun {
             state.request_end(state.timebase.frame_start_tick(state.frame_idx));
         }
-        #[cfg(not(feature = "native"))]
-        let worker_began = crate::clock::Instant::now();
+        let step_began = crate::clock::Instant::now();
         let ui_output = channels.ui_tx.take();
         let result = process_hop(cfg, channels, state);
         channels.ui_tx = ui_output;
@@ -258,7 +257,7 @@ impl StepEngine {
         #[cfg(not(feature = "native"))]
         {
             let ms = |began: crate::clock::Instant| began.elapsed().as_secs_f64() * 1000.;
-            self.stage_ms[0] = ms(worker_began);
+            self.stage_ms[0] = ms(step_began);
             let ecology_began = crate::clock::Instant::now();
             let wiring::AnalysisExecution::Inline(field) = analysis_handle;
             for update in channels.analysis_update_tx.try_iter() {
@@ -330,6 +329,10 @@ impl StepEngine {
                 state.loo_storage = Some((packet.sources, packet.sites));
             }
         }
+        state
+            .ui
+            .monitor
+            .extend_last_hop(cfg.hop_duration, step_began.elapsed());
         if !state.lifecycle.failures.is_empty() {
             StepStatus::Error(state.lifecycle.failures.join("; "))
         } else if state.lifecycle.finished {
@@ -909,6 +912,26 @@ mod strict_room_readers {
             audible += usize::from(raw > 0.0);
         }
         assert!(audible > 10);
+    }
+
+    #[test]
+    fn ui_frame_reports_hop_budget_and_timing() {
+        let mut engine = StepEngine::new(
+            "place(sine().sustain().amp(0.2), at(330)); wait(0.2);",
+            "",
+            Some(21),
+            48_000,
+        )
+        .unwrap();
+        let mut output = vec![0.; engine.hop_len() * engine.output_channels()];
+        for _ in 0..10 {
+            assert!(!matches!(engine.step(&mut output), StepStatus::Error(_)));
+        }
+        let frame = engine.ui_frame().unwrap();
+        let expected_budget = engine.hop_len() as f32 / 48_000.0 * 1000.0;
+        assert!((frame.meta.hop_budget_ms - expected_budget).abs() < 1e-3);
+        assert!(frame.meta.hop_ms.is_finite() && frame.meta.hop_ms > 0.0);
+        assert!(frame.meta.hop_peak_ms.is_finite() && frame.meta.hop_peak_ms >= frame.meta.hop_ms);
     }
 
     #[test]

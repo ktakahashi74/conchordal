@@ -106,6 +106,9 @@ impl crate::viewdata::UiFrame {
                 end: self.meta.end,
                 population_count: self.meta.population_count,
                 slow_hops: self.meta.slow_hops,
+                hop_budget_ms: self.meta.hop_budget_ms,
+                hop_ms: self.meta.hop_ms,
+                hop_peak_ms: self.meta.hop_peak_ms,
                 voice_count: self.meta.voice_count,
                 event_queue_len: self.meta.event_queue_len,
                 estimator_freezes: self.meta.estimator_freezes,
@@ -135,6 +138,9 @@ mod tests {
         source.listener.generated_frame_id = (1_u64 << 53) + 19;
         source.prediction.pred_tau_tick = Some(u64::MAX - 3);
         source.meta.scene_name = Some("雨 / canopy".into());
+        source.meta.hop_budget_ms = 10.666_667;
+        source.meta.hop_ms = 4.25;
+        source.meta.hop_peak_ms = 6.5;
         source.listener_rhythm.push(wire::ListenerRhythmHop {
             time_sec: 1.25,
             ..Default::default()
@@ -207,6 +213,9 @@ mod tests {
             source.prediction.pred_tau_tick
         );
         assert_eq!(decoded.meta.scene_name, source.meta.scene_name);
+        assert_eq!(decoded.meta.hop_budget_ms, source.meta.hop_budget_ms);
+        assert_eq!(decoded.meta.hop_ms, source.meta.hop_ms);
+        assert_eq!(decoded.meta.hop_peak_ms, source.meta.hop_peak_ms);
         assert_eq!(decoded.listener.prediction.forecast, None);
         assert_eq!(decoded.listener_rhythm.len(), 1);
         assert_eq!(decoded.listener_rhythm[0].time_sec, 1.25);

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the three scripted resolution interventions in sample 12."""
+"""Compare the three scripted resolution interventions in sample 17, Emergence and Resolution."""
 
 import argparse
 import array
@@ -16,7 +16,7 @@ import tempfile
 import wave
 
 import evaluate_beta as beta
-from sample12 import COLONY_POPULATION_ID, FACTORS, FLOW_START_SEC, RESERVE_RUNTIME_IDS_THROUGH, WINDOWS, validate_source
+from sample_emergence import COLONY_POPULATION_ID, FACTORS, FLOW_START_SEC, RESERVE_RUNTIME_IDS_THROUGH, WINDOWS, validate_source
 
 
 STATE_RECORDS = {"spawn", "respawn", "death", "onset", "population_step", "rhythm_observation",
@@ -187,7 +187,7 @@ def aggregate(output, variants, seeds):
         "contrast": "early_resolution minus tension, then subtract matched-seed control 111 contrast",
         "effects": effects, "failures": failures})
     (output / "resolution-results.md").write_text(
-        "# Sample 12 操作分解比較\n\n"
+        "# Emergence and Resolution 操作分解比較\n\n"
         f"集計成功: {len(effects)}/{len(variants) * len(seeds)}条件。試聴は未実施です。\n\n"
         "variantは温度・音高移動・flowの順にON=1/OFF=0を並べた値です。111が原本の対照条件です。"
         "OFFでは対象操作だけを削除し、wait、colonyのamp/glide、その他の操作を維持しています。"
@@ -223,7 +223,7 @@ def main(argv=None):
     output = (args.output or root / "target" / "resolution-evaluation" / stamp).resolve()
     if output.exists():
         parser.error(f"output already exists: {output}")
-    source_path = root / "samples" / "12_emergence_and_resolution.rhai"
+    source_path = root / "samples" / "17_emergence_and_resolution.rhai"
     source = source_path.read_text(encoding="utf-8")
     source_sha256 = hashlib.sha256(source.encode("utf-8")).hexdigest()
     variants = {}

@@ -43,7 +43,7 @@ right one?
   generation is independently stochastic: 3 Gaussian random candidates at σ=30
   cents every frame; `ratio_candidates` / `global_peaks` default **off**
   (`pitch_core.rs:13–20, 296–323`).
-- In shipped samples, `avoid_neighbors` runs at 0.4–1.2; only `10_generations`
+- In shipped samples, `avoid_neighbors` runs at 0.4–1.2; only `07_generations`
   and the `research/` scenarios add `ratio_candidates` / `global_peaks`; the
   annealing **temperature is unused** (one scenario sets `exploration(0.10)`).
 
@@ -142,7 +142,7 @@ Conclusions below held across the parameters swept.
   search jump the beating moat to a consonant well), not the crowding gradient or
   the (implemented-but-unused) annealing temperature. Scenarios that need precise
   consonant convergence should enable ratio/global candidates (as
-  `10_generations` and the research scenarios do).
+  `07_generations` and the research scenarios do).
 - Residual property: unison remains a shallow local attractor surrounded by the
   roughness beating-moat. This is intrinsic to harmonic-timbre consonance, not a
   crowding defect; it is bypassed in practice by candidate jumps and made

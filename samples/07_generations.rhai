@@ -1,4 +1,4 @@
-// Sample 10 — Generations
+// Sample 7 — Generations
 // Voices live, starve, and are reborn where harmony can hold them.
 
 output_gain(1.5);
@@ -45,7 +45,7 @@ let colony_voice = colony_life
     .adsr(0.45, 1.40, 0.86, 1.80);
 
 section("generations", || {
-    // A consonant ground the ecology senses but never hears.
+    // A consonant ground: sensed by the ecology, absent from the presented sound.
     let root_field = place(field_anchor, at(root_hz));
     wait(1.0);
 

@@ -149,3 +149,5 @@ loop {
 ## 決定性とサンドボックス
 
 すべてのシナリオではファイル読み込み、`eval`、`sleep`、実時計の取得が無効化されており、演奏結果はスクリプト・設定ファイル・シードだけで定まる。標準の `print` と `debug` は診断出力としてそのまま使える。
+
+この章に対応するサンプルは、`samples/16_autumn_cycle.rhai`（`play()`）と `samples/17_emergence_and_resolution.rhai`（実行中の更新で形を作る一つの区間）である。`room()` と `ramp()` は `samples/demo/` の曲が使う。

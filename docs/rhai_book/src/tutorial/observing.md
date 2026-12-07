@@ -10,7 +10,7 @@ recording or replaying what happened.
 Start a scenario with the real-time instrument:
 
 ```bash
-cargo run --release -- samples/10_generations.rhai
+cargo run --release -- samples/07_generations.rhai
 ```
 
 The scenario is compiled, the GUI opens, and playback begins automatically.
@@ -30,7 +30,7 @@ To prepare the GUI first and begin on a cue, add `--wait-user-start`. Press
 Space or click the start control when ready:
 
 ```bash
-cargo run --release -- samples/10_generations.rhai --wait-user-start
+cargo run --release -- samples/07_generations.rhai --wait-user-start
 ```
 
 By default the GUI remains open when the scenario finishes, allowing the
@@ -44,13 +44,13 @@ at the end.
 plays through the default audio device:
 
 ```bash
-cargo run --release -- samples/10_generations.rhai --nogui
+cargo run --release -- samples/07_generations.rhai --nogui
 ```
 
 Use `--play=false` only for a silent simulation or report-only run:
 
 ```bash
-cargo run --release -- samples/10_generations.rhai --nogui --play=false --report run.jsonl
+cargo run --release -- samples/07_generations.rhai --nogui --play=false --report run.jsonl
 ```
 
 `--nogui` disables both wait-for-start and wait-for-exit. Offline WAV output
@@ -83,7 +83,7 @@ the system's variation rather than prescribe one fixed result. When a run is
 worth keeping, replay it exactly with the logged value:
 
 ```bash
-cargo run --release -- samples/10_generations.rhai --seed 3821650944810716341
+cargo run --release -- samples/07_generations.rhai --seed 3821650944810716341
 ```
 
 `--seed` works the same way on `conchordal-render` for turning a kept
@@ -97,7 +97,7 @@ reproducible regardless of how it is invoked.
 Run with `--report`, pointing at a file to write:
 
 ```bash
-cargo run --release -- samples/10_generations.rhai --report run.jsonl
+cargo run --release -- samples/07_generations.rhai --report run.jsonl
 ```
 
 `--report` works on both `conchordal` (including with `--nogui`) and

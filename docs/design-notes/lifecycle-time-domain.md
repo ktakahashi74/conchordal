@@ -193,7 +193,7 @@ candidate — do not launder the deletion through unification.
   release, PLV, and `EntrainPulse`.
 - Verdict: **keep `AnyArticulationCore` and all three variants**. Reproducing
   these contracts in one core would require the rejected disguised enum.
-- `samples/research/brain_seq_authored_event.rhai` establishes Seq's concrete
+- `samples/research/authored_event.rhai` establishes Seq's concrete
   composing role: a fixed authored event inside living material. Events placed
   at 2, 4, and 6 seconds each died after 1.003 seconds while the Entrain
   population continued; the offline render completed with the three distinct

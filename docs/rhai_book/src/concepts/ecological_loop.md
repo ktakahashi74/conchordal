@@ -163,3 +163,7 @@ Two distinct loops shape a piece:
 - **Human revision** happens between runs: listen, inspect a JSONL report if
   needed, adjust the scenario, and perform again (see
   [Performance](../tutorial/observing.md)).
+
+Samples for this chapter: `samples/05_gravity.rhai` (sound reshapes the
+terrain), `samples/06_settling.rhai` (placement, then movement), and
+`samples/07_generations.rhai` (energy, death, and replacement).

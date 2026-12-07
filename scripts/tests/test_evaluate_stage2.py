@@ -17,7 +17,7 @@ class Stage2Tests(unittest.TestCase):
                 stage2.campaign_seed_source(invalid)
 
     def test_accent_pair_preserves_the_source_except_for_the_opt_in(self):
-        source = (ROOT / "samples/08_murmuration.rhai").read_text()
+        source = (ROOT / "samples/12_murmuration.rhai").read_text()
         for amount in (0, 1):
             modified = stage2.measure_source(source, amount)
             self.assertEqual(modified.replace(f".measure_accent({amount:.1f})", ""), source)

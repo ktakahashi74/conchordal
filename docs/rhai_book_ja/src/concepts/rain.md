@@ -66,4 +66,4 @@ wait(2.0);
 | `objects_follow_drops` | 真偽値 | `false` | 初期設定専用 |
 | `send` | `Bus` または `BusSet` | 両バス | 初期設定専用 |
 
-実例は `samples/18_rain_on_glass.rhai` および `samples/demo/` を参照。次章は [VoiceとLandscape — 音と環境のフィードバック](ecological_loop.md) である。
+実例は `samples/04_rain_on_glass.rhai` および `samples/demo/` を参照。次章は [VoiceとLandscape — 音と環境のフィードバック](ecological_loop.md) である。

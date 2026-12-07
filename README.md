@@ -150,23 +150,22 @@ Then run a sample scenario in release mode (recommended for real-time DSP):
 ```bash
 git clone https://github.com/ktakahashi74/conchordal.git
 cd conchordal
-cargo run --release -- samples/12_emergence_and_resolution.rhai
+cargo run --release -- samples/17_emergence_and_resolution.rhai
 ```
 
-The alpha ships with eighteen ordered samples under `samples/`, in two groups.
-Samples 1–12 introduce instrument capabilities one at a time; 13–18 are
-longer scenes composed by combining those capabilities:
+The alpha ships with seventeen samples under `samples/`, numbered in the order
+of the chapters of the [Rhai scripting guide](https://www.conchordal.org/docs/rhai/):
 
 ```bash
 cargo run --release -- samples/01_a_single_voice.rhai
-cargo run --release -- samples/07_heartbeat.rhai
-cargo run --release -- samples/12_emergence_and_resolution.rhai
+cargo run --release -- samples/11_heartbeat.rhai
+cargo run --release -- samples/17_emergence_and_resolution.rhai
 ```
 
-See [`samples/README.md`](samples/README.md) for both groups. Samples 1–12
-are API and behavior demonstrations, not musical works. Samples 13–18 are
-first composed scenes kept in the same directory; a fuller set of
-compositions arrives with the beta.
+See [`samples/README.md`](samples/README.md) for the chapter-by-chapter list.
+The samples are API and behavior demonstrations, not musical works; five of
+them are first composed scenes. `samples/demo/` holds the pieces performed on
+the demo page, and a fuller set of compositions arrives with the beta.
 `samples/research/` holds comparison assays outside the path.
 
 ### Scenario scripting example
@@ -236,15 +235,15 @@ the output gain.
 
 Without a room declaration, a 48 kHz performance uses `presentation` (other
 rates play dry). With the room off or dry, the default is **+4.0 dB**. At 0 dB, 54 full dry
-renders of the 18 top-level samples with seeds 21, 22 and 23 gave a maximum
+renders of the then 18 top-level samples with seeds 21, 22 and 23 gave a maximum
 limiter input peak of 0.6136277318000793 (`14_stone_and_wire.rhai`, seed 22),
 giving 4.066421943023734 dB before rounding.
 
 In York Minster's `presentation`, a score without sites places every source 12 m
 from the audience. The default output gain is **-5.0 dB** for `presentation` and for
-`both` with sites. At 0 dB, 54 full presentation renders of the 18 top-level
+`both` with sites. At 0 dB, 54 full presentation renders of the then 18 top-level
 samples with seeds 21, 22 and 23 gave a maximum limiter input peak of
-1.679440975189209 across both channels (`17_flora.rhai`, seed 22).
+1.679440975189209 across both channels (`03_flora.rhai`, seed 22).
 The calibrations take the greatest 0.5 dB step at or below
 `20 * log10(0.98 / max_peak)`, using the default peak limiter ceiling of 0.98.
 The 12 m result before rounding was -4.678773385040718 dB.
@@ -296,7 +295,7 @@ with the separate `conchordal-render` binary:
 
 ```bash
 cargo run --release --bin conchordal-render -- \
-    samples/12_emergence_and_resolution.rhai -o performance.wav --seed <SEED>
+    samples/17_emergence_and_resolution.rhai -o performance.wav --seed <SEED>
 ```
 
 The renderer shares the core engine but is not the real-time instrument.

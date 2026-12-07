@@ -7,7 +7,7 @@
 リアルタイム楽器でシナリオを起動する。
 
 ```bash
-cargo run --release -- samples/10_generations.rhai
+cargo run --release -- samples/07_generations.rhai
 ```
 
 シナリオがコンパイルされると GUI が開き、既定では自動的に演奏が始まる。スクリプトは大まかな時間構造を指示するだけである。`place()` が Population・Flora・Rain を導入し、`wait()` が時刻を進め、`section()` と `play()` が区間終了時に内部のすべての住人を解放する。その間、GUI の **Habitat** 表示が稼働中の住人たちと Landscape・ListenerTwin の循環をリアルタイムに映し出す。
@@ -17,7 +17,7 @@ cargo run --release -- samples/10_generations.rhai
 GUI を先に立ち上げて合図で開始したいときは `--wait-user-start` を付ける。準備ができたらスペースキーを押すか開始ボタンをクリックする。
 
 ```bash
-cargo run --release -- samples/10_generations.rhai --wait-user-start
+cargo run --release -- samples/07_generations.rhai --wait-user-start
 ```
 
 既定では演奏終了後も最終状態を確認できるよう GUI が残る。終了と同時にウィンドウを閉じたい場合は `--wait-user-exit=false` を指定する。
@@ -27,13 +27,13 @@ cargo run --release -- samples/10_generations.rhai --wait-user-start
 `--nogui` を付けると画面を出さずにすぐ演奏を始め、終了時にプロセスも終了する。既定の音声出力デバイスから音はそのまま鳴る。
 
 ```bash
-cargo run --release -- samples/10_generations.rhai --nogui
+cargo run --release -- samples/07_generations.rhai --nogui
 ```
 
 音を出さずにシミュレーションやレポート生成だけを行いたいときに限り、`--play=false` を併用する。
 
 ```bash
-cargo run --release -- samples/10_generations.rhai --nogui --play=false --report run.jsonl
+cargo run --release -- samples/07_generations.rhai --nogui --play=false --report run.jsonl
 ```
 
 `--nogui` では開始待ち・終了待ちがいずれも無効になる。オフラインでの WAV 書き出しは別バイナリ `conchordal-render` が担い、リアルタイム楽器である `conchordal` 自体は音声を記録しない。
@@ -55,7 +55,7 @@ scenario seed: 3821650944810716341 (replay with --seed 3821650944810716341)
 最上位のサンプルは毎回異なるシードで起動し、生態系の揺らぎそのものを示す。気に入った演奏をもう一度再現したいときは、表示された値を `--seed` に渡す。
 
 ```bash
-cargo run --release -- samples/10_generations.rhai --seed 3821650944810716341
+cargo run --release -- samples/07_generations.rhai --seed 3821650944810716341
 ```
 
 `conchordal-render` でも同じ `--seed` を使えば、その演奏を WAV として書き出せる。なおスクリプト内に `seed(...)` を書くと常にコマンドライン引数より優先されるため、実行方法によらず結果を固定したい研究用スクリプトに限って使う。
@@ -65,7 +65,7 @@ cargo run --release -- samples/10_generations.rhai --seed 3821650944810716341
 `--report` に出力先を指定すると、演奏中の出来事を JSONL 形式で記録できる。
 
 ```bash
-cargo run --release -- samples/10_generations.rhai --report run.jsonl
+cargo run --release -- samples/07_generations.rhai --report run.jsonl
 ```
 
 `--report` は `conchordal`（`--nogui` を含む）と `conchordal-render` の両方に対応する。1行が1件の記録であり、`type` 項目で種別を区別する。

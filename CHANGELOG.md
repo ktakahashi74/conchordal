@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- Renumber the samples in the order of the chapters of the Rhai guide, and
+  list them by chapter in `samples/README.md` and the guide's Curated Samples
+  page. Remove `16_open_court.rhai`: it used no word the other samples lack,
+  and the author had judged that it does not function as music
+  (`docs/design-notes/rain.md`). The seventeen remaining scripts sound the
+  same: seed-21 renders are identical before and after. Old to new:
+  `03_gravity` to `05`, `04_tension` to `08`, `05_settling` to `06`,
+  `06_bells` to `10`, `07_heartbeat` to `11`, `08_murmuration` to `12`,
+  `09_rain` to `13_flow` (renamed because it uses `flow()`, not the Rain
+  inhabitant), `10_generations` to `07`, `11_autumn_cycle` to `16`,
+  `12_emergence_and_resolution` to `17`, `13_three_windows` to `09`,
+  `17_flora` to `03` and `18_rain_on_glass` to `04`; 01, 02, 14 and 15 keep
+  their numbers. The scene-wide meter settings of samples 11, 12, 13 and 17
+  moved from inside `section()` to the top of the script. Under
+  `samples/research/`, the comparison points behind the demo pieces moved to
+  `demo_line/` and `demo_rain/`, and `brain_seq_authored_event.rhai` became
+  `authored_event.rhai`.
+
 - Compile the candidate-layer and harmonic-extension words only with the
   `research` feature: `listener_profile`, `expressive_section`, `dwell`,
   `phrase_boundary`, `follow_tonal_context`, `observe_tonal_context`,

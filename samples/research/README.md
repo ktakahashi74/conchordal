@@ -1,23 +1,56 @@
 # Research assays
 
-Comparison fixtures for studying the instrument, not for playing it:
+Comparison fixtures for studying the instrument, not for playing it. Every
+script pins a `seed()` so a comparison can be repeated; the numbered samples in
+the parent directory do not. The assay scripts intentionally duplicate their
+baseline setup so each file can run alone and the test suite can compile-check
+every comparison point.
 
-- `hereditary_adaptation_*.rhai` — heredity/selection ablations (E6, the
-  paper's Hereditary Adaptation experiment; see
+## Assays in this directory
+
+- `hereditary_adaptation_*.rhai` (6) — heredity and selection ablations (E6,
+  the paper's Hereditary Adaptation experiment; see
   `docs/hereditary_adaptation_samples.md`), including the approximate
-  leave-one-out variants.
-- `temporal_scaffolding_*.rhai` — external-scaffold rhythm controls
-  (off / shared / scrambled) against the emergent meter.
+  leave-one-out variants. The axis is tabulated below.
+- `flora_*.rhai` (18) — Flora closed-loop, mixing, succession, tempo-prior and
+  producer-compatibility assays; see the Flora sections below and
+  `docs/design-notes/flora.md`. `tests/flora_assays.rs` runs five of them.
+- `temporal_scaffolding_*.rhai` (3) — the same `metric()` scene under
+  `scaffold_off()`, `scaffold_shared(2.0)` and `scaffold_scrambled(2.0, 17)`;
+  see the scaffold section below.
+- `habituation_field_assay.rhai`, `habituation_recovery_probe.rhai` — erosion,
+  departure, recovery and return of the habituated field at fixed coordinates
+  (`tests/habituation_field_assay.rs`).
+- `lifecycle_time_domain_assay.rhai` — the endurance contract in seconds
+  (`tests/lifecycle_time_domain_assay.rs`,
+  `docs/design-notes/lifecycle-time-domain.md`).
+- `dcc_closed_loop_probe.rhai` — one moving Voice changes the sound the
+  listener observes (`scripts/evaluate_stage2.py`).
 - `consonance_field_control.rhai` — field-state navigation mechanism study.
 - `hillclimb_stable_convergence.rhai` — movement-mechanism convergence study.
-- `drift_flow.rhai` — early drift/flow sketch (cited by the technote case
-  studies).
+- `authored_event.rhai` — short authored markers inside a living texture.
+- `drift_flow.rhai` — early drift/flow sketch, kept as a compact historical
+  fixture.
 
 Headless report runs are recorded in
 `docs/roadmap/v0.4.0-rhythm-report-runs.md`.
 
-The assay scripts intentionally duplicate their baseline setup so each file
-can run alone and the test suite can compile-check every comparison point.
+## Comparison points behind the demo pieces
+
+Two directories keep the pinned comparison points that were rendered while the
+pieces in `../demo/` were developed. Each file's header states what it changes,
+its control, and the origin of its values. The headers cite the numbered
+samples by the numbers of their time: "sample 18" there is *Rain on Glass*, now
+sample 4.
+
+- `demo_line/` (55) — a moving line with Flora (*Line*). `demo_p1_s*` is the
+  control; `demo_p1r_w{1,2,4,8,16}_s*` adds `respond_to_onsets(w)` to the
+  Flora; `demo_p1rl_w8_v{1,2,4,8,16}_s*` adds `respond_to_onsets(v)` to the
+  line as well. Each configuration has five seeds, 20261109–20261113.
+- `demo_rain/` (10) — one Rain alone (*Rain*): `ring()` and its control, the
+  field read without the Rain's own impacts (`leave_drops_out()`), objects
+  that follow the drops, the landscape-blind controls, `width(0.0052)`, and
+  harmonic impact and object modes.
 
 ## Hereditary adaptation axis
 
@@ -32,11 +65,16 @@ can run alone and the test suite can compile-check every comparison point.
 
 ## Temporal scaffold axis
 
-| File suffix | Global scaffold | Expected behavior |
-|---|---|---|
-| `off` | none | attacks drift freely |
-| `shared` | one shared phase | attacks align to a common grid |
-| `scrambled` | per-voice randomized phase | local reward remains, global lock weakens |
+| File suffix | Scaffold declared |
+|---|---|
+| `off` | `scaffold_off()` |
+| `shared` | `scaffold_shared(2.0)` |
+| `scrambled` | `scaffold_scrambled(2.0, 17)` |
+
+Each onset in the report carries its `scaffold_mode`. In the current engine the
+`shared` and `scrambled` scripts render identical audio; only `off` differs.
+The three files therefore no longer separate a shared phase from a scrambled
+one in sound.
 
 ## Flora tempo priors
 

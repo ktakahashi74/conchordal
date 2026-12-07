@@ -1,4 +1,4 @@
-// Sample 13 — Three Windows
+// Sample 9 — Three Windows
 // Three lights cross an unseen room; each leaves by its own door.
 
 output_gain(5.0);

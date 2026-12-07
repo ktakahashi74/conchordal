@@ -1,4 +1,4 @@
-// Sample 5 — Settling
+// Sample 6 — Settling
 // Scattered by chance, the voices glide to where the field can hold them.
 
 output_gain(3.0);

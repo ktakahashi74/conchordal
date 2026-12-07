@@ -205,3 +205,7 @@ Four rules apply to `endless()` scripts:
 All scenarios run without filesystem imports, `eval`, `sleep`, or wall-clock
 timestamps so every performance is determined purely by the script, config, and
 seed. Standard Rhai `print` and `debug` remain available for script diagnostics.
+
+Samples for this chapter: `samples/16_autumn_cycle.rhai` (`play()`) and
+`samples/17_emergence_and_resolution.rhai` (one section shaped by live
+updates). The pieces in `samples/demo/` use `room()` and `ramp()`.

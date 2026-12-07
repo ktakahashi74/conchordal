@@ -823,6 +823,10 @@ Scenarios should be approachable for newcomers while remaining expressive for ad
   fails if they drift from the registry.
 - `samples/` top-level études must not pin a seed; `samples/research/` assays must pin one.
   This is enforced by `tests/sample_seed_policy.rs`.
+- Numbered samples follow the chapter order of the Rhai guide. `samples/README.md` and
+  `docs/rhai_book*/src/reference/samples.md` list them under the chapter titles. When a
+  sample is added, moved or renamed, update both lists and the closing sample line of
+  its chapter in both books.
 - `docs/rhai_book_ja` is a Japanese adaptation, not a sentence-by-sentence translation. Follow
   `docs/rhai_book_ja/README.md`: write natural Japanese prose, preserve canonical ontology names
   such as Voice and Population in English, and translate only ordinary explanatory language. Build with

@@ -120,3 +120,5 @@ Voice・Flora・Rain のすべてが一つの共有拍節推定器を参照す�
 - **`syncopate(w)`**（終わりを定めない演奏では `observe_felt_beat()` を併用） — `metric()` の Voice で拍の確信度に応じた半拍送り・省略を検証するための研究用制御。
 
 旋律記憶、局所フレーズ境界、和声リズム、終結の表情については [音楽記憶と形式](memory_and_form.md) を参照。
+
+この章に対応するサンプルは、`samples/11_heartbeat.rhai`（`metric()`）、`samples/12_murmuration.rhai`（`entrained()`）、`samples/13_flow.rhai`（`flow()`）と、発音機会を有限の音、持続線、休止へ変える `samples/14_stone_and_wire.rhai`、`samples/15_folded_air.rhai` である。

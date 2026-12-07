@@ -1,6 +1,6 @@
 # Rain: Impacts Drawn from Distributions, and the Objects They Strike
 
-Status: experimental v1 on `work/rain-20261027`, for the author's audition. Not merged. Sample 18 (*Rain on Glass*) uses it.
+Status: experimental v1 on `work/rain-20261027`, for the author's audition. Not merged. Sample 4 (*Rain on Glass*) uses it.
 
 ## Problem
 
@@ -68,9 +68,9 @@ An impact's pitch lasts tens of milliseconds and changes with every impact, so t
 
 Four objects, no drone, impacts on `gap(150, 5000)`, 60 s, seeds 21-24. Over all object pairs, the mean distance to the nearest of unison, 6/5, 5/4, 4/3, 3/2, 5/3 and the octave fell from 66 cents at placement to 42 cents over the last 30 s. Uniformly random intervals give 60 cents. Two seeds reached near-just chords (seed 21 ended at 180, 359, 719 and 960 Hz, every pair within 2 cents); two moved little. These numbers describe the mechanism; they do not decide whether it is heard as music. Listening to seed 21, the author found the drifting objects (M1) more interesting than fixed ones (M0) and heard the impacts as crumpling, which led to the impact material above. On the same scene and seed, the author heard the material impacts (P1) as natural and the scattered-mode impacts (M1) as artificial rather than rain.
 
-## Sample 18 and the S1 trace
+## Sample 4 (*Rain on Glass*) and the S1 trace
 
-Sample 18 places a Rain with four objects on `gap(150, 5000)` with `sway(1)`, adds an unheard field (a habitat-only harmonic drone on D), turns the field up a fourth, then releases it and thins the rain. An object-pitch trace of the same scene without sway (S1, seed 21) showed the objects approaching the new harmony within a few seconds of the turn, one landing on G4 within 2 cents, and then loosening as habituation eroded the field. Before the turn they barely approached the field. The author wanted to take S1 further.
+Sample 4 places a Rain with four objects on `gap(150, 5000)` with `sway(1)`, adds an unheard field (a habitat-only harmonic drone on D), turns the field up a fourth, then releases it and thins the rain. An object-pitch trace of the same scene without sway (S1, seed 21) showed the objects approaching the new harmony within a few seconds of the turn, one landing on G4 within 2 cents, and then loosening as habituation eroded the field. Before the turn they barely approached the field. The author wanted to take S1 further.
 
 With `sway(1)` (S2, the sample as written), the author reported a very strong cognitive effect: pleasure, and the body sways by itself, although the rain has no beat. S3 added three quiet sustained voices seeking the same field, to make the unheard field audible; the author found them unnatural. They share neither the impacts' onsets nor the rain's sway, so they are heard as a separate overlay (the C2 finding) rather than part of the rain world. The sample keeps the S2 form.
 
@@ -87,7 +87,7 @@ Rain's sway changes the event process itself, so the Voice analog changes partic
 - At every otherwise eligible onset opportunity, in every timing mode, a Voice sounds with probability `min(1, 2^(depth · g))` on a private draw and otherwise lets the opportunity pass. This is the same gate a refused onset uses, so participation clocks resolve it as a skip.
 - The composer's density is the ceiling; the sway thins it. While `g` is positive nothing changes, so a Population whose slow components stay positive for a whole short piece does not thin. Sample 16's far crowd did this with seed 21.
 - Pitch, loudness and sustained notes are not changed. With depth 0 no draw is taken, so behavior is bit-identical to before.
-- Status: unvalidated. The only audition compared sample 16 with and without crowd sway. The author ruled it unusable for the decision because sample 16 does not function as music. This is not a negative result. Population sway waits for Voice material that works as music; until then it stays experimental, default 0, and is not used in samples.
+- Status: unvalidated. The only audition compared *Open Court* (then sample 16; removed on 2026-12-07) with and without crowd sway. The author ruled it unusable for the decision because that sample does not function as music. This is not a negative result. Population sway waits for Voice material that works as music; until then it stays experimental, default 0, and is not used in samples.
 
 ## Caveats and exclusions in v1
 

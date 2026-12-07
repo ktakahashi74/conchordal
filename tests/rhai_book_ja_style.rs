@@ -125,7 +125,7 @@ const ALLOWED_BARE_ASCII_WORDS: &[&str] = &[
     "Todd",
     "Friberg",
     "Sundberg",
-    // Official English titles of the 18 curated samples in reference/samples.md
+    // Official English titles of the curated samples in reference/samples.md
     "Single",
     "Constellation",
     "Gravity",
@@ -134,6 +134,7 @@ const ALLOWED_BARE_ASCII_WORDS: &[&str] = &[
     "Bells",
     "Heartbeat",
     "Murmuration",
+    "Flow",
     "Generations",
     "Autumn",
     "Cycle",
@@ -146,8 +147,6 @@ const ALLOWED_BARE_ASCII_WORDS: &[&str] = &[
     "Wire",
     "Folded",
     "Air",
-    "Open",
-    "Court",
     "on",
     "Glass",
 ];

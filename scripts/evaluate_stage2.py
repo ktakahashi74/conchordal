@@ -24,7 +24,7 @@ from evaluate_rt import config_text
 
 def measure_source(source, amount):
     if source.count(".entrained()") != 2 or ".measure_accent(" in source:
-        raise ValueError("sample 08 timing changed; review the accent comparison")
+        raise ValueError("Murmuration timing changed; review the accent comparison")
     return source.replace(".entrained()", f".entrained().measure_accent({amount:.1f})")
 
 
@@ -302,7 +302,7 @@ def main(argv=None):
             base = tomllib.loads((root / "config.toml").read_text(encoding="utf-8"))
             sources = {}
             if args.assay == "measure":
-                original = (root / "samples/08_murmuration.rhai").read_text(encoding="utf-8")
+                original = (root / "samples/12_murmuration.rhai").read_text(encoding="utf-8")
                 sources = {f"measure_{label}": measure_source(original, amount)
                            for label, amount in (("off", 0), ("on", 1))}
                 conditions = [("paired", 0, None)]

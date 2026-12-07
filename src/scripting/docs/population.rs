@@ -52,6 +52,17 @@ pub(super) const CONTROLS: &[FnDoc] = &[
         details: "Initial RMS in dB relative to the note amplitude at unit impulse, up to 0 dB. Omitted or −80 dB is silent. The burst starts at the strike and decays independently of the note envelope with a 15 ms time constant.",
     },
     FnDoc {
+        name: "motion",
+        evidence: BODY,
+        owner: Owner::Population,
+        category: "body",
+        style: Style::Method,
+        patch: Patch::Live,
+        usage: &["motion(cents)"],
+        summary: "Slow 1/f pitch fluctuation of a harmonic body in cents RMS (default 0, up to 200).",
+        details: "Six piecewise-linear zero-DC 1/f octaves (about 0.09–2.9 Hz) move all partials and unison copies by the same frequency ratio, held on 64-sample age blocks. Restrikes and overlapping releases follow the same Voice generation's trajectory. Applies to harmonic bodies only; `noise()` sets 24.5 cents RMS.",
+    },
+    FnDoc {
         name: "spread",
         evidence: BODY,
         owner: Owner::Population,

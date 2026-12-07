@@ -210,15 +210,16 @@ The map as of this revision:
   inharmonic set that starts and moves together can form one source, and a
   harmonic set is not thereby one individual. These cues become ecological only
   with listener-side attribution.
-- **Micro-fluctuation (`motion`)**: not detected as such; R/H see at most a
-  smeared spectrum. McAdams (1989) found that modulation made a target
-  vowel more prominent. Carlyon (1991) showed that changes in harmonicity can
-  account for detection of modulation asynchrony. Harmonic bodies here vary
-  pitch by one fraction across all partials and detuned copies. A generation's
-  age indexes a 5 Hz sinusoid and synthesis-only octave noise, including during
-  rests and overlapping releases. Rebirth starts a new trajectory. The depth
-  is 0.02 times the internal `timbre.motion` amount (about ±3.5 cents at 0.1).
-  The default amount is zero and `noise()` uses one.
+- **Micro-fluctuation (`motion`)**: not detected as such; R/H see at most the
+  instantaneous shift when large enough to cross a bin. McAdams (1989) found
+  that modulation made a target vowel more prominent. Carlyon (1991) showed that
+  changes in harmonicity can account for detection of modulation asynchrony.
+  Harmonic bodies here vary pitch by one fraction across all partials and
+  detuned copies. A generation's age indexes six piecewise-linear zero-DC 1/f
+  octaves spanning roughly 0.09–2.9 Hz, held on 64-sample age blocks, including
+  during rests and overlapping releases. Rebirth starts a new trajectory.
+  `motion(cents)` sets the depth in cents RMS (default `0`; `noise()` uses
+  `24.5` cents RMS).
 - **Texture statistics and formants**: not detected. In voices, and in
   instruments with a separate resonating body such as bowed strings, a
   resonance stays fixed in frequency while the source moves; the current
@@ -269,8 +270,8 @@ with no self-model still works, slowly, on the render-derived path.
   and time, continuous drive, stop, target pitch) and the output (an audio block),
   lifetime, resource bounds, determinism.
 - The founder vocabulary includes `modes`, `brightness`, `spread` and `unison`.
-  Harmonic founders also accept `attack_noise(db)`; the `noise()` preset sets
-  the internal pitch-motion amount.
+  Harmonic founders also accept `attack_noise(db)` and `motion(cents)`; the
+  `noise()` preset sets `motion(24.5)`.
 
 **Body module.**
 - Rendering: excitation to internal state to radiation, free response, the
@@ -298,11 +299,12 @@ with no self-model still works, slowly, on the render-derived path.
   decided when such a body is first tried.
 
 For Harmonic pitch motion, a generation supplies its birth sample and synthesis
-seed to each Tone. They identify the LFO phase and noise state at every sample.
-The renderer holds each offset for eight samples and rotates each lane at its
-own modulated frequency. The carrier forecast integrates those same held
-offsets. The spectral self-report uses the cycle-averaged vibrato deviation
-of each lane, including its unison detune.
+seed to each Tone. They identify the six-octave piecewise-linear 1/f offset at
+every 64-sample age block. The renderer holds each offset across its 64-sample
+age block and rotates each lane at its own modulated frequency. The carrier
+forecast integrates those same held offsets in closed form. The spectral
+self-report projects each lane at its nominal frequency (including unison
+detune).
 
 **Current coupling (2026-09-29).** The existing `SoundBody` trait and factory
 registry describe the Voice-side body. Scheduled audio is rendered through `BodySnapshot` (a closed record:

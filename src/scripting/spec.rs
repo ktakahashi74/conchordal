@@ -470,6 +470,19 @@ impl PopulationSpec {
         self.warn_timbre_noop_if_needed("spread");
     }
 
+    pub(super) fn set_motion(&mut self, cents: f32) {
+        if self.control.body.method != BodyMethod::Harmonic {
+            self.warn("motion() applies to harmonic bodies".into());
+            return;
+        }
+        if !(0.0..=crate::scenario::control::MAX_TIMBRE_MOTION_CENTS).contains(&cents) {
+            self.warn(
+                "motion() clamps to 0..200 cents RMS; negative or NaN values switch it off".into(),
+            );
+        }
+        self.control.set_timbre_motion_clamped(cents);
+    }
+
     pub(super) fn set_unison(&mut self, value: INT) {
         self.control.set_timbre_unison_clamped(value);
         self.warn_timbre_noop_if_needed("unison");

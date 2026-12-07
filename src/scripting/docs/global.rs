@@ -70,7 +70,7 @@ pub(super) const POPULATION_SPECS: &[FnDoc] = &[
         style: Style::Free,
         patch: Patch::Na,
         usage: &["noise()"],
-        summary: "Build a PopulationSpec of Voices with a bright, maximally fluctuating harmonic body (brightness 1.0).",
+        summary: "Build a PopulationSpec of Voices with a bright, strongly fluctuating harmonic body (brightness 1.0, motion 24.5 cents RMS).",
         details: "",
     },
 ];

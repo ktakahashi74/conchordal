@@ -105,9 +105,9 @@ fn recipe(family: &str, hz: f32, environment: &Landscape) -> Recipe {
             body.spread = 0.8;
             body.unison = 5;
         }
-        "motion" => body.motion = 0.9,
+        "motion" => body.motion = 2.0,
         "moving_attack" => {
-            body.motion = 0.9;
+            body.motion = 2.0;
             body.attack_noise = 1.;
         }
         _ => {}

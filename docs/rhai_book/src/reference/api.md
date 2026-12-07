@@ -284,7 +284,7 @@ Build a PopulationSpec of Voices with a harmonic body preset (brightness 0.65).
 noise() -> PopulationSpec
 ```
 
-Build a PopulationSpec of Voices with a bright, maximally fluctuating harmonic body (brightness 1.0).
+Build a PopulationSpec of Voices with a bright, strongly fluctuating harmonic body (brightness 1.0, motion 24.5 cents RMS).
 
 **Evidence:** Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 
@@ -671,6 +671,18 @@ attack_noise(db)
 Applies to: `PopulationSpec` only. Initial-only: configure the `PopulationSpec` before `place()`.
 
 Add a short band-limited noise burst on every harmonic attack. Initial RMS in dB relative to the note amplitude at unit impulse, up to 0 dB. Omitted or −80 dB is silent. The burst starts at the strike and decays independently of the note envelope with a 15 ms time constant.
+
+**Evidence:** Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
+
+#### `motion`
+
+```rhai,ignore
+motion(cents)
+```
+
+Applies to: `PopulationSpec` and `Population`. Live-patchable: updates running voices in a `Population`. Accepts a `Ramp` on a placed handle.
+
+Slow 1/f pitch fluctuation of a harmonic body in cents RMS (default 0, up to 200). Six piecewise-linear zero-DC 1/f octaves (about 0.09–2.9 Hz) move all partials and unison copies by the same frequency ratio, held on 64-sample age blocks. Restrikes and overlapping releases follow the same Voice generation's trajectory. Applies to harmonic bodies only; `noise()` sets 24.5 cents RMS.
 
 **Evidence:** Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 

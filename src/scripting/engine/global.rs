@@ -107,7 +107,7 @@ pub(super) fn register_population_constructors(engine: &mut Engine) {
         spec: {
             let mut spec = PopulationSpec::preset(BodyMethod::Harmonic);
             spec.control.body.timbre.brightness = 1.0;
-            spec.control.body.timbre.motion = 1.0;
+            spec.control.body.timbre.motion = crate::scenario::control::NOISE_TIMBRE_MOTION_CENTS;
             spec
         },
     });

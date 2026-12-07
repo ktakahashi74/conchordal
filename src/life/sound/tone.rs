@@ -692,9 +692,7 @@ impl Tone {
             return false;
         }
         let is_sine = match &self.backend {
-            AnyBackend::Oscillator(bank) if !bank.is_moving() && bank.attack_idle() => {
-                bank.is_sine()
-            }
+            AnyBackend::Oscillator(bank) if bank.attack_idle() => bank.is_sine(),
             _ => return false,
         };
         let drive_mode = self.backend.drive_mode();
@@ -730,7 +728,7 @@ impl Tone {
 
             let (p, n, len) = match &mut self.backend {
                 AnyBackend::Oscillator(bank) => {
-                    bank.begin_constant_pitch_segment(pitch, drive0, out.len() - pos)
+                    bank.begin_constant_pitch_segment(pitch, drive0, tick0, out.len() - pos)
                 }
                 _ => unreachable!("excluded by backend guard"),
             };
@@ -802,7 +800,7 @@ impl Tone {
         }
 
         if let AnyBackend::Oscillator(bank) = &mut self.backend {
-            bank.at_tick(last_tick);
+            bank.at_tick(last_tick.saturating_add(1));
             #[cfg(debug_assertions)]
             bank.debug_assert_state_norms_sane();
         }
@@ -2666,39 +2664,79 @@ mod tests {
             Option<usize>,
             f32,
             f32,
+            f32,
             Option<RenderModulatorSpec>,
         )> = vec![
-            ("sine_unmod_boost", BodyKind::Sine, None, 0.0, 0.25, None),
+            (
+                "sine_unmod_boost",
+                BodyKind::Sine,
+                None,
+                0.0,
+                0.25,
+                0.0,
+                None,
+            ),
             (
                 "sine_sway",
                 BodyKind::Sine,
                 None,
                 0.0,
                 0.0, // signed-zero amp=0 with negative carrier
+                0.0,
                 Some(RenderModulatorSpec::DroneSway {
                     phase: 0.7,
                     sway_rate: 0.35,
                 }),
             ),
-            ("harm_1", BodyKind::Harmonic, Some(1), 5.0, 0.2, None),
-            ("harm_2", BodyKind::Harmonic, Some(2), 5.0, 0.2, None),
-            ("harm_4", BodyKind::Harmonic, Some(4), 5.0, 0.2, None),
+            ("harm_1", BodyKind::Harmonic, Some(1), 5.0, 0.2, 0.0, None),
+            ("harm_2", BodyKind::Harmonic, Some(2), 5.0, 0.2, 0.0, None),
+            ("harm_4", BodyKind::Harmonic, Some(4), 5.0, 0.2, 0.0, None),
             (
                 "harm_6_colony_sway",
                 BodyKind::Harmonic,
                 Some(6),
                 10.0,
                 0.035,
+                0.0,
                 Some(RenderModulatorSpec::DroneSway {
                     phase: 1.2,
                     sway_rate: 0.22,
                 }),
             ),
-            ("harm_8", BodyKind::Harmonic, Some(8), 4.0, 0.15, None),
-            ("harm_12", BodyKind::Harmonic, Some(12), 2.0, 0.12, None),
+            (
+                "harm_6_motion_2c_sway",
+                BodyKind::Harmonic,
+                Some(6),
+                0.0,
+                0.046,
+                2.0,
+                Some(RenderModulatorSpec::DroneSway {
+                    phase: 0.9,
+                    sway_rate: 0.05,
+                }),
+            ),
+            (
+                "harm_8_motion_24c5",
+                BodyKind::Harmonic,
+                Some(8),
+                1.0,
+                0.15,
+                24.5,
+                None,
+            ),
+            ("harm_8", BodyKind::Harmonic, Some(8), 4.0, 0.15, 0.0, None),
+            (
+                "harm_12",
+                BodyKind::Harmonic,
+                Some(12),
+                2.0,
+                0.12,
+                0.0,
+                None,
+            ),
         ];
 
-        for (label, kind, modes, cont_drive, amp_val, modulator) in cases {
+        for (label, kind, modes, cont_drive, amp_val, motion, modulator) in cases {
             let snapshot = BodySnapshot {
                 kind,
                 attack_noise: 0.0,
@@ -2707,7 +2745,7 @@ mod tests {
                 inharmonic: 0.0,
                 spread: 0.0,
                 unison: 1,
-                motion: 0.0,
+                motion,
                 ratios: modes.map(|n| Arc::from((1..=n).map(|k| k as f32).collect::<Vec<_>>())),
             };
             let adsr = Some(ToneAdsr {
@@ -2728,6 +2766,13 @@ mod tests {
                 adsr,
             )
             .expect("tone");
+            if motion > 0.0 {
+                // Non-64-aligned birth exercises the three-grid split (p, norm, age).
+                actual.set_motion_clock(crate::life::sound::pitch_motion::MotionClock {
+                    birth: 29,
+                    seed: 0xFACE_B00C,
+                });
+            }
             actual.set_continuous_drive(cont_drive);
             actual.trigger_impulse(1.0);
             // Warm up 10 samples to start tone, settle pitch, and exercise offset counters.
@@ -2974,9 +3019,29 @@ mod tests {
         });
         assert!(!t.render_steady_slice(1, dt, &rhythms[..16], &mut buf));
 
-        // 7. moving bank
-        let mut t = make_started(0.2);
-        assert!(!t.render_steady_slice(1, dt, &rhythms[..16], &mut buf));
+        // 7. moving harmonic bank now uses steady slice with exact bit & state match
+        let mut t_move = make_started(2.0);
+        t_move.set_motion_clock(crate::life::sound::pitch_motion::MotionClock {
+            birth: 19,
+            seed: 0x51A7_C0DE,
+        });
+        let mut t_move_ref = t_move.clone();
+        let mut move_slice = [0.0f32; 200];
+        let mut move_ref = [0.0f32; 200];
+        let long_rhythms = vec![MeterState::default(); 220];
+        assert!(t_move.render_steady_slice(1, dt, &long_rhythms[..200], &mut move_slice));
+        for k in 0..200 {
+            move_ref[k] = t_move_ref.render_tick(1 + k as u64, tb.fs, dt, &long_rhythms[k]);
+        }
+        assert_eq!(
+            move_slice.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            move_ref.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+        );
+        if let (AnyBackend::Oscillator(a), AnyBackend::Oscillator(b)) =
+            (&t_move.backend, &t_move_ref.backend)
+        {
+            a.assert_render_state_bits(b);
+        }
 
         // 8. Resonator backend
         let modal_snap = BodySnapshot {

@@ -815,6 +815,27 @@ fn modal_table(name: String) -> ModePattern;
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn modes(population_spec: PopulationSpec, pattern: ModePattern) -> PopulationSpec;
 
+/// Slow 1/f pitch fluctuation of a harmonic body in cents RMS (default 0, up to 200).
+/// Six piecewise-linear zero-DC 1/f octaves (about 0.09–2.9 Hz) move all partials and unison copies by the same frequency ratio, held on 64-sample age blocks. Restrikes and overlapping releases follow the same Voice generation's trajectory. Applies to harmonic bodies only; `noise()` sets 24.5 cents RMS.
+/// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
+fn motion(population: Population, cents: Ramp) -> Population;
+/// Slow 1/f pitch fluctuation of a harmonic body in cents RMS (default 0, up to 200).
+/// Six piecewise-linear zero-DC 1/f octaves (about 0.09–2.9 Hz) move all partials and unison copies by the same frequency ratio, held on 64-sample age blocks. Restrikes and overlapping releases follow the same Voice generation's trajectory. Applies to harmonic bodies only; `noise()` sets 24.5 cents RMS.
+/// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
+fn motion(population: Population, cents: f64) -> Population;
+/// Slow 1/f pitch fluctuation of a harmonic body in cents RMS (default 0, up to 200).
+/// Six piecewise-linear zero-DC 1/f octaves (about 0.09–2.9 Hz) move all partials and unison copies by the same frequency ratio, held on 64-sample age blocks. Restrikes and overlapping releases follow the same Voice generation's trajectory. Applies to harmonic bodies only; `noise()` sets 24.5 cents RMS.
+/// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
+fn motion(population: Population, cents: i64) -> Population;
+/// Slow 1/f pitch fluctuation of a harmonic body in cents RMS (default 0, up to 200).
+/// Six piecewise-linear zero-DC 1/f octaves (about 0.09–2.9 Hz) move all partials and unison copies by the same frequency ratio, held on 64-sample age blocks. Restrikes and overlapping releases follow the same Voice generation's trajectory. Applies to harmonic bodies only; `noise()` sets 24.5 cents RMS.
+/// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
+fn motion(population_spec: PopulationSpec, cents: f64) -> PopulationSpec;
+/// Slow 1/f pitch fluctuation of a harmonic body in cents RMS (default 0, up to 200).
+/// Six piecewise-linear zero-DC 1/f octaves (about 0.09–2.9 Hz) move all partials and unison copies by the same frequency ratio, held on 64-sample age blocks. Restrikes and overlapping releases follow the same Voice generation's trajectory. Applies to harmonic bodies only; `noise()` sets 24.5 cents RMS.
+/// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
+fn motion(population_spec: PopulationSpec, cents: i64) -> PopulationSpec;
+
 /// [tuning] Nonnegative dimensionless movement-cost coefficient, default 0.5.
 /// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
 fn move_cost(population: Population, coeff: Ramp) -> Population;
@@ -840,7 +861,7 @@ fn move_cost_time_scale(population: Population, name: String) -> Population;
 /// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
 fn move_cost_time_scale(population_spec: PopulationSpec, name: String) -> PopulationSpec;
 
-/// Build a PopulationSpec of Voices with a bright, maximally fluctuating harmonic body (brightness 1.0).
+/// Build a PopulationSpec of Voices with a bright, strongly fluctuating harmonic body (brightness 1.0, motion 24.5 cents RMS).
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 fn noise() -> PopulationSpec;
 

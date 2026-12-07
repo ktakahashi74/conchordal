@@ -8,6 +8,20 @@ const DEFAULT_PITCH_GLIDE_TAU_SEC: f32 = 0.0;
 pub(crate) const DEFAULT_TIMBRE_SPREAD: f32 = 0.0;
 pub(crate) const DEFAULT_TIMBRE_UNISON: usize = 1;
 pub(crate) const MAX_TIMBRE_UNISON: usize = 9;
+/// Failure upper bound keeping `1 + delta > 0` across all 6-octave draws
+/// (`1200 / (ln 2 * 6 * sqrt(2)) ≈ 204.0` cents RMS).
+pub(crate) const MAX_TIMBRE_MOTION_CENTS: f32 = 200.0;
+/// `noise()` preset fluctuation in cents RMS (matches former ±34.6 c sine RMS).
+pub(crate) const NOISE_TIMBRE_MOTION_CENTS: f32 = 24.5;
+
+#[inline]
+pub(crate) fn sanitize_motion_cents(cents: f32) -> f32 {
+    if cents.is_finite() {
+        cents.clamp(0.0, MAX_TIMBRE_MOTION_CENTS)
+    } else {
+        0.0
+    }
+}
 
 use crate::core::mode_pattern::ModePattern;
 use crate::scenario::EnvelopeConfig;
@@ -98,7 +112,7 @@ impl VoiceControl {
 
     #[inline]
     pub fn set_timbre_motion_clamped(&mut self, motion: f32) {
-        self.body.timbre.motion = crate::core::float::sanitize01(motion);
+        self.body.timbre.motion = sanitize_motion_cents(motion);
     }
 
     #[inline]

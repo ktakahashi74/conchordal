@@ -403,6 +403,7 @@ pub(super) fn register_live_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
                 PopulationSpec::set_tail_roughness_aversion,
                 patch_tail_roughness_aversion,
             ),
+            ("motion", PopulationSpec::set_motion, patch_timbre_motion),
             ("spread", PopulationSpec::set_spread, patch_timbre_spread),
         ],
     );
@@ -707,6 +708,10 @@ fn patch_tail_roughness_aversion(update: &mut ControlUpdate, value: f32) {
 
 fn patch_timbre_brightness(update: &mut ControlUpdate, value: f32) {
     update.timbre_brightness = Some(value);
+}
+
+fn patch_timbre_motion(update: &mut ControlUpdate, value: f32) {
+    update.timbre_motion = Some(value);
 }
 
 fn patch_timbre_spread(update: &mut ControlUpdate, value: f32) {

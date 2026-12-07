@@ -171,7 +171,7 @@ mod tests {
                     inharmonic: 0.,
                     spread: 0.3,
                     unison: 3,
-                    motion: 0.5,
+                    motion: 2.0,
                     attack_noise: 1.,
                     ratios: Some(std::sync::Arc::from([1., 2., 3., 4.])),
                 }),
@@ -447,7 +447,8 @@ mod tests {
         for (kind, motion) in [
             (BodyKind::Harmonic, 0.),
             (BodyKind::Modal, 0.),
-            (BodyKind::Harmonic, 0.9),
+            (BodyKind::Harmonic, 2.0),
+            (BodyKind::Harmonic, 24.5),
         ] {
             let (mut maximum, mut peak) = (0_f64, 0_f64);
             for prefix in [0, 37, 300, 8192] {

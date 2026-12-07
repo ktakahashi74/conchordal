@@ -15,10 +15,11 @@ use crate::life::sound::mode_utils::{
     active_cluster_unison, cluster_detune_mul, cluster_spread_cents_from_public, cluster_weights,
 };
 use crate::life::sound::spectral::{
-    add_vibrato_energy, harmonic_gain, harmonic_ratio, spectral_slope_from_brightness,
+    add_log2_energy, harmonic_gain, harmonic_ratio, spectral_slope_from_brightness,
 };
 use crate::life::sound::{BodyKind, BodySnapshot};
 use crate::life::voice::ArticulationSignal;
+use crate::scenario::control::sanitize_motion_cents;
 use crate::scenario::{HarmonicMode, TimbreGenotype};
 use crate::synth::SynthError;
 use fearless_simd::{Level, Simd, dispatch, f32x4, f32x8, prelude::*};
@@ -112,9 +113,7 @@ impl OscillatorBank {
                     spectral_slope: spectral_slope_from_brightness(snapshot.brightness),
                     comb: 0.0,
                     damping: 0.5,
-                    vibrato_rate: 5.0,
-                    vibrato_depth: snapshot.motion.clamp(0.0, 1.0) * 0.02,
-                    jitter: snapshot.motion.clamp(0.0, 1.0),
+                    jitter: sanitize_motion_cents(snapshot.motion),
                 };
                 let partials = snapshot
                     .ratios
@@ -198,7 +197,8 @@ impl OscillatorBank {
             clock: MotionClock::default(),
             motion_tick: 0,
             motion_block: None,
-            moving: snapshot.kind == BodyKind::Harmonic && snapshot.motion > 0.,
+            moving: snapshot.kind == BodyKind::Harmonic
+                && sanitize_motion_cents(snapshot.motion) > 0.,
             drive_env: 0.0,
             drive_decay: (-1.0 / (0.08 * fs)).exp(),
             spectral_env: 0.0,
@@ -225,9 +225,7 @@ impl OscillatorBank {
             self.motion_refresh_count = 0;
         }
         if let OscillatorProfile::Harmonic { genotype } = &mut self.profile {
-            let motion = snapshot.motion.clamp(0.0, 1.0);
-            genotype.vibrato_depth = motion * 0.02;
-            genotype.jitter = motion;
+            genotype.jitter = sanitize_motion_cents(snapshot.motion);
         }
         if let Some(attack) = self.attack.as_mut() {
             attack.amount = snapshot.attack_noise;
@@ -246,7 +244,8 @@ impl OscillatorBank {
         self.clock = MotionClock::default();
         self.motion_tick = 0;
         self.motion_block = None;
-        self.moving = snapshot.kind == BodyKind::Harmonic && snapshot.motion > 0.0;
+        self.moving =
+            snapshot.kind == BodyKind::Harmonic && sanitize_motion_cents(snapshot.motion) > 0.0;
         self.drive_env = 0.0;
         self.spectral_env = 0.0;
         self.pitch_counter = 0;
@@ -537,8 +536,8 @@ impl OscillatorBank {
         let OscillatorProfile::Harmonic { genotype } = &mut self.profile else {
             return;
         };
+        let amount = sanitize_motion_cents(amount);
         genotype.jitter = amount;
-        genotype.vibrato_depth = amount * 0.02;
         self.moving = amount > 0.;
         if let Some(clock) = clock {
             self.set_motion_clock(clock);
@@ -551,9 +550,7 @@ impl OscillatorBank {
         self.motion_tick = tick;
     }
 
-    fn refresh_motion_state(&mut self, pitch: f32) {
-        let tick = self.motion_tick;
-        self.motion_tick = tick.saturating_add(1);
+    pub(super) fn refresh_motion_state(&mut self, pitch: f32, tick: u64) {
         let block = tick.saturating_sub(self.clock.birth) / PERIOD;
         if self.motion_block == Some(block) {
             return;
@@ -566,13 +563,7 @@ impl OscillatorBank {
         let OscillatorProfile::Harmonic { genotype } = &self.profile else {
             return;
         };
-        let offset = self.clock.offset(
-            tick,
-            self.fs,
-            genotype.vibrato_rate,
-            genotype.vibrato_depth,
-            genotype.jitter,
-        );
+        let offset = self.clock.offset(tick, self.fs, genotype.jitter);
         let base_angle = std::f64::consts::TAU * f64::from(pitch) / f64::from(self.fs)
             * (1. + f64::from(offset));
         for idx in 0..self.active_lane_len {
@@ -823,12 +814,16 @@ impl OscillatorBank {
         &mut self,
         nominal_pitch_hz: f32,
         drive0: f32,
+        tick0: u64,
         remaining: usize,
     ) -> (usize, usize, usize) {
         let p = self.pitch_counter;
         let refreshed = p == 0 || self.needs_pitch_state_refresh(nominal_pitch_hz);
         if refreshed {
             self.refresh_pitch_state(nominal_pitch_hz);
+        }
+        if self.moving {
+            self.refresh_motion_state(nominal_pitch_hz, tick0);
         }
         if self.spectral_damping_active {
             self.advance_spectral_env(drive0);
@@ -838,19 +833,26 @@ impl OscillatorBank {
         }
         self.advance_norm_correction();
         let n = self.norm_counter;
-        let extra = (remaining - 1)
+        let mut extra = (remaining - 1)
             .min(PITCH_REFRESH_PERIOD_SAMPLES - 1 - p)
             .min((PITCH_REFRESH_PERIOD_SAMPLES - n) % PITCH_REFRESH_PERIOD_SAMPLES);
+        if self.moving {
+            // Keep rotations constant within one 64-sample age-grid block.
+            let age_rem = if tick0 >= self.clock.birth {
+                (PERIOD - 1 - ((tick0 - self.clock.birth) % PERIOD)) as usize
+            } else {
+                (self.clock.birth - tick0)
+                    .saturating_add(PERIOD - 1)
+                    .min(usize::MAX as u64) as usize
+            };
+            extra = extra.min(age_rem);
+        }
         (p, n, 1 + extra)
     }
 
     pub(crate) fn finish_constant_pitch_segment(&mut self, p: usize, n: usize, len: usize) {
         self.pitch_counter = (p + len) % PITCH_REFRESH_PERIOD_SAMPLES;
         self.norm_counter = (n + len - 1) % PITCH_REFRESH_PERIOD_SAMPLES;
-    }
-
-    pub(crate) fn is_moving(&self) -> bool {
-        self.moving
     }
 
     pub(crate) fn advance_spectral_env_sample(&mut self, drive: f32) {
@@ -874,8 +876,13 @@ impl OscillatorBank {
             let mut pos = 0;
             while pos < out.len() {
                 let drive0 = drive.get(pos).copied().unwrap_or(0.0);
-                let (p, n, len) =
-                    self.begin_constant_pitch_segment(nominal_pitch_hz, drive0, out.len() - pos);
+                let tick0 = self.motion_tick.saturating_add(pos as u64);
+                let (p, n, len) = self.begin_constant_pitch_segment(
+                    nominal_pitch_hz,
+                    drive0,
+                    tick0,
+                    out.len() - pos,
+                );
                 if self.spectral_damping_active {
                     for k in 1..len {
                         let d = drive.get(pos + k).copied().unwrap_or(0.0);
@@ -896,12 +903,15 @@ impl OscillatorBank {
                 self.finish_constant_pitch_segment(p, n, len);
                 pos += len;
             }
+            self.motion_tick = self.motion_tick.saturating_add(out.len() as u64);
             #[cfg(debug_assertions)]
             self.debug_assert_state_norms_sane();
             return;
         }
 
         for (idx, y) in out.iter_mut().enumerate() {
+            let tick = self.motion_tick;
+            self.motion_tick = tick.saturating_add(1);
             let pitch_hz = ctrl.pitch_hz.start + ctrl.pitch_hz.step * idx as f32;
             let nominal_pitch_hz = if pitch_hz.is_finite() {
                 pitch_hz.max(1.0)
@@ -916,7 +926,7 @@ impl OscillatorBank {
                 self.refresh_pitch_state(nominal_pitch_hz);
             }
             if self.moving {
-                self.refresh_motion_state(nominal_pitch_hz);
+                self.refresh_motion_state(nominal_pitch_hz, tick);
             }
             if self.spectral_damping_active {
                 self.advance_spectral_env(drive_sample);
@@ -970,11 +980,7 @@ impl OscillatorBank {
             if !freq_hz.is_finite() || freq_hz <= 0.0 || freq_hz > max_freq_hz {
                 continue;
             }
-            let depth = match &self.profile {
-                OscillatorProfile::Harmonic { genotype } => genotype.vibrato_depth,
-                OscillatorProfile::Sine => 0.,
-            };
-            add_vibrato_energy(amps, space, freq_hz, amp_scale * self.gain_mask[idx], depth);
+            add_log2_energy(amps, space, freq_hz, amp_scale * self.gain_mask[idx]);
         }
     }
 }
@@ -1412,6 +1418,8 @@ mod tests {
             }
 
             for (idx, y) in out.iter_mut().enumerate() {
+                let tick = self.motion_tick;
+                self.motion_tick = tick.saturating_add(1);
                 let pitch_hz = ctrl.pitch_hz.start + ctrl.pitch_hz.step * idx as f32;
                 let nominal_pitch_hz = if pitch_hz.is_finite() {
                     pitch_hz.max(1.0)
@@ -1426,7 +1434,7 @@ mod tests {
                     self.refresh_pitch_state(nominal_pitch_hz);
                 }
                 if self.moving {
-                    self.refresh_motion_state(nominal_pitch_hz);
+                    self.refresh_motion_state(nominal_pitch_hz, tick);
                 }
                 if self.spectral_damping_active {
                     self.advance_spectral_env(drive_sample);
@@ -1607,12 +1615,12 @@ mod tests {
     }
 
     #[test]
-    fn motion_refresh_runs_every_eight_samples() {
+    fn motion_refresh_runs_every_sixty_four_samples() {
         let mut backend =
-            OscillatorBank::from_snapshot(48_000.0, &harmonic_snapshot(0.4)).expect("backend");
-        let mut out = [0.0f32; 16];
+            OscillatorBank::from_snapshot(48_000.0, &harmonic_snapshot(2.0)).expect("backend");
+        let mut out = [0.0f32; 128];
         backend.render_block(
-            &[0.0; 16],
+            &[0.0; 128],
             ToneControlBlock {
                 pitch_hz: ControlRamp {
                     start: 220.0,
@@ -1636,7 +1644,7 @@ mod tests {
             seed: 4129,
         };
         for unison in [1, 3] {
-            let mut snapshot = harmonic_snapshot(0.9);
+            let mut snapshot = harmonic_snapshot(24.5);
             snapshot.unison = unison;
             snapshot.spread = 0.35;
             snapshot.ratios = Some(Arc::from([1., 2., 3., 4.]));
@@ -1671,7 +1679,7 @@ mod tests {
                     },
                     &mut [0.],
                 );
-                let base = 200. * (1. + clock.offset(tick, fs, 5., 0.018, 0.9));
+                let base = 200. * (1. + clock.offset(tick, fs, 24.5));
                 for i in 0..legacy.active_lane_len {
                     let (x, y) = states[i];
                     let after = (legacy.x[i], legacy.y[i]);
@@ -1689,12 +1697,12 @@ mod tests {
     }
 
     #[test]
-    fn motion_lfo_phase_matches_refresh_cadence() {
+    fn motion_phase_matches_refresh_cadence() {
         let mut backend =
-            OscillatorBank::from_snapshot(48_000.0, &harmonic_snapshot(0.4)).expect("backend");
-        let mut out = [0.0f32; 16];
+            OscillatorBank::from_snapshot(48_000.0, &harmonic_snapshot(2.0)).expect("backend");
+        let mut out = [0.0f32; 128];
         backend.render_block(
-            &[0.0; 16],
+            &[0.0; 128],
             ToneControlBlock {
                 pitch_hz: ControlRamp {
                     start: 220.0,
@@ -1708,7 +1716,7 @@ mod tests {
             &mut out,
         );
         assert_eq!(backend.motion_block, Some(1));
-        assert_eq!(backend.motion_tick, 16);
+        assert_eq!(backend.motion_tick, 128);
     }
 
     #[test]

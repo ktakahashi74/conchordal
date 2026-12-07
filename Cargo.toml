@@ -2,7 +2,7 @@
 name = "conchordal"
 version = "0.6.0"
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.100"
 publish = false
 default-run = "conchordal"
 license = "MIT OR Apache-2.0"
@@ -52,7 +52,7 @@ needless_range_loop = "allow"
 type_complexity = "allow"
 
 [dependencies]
-libm = "0.2"
+libm = { version = "0.2", optional = true }
 conchordal-web-ui = { path = "gui", default-features = false }
 anyhow = "1.0"
 
@@ -106,7 +106,7 @@ rustfft = { version = "6", features = ["wasm_simd"] }
 default = ["native"]
 native = ["dep:ringbuf", "dep:clap", "dep:ctrlc", "dep:egui", "dep:egui_plot", "dep:eframe", "dep:cpal", "dep:hound", "dep:crossbeam-channel", "dep:tracing-subscriber", "rand/thread_rng", "rhai/default"]
 web = ["dep:web-time", "rhai/no_time"]
-research = []
+research = ["dep:libm"]
 profile-alloc = []
 # Fixed-menu pitch proposal replay and native room oracles for leave-one-out diagnostics.
 loo-diagnostic = []

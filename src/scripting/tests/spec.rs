@@ -3165,6 +3165,82 @@ fn mode_count_outside_the_addressable_range_is_a_script_error() {
     }
 }
 
+#[test]
+fn motion_sets_cents_rms_on_harmonic_and_supports_live_patch() {
+    let (scenario, warnings) = run_script(
+        "let p = place(harmonic().motion(2.5), at(220)); wait(0.5); p.motion(4.0); wait(0.5);",
+    );
+    assert!(
+        warnings.lock().unwrap().is_empty(),
+        "unexpected warnings: {:?}",
+        warnings.lock().unwrap()
+    );
+    let mut spawn_motion = None;
+    let mut patch_motion = None;
+    for action in scenario.events.iter().flat_map(|e| &e.actions) {
+        match action {
+            Action::Spawn { spec, .. } => spawn_motion = Some(spec.control.body.timbre.motion),
+            Action::UpdatePopulation { patch, .. } => patch_motion = patch.timbre_motion,
+            _ => {}
+        }
+    }
+    assert_eq!(spawn_motion, Some(2.5));
+    assert_eq!(patch_motion, Some(4.0));
+
+    let (noise_sc, _) = run_script("place(noise(), at(220)); wait(0.1);");
+    let noise_motion = noise_sc
+        .events
+        .iter()
+        .flat_map(|e| &e.actions)
+        .find_map(|a| match a {
+            Action::Spawn { spec, .. } => Some(spec.control.body.timbre.motion),
+            _ => None,
+        });
+    assert_eq!(
+        noise_motion,
+        Some(crate::scenario::control::NOISE_TIMBRE_MOTION_CENTS)
+    );
+
+    let (non_harm, non_harm_warn) = run_script("place(sine().motion(2.0), at(220)); wait(0.1);");
+    assert!(
+        non_harm_warn
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|w| w.message.contains("motion()"))
+    );
+    let sine_motion = non_harm
+        .events
+        .iter()
+        .flat_map(|e| &e.actions)
+        .find_map(|a| match a {
+            Action::Spawn { spec, .. } => Some(spec.control.body.timbre.motion),
+            _ => None,
+        });
+    assert_eq!(sine_motion, Some(0.0));
+
+    let (clamped, clamp_warn) = run_script("place(harmonic().motion(999.0), at(220)); wait(0.1);");
+    assert!(
+        clamp_warn
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|w| w.message.contains("motion()"))
+    );
+    let clamped_motion = clamped
+        .events
+        .iter()
+        .flat_map(|e| &e.actions)
+        .find_map(|a| match a {
+            Action::Spawn { spec, .. } => Some(spec.control.body.timbre.motion),
+            _ => None,
+        });
+    assert_eq!(
+        clamped_motion,
+        Some(crate::scenario::control::MAX_TIMBRE_MOTION_CENTS)
+    );
+}
+
 #[cfg(feature = "research")]
 mod research {
     use super::*;

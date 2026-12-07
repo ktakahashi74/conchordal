@@ -3148,7 +3148,7 @@ mod tests {
         let rhythms = MeterState::default();
         let mut control = VoiceControl::default();
         control.body.method = BodyMethod::Harmonic;
-        control.body.timbre.motion = 0.8;
+        control.body.timbre.motion = 20.0;
         let spec = VoiceSpec {
             control,
             lifecycle: Default::default(),
@@ -3213,14 +3213,14 @@ mod tests {
                     .atan2(before[0] * after[0] + before[1] * after[1]);
                 let hz = angle * time.fs / std::f32::consts::TAU;
                 assert!(
-                    (hz - 337. * (1. + clock.offset(tick, time.fs, 5., 0.016, 0.8))).abs() < 0.01,
+                    (hz - 337. * (1. + clock.offset(tick, time.fs, 20.0))).abs() < 0.01,
                     "{key:?} tick={tick} Hz={hz}"
                 );
             }
         }
         // A live amount change also reaches the releasing tone, and leaves the
         // overlapping younger generation on its own trajectory.
-        for (tick, amount) in [(966, 0.), (967, 0.2)] {
+        for (tick, amount) in [(966, 0.), (967, 5.0)] {
             parent
                 .apply_update(&crate::scenario::control::ControlUpdate {
                     timbre_motion: Some(amount),
@@ -3243,13 +3243,9 @@ mod tests {
                 let (clock, amount) = if key.generation == 7 {
                     (clock, amount)
                 } else {
-                    (young, 0.8)
+                    (young, 20.0)
                 };
-                assert!(
-                    (hz - 337. * (1. + clock.offset(tick, time.fs, 5., 0.02 * amount, amount)))
-                        .abs()
-                        < 0.01
-                );
+                assert!((hz - 337. * (1. + clock.offset(tick, time.fs, amount))).abs() < 0.01);
             }
         }
     }

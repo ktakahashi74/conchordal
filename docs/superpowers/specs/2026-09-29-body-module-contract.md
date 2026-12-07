@@ -39,8 +39,9 @@ modules](../../design-notes/timbre.md#core-and-body-modules), plan decisions D6โ
 and [listener-model layers, ledger
 ยง9.3.56](../../design-notes/technote-ledger.md#9356-layers-of-the-listener-model-what-is-fixed-and-who-sets-the-rest).
 The composer sets listener valuation/priors, founder bodies/placements, and macro
-form. The November 21 amendment adds `attack_noise(db)` for Harmonic founders.
-The `noise()` preset enables internal pitch motion. Mutation and
+form. The November 21 amendment adds `attack_noise(db)` for Harmonic founders;
+`motion(cents)` exposes slow 1/f pitch fluctuation in cents RMS (`noise()` sets
+`24.5` cents RMS). Mutation and
 capture interfaces do not enable heredity: Phase 5's observability and causal-path
 gates still apply, separately for each pathway.
 

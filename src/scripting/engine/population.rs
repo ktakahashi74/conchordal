@@ -518,6 +518,7 @@ pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
         &[
             ("brightness", PopulationSpec::set_brightness),
             ("attack_noise", PopulationSpec::set_attack_noise),
+            ("motion", PopulationSpec::set_motion),
             ("spread", PopulationSpec::set_spread),
         ],
     );

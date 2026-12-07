@@ -9,11 +9,12 @@ use crate::life::sound::mode_utils::{
 };
 use crate::life::sound::pitch_motion::MotionClock;
 use crate::life::sound::spectral::{
-    add_log2_energy, add_vibrato_energy, brightness_from_spectral_slope, harmonic_gain,
-    harmonic_ratio, spectral_slope_from_brightness,
+    add_log2_energy, brightness_from_spectral_slope, harmonic_gain, harmonic_ratio,
+    spectral_slope_from_brightness,
 };
 use crate::life::sound::{BodyKind, BodySnapshot};
 use crate::scenario::control::DEFAULT_TIMBRE_UNISON;
+use crate::scenario::control::sanitize_motion_cents;
 use crate::scenario::control::{BodyMethod, VoiceControl};
 use crate::scenario::{SoundBodyConfig, TimbreGenotype};
 use rand::{Rng, RngExt, rngs::SmallRng};
@@ -242,7 +243,7 @@ impl SoundBody for HarmonicBody {
                     cluster_detune_mul(self.cluster_spread_cents, cluster_unison, unison_idx);
                 let freq = self.base_freq_hz * ratio * detune;
                 let amplitude = amp_scale * part_amp * weights[unison_idx];
-                add_vibrato_energy(amps, space, freq, amplitude, self.genotype.vibrato_depth);
+                add_log2_energy(amps, space, freq, amplitude);
             }
         }
     }
@@ -257,8 +258,7 @@ impl SoundBody for HarmonicBody {
     ) {
         self.genotype.spectral_slope = spectral_slope_from_brightness(brightness);
         self.genotype.stiffness = inharmonic.clamp(0.0, 1.0);
-        self.genotype.jitter = motion.clamp(0.0, 1.0);
-        self.genotype.vibrato_depth = self.genotype.jitter * 0.02;
+        self.genotype.jitter = sanitize_motion_cents(motion);
         self.cluster_spread_cents = cluster_spread_cents_from_public(spread);
         self.cluster_unison = sanitize_cluster_unison(unison);
     }
@@ -272,7 +272,7 @@ impl SoundBody for HarmonicBody {
     }
 
     fn generation_motion_clock(&self, birth: Tick) -> Option<MotionClock> {
-        (self.genotype.jitter > 0. || self.genotype.vibrato_depth > 0.).then_some(MotionClock {
+        (self.genotype.jitter > 0.).then_some(MotionClock {
             birth,
             ..self.motion_clock
         })
@@ -287,7 +287,7 @@ impl SoundBody for HarmonicBody {
             inharmonic: self.genotype.stiffness.clamp(0.0, 1.0),
             spread: public_spread_from_cluster_spread_cents(self.cluster_spread_cents),
             unison: self.cluster_unison,
-            motion: self.genotype.jitter.clamp(0.0, 1.0),
+            motion: sanitize_motion_cents(self.genotype.jitter),
             ratios: self.custom_ratios.clone(),
         }
     }
@@ -594,9 +594,7 @@ impl SoundBodyFactory for HarmonicBodyFactory {
             spectral_slope: spectral_slope_from_brightness(timbre.brightness),
             comb: 0.0,
             damping: 0.5,
-            vibrato_rate: 5.0,
-            vibrato_depth: timbre.motion * 0.02,
-            jitter: timbre.motion,
+            jitter: sanitize_motion_cents(timbre.motion),
         };
 
         let fallback_space;

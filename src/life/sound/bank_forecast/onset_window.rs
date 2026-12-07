@@ -56,13 +56,11 @@ impl BankForecast {
                 // Oscillator radius is maintained by the renderer, unlike modal decay.
                 let gain = mask * (1. + 0.25 * drive);
                 let (phase, omega) = if let Some((clock, fs, amount)) = motion {
-                    let depth = amount * 0.02;
-                    let offset_samples =
-                        clock.integral(phase_tick.saturating_add(1), fs, depth, amount)
-                            - clock.integral(self.first_sample, fs, depth, amount);
+                    let offset_samples = clock.integral(phase_tick.saturating_add(1), fs, amount)
+                        - clock.integral(self.first_sample, fs, amount);
                     (
                         omega * (steps + offset_samples),
-                        omega * (1. + f64::from(clock.offset(phase_tick, fs, 5., depth, amount))),
+                        omega * (1. + f64::from(clock.offset(phase_tick, fs, amount))),
                     )
                 } else {
                     (omega * steps, omega)

@@ -52,7 +52,7 @@ release(population);
 
 | 問い | 主な操作 | 意味 |
 |---|---|---|
-| 何が鳴るか | `sine()`、`harmonic()`、`modal()`、`brightness()`、`modes()`、`adsr()`、`attack_noise()`、`unison()`、`spread()` | 初代 Voice の発音体、スペクトル、包絡線。 |
+| 何が鳴るか | `sine()`、`harmonic()`、`modal()`、`brightness()`、`modes()`、`adsr()`、`attack_noise()`、`motion()`、`unison()`、`spread()` | 初代 Voice の発音体、スペクトル、包絡線。 |
 | いつ・どのくらい鳴るか | `sustain()`、`metric()`、`entrained()`、`flow()`、`cycles()`、`rest()`、`tie()` | 発音機会、持続か有限長か、休止。 |
 | 音高はどこへ動くか | Placement、`anchor()`、`seek_consonance()`、`glide()`、`reattack_above()`、`gate_snap()`、`temperature()` | 初期位置、場に沿った移動、音高変化の発音法。 |
 | どう生き残るか | `endurance()`、`recovery()`、`consonance_viability()`、`attack_cost_fraction()`、`respawn_*()` | エネルギー収支、寿命、世代交代。 |

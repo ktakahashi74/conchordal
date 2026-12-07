@@ -352,9 +352,7 @@ pub struct TimbreGenotype {
     pub damping: f32, // High-frequency decay factor based on energy level
 
     // --- Fluctuation & Texture ---
-    pub vibrato_rate: f32,
-    pub vibrato_depth: f32,
-    pub jitter: f32, // 1/f Pink Noise FM strength
+    pub jitter: f32, // 1/f pitch fluctuation in cents RMS
 }
 
 impl Default for TimbreGenotype {
@@ -365,8 +363,6 @@ impl Default for TimbreGenotype {
             spectral_slope: 0.6,
             comb: 0.0,
             damping: 0.5,
-            vibrato_rate: 5.0,
-            vibrato_depth: 0.0,
             jitter: 0.0,
         }
     }

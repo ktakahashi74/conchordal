@@ -1,6 +1,6 @@
 // Colony
 
-output_gain(-0.5);
+output_gain(-2.5);
 temporal_basin(2.0, 3.0);
 harmonic_rhythm(1);
 set_roughness_aversion(8.0);

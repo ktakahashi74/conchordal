@@ -141,5 +141,6 @@ fn demo_pieces_keep_pre_limiter_headroom_with_and_without_room() {
 #[test]
 #[ignore = "multi-seed demo headroom sweep; run in release"]
 fn demo_pieces_keep_pre_limiter_headroom_multi_seed() {
-    run_demo_headroom_matrix(&[1, 2, 3, 4, 5, 21, 22, 23]);
+    let seeds: Vec<u64> = (1..=20).collect();
+    run_demo_headroom_matrix(&seeds);
 }

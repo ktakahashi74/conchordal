@@ -22,6 +22,14 @@ assert.deepEqual(client('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWe
   { browser: 'Chrome 157', os: 'macOS' });
 assert.deepEqual(client('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.1 Safari/605.1.15'),
   { browser: 'Safari 19', os: 'macOS' });
+assert.deepEqual(client('Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Mobile/15E148 Safari/604.1'),
+  { browser: 'Safari 18', os: 'iOS' });
+assert.deepEqual(client('Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/135.0.7049.53 Mobile/15E148 Safari/604.1'),
+  { browser: 'Chrome 135', os: 'iOS' });
+assert.deepEqual(client('Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/136.0 Mobile/15E148 Safari/605.1.15'),
+  { browser: 'Firefox 136', os: 'iOS' });
+assert.deepEqual(client('Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 EdgiOS/135.0.3179.54 Mobile/15E148 Safari/605.1.15'),
+  { browser: 'Edge 135', os: 'iOS' });
 
 const points = [];
 const env = { METRICS: { writeDataPoint: (p) => points.push(p) } };

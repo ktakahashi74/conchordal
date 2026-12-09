@@ -31,8 +31,9 @@ export function sanitize(body) {
 }
 // Browser and OS families only; the raw User-Agent is not kept.
 export function client(userAgent = '') {
-  const browser = [[/Edg\/(\d+)/, 'Edge'], [/Firefox\/(\d+)/, 'Firefox'], [/Chrome\/(\d+)/, 'Chrome'],
-    [/Version\/(\d+)[^ ]* Safari\//, 'Safari']].map(([re, name]) => [userAgent.match(re), name]).find(([m]) => m);
+  const browser = [[/Edg(?:iOS|A)?\/(\d+)/, 'Edge'], [/(?:Firefox|FxiOS)\/(\d+)/, 'Firefox'],
+    [/(?:Chrome|CriOS)\/(\d+)/, 'Chrome'], [/Version\/(\d+)\S*(?: Mobile\/\S+)? Safari\//, 'Safari']]
+    .map(([re, name]) => [userAgent.match(re), name]).find(([m]) => m);
   const os = [[/iPhone|iPad/, 'iOS'], [/Android/, 'Android'], [/CrOS/, 'ChromeOS'], [/Mac OS X|Macintosh/, 'macOS'],
     [/Windows/, 'Windows'], [/Linux/, 'Linux']].find(([re]) => re.test(userAgent));
   return { browser: browser ? `${browser[1]} ${browser[0][1]}` : 'other', os: os ? os[1] : 'other' };

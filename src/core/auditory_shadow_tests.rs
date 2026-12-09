@@ -232,10 +232,12 @@ fn skipped_body_hops_preserve_filter_history() {
                         .zip(&raw.density_scan)
                     {
                         let expected = a * old + (1.0 - a) * q;
-                        let roundoff = 4.0
+                        // Allow the consumer-derived DENSITY_FLUSH cutoff below 1e-28.
+                        let roundoff = (4.0
                             * sparse.bank.centers.len() as f32
                             * f32::EPSILON
-                            * (old.abs() + q.abs()).max(f32::MIN_POSITIVE);
+                            * (old.abs() + q.abs()).max(f32::MIN_POSITIVE))
+                            + DENSITY_FLUSH;
                         assert!(
                             (actual - expected).abs() <= roundoff,
                             "body S6 intermittent law"
@@ -657,4 +659,379 @@ fn hr2_records_production_band_settling() {
         frontend.band_hop_counts()[0],
         frontend.warmup_samples
     );
+}
+
+#[test]
+fn shadow_skip_without_statistics_matches_process_across_flush_boundary() {
+    // Regression for Astra review finding #1: ShadowFrontEnd::skip (no statistics) must
+    // apply the exact same BANK_FLUSH_BLOCK cutoff as Bank::read_scalar_observing.
+    let (params, geometry) = prototype_core(false);
+    let mut processed = ShadowFrontEnd::new(geometry.space.clone(), params.fs, 0.25, false, 1);
+    let mut skipped = processed.clone();
+    let sample = [1.360_118_5e-13_f32];
+    processed.process(&sample, &params);
+    processed.process(&sample, &params);
+    skipped.skip(&sample);
+    skipped.process(&sample, &params);
+    assert_eq!(skipped.bank.state, processed.bank.state);
+    assert_eq!(skipped.bank.previous, processed.bank.previous);
+}
+
+#[test]
+fn s6_threshold_crossing_simultaneous_deposit_and_long_silence_stay_bounded() {
+    let (params, geometry) = prototype_core(false);
+    let hop = geometry.hop;
+    let mut front = ShadowFrontEnd::new(
+        geometry.space.clone(),
+        params.fs,
+        0.25,
+        false,
+        geometry.window,
+    )
+    .with_statistics(hop, true);
+    let tone: Vec<f32> = (0..hop)
+        .map(|i| 0.1 * (TAU * 440.0 * i as f32 / params.fs).sin())
+        .collect();
+    let silence = vec![0.0; hop];
+    // Seed a bin just above DENSITY_FLUSH so one silent hop crosses the threshold while
+    // another bin receives a simultaneous fresh deposit from `tone`.
+    front.density_scan[0] = DENSITY_FLUSH * 1.5;
+    let before = front.density_scan.clone();
+    front.process(&tone, &params);
+    let mut raw = front.clone();
+    raw.density_scan.fill(0.0);
+    raw.reassign(&params, hop, 1000.0);
+    let a = (-(hop as f32) / params.fs / (params.tau_ms * 1e-3)).exp();
+    assert_eq!(
+        front.density_scan[0], 0.0,
+        "crossed bin flushes to exact zero"
+    );
+    for ((&actual, &old), &q) in front
+        .density_scan
+        .iter()
+        .zip(&before)
+        .zip(&raw.density_scan)
+    {
+        let expected = a * old + (1.0 - a) * q;
+        let bound = (4.0
+            * front.bank.centers.len() as f32
+            * f32::EPSILON
+            * (old.abs() + q.abs()).max(f32::MIN_POSITIVE))
+            + DENSITY_FLUSH;
+        assert!((actual - expected).abs() <= bound);
+        assert!(!actual.is_subnormal());
+    }
+    // Same-bin deposition regression (Astra R2 #3): a decayed bin just below DENSITY_FLUSH
+    // plus a fresh deposit in the SAME bin whose sum exceeds DENSITY_FLUSH must survive
+    // through `ShadowFrontEnd::reassign` (single post-deposit flush, no pre-deposit zeroing).
+    let mut same_bin = ShadowFrontEnd::new(
+        geometry.space.clone(),
+        params.fs,
+        0.25,
+        false,
+        geometry.window,
+    )
+    .with_statistics(hop, true);
+    let dt = hop as f32 / params.fs;
+    let leak = (-dt / (params.tau_ms.max(1.0) * 1e-3)).exp();
+    // Place a loud neighbor channel at ~6410 Hz (providing local_power > floor_density)
+    // and a tiny channel at a nearby bin whose fresh deposit into its bin is ~9e-29.
+    let f_q = 6_410.195_f32;
+    let quiet_c = same_bin
+        .bank
+        .centers
+        .iter()
+        .enumerate()
+        .min_by(|(_, x), (_, y)| (*x - f_q).abs().total_cmp(&(*y - f_q).abs()))
+        .unwrap()
+        .0;
+    let loud_c = (quiet_c + 1).min(same_bin.bank.centers.len() - 1);
+    let f_l = same_bin.bank.centers[loud_c];
+    same_bin.bank.frequency[quiet_c] = f_q;
+    same_bin.bank.frequency[loud_c] = f_l;
+    let hops_q = same_bin.bank.statistics.as_ref().unwrap().counts[quiet_c];
+    let hops_l = same_bin.bank.statistics.as_ref().unwrap().counts[loud_c];
+    let cov_q = same_bin.reassignment.coverage(f_q);
+    let cov_l = same_bin.reassignment.coverage(f_l);
+    same_bin.bank.correlation[quiet_c] =
+        Complex32::new(0.5 * 1.550_184e-30 * (hop * hops_q) as f32 * cov_q, 0.0);
+    same_bin.bank.correlation[loud_c] =
+        Complex32::new(0.5 * 2.0 * (hop * hops_l) as f32 * cov_l, 0.0);
+    // Measure the exact target bin and fresh deposit without prior density.
+    let mut probe = same_bin.clone();
+    probe.reassign(&params, hop, dt);
+    // Compute the exact unthresholded fresh deposit for `quiet_c`.
+    let quiet_bin = ((f_q.log2() - geometry.space.centers_log2[0]) / geometry.space.step())
+        .clamp(0.0, (geometry.space.n_bins() - 1) as f32)
+        .floor() as usize;
+    let fresh_contrib = (1.0 - leak)
+        * probe.channel_mass[quiet_c]
+        * (1.0
+            - (((f_q.log2() - geometry.space.centers_log2[0]) / geometry.space.step())
+                - quiet_bin as f32))
+        / probe.reassignment.du[quiet_bin];
+    assert!(
+        fresh_contrib > 0.5 * DENSITY_FLUSH && fresh_contrib < DENSITY_FLUSH,
+        "expected fresh same-bin deposit in (0.5e-28, 1e-28), got {fresh_contrib:e}"
+    );
+    // Prior density decays to ~0.9e-28 (< DENSITY_FLUSH), so two-stage flushing would zero
+    // both terms; single post-deposit flushing preserves their sum (~1.8e-28 >= DENSITY_FLUSH).
+    let old_val = (0.9 * DENSITY_FLUSH) / leak;
+    same_bin.density_scan[quiet_bin] = old_val;
+    same_bin.reassign(&params, hop, dt);
+    let expected_sum = leak * old_val + fresh_contrib;
+    assert!(expected_sum >= DENSITY_FLUSH);
+    assert!(
+        same_bin.density_scan[quiet_bin] >= DENSITY_FLUSH,
+        "same-bin sum {expected_sum:e} was erroneously flushed to {}",
+        same_bin.density_scan[quiet_bin]
+    );
+    assert!(
+        (same_bin.density_scan[quiet_bin] - expected_sum).abs()
+            <= 4.0 * f32::EPSILON * expected_sum
+    );
+    // Extended silence (4 s) decays all bins to exact zero without subnormals.
+    for _ in 0..380 {
+        front.process(&silence, &params);
+        assert!(front.density_scan.iter().all(|v| !v.is_subnormal()));
+    }
+    assert!(front.density_scan.iter().all(|&v| v == 0.0));
+}
+
+#[test]
+fn filterbank_and_density_decay_stay_subnormal_free_and_match_scalar_bits() {
+    let (params, geometry) =
+        crate::runtime::analysis_runtime_test_core(&crate::config::AppConfig::default(), 48_000);
+    let hop = geometry.hop;
+    let mut frontend =
+        AuditoryFrontEnd::selected(geometry.space.clone(), params.fs, hop, geometry.window);
+    let mut power_observer = frontend.power_observer();
+    let mut power_scan = vec![0.0_f32; geometry.space.n_bins()];
+    let mut scratch = PotentialScratch::new(
+        &geometry.space,
+        &params.harmonicity_kernel,
+        &params.roughness_kernel,
+    );
+    let (erb, du) = erb_grid(&geometry.space);
+    let r_geometry = params
+        .roughness_kernel
+        .prepare_geometry(&geometry.space, &erb.into());
+    let mut h_scan = vec![0.0_f32; geometry.space.n_bins()];
+    let mut r_shape = vec![0.0_f32; geometry.space.n_bins()];
+    let mut r_raw = vec![0.0_f32; geometry.space.n_bins()];
+    let burst: Vec<f32> = (0..hop)
+        .map(|i| {
+            let t = i as f32 / params.fs;
+            0.2 * (TAU * 75.0 * t).sin()
+                + 0.15 * (TAU * 440.0 * t).sin()
+                + 0.1 * (TAU * 6000.0 * t).sin()
+                + if i == 0 { 0.5 } else { 0.0 }
+        })
+        .collect();
+    let silence = vec![0.0; hop];
+
+    for frame in 0..4 {
+        let input = if frame < 2 { &burst } else { &silence };
+        frontend.process(input, &params);
+        power_observer.process(input);
+    }
+
+    // Step 10 seconds of silence so every band (including lowest ERB channels),
+    // PowerObserver physical power, and density_scan decay cleanly without subnormals.
+    for frame in 0..950 {
+        frontend.process(&silence, &params);
+        frontend.linear_power_scan(&mut power_scan);
+        power_observer.process(&silence);
+        for stage in &frontend.bank.state {
+            assert!(
+                stage
+                    .iter()
+                    .all(|z| !z.re.is_subnormal() && !z.im.is_subnormal()),
+                "subnormal bank state at silent frame {frame}"
+            );
+        }
+        assert!(
+            frontend
+                .bank
+                .previous
+                .iter()
+                .all(|z| !z.re.is_subnormal() && !z.im.is_subnormal()),
+            "subnormal previous at silent frame {frame}"
+        );
+        assert!(
+            frontend.bank.energy.iter().all(|v| !v.is_subnormal()),
+            "subnormal energy at silent frame {frame}"
+        );
+        assert!(
+            frontend
+                .bank
+                .correlation
+                .iter()
+                .all(|z| !z.re.is_subnormal() && !z.im.is_subnormal()),
+            "subnormal correlation at silent frame {frame}"
+        );
+        assert!(
+            frontend
+                .reassignment
+                .deposit_power
+                .iter()
+                .all(|v| !v.is_subnormal()),
+            "subnormal deposit_power at silent frame {frame}"
+        );
+        assert!(
+            frontend
+                .reassignment
+                .local_power
+                .iter()
+                .all(|v| !v.is_subnormal()),
+            "subnormal local_power at silent frame {frame}"
+        );
+        assert!(
+            power_scan.iter().all(|v| !v.is_subnormal()),
+            "subnormal linear_power_scan at silent frame {frame}"
+        );
+        if let Some(obs_power) = power_observer.power() {
+            assert!(
+                obs_power.iter().all(|v| !v.is_subnormal()),
+                "subnormal PowerObserver power at silent frame {frame}"
+            );
+        }
+        assert!(
+            frontend.density_scan.iter().all(|v| !v.is_subnormal()),
+            "subnormal density_scan at silent frame {frame}"
+        );
+        scratch.compute_shape(
+            &frontend.density_scan,
+            &geometry.space,
+            (&params.harmonicity_kernel, &params.roughness_kernel),
+            params.roughness_ref_eps,
+            &mut h_scan,
+            &mut r_shape,
+        );
+        r_geometry.potential_r_into(&frontend.density_scan, &geometry.space, &du, &mut r_raw);
+        assert!(
+            h_scan.iter().all(|v| !v.is_subnormal())
+                && r_shape.iter().all(|v| !v.is_subnormal())
+                && r_raw.iter().all(|v| !v.is_subnormal()),
+            "subnormal H/R potential at silent frame {frame}"
+        );
+    }
+    assert!(
+        frontend
+            .bank
+            .state
+            .iter()
+            .flatten()
+            .all(|z| z.re == 0.0 && z.im == 0.0),
+        "bank states must reach exact zero after 10 s of silence"
+    );
+    assert!(
+        frontend.density_scan.iter().all(|&v| v == 0.0),
+        "density_scan must reach exact zero after 10 s of silence"
+    );
+
+    // Check pre-flush per-sample states and squared intermediates across the production
+    // decay tail (48 kHz, beta = 0.25) so in-block subnormals cannot hide behind hop-end flush.
+    let mut scalar_probe =
+        AuditoryFrontEnd::selected(geometry.space.clone(), params.fs, hop, geometry.window).bank;
+    let complex_burst: Vec<Complex32> = burst.iter().map(|&x| Complex32::new(x, 0.0)).collect();
+    let complex_silence = vec![Complex32::default(); hop];
+    scalar_probe.input.clear();
+    scalar_probe.input.extend_from_slice(&complex_burst);
+    scalar_probe.read_scalar();
+    let mut prev_z = scalar_probe.previous.clone();
+    let mut isolated_quad_subnormals = 0usize;
+    for frame in 0..400 {
+        scalar_probe.input.clear();
+        scalar_probe.input.extend_from_slice(&complex_silence);
+        let mut sample_in_hop = 0usize;
+        scalar_probe.read_scalar_observing(|stage3| {
+            for (c, &z) in stage3.iter().enumerate() {
+                assert!(
+                    !z.re.is_subnormal() && !z.im.is_subnormal(),
+                    "pre-flush stage3 subnormal at frame {frame} ch {c}"
+                );
+                assert!(
+                    !z.norm_sqr().is_subnormal(),
+                    "pre-flush norm_sqr subnormal at frame {frame} ch {c}"
+                );
+                let p = prev_z[c];
+                isolated_quad_subnormals += usize::from((z.re * z.re).is_subnormal())
+                    + usize::from((z.im * z.im).is_subnormal())
+                    + usize::from((z.re * p.re).is_subnormal())
+                    + usize::from((z.im * p.im).is_subnormal())
+                    + usize::from((z.re * (-p.im)).is_subnormal())
+                    + usize::from((z.im * p.re).is_subnormal());
+                prev_z[c] = z;
+            }
+            sample_in_hop += 1;
+            if sample_in_hop.is_multiple_of(BANK_FLUSH_BLOCK) || sample_in_hop == hop {
+                for z in &mut prev_z {
+                    if !(z.re.abs() >= BANK_STATE_FLUSH || z.im.abs() >= BANK_STATE_FLUSH) {
+                        *z = Complex32::default();
+                    }
+                }
+            }
+        });
+        prev_z.copy_from_slice(&scalar_probe.previous);
+    }
+    // Isolated phase-crossing component products near zero are permitted, but sustained
+    // quadratic subnormal exposure must not occur (< 100 across ~35M sample-channels).
+    assert!(
+        isolated_quad_subnormals < 100,
+        "sustained pre-flush quadratic subnormals: {isolated_quad_subnormals}"
+    );
+
+    // Verify SIMD lanes stay bit-identical to scalar on EVERY transition hop (not only
+    // after full decay), for both 512-sample and non-64-multiple (70-sample) hops, with a
+    // non-16-multiple channel count.
+    let space = Log2Space::new(55., 8000., 96);
+    assert_ne!(
+        Bank::new(&space, 48_000., bank_step(0.25), 0.25)
+            .centers
+            .len()
+            % 16,
+        0
+    );
+    let bits = |bank: &Bank| -> Vec<u32> {
+        bank.state
+            .iter()
+            .flatten()
+            .chain(&bank.previous)
+            .chain(&bank.correlation)
+            .flat_map(|z| [z.re.to_bits(), z.im.to_bits()])
+            .chain(bank.energy.iter().map(|e| e.to_bits()))
+            .collect()
+    };
+    for test_hop in [hop, 70] {
+        let initial =
+            AuditoryFrontEnd::selected(space.clone(), 48_000., test_hop, geometry.window).bank;
+        let hop_burst: Vec<Complex32> = (0..test_hop)
+            .map(|i| Complex32::new(burst[i % burst.len()], 0.0))
+            .collect();
+        let hop_silence = vec![Complex32::default(); test_hop];
+        let mut scalar = initial.clone();
+        let mut per_hop_expected = Vec::with_capacity(40);
+        for frame in 0..40 {
+            let input = if frame == 0 { &hop_burst } else { &hop_silence };
+            scalar.input.clear();
+            scalar.input.extend_from_slice(input);
+            scalar.read_scalar();
+            per_hop_expected.push(bits(&scalar));
+        }
+        crate::core::for_each_simd_level!(|name, simd| {
+            let mut bank = initial.clone();
+            for (frame, expected) in per_hop_expected.iter().enumerate() {
+                let input = if frame == 0 { &hop_burst } else { &hop_silence };
+                bank.input.clear();
+                bank.input.extend_from_slice(input);
+                simd.vectorize(|| bank.read_lanes(simd));
+                assert_eq!(
+                    bits(&bank),
+                    *expected,
+                    "flush transition mismatch on {name} hop={test_hop} frame={frame}"
+                );
+            }
+        });
+    }
 }

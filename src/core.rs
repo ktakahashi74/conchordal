@@ -63,6 +63,11 @@ macro_rules! for_each_simd_level {
             let $name = "neon";
             $body;
         }
+        #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+        if let Some($simd) = level.as_wasm_simd128() {
+            let $name = "wasm-simd128";
+            $body;
+        }
     }};
 }
 #[cfg(test)]

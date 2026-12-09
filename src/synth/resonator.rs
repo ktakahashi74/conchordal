@@ -32,12 +32,20 @@ pub(crate) fn seeded_input_coupling(state: &mut u64, mag: f32) -> Option<[f32; 2
     Some([mag * phase.cos(), mag * phase.sin()])
 }
 
+// Flush decayed modal states on a fixed 64-sample cadence at -300 dBFS (1e-15),
+// independent of caller block size. At 48 kHz and the 5 ms minimum T60 clamp,
+// r^64 >= 0.158, keeping nonzero states well above f32::MIN_POSITIVE across hops
+// up to the maximum legal 4096-sample hop.
+const RESONATOR_FLUSH_BLOCK: u16 = 64;
+const RESONATOR_STATE_FLUSH: f32 = 1e-15;
+
 /// Bank of resonators in a struct-of-arrays layout.
 #[derive(Debug, Clone)]
 pub struct ResonatorBank {
     fs: f32,
     capacity: usize,
     active_len: usize,
+    flush_countdown: u16,
     x: Vec<f32>,
     y: Vec<f32>,
     e: Vec<f32>,
@@ -73,6 +81,7 @@ impl ResonatorBank {
             fs,
             capacity: max_modes,
             active_len: 0,
+            flush_countdown: RESONATOR_FLUSH_BLOCK,
             x,
             y,
             e,
@@ -99,10 +108,12 @@ impl ResonatorBank {
     pub fn reset_state(&mut self) {
         self.x.fill(0.0);
         self.y.fill(0.0);
+        self.flush_countdown = RESONATOR_FLUSH_BLOCK;
     }
 
     pub(crate) fn reset(&mut self) {
         self.active_len = 0;
+        self.flush_countdown = RESONATOR_FLUSH_BLOCK;
         self.x.fill(0.0);
         self.y.fill(0.0);
         self.e.fill(0.0);
@@ -181,6 +192,7 @@ impl ResonatorBank {
 
     #[cfg(test)]
     pub(crate) fn assert_render_state_bits(&self, other: &Self) {
+        assert_eq!(self.flush_countdown, other.flush_countdown);
         for (a, b) in [
             (&self.x, &other.x),
             (&self.y, &other.y),
@@ -215,7 +227,7 @@ impl ResonatorBank {
         })
     }
 
-    /// Reference scalar MCF update (no denormal flushing).
+    /// Reference scalar MCF update with the same periodic state flush as `process_sample`.
     #[cfg(test)]
     fn process_sample_ref(&mut self, u: f32) -> f32 {
         let mut out = 0.0;
@@ -237,7 +249,7 @@ impl ResonatorBank {
 
             out += gain * y1;
         }
-
+        self.tick_flush_cadence();
         out
     }
 
@@ -246,7 +258,9 @@ impl ResonatorBank {
     /// Without `mul_add`, every level and the scalar tail match
     /// [`Self::process_sample_ref`] bit for bit.
     pub fn process_sample(&mut self, u: f32) -> f32 {
-        dispatch!(Level::baseline(), simd => self.process_sample_lanes(simd, u))
+        let out = dispatch!(Level::baseline(), simd => self.process_sample_lanes(simd, u));
+        self.tick_flush_cadence();
+        out
     }
 
     #[inline(always)]
@@ -277,6 +291,26 @@ impl ResonatorBank {
             out += self.gain[i] * y1;
         }
         out
+    }
+
+    #[inline(always)]
+    fn tick_flush_cadence(&mut self) {
+        self.flush_countdown -= 1;
+        if self.flush_countdown == 0 {
+            self.flush_countdown = RESONATOR_FLUSH_BLOCK;
+            self.flush_tiny_state();
+        }
+    }
+
+    fn flush_tiny_state(&mut self) {
+        for i in 0..self.active_len {
+            if !(self.x[i].abs() >= RESONATOR_STATE_FLUSH
+                || self.y[i].abs() >= RESONATOR_STATE_FLUSH)
+            {
+                self.x[i] = 0.0;
+                self.y[i] = 0.0;
+            }
+        }
     }
 
     /// Process a mono block; input and output slices must be same length.
@@ -749,6 +783,116 @@ mod tests {
             let y_ref = bank_ref.process_sample_ref(u);
             let y_def = bank_def.process_sample(u);
             assert_eq!(y_ref.to_bits(), y_def.to_bits(), "i={i}");
+        }
+    }
+
+    #[test]
+    fn flush_cadence_clears_decaying_modes_independently_of_block_size() {
+        let modes = [
+            ModeParams {
+                freq_hz: 220.0,
+                t60_s: 0.005,
+                gain: 0.5,
+                in_gain: 1.0,
+            },
+            ModeParams {
+                freq_hz: 880.0,
+                t60_s: 0.05,
+                gain: 0.5,
+                in_gain: 1.0,
+            },
+            ModeParams {
+                freq_hz: 3520.0,
+                t60_s: 0.2,
+                gain: 0.5,
+                in_gain: 1.0,
+            },
+        ];
+        // A single 4096-sample hop (max legal hop) at minimum T60 = 5 ms must never
+        // enter subnormals, and partitioning into 1 / 64 / 512 / 4096 blocks must match bits.
+        let total = 4096 * 25;
+        let mut bank = ResonatorBank::new(48_000.0, 4).unwrap();
+        bank.set_modes(&modes).unwrap();
+        let mut reference_out = Vec::with_capacity(total);
+        for sample in 0..total {
+            let u = if sample == 0 { 1.0 } else { 0.0 };
+            let y = bank.process_sample(u);
+            assert!(!y.is_subnormal(), "subnormal output at sample {sample}");
+            for i in 0..bank.active_len {
+                assert!(
+                    !bank.x[i].is_subnormal(),
+                    "subnormal x[{i}] at sample {sample}"
+                );
+                assert!(
+                    !bank.y[i].is_subnormal(),
+                    "subnormal y[{i}] at sample {sample}"
+                );
+            }
+            reference_out.push(y.to_bits());
+        }
+        assert!(bank.x[..bank.active_len].iter().all(|&v| v == 0.0));
+        assert!(bank.y[..bank.active_len].iter().all(|&v| v == 0.0));
+
+        // Verify ModalEngine block-partition invariance across 1 / 64 / 512 / 4096 samples
+        // and forecast agreement across the flush boundary.
+        use crate::life::sound::control::{ControlRamp, ToneControlBlock};
+        use crate::life::sound::modal_engine::{ModalEngine, ModalMode, ModeShape};
+        let shape = ModeShape::Modal {
+            modes: vec![
+                ModalMode {
+                    ratio: 1.0,
+                    t60_s: 0.005,
+                    gain: 0.5,
+                    in_gain: 1.0,
+                },
+                ModalMode {
+                    ratio: 2.0,
+                    t60_s: 0.05,
+                    gain: 0.5,
+                    in_gain: 1.0,
+                },
+            ],
+        };
+        let len = 4096;
+        let mut drive = vec![0.0_f32; len];
+        drive[0] = 1.0;
+        let ctrl = ToneControlBlock {
+            pitch_hz: ControlRamp {
+                start: 220.0,
+                step: 0.0,
+            },
+            amp: ControlRamp {
+                start: 1.0,
+                step: 0.0,
+            },
+        };
+        let mut baseline = vec![0.0_f32; len];
+        let mut base_engine = ModalEngine::new(48_000.0, shape.clone()).unwrap();
+        let forecast = base_engine.bank_forecast(220.0, 0, Some(1.0)).unwrap();
+        base_engine.render_block(&drive, ctrl, &mut baseline);
+        for chunk in [1usize, 64, 512] {
+            let mut engine = ModalEngine::new(48_000.0, shape.clone()).unwrap();
+            let mut partitioned = vec![0.0_f32; len];
+            for start in (0..len).step_by(chunk) {
+                let end = (start + chunk).min(len);
+                engine.render_block(&drive[start..end], ctrl, &mut partitioned[start..end]);
+            }
+            assert_eq!(
+                partitioned.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                baseline.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                "block partition mismatch for chunk={chunk}"
+            );
+        }
+        // Check forecast tolerance (1e-4) well past the 5 ms mode's flush boundary.
+        for sample in [0usize, 64, 512, 1500, 3000, 4095] {
+            let projected: f64 = (0..forecast.len)
+                .map(|i| forecast.lane_at(i, sample as u64).unwrap()[1])
+                .sum();
+            assert!(
+                (projected - f64::from(baseline[sample])).abs() < 1e-4,
+                "forecast mismatch at sample {sample}: projected={projected} rendered={}",
+                baseline[sample]
+            );
         }
     }
 }

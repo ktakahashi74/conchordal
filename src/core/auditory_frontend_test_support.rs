@@ -1,8 +1,8 @@
 //! Alternate auditory front ends and instrumentation for tests and research assays.
 
 use super::{
-    AuditoryFrontEnd as ProductionFrontEnd, Bank, Complex32, LandscapeParams, Log2Space,
-    PowerObserver, PowerProjection, Reassignment, TAU, bank_step, erbn,
+    AuditoryFrontEnd as ProductionFrontEnd, BANK_FLUSH_BLOCK, Bank, Complex32, DENSITY_FLUSH,
+    LandscapeParams, Log2Space, PowerObserver, PowerProjection, Reassignment, TAU, bank_step, erbn,
 };
 
 thread_local! {
@@ -237,15 +237,19 @@ impl ShadowFrontEnd {
 
     pub(crate) fn skip(&mut self, pcm: &[f32]) {
         if self.bank.statistics.is_none() {
-            for &x in pcm {
+            let len = pcm.len();
+            for (i, &x) in pcm.iter().enumerate() {
                 self.bank.one(
                     self.pair
                         .as_mut()
                         .map_or(Complex32::new(x, 0.0), |p| p.one(x)),
                 );
+                if (i + 1) % BANK_FLUSH_BLOCK == 0 || i + 1 == len {
+                    self.bank.previous.copy_from_slice(&self.bank.state[3]);
+                    self.bank.flush_tiny_state();
+                }
             }
-            self.bank.previous.copy_from_slice(&self.bank.state[3]);
-            self.missing_samples = self.missing_samples.saturating_sub(pcm.len());
+            self.missing_samples = self.missing_samples.saturating_sub(len);
             return;
         }
         self.read_hop(pcm);
@@ -350,6 +354,13 @@ impl ShadowFrontEnd {
                 self.power_scan[i] += edge * weight * kept / du[i];
                 self.density_scan[i] += (1.0 - leak) * edge * weight * mass / du[i];
             }
+        }
+        for density in &mut self.density_scan {
+            *density = if *density >= DENSITY_FLUSH {
+                *density
+            } else {
+                0.0
+            };
         }
     }
 }

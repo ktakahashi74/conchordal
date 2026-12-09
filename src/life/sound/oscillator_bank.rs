@@ -585,9 +585,11 @@ impl OscillatorBank {
             OscillatorProfile::Sine => 1.0,
             OscillatorProfile::Harmonic { .. } => {
                 let drive = drive.max(0.0);
-                self.drive_env = (self.drive_env * self.drive_decay)
+                let env = (self.drive_env * self.drive_decay)
                     .max(drive)
                     .clamp(0.0, 4.0);
+                // Below 1e-15, 0.25 * env is 8 orders below f32::EPSILON of 1.0 (0 ULP).
+                self.drive_env = if env >= 1e-15 { env } else { 0.0 };
                 1.0 + 0.25 * self.drive_env
             }
         }
@@ -597,7 +599,9 @@ impl OscillatorBank {
     // slow release. Cheap per-sample update; the powf recompute is periodic.
     fn advance_spectral_env(&mut self, drive: f32) {
         let drive = drive.clamp(0.0, 1.0);
-        self.spectral_env = (self.spectral_env * self.spectral_env_decay).max(drive);
+        let env = (self.spectral_env * self.spectral_env_decay).max(drive);
+        // Below 1e-15, (1 - SPECTRAL_ENERGY_FLOOR) * env is 0 ULP above the floor.
+        self.spectral_env = if env >= 1e-15 { env } else { 0.0 };
     }
 
     // Effective excitation energy in [floor, 1]; the floor keeps a ringing note audible.
@@ -2130,5 +2134,35 @@ mod tests {
             );
             assert_same_state(&format!("bad_amp={bad_amp}"), &actual, &expected);
         }
+    }
+
+    #[test]
+    fn drive_and_spectral_envelopes_flush_before_subnormals() {
+        let snapshot = BodySnapshot {
+            kind: BodyKind::Harmonic,
+            attack_noise: 0.0,
+            amp_scale: 1.0,
+            brightness: 0.25,
+            inharmonic: 0.0,
+            spread: 0.0,
+            unison: 1,
+            motion: 0.0,
+            ratios: None,
+        };
+        let mut bank = OscillatorBank::from_snapshot(48_000.0, &snapshot).expect("backend");
+        bank.excitation_gain(1.0);
+        bank.advance_spectral_env(1.0);
+        // Step 50 s of free decay (> 43.67 s where un-flushed spectral_env hits subnormals).
+        for sample in 0..(50 * 48_000) {
+            let gain = bank.excitation_gain(0.0);
+            bank.advance_spectral_env(0.0);
+            assert!(
+                !bank.drive_env.is_subnormal() && !bank.spectral_env.is_subnormal(),
+                "subnormal envelope at sample {sample}"
+            );
+            assert!(gain.is_finite());
+        }
+        assert_eq!(bank.drive_env, 0.0);
+        assert_eq!(bank.spectral_env, 0.0);
     }
 }

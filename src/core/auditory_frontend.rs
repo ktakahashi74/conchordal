@@ -27,6 +27,23 @@ pub(crate) use test_support::{
 #[path = "auditory_statistics.rs"]
 mod statistics;
 
+// Flush decayed filterbank states every 64 samples at -300 dBFS (1e-15). In the
+// production regime (48 kHz, beta = 0.25), the highest channel decays by at most ~6e-3
+// per 64 samples, keeping sustained decay states (>= 6e-18) and squared energy/correlation
+// terms (>= 3.6e-35) well above f32::MIN_POSITIVE (1.175e-38) while staying 24 orders
+// below floor_density (1e-6).
+const BANK_FLUSH_BLOCK: usize = 64;
+const BANK_STATE_FLUSH: f32 = 1e-15;
+const BANK_POWER_FLUSH: f32 = 1e-30;
+// Flush subjective-intensity bins after deposition at 1e-28 (16 orders below
+// roughness_ref_eps = 1e-12; harmonic_support's conflict gradient at this floor is
+// O(1e-6) on a single bin). Because every surviving bin enters the next hop >= 1e-28,
+// `*density *= leak` stays well above f32::MIN_POSITIVE before summation, and the single
+// post-deposit cutoff bounds deviation from the unthresholded S6 recurrence by DENSITY_FLUSH.
+// Under the production roughness and harmonicity kernels (min nonzero weight * du ~= 1.94e-8,
+// gamma_root = 1), this eliminates sustained kernel subnormals during decay and playback.
+const DENSITY_FLUSH: f32 = 1e-28;
+
 fn erbn(f: f64) -> f64 {
     9.2645 * (1.0 + 0.00437 * f).ln()
 }
@@ -193,6 +210,36 @@ impl Bank {
         self.read_scalar_observing(|_| {});
     }
 
+    pub(super) fn flush_tiny_state(&mut self) {
+        let flush = |z: &mut Complex32| {
+            if !(z.re.abs() >= BANK_STATE_FLUSH || z.im.abs() >= BANK_STATE_FLUSH) {
+                *z = Complex32::default();
+            }
+        };
+        for stage in &mut self.state {
+            for z in stage {
+                flush(z);
+            }
+        }
+        for z in &mut self.previous {
+            flush(z);
+        }
+    }
+
+    fn flush_tiny_accumulators(&mut self) {
+        for c in 0..self.centers.len() {
+            self.energy[c] = if self.energy[c] >= BANK_POWER_FLUSH {
+                self.energy[c]
+            } else {
+                0.0
+            };
+            let z = self.correlation[c];
+            if !(z.re.abs() >= BANK_POWER_FLUSH || z.im.abs() >= BANK_POWER_FLUSH) {
+                self.correlation[c] = Complex32::default();
+            }
+        }
+    }
+
     #[inline(always)]
     fn read_scalar_observing(&mut self, mut observe: impl FnMut(&[Complex32])) {
         self.energy.fill(0.0);
@@ -206,7 +253,11 @@ impl Bank {
                 self.correlation[c] += z * self.previous[c].conj();
                 self.previous[c] = z;
             }
+            if (i + 1) % BANK_FLUSH_BLOCK == 0 || i + 1 == self.input.len() {
+                self.flush_tiny_state();
+            }
         }
+        self.flush_tiny_accumulators();
     }
 
     /// Runs the hop for sixteen channels at a time with all state in lanes. Each lane
@@ -251,20 +302,36 @@ impl Bank {
             let mut s = [0, 1, 2, 3].map(|stage| split(&state[stage]));
             let (mut qr, mut qi) = split(previous);
             let zero = f32x16::splat(simd, 0.);
+            let state_flush = f32x16::splat(simd, BANK_STATE_FLUSH);
+            let power_flush = f32x16::splat(simd, BANK_POWER_FLUSH);
             let (mut e, mut cr, mut ci) = (zero, zero, zero);
-            for x in input.iter() {
-                let (mut ur, mut ui) = (f32x16::splat(simd, x.re), f32x16::splat(simd, x.im));
-                for (sr, si) in &mut s {
-                    let re = (pr * *sr - pi * *si) + g * ur;
-                    let im = (pr * *si + pi * *sr) + g * ui;
-                    (*sr, *si, ur, ui) = (re, im, re, im);
+            for chunk in input.chunks(BANK_FLUSH_BLOCK) {
+                for x in chunk {
+                    let (mut ur, mut ui) = (f32x16::splat(simd, x.re), f32x16::splat(simd, x.im));
+                    for (sr, si) in &mut s {
+                        let re = (pr * *sr - pi * *si) + g * ur;
+                        let im = (pr * *si + pi * *sr) + g * ui;
+                        (*sr, *si, ur, ui) = (re, im, re, im);
+                    }
+                    e += ur * ur + ui * ui;
+                    let nqi = -qi;
+                    cr += ur * qr - ui * nqi;
+                    ci += ur * nqi + ui * qr;
+                    (qr, qi) = (ur, ui);
                 }
-                e += ur * ur + ui * ui;
-                let nqi = -qi;
-                cr += ur * qr - ui * nqi;
-                ci += ur * nqi + ui * qr;
-                (qr, qi) = (ur, ui);
+                for (sr, si) in &mut s {
+                    let keep = sr.abs().simd_ge(state_flush) | si.abs().simd_ge(state_flush);
+                    *sr = keep.select(*sr, zero);
+                    *si = keep.select(*si, zero);
+                }
+                let keep_q = qr.abs().simd_ge(state_flush) | qi.abs().simd_ge(state_flush);
+                qr = keep_q.select(qr, zero);
+                qi = keep_q.select(qi, zero);
             }
+            e = e.simd_ge(power_flush).select(e, zero);
+            let keep_c = cr.abs().simd_ge(power_flush) | ci.abs().simd_ge(power_flush);
+            cr = keep_c.select(cr, zero);
+            ci = keep_c.select(ci, zero);
             let store = |values: &mut [Complex32], (re, im): (f32x16<S>, f32x16<S>)| {
                 let (re, im) = (re.to_array(), im.to_array());
                 for (k, z) in values[start..end].iter_mut().enumerate() {
@@ -562,6 +629,13 @@ impl AuditoryFrontEnd {
                     (1.0 - leak) * edge * weight * deposit.mass / self.reassignment.du[i];
             }
         }
+        for density in &mut self.density_scan {
+            *density = if *density >= DENSITY_FLUSH {
+                *density
+            } else {
+                0.0
+            };
+        }
         self.missing_samples = self.missing_samples.saturating_sub(pcm.len());
         self.missing_samples == 0
     }
@@ -664,8 +738,13 @@ impl Reassignment {
         for c in 0..bank.centers.len() {
             let f = bank.frequency[c].clamp(1.0, bank.fs / 2.0 - 1.0);
             let hops = bank.statistics.as_ref().map_or(1, |s| s.counts[c]);
-            self.deposit_power[c] =
+            let power =
                 2.0 * bank.correlation[c].norm() / (samples * hops) as f32 / self.coverage(f);
+            self.deposit_power[c] = if power >= BANK_POWER_FLUSH {
+                power
+            } else {
+                0.0
+            };
         }
         if let Some(context) = &mut self.erb_context {
             context.prepare(&bank.frequency, &self.deposit_power);

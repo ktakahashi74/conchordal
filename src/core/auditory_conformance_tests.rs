@@ -141,10 +141,13 @@ fn aud_m1_v4_state() {
                 sparse.density_scan.iter().zip(&old).zip(&q.density_scan)
             {
                 let expected = a * previous + (1.0 - a) * target;
-                let bound = 4.0
+                // Thresholded S6 recurrence flushes bins below DENSITY_FLUSH (16 orders
+                // below roughness_ref_eps) to avoid sustained kernel subnormals.
+                let bound = (4.0
                     * sparse.bank.centers.len() as f32
                     * f32::EPSILON
-                    * (previous.abs() + target.abs()).max(f32::MIN_POSITIVE);
+                    * (previous.abs() + target.abs()).max(f32::MIN_POSITIVE))
+                    + DENSITY_FLUSH;
                 assert!(
                     (actual - expected).abs() <= bound,
                     "registered intermittent S6 law"

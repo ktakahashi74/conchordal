@@ -225,6 +225,15 @@ source-matched versus original computation rule or §9.3.56's five listener laye
   Use a faster kernel only on levels where it helps and preserve a bit-identical
   path elsewhere. Use `Level::baseline()` for per-sample synthesis. See the
   [SIMD implementation and baseline details](docs/operations/engineering-reference.md#simd-implementation-and-native-build-baseline).
+- **Subnormal Hygiene**: Apple Silicon, ARM64 and AMD Zen 5 execute `f32`
+  subnormals without stall, whereas IEEE-754 Wasm SIMD128 forbids FTZ/DAZ and
+  triggers Intel x86-64 FP-assist stalls. Do not rely on wall-clock timings on
+  dev machines to detect subnormals. Hot recursive `f32` decay paths in the
+  auditory front end, density normalization and synthesis must keep deterministic
+  `f32::is_subnormal()` regression coverage across pre-flush intermediates,
+  retained states, consumer outputs, block partitions and SIMD parity, within
+  their declared rate/coefficient regime and consumer error allowance. See
+  [Subnormal Hygiene](docs/operations/engineering-reference.md#subnormal-hygiene).
 - **Naming**: `snake_case` for modules/functions, `CamelCase` for structs/traits.
 
 ## Anti-Bloat Rules

@@ -46,7 +46,10 @@ pub(crate) fn normalize_density_into(
     }
     let inv = 1.0 / (mass + eps);
     for (out, &value) in norm.iter_mut().zip(density_vals) {
-        *out = sanitize_nonnegative_finite(value) * inv;
+        let scaled = sanitize_nonnegative_finite(value) * inv;
+        // Flush negligible normalized bins (21 orders below f32::EPSILON of unit mass)
+        // to eliminate sustained subnormals in the production roughness kernel at large mass.
+        *out = if scaled >= 1e-28 { scaled } else { 0.0 };
     }
     mass
 }

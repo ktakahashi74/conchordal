@@ -365,6 +365,39 @@ allocation counts are unavailable. Runtime measurements live in `runtime_profile
   `target-cpu=native` (AVX-512, FMA), so its baseline level and `cfg!(target_feature)`
   differ from CI and other machines, which build for the portable baseline.
 
+### Subnormal Hygiene
+
+Apple Silicon, ARM64 and AMD Zen 5 handle `f32` subnormals at full rate, while
+WebAssembly SIMD128 enforces IEEE-754 subnormals without FTZ/DAZ and stalls on
+Intel x86-64 microcode assists. Wall-clock timings on dev hosts do not detect
+subnormal regressions.
+
+Audited hot recursive `f32` decay paths and their declared contracts:
+- `core::auditory_frontend::Bank` (`BANK_FLUSH_BLOCK = 64`, `BANK_STATE_FLUSH = 1e-15`,
+  `BANK_POWER_FLUSH = 1e-30`): flushes complex state pairs `(re, im)` every 64
+  samples and hop-end energy/correlation identically across `read_lanes`,
+  `read_scalar_observing`, `PowerObserver` and `ShadowFrontEnd::skip` (without
+  statistics), preserving SIMD bit-identity and preventing subnormals in
+  pre-flush quadratic terms at supported sample rates/bandwidths.
+- `core::auditory_frontend::Reassignment` and `core::psycho_state::normalize_density_into`
+  (`DENSITY_FLUSH = 1e-28`): applies a single post-deposit flush (never a
+  pre-deposit flush before accumulation, so same-bin contributions sum first),
+  within the documented `+ DENSITY_FLUSH` consumer allowance in `aud_m1_v4_state`,
+  and flushes normalized bins below `1e-28` before `RoughnessGeometry` products.
+- `synth::resonator::ResonatorBank` (`RESONATOR_FLUSH_BLOCK = 64`,
+  `RESONATOR_STATE_FLUSH = 1e-15`): tracks a persistent 64-sample countdown
+  independent of caller block size (1..=4096 samples) down to `T60 = 5 ms`.
+- `life::sound::oscillator_bank::OscillatorBank`: flushes `drive_env` and
+  `spectral_env` below `1e-15` (0 ULP effect on modulation outputs).
+
+Changes to these paths or new hot recursive `f32` loops must carry deterministic
+`f32::is_subnormal()` regressions covering pre-flush intermediates, retained
+states, downstream consumer outputs, block-partition invariance and per-hop SIMD
+bit-identity (including Wasm `simd128` via `for_each_simd_level!`). Slower
+control-rate states (`AuditoryHistory`, `OnsetHabituation`, `OnsetDetector`,
+`MeterNetwork`) are outside the current hot-path flush set; audit them if
+long-silence assays or hot consumers expose them.
+
 ## Anti-Bloat Rules
 
 - Enforce YAGNI strictly: do not add abstractions before a second concrete use appears.
@@ -395,6 +428,13 @@ allocation counts are unavailable. Runtime measurements live in `runtime_profile
   `shape_policy_clock_tests.rs`, and `core/meter_hierarchy_tests.rs`) remain attached
   to the owning module for private access. Use these forms only when that access is
   needed; keep public/cross-module black-box specifications under `tests/`.
+- **Demo headroom regression** (`tests/demo_headroom.rs`): reads `samples/demo/pieces.json`
+  and steps every demo piece through its actual `output_gain` and default `Limiter`
+  routing (both script-declared room and `[room] mode = "off"`) through complete
+  tails on fixed seeds, rejecting non-finite pre-limiter samples and asserting
+  zero pre-limiter ceiling crossings (`peak <= ceiling`). This is a bounded
+  regression guard against reverb or gain drift, not an exhaustive proof over all
+  seeds.
 
 ## Architecture Notes for Agents
 

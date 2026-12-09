@@ -326,7 +326,7 @@ fn site_score_near_far_and_full_piece_output() {
     // The matrix supplies the room and gain for each render of the demo.
     let piece = include_str!("../../samples/demo/line-moss-response.rhai")
         .replace("room(\"both\", \"r1_reactor_hall\");", "")
-        .replace("output_gain(9.0);", "")
+        .replace("output_gain(4.0);", "")
         .replace("random(98.0, 1568.0)", "random(98.0, 1568.0).site(0,12)");
     let pair = r#"let tone = sine().anchor().sustain().amp(0.04).adsr(0.02,0,1,0.002);
         let far = place(tone,at(375).site(0,23.5)); wait(0.128);

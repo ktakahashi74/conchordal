@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.2 — 2026-12-10
+
+- Flush decaying `f32` states in the auditory filterbank, spectral reassignment,
+  density normalization, modal resonator bank and oscillator envelopes before
+  they enter subnormal range, eliminating x86-64 WebAssembly SIMD128 stalls
+  while preserving native/Wasm SIMD bit-identity and conformance.
+- Trim the demo pieces' `output_gain()` to keep pre-limiter headroom across room
+  and dry playback (`Line` `9.0` to `2.0`, `Rain` `9.0` to `5.0`, `Colony`
+  `-0.5` to `-2.5`), and add a bounded demo headroom regression test.
+- Move keyboard focus on the live demo page from Start to Stop once playback
+  begins, and back to Start when playback stops.
+- Parse iOS Safari, Chrome, Firefox and Edge user agents in the demo counter
+  worker (`web/metrics-worker/`).
+- Split the Ubuntu CI `research`, `profile-and-scripts` and three-platform build
+  jobs to run in parallel.
+
 ## 0.6.1 — 2026-12-07
 
 - Replace the 5 Hz vibrato and the 8-sample pink jitter of harmonic bodies with

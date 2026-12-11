@@ -94,7 +94,7 @@ try {
     "window.__csp = []; document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));" });
 
   // Fields the page may send; anything else in a POST body fails the check.
-  const allowed = ['v', 'piece', 'tag', 'version', 'commit', 'end', 'durationSec', 'sampleRate', 'latency', 'initializationMs',
+  const allowed = ['v', 'piece', 'tag', 'version', 'commit', 'end', 'error', 'durationSec', 'sampleRate', 'latency', 'initializationMs',
     'buffer', 'frames', 'underruns', 'underrunAtSec', 'hop', 'snapshot', 'stages', 'gui', 'hiddenSec', 'windows', 'hardware'];
   const failures = [];
   const results = [];

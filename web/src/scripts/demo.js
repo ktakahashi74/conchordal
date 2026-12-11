@@ -20,6 +20,8 @@ const STOP_FADE_SEC = 0.08;
 // ---- Performance counters (explicit allowlist; never sound or sound-derived values) ----
 const METRICS_URL = '/demo/metrics';
 const STORE = 'conchordal-demo-metrics';
+// Keeps the message and its first stack frames; the Worker applies the same limit.
+const ERROR_CHARS = 1000;
 let stored = null;
 try {
   stored = localStorage.getItem(STORE);
@@ -74,6 +76,7 @@ function record(result) {
     v: 1,
     piece: run.piece, tag: page.dataset.tag || null, version: page.dataset.version, commit: page.dataset.commit,
     end: run.end ?? result.state,
+    error: result.error ? String(result.error).slice(0, ERROR_CHARS) : null,
     durationSec: rate && result.playedFrames !== undefined ? round(result.playedFrames / rate, 1) : null,
     sampleRate: rate ?? null,
     latency: run.latency,
@@ -316,7 +319,11 @@ if (missing.length) {
       }
       if (shown) fit();
     };
-    player = new BrowserPlayer(update, (bytes) => gui.push_snapshot(bytes));
+    // Name display failures: the player stops on any snapshot error, and the text alone
+    // does not tell the display apart from the engine.
+    player = new BrowserPlayer(update, (bytes) => {
+      try { gui.push_snapshot(bytes); } catch (error) { throw new Error(`display: ${error?.stack || error}`); }
+    });
     byId('start').onclick = () => start();
     byId('stop').onclick = stop;
     // While a piece plays or is being prepared, choosing another switches to it;

@@ -16,6 +16,10 @@ assert.equal(kept.hardware, undefined);
 assert.equal(kept.piece, sample.piece);
 assert.deepEqual(kept.windows.hopMeanMs, sample.windows.hopMeanMs);
 assert.equal(sanitize({ ...sample, v: 2 }), null);
+assert.equal(kept.error, null);
+assert.equal(sanitize({ ...sample, end: 'error', error: 'display: RuntimeError' }).error, 'display: RuntimeError');
+assert.equal(sanitize({ ...sample, error: 'x'.repeat(1500) }).error.length, 1000);
+assert.equal(sanitize({ ...sample, error: { stack: 'x' } }).error, null);
 assert.equal(sanitize([]), null);
 assert.equal(sanitize({ ...sample, hardware: { cores: 8, serial: 'x' } }).hardware.serial, undefined);
 assert.deepEqual(client('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36'),

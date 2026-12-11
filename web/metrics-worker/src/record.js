@@ -4,7 +4,7 @@ const str = (max) => (v) => (typeof v === 'string' ? v.slice(0, max) : null);
 const nums = (max) => (v) => (Array.isArray(v) ? v.slice(0, max).map(num) : []);
 const dist = { meanMs: num, p99Ms: num, maxMs: num };
 const shape = {
-  v: num, piece: str(64), tag: str(32), version: str(32), commit: str(16), end: str(16),
+  v: num, piece: str(64), tag: str(32), version: str(32), commit: str(16), end: str(16), error: str(1000),
   durationSec: num, sampleRate: num, initializationMs: num, underruns: num, hiddenSec: num,
   underrunAtSec: nums(100),
   latency: { baseMs: num, outputMs: num },

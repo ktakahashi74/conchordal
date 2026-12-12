@@ -6,7 +6,7 @@ const assets = page.dataset.assets;
 const state = byId('state');
 const pieceButtons = [...document.querySelectorAll('button.piece[data-piece]')];
 let selected = document.querySelector('.piece-score[data-piece]').dataset.piece;
-let gui, player, busy = false, epoch = 0, queue = Promise.resolve();
+let gui, player, busy = false, displayLost = false, epoch = 0, queue = Promise.resolve();
 const labels = {
   idle: text('Ready. Mind your volume.', '準備完了。音量にご注意ください。'),
   initializing: text('Preparing…', '準備中…'),
@@ -167,8 +167,8 @@ function controls() {
   const startButton = byId('start');
   const stopButton = byId('stop');
   const active = document.activeElement;
-  startButton.disabled = busy || !player || !!player.session;
-  stopButton.disabled = !player || (!busy && !player.session && player.result.state === 'idle');
+  startButton.disabled = displayLost || busy || !player || !!player.session;
+  stopButton.disabled = displayLost || !player || (!busy && !player.session && player.result.state === 'idle');
   if (active === startButton && startButton.disabled && !stopButton.disabled) {
     stopButton.focus({ preventScroll: true });
   } else if (active === stopButton && stopButton.disabled && !startButton.disabled) {
@@ -176,6 +176,7 @@ function controls() {
   }
 }
 function failure(error) {
+  if (displayLost) return;
   state.dataset.state = 'error';
   state.textContent = text('Unable to play. Try Start again. ', '演奏できませんでした。もう一度「開始」をお試しください。') + String(error);
   byId('error').hidden = false;
@@ -187,6 +188,7 @@ function clock(result) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 function update(result) {
+  if (displayLost) return;
   gui.set_playback_state(result.state);
   state.dataset.state = result.state;
   state.textContent = labels[result.state] ?? result.state;
@@ -217,6 +219,7 @@ function stopCurrent(end) {
   return player.stop(STOP_FADE_SEC);
 }
 function start(id = selected) {
+  if (displayLost) return;
   byId('error').hidden = true;
   const current = ++epoch;
   busy = true;
@@ -286,11 +289,15 @@ byId('gui').addEventListener('wheel', (event) => {
 }, { capture: true, passive: false });
 // (module (func (result v128) i32.const 0 i8x16.splat i8x16.popcnt))
 const simd = WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));
+const canvas = byId('gui');
+const gl = canvas.getContext('webgl2');
 const missing = [];
 if (!simd) missing.push('WebAssembly SIMD');
 if (typeof AudioWorkletNode === 'undefined') missing.push('AudioWorklet');
-if (!document.createElement('canvas').getContext('webgl2')) missing.push('WebGL2');
+if (!gl || gl.isContextLost()) missing.push('WebGL2');
 if (missing.length) {
+  byId('repeat').disabled = true;
+  byId('view').disabled = true;
   state.dataset.state = 'unsupported';
   state.textContent = text(
     `This browser cannot run Conchordal (missing: ${missing.join(', ')}).`,
@@ -298,15 +305,32 @@ if (missing.length) {
   );
 } else {
   try {
+    canvas.addEventListener('webglcontextlost', () => {
+      displayLost = true;
+      ++epoch;
+      const result = player?.result;
+      void player?.stop();
+      if (run && result) void finishRun({ ...result, error: 'display: WebGL2 context lost' }, 'error');
+      byId('repeat').checked = false;
+      byId('repeat').disabled = true;
+      for (const button of pieceButtons) button.disabled = true;
+      byId('view').disabled = true;
+      byId('error').hidden = true;
+      byId('time').textContent = '';
+      state.dataset.state = 'unsupported';
+      state.textContent = text('WebGL2 was lost. Reload to start a new performance.',
+        'WebGL2 が使えなくなりました。再読み込みすると新しい演奏を開始できます。');
+      controls();
+    }, { once: true });
     const [{ BrowserPlayer }, guiModule] = await Promise.all([
       import(/* @vite-ignore */ `${assets}player.js`),
       import(/* @vite-ignore */ `${assets}gui-pkg/conchordal_web_ui.js`),
     ]);
     await guiModule.default();
     gui = new guiModule.WebGui();
-    await gui.start(byId('gui'));
-    const fit = () => gui.set_viewport_scale(Math.min(1, byId('gui').clientWidth / 1200, byId('gui').clientHeight / 900));
-    new ResizeObserver(fit).observe(byId('gui'));
+    await gui.start(canvas);
+    const fit = () => gui.set_viewport_scale(Math.min(1, canvas.clientWidth / 1200, canvas.clientHeight / 900));
+    new ResizeObserver(fit).observe(canvas);
     fit();
     byId('view').onclick = () => {
       const shown = byId('view').getAttribute('aria-pressed') !== 'true';
@@ -329,11 +353,12 @@ if (missing.length) {
     // While a piece plays or is being prepared, choosing another switches to it;
     // otherwise choosing only selects, and Start plays the selection.
     for (const button of pieceButtons) {
-      button.disabled = false;
+      button.disabled = displayLost;
       button.onclick = () => (busy || player.session ? start(button.dataset.piece) : select(button.dataset.piece));
     }
     update({ state: 'idle' });
     function commands() {
+      if (displayLost) return;
       for (const command of JSON.parse(gui.take_commands())) {
         if (command === 'start' && !busy && !player.session) start();
         if (command === 'exit') stop();
@@ -348,7 +373,9 @@ if (missing.length) {
       void player.stop();
     });
   } catch (error) {
-    state.dataset.state = 'error';
-    state.textContent = text('Conchordal could not load. Reload this page to retry. ', 'Conchordal を読み込めませんでした。ページを再読み込みしてお試しください。') + String(error);
+    if (!displayLost) {
+      state.dataset.state = 'error';
+      state.textContent = text('Conchordal could not load. Reload this page to retry. ', 'Conchordal を読み込めませんでした。ページを再読み込みしてお試しください。') + String(error);
+    }
   }
 }

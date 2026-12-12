@@ -4,16 +4,24 @@ on:
   push:
     branches: [main]
     paths:
+      - 'crates/conchordal-web/www/**'
       - 'web/metrics-worker/**'
       - 'web/scripts/**'
-      - 'web/src/scripts/**'
+      - 'web/src/**'
+      - 'web/static/**'
+      - 'web/package*.json'
+      - 'web/astro.config.*'
       - '.github/workflows/web_checks.yml'
   pull_request:
     branches: [main]
     paths:
+      - 'crates/conchordal-web/www/**'
       - 'web/metrics-worker/**'
       - 'web/scripts/**'
-      - 'web/src/scripts/**'
+      - 'web/src/**'
+      - 'web/static/**'
+      - 'web/package*.json'
+      - 'web/astro.config.*'
       - '.github/workflows/web_checks.yml'
 
 permissions:
@@ -29,6 +37,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -41,5 +51,22 @@ jobs:
           node --check web/scripts/build-demo.mjs
           node --check web/scripts/demo-smoke.mjs
 
+      - name: Test audio playback
+        run: node --test crates/conchordal-web/www/*.test.mjs
+
       - name: Check the counter endpoint
         run: node web/metrics-worker/test.mjs
+
+      - name: Fetch the pinned demo assets
+        id: assets
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash web/scripts/fetch-pinned-demo.sh
+
+      - name: Build and play the pinned demo
+        if: steps.assets.outputs.available == 'true'
+        run: |
+          npm ci --prefix web
+          npm run build --prefix web
+          node web/scripts/demo-smoke.mjs web/dist 20 "$RUNNER_TEMP/demo-smoke.json"

@@ -84,3 +84,13 @@ test("stereo consumes frames across packet boundaries and mono devices get left"
     assert.equal(p.messages.at(-1).type, "ended");
   }
 });
+
+test("right-only sound counts once per stereo frame", () => {
+  const p = processor();
+  p.receive({type: "pcm", channels: 2, buffer: Float32Array.of(0, 0.75, 0, 0, 0.25, -0.5).buffer});
+  p.receive({type: "end"});
+  p.port.onmessage({data: {type: "start"}});
+  p.process([], [[new Float32Array(4), new Float32Array(4)]]);
+  assert.equal(p.messages.at(-1).nonzeroFrames, 2);
+  assert.equal(p.messages.at(-1).outputPeak, 0.75);
+});

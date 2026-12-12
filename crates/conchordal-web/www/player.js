@@ -109,26 +109,21 @@ export class BrowserPlayer {
     this.update({ state: "ending" });
   }
 
-  async dispose(session) {
+  async finish(session, state = "ended", error) {
     if (this.session !== session) return;
+    const result = this.result;
     this.session = null;
     session.node?.port.postMessage({ type: "stop" });
     session.node?.disconnect();
     session.node?.port.close();
     session.worker?.terminate();
     await session.context.close();
+    // A different performance may have started while the old device was closing.
+    if (this.result === result) this.update(error === undefined ? { state } : { state, error });
   }
 
-  async finish(session) {
-    if (this.session !== session) return;
-    await this.dispose(session);
-    this.update({ state: "ended" });
-  }
-
-  async fail(session, message) {
-    if (this.session !== session) return;
-    await this.dispose(session);
-    this.update({ state: "error", error: message });
+  fail(session, message) {
+    return this.finish(session, "error", message);
   }
 
   // A short fade keeps the stop free of a click; the session may end on its own meanwhile.
@@ -142,7 +137,6 @@ export class BrowserPlayer {
       await new Promise((resolve) => setTimeout(resolve, fadeSec * 1000));
       if (this.session !== session) return;
     }
-    await this.dispose(session);
-    this.update({ state: "stopped" });
+    await this.finish(session, "stopped");
   }
 }

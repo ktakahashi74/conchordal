@@ -82,7 +82,7 @@ conchordal.org の `/demo/` と `/ja/demo/` に置き、各言語の home と na
 - **F7** 曲の台本を、GUI のすぐ下に、折りたたまずに読み取り専用で見せる。download でき、Rhai の本と GitHub の source へのリンクを付ける。編集の欄にはしない（live coding と誤解させないため。既存の位置づけ）。
 - **F8** 曲が複数ある時は選べる。切り替えでは、前の演奏が止まってから次を起動する（WP-5 の直列化）。
 - **F9** 英語（`/demo/`）と日本語（`/ja/demo/`）の両方を置く（2026-11-20 に一度英語のみとした後、2026-12-02 に作者承認の書き下ろし文言で日本語版を再導入）。page の題は両言語とも Demo、言語切り替えと hreflang を出し、目録 `pieces.json` も英日両言語を持つ。
-- **F10** 対応しない browser では、足りないもの（WebAssembly SIMD、AudioWorklet、WebGL2）を示す。録音で代わりにしない。
+- **F10** 対応しない browser では、足りないもの（WebAssembly SIMD、AudioWorklet、WebGL2）を示す。WebGL2 が使えない場合は開始ボタンを無効にし、音声も開始しない（2026-12-12 作者確認）。演奏中に描画用のコンテキストを失った場合は、その演奏を終了して再読み込みを案内する。録音で代わりにしない。
 - **F11** 楽器の版と commit、各曲の「作曲者が書いたもの／生態が生むもの」、第三者の license、privacy の説明を載せる。
 - **F12** 演奏の場の asset を含む build では、org の home と navigation から演奏の場へリンクし、sitemap に載せる。asset の無い build には、page も link も無い（§12）。
 - **F13** 性能の数値を送ることを、Start の近くに一行で示す。送る項目とその値を、演奏中にそのまま見られるようにする。送信は一回の操作で止められる（§5.6）。
@@ -228,7 +228,7 @@ WP-5／WP-5R の `web/src/pages/demo.astro`、`web/src/components/DemoPage.astro
 - **送る項目**（allowlist。計測ページ `www/page.js` の項目から選ぶ）：
   - 演奏：曲の id、engine の版と commit、状態の遷移（終わり方：自然、止める、曲の切り替え、tab を閉じた、error）、演奏の長さ。error で終わった時は、その文面を先頭から 1,000 字まで送る。表示（GUI）の失敗には `display:` を前に付ける。
   - 音の経路：sample rate（予算は sample rate で変わる）、AudioContext の `baseLatency` と `outputLatency`、先行の目標と最小の残量、生成・消費・欠けた frame 数、underrun の回数と、演奏の始めからの時刻。
-  - 計算の全体：hop の時間の分布（平均、p50、p95、p99、最大）、snapshot と GUI の時間の分布、GUI の表示の有無、tab が裏にあった時間。
+  - 計算の全体：hop の時間の分布（平均と最大は演奏開始から、p50・p95・p99 は直近1024 hop）、snapshot と GUI の時間の分布、GUI の表示の有無、tab が裏にあった時間。
   - **5 秒の窓ごとの列**：hop の時間の平均と最大、先行の最小の残量、underrun の数、tab の表裏、GUI の表示。問い 2 を分けるのはこの列である。OP-1 も、計測ページの 5 秒ごとの記録の列から一時の遅れを読んだ。6 分の曲で約 70 窓、数 KB になる。
   - **段ごとの時間**：一 hop の中の worker、生態の解析、聴き手の解析の時間の平均と p99（問い 3）。`StepEngine` に段の時刻を足す。web の build だけの計測で、出力は変えない。
   - 環境：browser と OS の種類と版（request の header の User-Agent から受け口で粗くまとめる）。

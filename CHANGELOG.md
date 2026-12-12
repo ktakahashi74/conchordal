@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.3 — 2026-12-12
+
+- Require WebGL2 for live demo playback. If the display loses its WebGL2
+  context during a performance, stop the audio, cancel repeat and prompt
+  the listener to reload the page.
+- Keep a delayed audio device shutdown from ending the next performance.
+  Count both stereo channels in local playback diagnostics, counting each
+  frame once.
+- Mark both 12-second absences of the melody in `Line`. Clarify the English
+  and Japanese listening notes for `Colony`, `Line` and `Weave`.
+- When performance reporting is enabled and playback fails, include the
+  error message in both the preview and the submitted report.
+- Check the selected release archive and play the built demo before
+  deployment. Limit Pages write permissions to the deployment job.
+
 ## 0.6.2 — 2026-12-10
 
 - Flush decaying `f32` states in the auditory filterbank, spectral reassignment,

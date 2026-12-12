@@ -12,8 +12,8 @@
       "ja": "スコアでは発音体（6つの倍音）、音域（68–824 Hz）、群体の個体数（8）、2–3 Hz のテンポの事前範囲、粗さを強く嫌う聴き手、そして 0.4 秒ごとに 1 体ずつすべて 237 Hz から入る開始を指定している。生存の収支と新生個体の 10 セント間隔は ALIFE 2026 論文のシミュレーションに倣っている。"
     },
     "generated": {
-      "en": "Each Voice spends energy steadily and regains it by the consonance where it stands; one that runs out leaves. Its replacement is born on a consonance peak in the range at least 10 cents from every living Voice and enters on the shared beat, one per beat. Only the opening unison is written; the chord it opens into is not.",
-      "ja": "各 Voice は一定の速さでエネルギーを消費し、自分の立つ位置の協和度に応じて回復する。尽きた個体は退く。代わりの個体は、音域内の Consonance Field の峰で、生存中のどの Voice からも 10 セント以上離れた位置に生まれ、共有の拍に乗って 1 拍あたり 1 体ずつ加わる。書かれているのは冒頭のユニゾンだけで、そこから開いていく和音は書かれていない。"
+      "en": "Each Voice spends energy steadily and regains it by the consonance where it stands; one that runs out leaves. Replacements favor consonance peaks at least 10 cents from living habitat Voices. If no such peak is free, a replacement tries nearby pitches and keeps the original candidate if necessary. One replacement can enter per shared beat. Only the opening unison is written; the chord it opens into is not.",
+      "ja": "各 Voice は一定の速さでエネルギーを消費し、自分の立つ位置の協和度に応じて回復する。尽きた個体は退く。代わりの個体は、生存中の Voice から 10 セント以上離れた Consonance Field の峰を優先する。空きがなければ近くを探し、それでもなければ元の候補に生まれる。共有の拍に乗って 1 拍に 1 体ずつ加わる。書かれているのは冒頭のユニゾンだけで、そこから開いていく和音は書かれていない。"
     },
     "authored_harmony": null
   },
@@ -26,12 +26,12 @@
       "ja": "Line"
     },
     "authored": {
-      "en": "The score specifies the line's body (eight harmonic partials in three layered copies, with a struck attack), how it searches for pitch (greedily, with a small cost for moving), its range, the moss's response to onsets, the line's two 12-second absences, the four sections and that the Voices hear the room as the audience does.",
-      "ja": "スコアでは線（line）の発音体（打撃の立ち上がりを持つ 8 倍音の 3 声重ね）、音高探索のやり方（わずかな移動コストで最も協和する位置を選ぶ）、音域、発音に対する苔（moss）の応答、線が抜ける 12 秒間の空白 2 回、4 つのセクション、そして Voice も聴衆と同じ部屋を聴く設定を指定している。"
+      "en": "The score specifies the line's body (eight harmonic partials in three layered copies, with a struck attack), how it searches for pitch (greedily, with a small cost for moving), its range, the moss's response to onsets, four passages and two 12-second gaps in the line and that the Voices hear the room as the audience does.",
+      "ja": "スコアでは線（line）の発音体（打撃の立ち上がりを持つ 8 倍音の 3 声重ね）、音高探索のやり方（わずかな移動コストで最も協和する位置を選ぶ）、音域、発音に対する苔（moss）の応答、4 つの区間と、その間に線が抜ける 12 秒間の空白 2 回、そして Voice も聴衆と同じ部屋を聴く設定を指定している。"
     },
     "generated": {
-      "en": "The line chooses each new pitch from the consonance field it hears without itself. The moss's ecological time runs faster while it hears new onsets in its range; while the line is away, the moss slows and quiets. No pitch or onset time is written.",
-      "ja": "線は自分の音を除いた Consonance Field から次の音高をその都度選び取る。苔は自分の音域内で他の音の新たな発音を聴いている間は生態の時間が速まり、線が退いている間は歩みを緩めて静まる。音高も発音時刻も書いていない。"
+      "en": "At 18 and 61 seconds, listen to the moss as the line recedes. What has changed when the line returns at 30 and 73 seconds? The line chooses each new pitch from the consonance field it hears without itself. The moss's ecological time runs faster while it hears new onsets in its range; while the line is away, the moss slows and quiets. No pitch or onset time is written.",
+      "ja": "18 秒と 61 秒で線が退く。苔に耳を移し、30 秒と 73 秒で線が戻るとき、背景に何が残っているかを聴いてみてほしい。線は自分の音を除いた Consonance Field から次の音高をその都度選び取る。苔は自分の音域内で他の音の新たな発音を聴いている間は生態の時間が速まり、線が退いている間は歩みを緩めて静まる。音高も発音時刻も書いていない。"
     },
     "authored_harmony": null
   },
@@ -62,12 +62,12 @@
       "ja": "Weave"
     },
     "authored": {
-      "en": "The score specifies five sustained harmonic Voices (six partials) in a close midrange (330–622 Hz) renewing independently, neighbor avoidance, a roughness-averse listener, and three sections that warm and cool the search temperature.",
-      "ja": "スコアでは密集した中音域（330–622 Hz）で独立した周期で音程を更新する 5 声の倍音 Voice（6 倍音）、近傍回避、粗さを嫌う聴き手、そして探索温度を上下させる 3 つのセクションを指定している。"
+      "en": "The score specifies five sustained harmonic Voices (six partials) starting in a close midrange (330–622 Hz) renewing independently, neighbor avoidance, a roughness-averse listener, and three sections that warm and cool the search temperature.",
+      "ja": "スコアでは中音域（330–622 Hz）から始まり、独立した周期で音程を更新する 5 声の倍音 Voice（6 倍音）、近傍回避、粗さを嫌う聴き手、そして探索温度を上下させる 3 つのセクションを指定している。"
     },
     "generated": {
-      "en": "Each Voice hears the Consonance Field without its own sound, chooses its next consonant pitch away from its neighbors while holding the current one, and steps cleanly to that pitch at its next renewal. No pitch, chord or melody is written.",
-      "ja": "各 Voice は自分の音を除いた Consonance Field を聴き、今の音を伸ばしながら他声と重ならない次の協和音高を選び、自身の更新タイミングで滑らず離散的にその音高へ移る。音高も和音も旋律も書いていない。"
+      "en": "Each Voice hears the Consonance Field without its own sound, favors consonant pitches away from its neighbors while holding the current one, and steps cleanly to that pitch at its next renewal. No pitch, chord or melody is written.",
+      "ja": "各 Voice は自分の音を除いた Consonance Field を聴く。今の音を伸ばしている間に、他の声から離れた協和音高を優先して次の音を選ぶ。自身の更新時刻が来ると、音高を滑らせずにその音へ移る。音高も和音も旋律も書いていない。"
     },
     "authored_harmony": null
   }

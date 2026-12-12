@@ -91,7 +91,12 @@ try {
   for (const domain of ['Runtime', 'Page', 'Log', 'Network']) await page(`${domain}.enable`);
   await page('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
   await page('Page.addScriptToEvaluateOnNewDocument', { source:
-    "window.__csp = []; document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));" });
+    `window.__csp = [];
+    document.addEventListener('securitypolicyviolation', e => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI));
+    window.__audioContexts = [];
+    window.AudioContext = class extends AudioContext {
+      constructor(...args) { super(...args); window.__audioContexts.push(this); }
+    };` });
 
   // Fields the page may send; anything else in a POST body fails the check.
   const allowed = ['v', 'piece', 'tag', 'version', 'commit', 'end', 'error', 'durationSec', 'sampleRate', 'latency', 'initializationMs',
@@ -99,6 +104,33 @@ try {
   const failures = [];
   const results = [];
   const live = "JSON.parse(document.getElementById('demo-metrics').textContent || 'null')";
+  const withoutWebGL2 = [];
+  const noWebGL2 = await page('Page.addScriptToEvaluateOnNewDocument', { source: `
+    const originalContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
+      const blocked = !location.pathname.startsWith('/ja/') || this.id === 'demo-gui';
+      return kind === 'webgl2' && blocked ? null : originalContext.call(this, kind, ...args);
+    };` });
+  for (const locale of ['', 'ja/']) {
+    await page('Page.navigate', { url: `${origin}/${locale}demo/` });
+    if (!await until(`location.pathname === '/${locale}demo/' && document.getElementById('demo-state')?.dataset.state === 'unsupported'`, 10000)) {
+      failures.push(`${locale || 'en'}: missing WebGL2 did not block playback`);
+      continue;
+    }
+    const blocked = await evaluate(`(() => {
+      const start = document.getElementById('demo-start');
+      start.click();
+      return { message: document.getElementById('demo-state').textContent, startDisabled: start.disabled,
+        audioContexts: window.__audioContexts.length, playerLoaded: performance.getEntriesByType('resource')
+          .some(e => new URL(e.name).pathname.endsWith('/player.js')) };
+    })()`);
+    withoutWebGL2.push({ locale: locale || 'en', unavailableOn: locale ? 'display canvas' : 'all canvases', ...blocked });
+    if (!blocked.message.includes('WebGL2') || /AudioWorklet|SIMD/.test(blocked.message)
+      || !blocked.startDisabled || blocked.audioContexts !== 0 || blocked.playerLoaded) {
+      failures.push(`${locale || 'en'}: unsupported page must name WebGL2 and leave audio inactive`);
+    }
+  }
+  await page('Page.removeScriptToEvaluateOnNewDocument', { identifier: noWebGL2.identifier });
   for (const locale of ['', 'ja/']) {
     await page('Page.navigate', { url: `${origin}/${locale}demo/` });
     if (!await until("!document.getElementById('demo-start').disabled", 60000)) {
@@ -143,13 +175,22 @@ try {
       await sleep(seconds * 1000 / 2);
       await evaluate("document.getElementById('demo-view').click()");
       await until(`${live}?.durationSec >= ${seconds * 0.9}`, 10000);
-      await evaluate("document.getElementById('demo-stop').click()");
-      await until(`document.getElementById('demo-state').dataset.state === 'idle'`, 10000);
+      // Keep the full English stop matrix. Drain one Japanese performance and restart below.
+      const natural = locale === 'ja/';
+      if (!natural) await evaluate("document.getElementById('demo-stop').click()");
+      const expected = natural ? 'ended' : 'idle';
+      if (!await until(`document.getElementById('demo-state').dataset.state === '${expected}'`, natural ? 150000 : 10000)) {
+        failures.push(`${piece}: never reached ${expected}`);
+      }
       await sleep(500);
       const sent = posts.slice(before).filter((p) => p.path === '/demo/metrics');
       const record = await evaluate(live);
       results.push({ locale: locale || 'en', piece, record, posts: sent.length });
       if (!record || record.underruns !== 0 || record.frames.missing !== 0) failures.push(`${piece}: dropouts ${JSON.stringify(record?.frames)}`);
+      if (natural && (!record?.frames?.generated || record.frames.played !== record.frames.generated
+        || await evaluate("document.getElementById('demo-start').disabled"))) {
+        failures.push(`${piece}: incomplete drain or restart disabled`);
+      }
       if (!record?.hop?.count) failures.push(`${piece}: no hops`);
       if (!record?.gui?.decode) failures.push(`${piece}: the display received no snapshot`);
       if (sent.length !== 1) failures.push(`${piece}: expected one counters POST, got ${sent.length}`);
@@ -158,7 +199,7 @@ try {
         const body = JSON.parse(p.body);
         const extra = Object.keys(body).filter((k) => !allowed.includes(k));
         if (extra.length) failures.push(`${piece}: unexpected fields ${extra}`);
-        if (body.end !== 'exit') failures.push(`${piece}: end ${body.end}`);
+        if (body.end !== (natural ? 'natural' : 'exit')) failures.push(`${piece}: end ${body.end}`);
         if (/seed|outputPeak|nonzeroFrames/.test(p.body)) failures.push(`${piece}: audio-derived or seed field sent`);
       }
     }
@@ -181,6 +222,35 @@ try {
   }
   const csp = await evaluate('window.__csp');
   if (csp.length) failures.push(`CSP violations: ${csp}`);
+  // Losing the actual display context must close the current audio device and cancel repeat.
+  let lostWebGL2 = null;
+  await evaluate("document.getElementById('demo-repeat').checked = true; document.getElementById('demo-start').click()");
+  if (!await until("document.getElementById('demo-state').dataset.state === 'playing'", 60000)) {
+    failures.push('context loss: never played');
+  } else {
+    const contexts = await evaluate('window.__audioContexts.length');
+    const induced = await evaluate(`(() => {
+      const ext = document.getElementById('demo-gui').getContext('webgl2')?.getExtension('WEBGL_lose_context');
+      if (!ext) return false;
+      ext.loseContext(); return true;
+    })()`);
+    if (!induced || !await until("document.getElementById('demo-state').dataset.state === 'unsupported'"
+      + " && window.__audioContexts.every(c => c.state === 'closed')", 10000)) {
+      failures.push('context loss: playback did not shut down');
+    } else {
+      lostWebGL2 = await evaluate(`(() => {
+        document.getElementById('demo-start').click();
+        document.querySelector('button.piece').click();
+        return { message: document.getElementById('demo-state').textContent,
+          startDisabled: document.getElementById('demo-start').disabled,
+          repeat: document.getElementById('demo-repeat').checked,
+          contexts: window.__audioContexts.map(c => c.state), record: ${live}?.end, error: ${live}?.error };
+      })()`);
+      if (!lostWebGL2.startDisabled || lostWebGL2.repeat || lostWebGL2.contexts.length !== contexts
+        || !lostWebGL2.message.includes('WebGL2') || lostWebGL2.record !== 'error'
+        || !lostWebGL2.error?.includes('WebGL2')) failures.push('context loss: restart, notice or error record');
+    }
+  }
   // GPC overrides the old stored opt-in and removes it on the next visit.
   await evaluate("localStorage.setItem('conchordal-demo-metrics', 'on')");
   await page('Page.addScriptToEvaluateOnNewDocument', { source:
@@ -206,8 +276,8 @@ try {
   const foreign = events.filter((m) => m.method === 'Network.requestWillBeSent').map((m) => m.params.request.url)
     .filter((url) => !url.startsWith(origin) && !url.startsWith('data:') && !url.startsWith('blob:'));
   if (foreign.length) failures.push(`cross-origin requests: ${[...new Set(foreign)]}`);
-  const summary = { pass: failures.length === 0, failures, browser: (await call('Browser.getVersion')).product,
-    results: results.map(({ locale, piece, record, posts }) => ({ locale, piece, posts, durationSec: record?.durationSec,
+  const summary = { pass: failures.length === 0, failures, withoutWebGL2, lostWebGL2, browser: (await call('Browser.getVersion')).product,
+    results: results.map(({ locale, piece, record, posts }) => ({ locale, piece, posts, end: record?.end, frames: record?.frames, durationSec: record?.durationSec,
       underruns: record?.underruns, hop: record?.hop, stages: record?.stages, minBufferMs: record?.buffer?.minMs })) };
   if (out) writeFileSync(out, JSON.stringify({ ...summary, records: results.map((r) => r.record), bodies: posts }, null, 1));
   console.log(JSON.stringify(summary, null, 1));

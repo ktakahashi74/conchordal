@@ -34,17 +34,22 @@ The generated directory is ignored by git and must not be committed.
 ## Checks
 
 ```sh
-node web/scripts/demo-smoke.mjs web/dist 20      # every piece, 20 s each, headless Chrome
+node web/scripts/demo-smoke.mjs web/dist 20      # 20 s per English piece, then a full run in Japanese
 node web/metrics-worker/test.mjs                 # the counter endpoint keeps only the allowlist
 ```
 
-The smoke check plays each piece with Chrome's fake audio output. It fails on a
+The smoke check verifies that both languages block audio when WebGL2 is
+unavailable and that losing the canvas context closes active audio. It plays
+each piece with Chrome's fake audio output. It fails on a
 dropout, a display that receives no snapshot, a CSP violation, an exception, a
 cross-origin request, a counter field outside the allowlist, or a POST while
 sending is turned off. It also checks that the Room toggle is absent, the counter
 preview equals the sent record, and Global Privacy Control clears an old stored
 opt-in and starts with sending off. Every piece plays in English; Japanese also
-checks the first piece and its page's CSP.
+plays the first piece to natural completion, checks that every generated
+frame was played and that one record was sent, then starts again with
+sending disabled. The pinned assets and the built site run together in
+the pull request check and before Pages deployment.
 
 ## Release and deployment
 
@@ -54,8 +59,8 @@ checks the first piece and its page's CSP.
 - `web/src/data/demo-release.json` names the release the site serves. Changing that
   tag is the act of publishing a new demo version; `null` serves no demo.
 - `web_deploy.yml` builds without the demo when `tag` is `null`. With a pinned tag,
-  it downloads and unpacks that release's archive before building the site. A fetch
-  or unpack failure fails the job, leaving the published site intact.
+  both workflows use `fetch-pinned-demo.sh` to verify the archive's tag and play
+  the built site. A failed fetch, tag mismatch or failed smoke check stops deployment.
 
 ## Counter endpoint
 

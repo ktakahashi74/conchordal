@@ -86,7 +86,7 @@ JS の JSON 変換は挟まない。hop 時間には計算、limiter、PCM コ�
 構築・encode・転送呼出しを含む。snapshot 時間は構築・encode・wasm からのコピーを
 独立集計する。worker の metrics は、一 hop の中の worker、生態の解析、聴き手の解析の
 時間の分布（`BrowserEngine::stage_ms()`）と、台本の時刻で 5 秒ごとに分けた hop の時間の
-平均と最大も持つ。GUI decode は Rust 内の復号、UI は egui の UI 関数、CPU frame は
+平均と最大も持つ。hop、各処理段、snapshot の平均と最大は演奏開始からの累積値。hop と各段のパーセンタイルは直近1024 hop、snapshot の p99 は直近256件を使う。GUI decode は Rust 内の復号、UI は egui の UI 関数、CPU frame は
 eframe の CPU 描画時間であり、GPU 完了時間ではない。
 
 5 秒ごとと状態遷移時に `/metrics` へ性能項目だけを明示列挙して POST する。

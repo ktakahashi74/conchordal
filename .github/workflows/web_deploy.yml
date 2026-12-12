@@ -12,8 +12,7 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
+  pages: read
 
 concurrency:
   group: "pages"
@@ -25,6 +24,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
@@ -51,21 +52,19 @@ jobs:
           mdbook build docs/rhai_book_ja
 
       # A missing pinned release must leave the published site intact.
-      - name: Fetch the live demo assets
+      - name: Fetch the pinned demo assets
+        id: assets
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tag=$(node -p "require('./web/src/data/demo-release.json').tag ?? ''")
-          if [ -z "$tag" ]; then
-            echo "No demo release is pinned; building without the demo page."
-          else
-            gh release download "$tag" -p "conchordal-demo-$tag.tar.gz" -D "$RUNNER_TEMP"
-            tar xzf "$RUNNER_TEMP/conchordal-demo-$tag.tar.gz" -C web/static
-          fi
+        run: bash web/scripts/fetch-pinned-demo.sh
 
       - name: Build
         run: npm run build
         working-directory: web
+
+      - name: Check the exact site and pinned assets before deployment
+        if: steps.assets.outputs.available == 'true'
+        run: node web/scripts/demo-smoke.mjs web/dist 20 "$RUNNER_TEMP/demo-smoke.json"
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
@@ -73,6 +72,9 @@ jobs:
           path: web/dist
 
   deploy:
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

@@ -92,8 +92,9 @@ class ConchordalOutput extends AudioWorkletProcessor {
       this.head = 0;
     }
     for (let i = 0; i < written; i++) {
-      this.outputPeak = Math.max(this.outputPeak, Math.abs(out[i]));
-      if (out[i] !== 0) this.nonzeroFrames++;
+      const peak = Math.max(Math.abs(out[i]), Math.abs(channels[1]?.[i] ?? 0));
+      this.outputPeak = Math.max(this.outputPeak, peak);
+      if (peak !== 0) this.nonzeroFrames++;
     }
     // Intentional final draining is not a starvation event.
     if (!this.ended) {

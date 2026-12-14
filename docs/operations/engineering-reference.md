@@ -142,6 +142,12 @@ the following is a conditional budget, not an exact allocation census.
 
 ### Runtime, Routing, and Publication
 
+- **Incremental score**: Endless scripts own their Engine and action builders on a
+  dedicated thread. The preallocated score outbox accounts for action count and heap
+  capacity; popped items stay charged until dispatch consumes them. The worker does
+  not allocate score queues or copy action payloads; it returns credit and frees
+  consumed items. Runtime action effects, LOO registration and UI/report snapshots
+  retain their separate allocation costs.
 - `render_and_route_audio` (`src/runtime/phases.rs`) creates two `Arc<[f32]>`
   chunks for the presentation and habitat buses, shared with WAV/listener/analysis
   channels as needed. Wet WAV and StepEngine handoffs also own an interleaved
@@ -400,13 +406,13 @@ long-silence assays or hot consumers expose them.
 
 ## Anti-Bloat Rules
 
-- Enforce YAGNI strictly: do not add abstractions before a second concrete use appears.
-- Handle only errors that can actually occur on the current path.
-- Do not add comments that only restate code; keep comments for intent/constraints only.
-- Inline helpers unless they are used in 3 or more places.
-- Prefer plain structs and existing types over new nominal wrapper types.
-- Keep the crate's external surface at what `tests/`, `src/bin/` and `examples/`
-  actually consume. Most submodules under `core/` and `life/` are `pub(crate)`
+- Extract helpers when they clarify a responsibility, isolate a testable rule
+  or remove duplication. Use a new type when it protects a meaningful invariant.
+  Avoid speculative interfaces and impossible error paths.
+- Keep comments in concise English and explain intent or constraints.
+- Keep the public surface to what external callers actually use, including
+  `tests/`, `src/bin/`, `examples/`, `gui/` and `crates/conchordal-web/`.
+  Most submodules under `core/` and `life/` are `pub(crate)`
   (see `src/core.rs`, `src/life/mod.rs`); `src/lib.rs`, `src/scenario.rs` and
   `src/scripting/mod.rs` restrict their own submodules the same way. Widen a module or
   item to `pub` only when an out-of-crate consumer needs it, and say which one.
@@ -415,8 +421,40 @@ long-silence assays or hot consumers expose them.
   formula; the documented exception is `core::roughness_kernel`, whose Gaussian
   spelling is pinned bit-exact by its own tests.
 
+## Numerical acceptance
+
+- Numerical precision follows the consumer's adopted acceptance criteria. Do not
+  promote an exact optimization's intermediate float bits, branch choices or
+  evaluation order into an additional requirement for every predictive fast path.
+  Reordered or approximate arithmetic may use the existing error budget, measured
+  end to end against the unchanged reference; do not spend the whole budget anew
+  at each stage. Preserve identity, clocks, routing, known/unknown status, declared
+  support, finite output and the registered controls and resource requirements.
+- Keep exact arithmetic where a concrete invariant depends on it. The adopted
+  single-round closed-amplitude law retains its existing finite-zero certificate
+  and bounded evaluator. Reuse that evidence; do not repeat its universal sweep
+  for native integration or require analogous proofs of unrelated arithmetic.
+  Existing exact scientific controls and explicitly scoped regression tests
+  remain in force; they do not impose waveform compatibility on a new renderer.
+
+- Every strict precision, tolerance or load target names the consumer decision
+  or invariant it protects. One that cannot is removed; it is not kept for lack
+  of proof that it is unnecessary. Derive tolerances from the principle, from
+  the error that changes the consumer's decision, or from the declared supported
+  range.
+- Where a proposal is enough, do not require the best: a Voice acts on local
+  perception and reaction. Do not build exhaustive candidate tables or exact
+  pre-hearing predictions unless a consumer needs them.
+
 ## Testing Policy
 
+- For changes under `src/`, run `just test` on the final revision. The recipe
+  uses `RUST_BACKTRACE=1 cargo test -- --nocapture`. Set `CARGO` to select
+  a wrapper. Keep `test_report.txt` (stdout and stderr) and `test_status.txt`
+  (exit code and time) together. Before each run the recipe moves any previous
+  records into a unique directory under `.orchestration/test-history/` in
+  that worktree. Move required evidence to the unit before retiring the tree.
+  Run only one writer per worktree.
 - Reusable auditory consumer acquisitions and their input/reference tools are
   described in [auditory validation](../../tests/research/auditory-validation.md).
 - **Inline tests** (`#[cfg(test)] mod tests` in the same source file) are for module-internal logic and private APIs.
@@ -437,6 +475,15 @@ long-silence assays or hot consumers expose them.
   seeds.
 
 ## Architecture Notes for Agents
+
+The instrument has no audio output file option. Keep WAV rendering in
+`src/bin/render.rs`. Only explicit native diagnostics such as `--report` and
+`--profile` write local records. Browser hosts never save or send audio or
+audio-derived values. The measurement page (`crates/conchordal-web/www/page.js`)
+and public demo (`web/src/scripts/demo.js`) use performance-counter allowlists.
+The demo shows a notice and an off switch, posts once per performance, and
+requires a post-dropout opt-in for hardware details. The worker in
+`web/metrics-worker/` reconstructs the record from its own allowlist.
 
 - The core perception model is **Landscape**. It ingests PCM through a causal complex auditory filterbank (bandwidth factor
   1/4), channel-dependent hop boxcars, frequency reassignment and critical-band
@@ -648,7 +695,7 @@ We represent frequency-direction terrains as **Log2Space-aligned scans**.
   Per-element and per-bin checks stay `debug_assert`. A hop-path function that can
   degrade instead of aborting the performance may keep a `debug_assert` plus a graceful
   fallback, but it must say so: see `exact_loo_consonance_score_scan`
-  (`src/life/pitch_core.rs`), which falls back to the approximate score.
+  (`src/life/pitch_core/scoring.rs`), which falls back to the approximate score.
   Tests must cover every boundary (`tests/log2space_scan_invariants.rs`).
 - **F3**: Hz / ERB (or other psychoacoustic coordinates) are allowed as internal representations
   (e.g. oscillators, note events, intermediate grids), but any exposed terrain field is converted to
@@ -845,9 +892,21 @@ Scenarios should be approachable for newcomers while remaining expressive for ad
 - Complex behaviors emerge from composition, not configuration bloat
 - The full parameter space remains accessible for those who need it
 
+Dedicated beat-carrier Voices or temporal scaffolds may be used in samples only
+when explicit synchronization is essential to the demonstration or assay.
+Do not add them as general musical support or merely to make synchronization
+easier. Routing a beat carrier only to the habitat bus does not exempt it.
+The current top-level exception is `07_heartbeat.rhai`, which demonstrates
+explicit synchronization. Research scaffolds require synchronization to be an
+explicit experimental variable.
+This restriction concerns dedicated synchronization support, not pitch-only
+`anchor()` or the collective's own `metric()` / `entrained()` behavior.
+
 ### Documentation and Sample Maintenance
 
-- Don't touch `web/` when editing sourcecode. Don't touch `src/` when editing `web/`, unless otherwise specified.
+- A feature can span the shared engine, hosts, site and documentation.
+  Keep edits tied to the requested behavior and check each affected surface.
+  Publishing and deployment require separate authorization.
 - The public technote (`web/content/technote.md` + `.ja.md`) describes only the implemented
   state. Its final chapter is a condensed ledger of Manifesto commitments (implemented /
   partial / open) plus a short open-problems list. Design decisions, first-principles
@@ -872,6 +931,74 @@ Scenarios should be approachable for newcomers while remaining expressive for ad
   such as Voice and Population in English, and translate only ordinary explanatory language. Build with
   `mdbook build docs/rhai_book_ja` and keep its chapter paths and executable Rhai examples aligned
   with the English book.
+
+## Mechanism Evidence and Composer Controls
+
+Follow [ledger §9.3.104](../design-notes/technote-ledger.md#mechanism-evidence-and-composer-controls)
+(adopted 2026-10-27). Classify each mechanism as principle, candidate or author rule;
+separate mixed-tier parts of a term. A candidate has a published formal model but an
+unidentified brain mechanism or task-fitted parameters: preserve its source equations
+and values, and identify author-rule additions. This does not change §9.3.57's
+source-matched versus original computation rule or §9.3.56's five listener layers.
+
+- Do not introduce human-authored harmony without warning: written progressions,
+  scores, or stylistic priors such as key and functional-harmony profiles.
+  Under the author's 2026-10-27 criterion, generatively computed functional harmony
+  may remain an optional composition choice outside the main line; fixed harmonic
+  profiles are presets and must be removed. Research assays may use authored
+  harmony only when the brief, listening guide and report state at the top what
+  was written, by whom, and that the ecology did not generate it.
+- Keep defaults > presets > individual axes. Principles operate by default;
+  candidate and author-rule axes are neutral by default. Qualifying candidates may
+  enter one default listener preset after source agreement and author adoption by
+  listening; allow removal or replacement of that preset with one term. Check the
+  preset and existing vocabulary before adding a term, and prune displaced author
+  rules after candidate layers arrive.
+- Existing author-rule defaults that run the instrument (movement cost, tessitura
+  gravity, consonance evaluation coefficients, habituation constants, participation,
+  metabolism and lifecycle rules) remain the default base behavior with author-rule
+  labels. "Neutral by default" applies to mechanism axes added under §9.3.104;
+  changing the existing base is a separate change with its own audition.
+- The composer chooses hypothesis use and weight, and style-dependent priors, in
+  layer-3 cognitive coordinates. Do not expose layer-4 memory/learning dynamics or
+  change layer-1 sensation. Initial conditions and macro form remain author choices.
+- Accept principles and candidates by source agreement, registered causal difference
+  and real-time operation on the declared load. Candidate acceptance verifies the
+  implementation of a hypothesis, not its truth. Author rules require implementation
+  checks (default agreement, causal difference, real time) and author listening.
+  Audition a bundled default listener preset once; do not rank parameter values by
+  listening. Apply subjective selection only to free parameters left open
+  by the principle and its consumer, once on the intended configuration.
+  Composer-control upper bounds come only from failure or saturation,
+  not cost. Principle-layer acceptance still has no subjective gate.
+- §9.3.55's three conditions now qualify default-active principles; they no longer
+  prohibit candidate or author-rule connections to generation under this policy.
+  Default-off passive diagnostics and research code remain allowed.
+- Add evidence labels to the registry, LSP hover and generated API pages as those
+  surfaces are implemented: Principle / Candidate (source) / Author rule. These are
+  distinct from Core / Experimental / Tuning / Research disclosure tiers. Keep the
+  bilingual composer guide aligned; describe labels and the default listener preset
+  in the public technote only after implementation. Inventory existing terms and
+  return divided classifications, including default-active author-rule parts, to
+  the author; do not silently change their defaults during documentation work.
+
+## Listener Profile
+
+- `listener_profile("sensory" | "tonal")` is a `research`-only initial Director
+  setting before scene actions/scopes. The default build uses the neutral sensory
+  behavior. Research builds use `"sensory"` by default through
+  `DEFAULT_LISTENER_PROFILE`. Changing that default needs separate author adoption.
+- Tonal inherits SQ 0.05, ME 0.00076066292, PX 1 and final-section arch/ritard 1/1.
+  These are audition weights, not adopted defaults. Explicit Population weights,
+  including zero, win; unsupported final forms are silently skipped.
+- TC is excluded from tonal: its table costs about 1 GB/80 seconds, and the
+  declared approximation acceptance range is [0.25,1] (measured at 0.25/0.5/1).
+  This is not an upper bound or an extra warning on the individual word.
+- Implicit expression uses the last completed section and existing whole-scene
+  PE-1 support. No suitable section means no effect; explicit expressive_section
+  (including zero) wins. Runtime rejection is silent only for profile expression.
+- Profile selection has no mechanism evidence claim. Keep the constituent
+  candidate and author-rule labels; do not extend their supported consumers.
 
 ## Optional Mechanisms and Observer Reservations
 

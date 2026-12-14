@@ -1,3 +1,12 @@
 #!/usr/bin/env sh
 set -eu
+
+# Keep non-Rust commits independent of the Rust toolchain.
+if git diff --cached --quiet --no-renames -- '*.rs' Cargo.toml Cargo.lock \
+    '*/Cargo.toml' '*/Cargo.lock' rust-toolchain.toml rustfmt.toml .rustfmt.toml; then
+    exit 0
+else
+    status=$?
+    [ "$status" = 1 ] || exit "$status"
+fi
 cargo fmt --all -- --check

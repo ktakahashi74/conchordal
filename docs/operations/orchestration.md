@@ -5,37 +5,43 @@ General repository contribution rules remain in [AGENTS.md](../../AGENTS.md).
 
 ## Multi-agent Orchestration
 
-- The plan of record is `docs/roadmap/plan-current.md`. Its units are run by one
-  orchestrating session that dispatches workers and escalates only author decisions. It
-  keeps one line of status per unit in `.orchestration/status.md`, and each unit's brief
-  and report under `.orchestration/units/<unit>/` (machine-local, untracked). Nothing that
-  is the only copy of a record goes under `target/`: `cargo clean` removes it, as it did on
-  2026-10-07 with the earlier decision records and the old orchestration board.
-- Cross-session designs, reviews, implementation briefs, baseline data and reports belong
-  in `.orchestration/units/<UNIT-ID>/`; permanent tracked specifications may instead live
-  in `docs/design-notes/`. Do not store these artifacts in tool-specific session directories
-  such as `~/.gemini/antigravity-cli/brain/<uuid>/`, or under `target/`.
-- Roles (author instruction, 2026-10-07): the orchestrator is a Claude Opus session. The
-  workers are `gpt-6.1-sol` at reasoning effort `xhigh`, each an agent-shell buffer on the
-  KEIO account, started and addressed through `scripts/worker-shell.el`
-  (`conchordal-worker-start`, `conchordal-worker-send`, `conchordal-worker-status`). A
-  worker that meets an unspecified author choice returns it to the orchestrator; a model
-  does not expand the authorized scope.
-- Reviews (author instruction, 2026-10-15): there is no Fable review. Independent reviews
-  use Astra through Codex (`codex exec -m gpt-6-astra -c model_reasoning_effort=high`,
-  started with `< /dev/null`). Past Fable review records remain as history.
-- One unit per worker, with its worktree, `CARGO_TARGET_DIR`, sources to read, exit
-  criteria and report file stated. A worker writes its result to the report file named in
-  its brief; the orchestrator reads that file, not the shell buffer.
-- Independent units run concurrently, as many as are independent. Serialize only when two
-  units change the same files, when one needs the other's output, while a pass/fail timing
-  measurement holds the exclusive window (design and document units continue meanwhile),
-  and for integration into main. At most two workers build or test with cargo at once.
-- Each wave names the registered criterion it closes or the design problem it solves. A
-  stream that closes none in two consecutive waves stops and returns the design problem to
-  the author. Usage limits are stop conditions, never targets. Completion is counted over
-  live requirements only; requirements already complete or moved out of the core scope are
-  not in the denominator.
+- Use this workflow for coordinated units. One session owns the integrated
+  result. Follow the current request and the [active plan](../roadmap/plan-current.md).
+  Read the relevant unit's brief and latest report. An old worker assignment
+  or an archived status is historical context.
+- Where delegation is authorized, assign independent work to separate worktrees
+  and build directories. Use the author's session settings for model and effort.
+  `scripts/worker-shell.el` starts KEIO worker buffers with agent-shell defaults.
+  For a noninteractive CLI with the prompt in an argument, close stdin with
+  `< /dev/null`. Keep the same scope and author decisions across sessions.
+- State the unit, inputs, checkout, deliverable and actual acceptance criteria.
+  Record a status line in `.orchestration/status.md` and save cross-session briefs,
+  reports and evidence in `.orchestration/units/<unit>/` at the shared checkout.
+  Keep durable specs in `docs/design-notes/`. Never rely on a tool session or
+  `target/` as the only copy. See [evidence locations](evidence-locations.md).
+- Run independent units concurrently within resource and usage limits.
+  Limit simultaneous Cargo workers to two. Serialize conflicting edits,
+  dependencies, integration and pass/fail timing. Design work can continue
+  during timing windows. Use a separate build directory per worktree.
+- If progress stalls, summarize what the evidence ruled out and change
+  approach. A missing algorithm calls for design work. Stop a line of inquiry
+  when the evidence settles it, resources run out or a genuine author choice
+  blocks it. There is no fixed attempt count. Estimate remaining time only
+  from completed comparable units. Separate design uncertainty and author waits.
+
+## Acquisitions and long validation runs
+
+- For a changed pipeline, first exercise the affected path on a bounded sample
+  of the current producer's actual output. Reuse that case if it remains valid.
+  Preserve the original controls, check order and complete witness occurrences.
+  Reuse deterministic work over immutable data. Keep large witnesses on disk.
+- Keep previous test records and acquired artifacts. Reuse inactive isolated
+  worktrees and caches with matching inputs. A standalone probe has no claim
+  to scientific acceptance. Formal runs follow the registered protocol.
+- For ordinary work, run focused checks on the changed surface. For heavy
+  builds, tests, renders and acquisitions on blanche, use the
+  [guarded job instructions](oom-prevention.md). Preserve the safety limits
+  of existing registrations. Never apply job limits to the editor or terminal.
 
 ## Timing lock
 

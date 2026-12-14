@@ -10,8 +10,8 @@
 
 1. **直接認知結合（DCC）**：音名・音階・拍子記号をエンジン内部に持たず、`Log2Space`（対数周波数軸）上の聴覚認知ポテンシャル場（R・H・C・慣れ）を環境として音を生成する。
 2. **音だけで結合する（Only through sound）**：Population（Voice）・Flora・Rain は互いの内部状態を読まず、habitat バス上の実音と共通の聴覚モデルだけを介して相互作用する。
-3. **根拠の3区分（台帳 §9.3.104）**：すべての機構を `Principle`（聴覚原理）／`Candidate`（公刊モデル候補）／`Author rule`（作者・作曲者規則）に分け、新規軸は既定中立（0）とする。
-4. **Air-Gap**：楽器バイナリ `conchordal` と Web 版は音声・音声由来データを保存・送信しない。オフライン書き出しは別バイナリ `conchordal-render` が担う。
+3. **根拠の3区分（台帳 §9.3.104）**：すべての機構を `Principle`（聴覚原理）／`Candidate`（公刊モデル候補）／`Author rule`（作者・作曲者規則）に分け、原理は既定で働く。候補と作者規則の新規軸は既定で中立とし、既存の基礎動作は維持する。
+4. **Air-Gap**：楽器バイナリ `conchordal` は演奏の音声を保存しない。`--report` を指定したときはスペクトルの履歴などの解析値をローカルに記録する。Web 版は音声と音声由来の値を保存・送信しない。オフライン書き出しは別バイナリ `conchordal-render` が担う。
 5. **単一コア共有**：`native`（GUI / cpal / WAV）と `web`（`StepEngine`・単一スレッド・ファイル/音声I/Oなし）が同じエンジンコアを共有する。
 
 ---
@@ -116,4 +116,4 @@ Voice の身体は `SoundBodyFactory` が構築し、`SoundBody` が自己モデ
 2. **ゼロ重み不変**：既定 0 の機構は無効時に乱数消費・PCM を 1 bit も変えない。
 3. **実時間予算**：定常 `worker_loop` と cpal コールバックで新規ヒープ確保を増やさない（48 kHz / hop 512 = 10.667 ms 予算）。
 4. **Rhai 表面の整合**：`src/scripting/docs.rs` と `engine.rs`、`rhai-defs/conchordal.d.rhai`、日英 API リファレンスは常に完全一致（CI 検査）。
-5. **依存境界**：`runtime/` は `ui/` に依存しない（`viewdata.rs` のみ経由）。`conchordal` バイナリにディスク書き出し経路を持たない。
+5. **依存境界**：`runtime/` は `ui/` に依存しない（`viewdata.rs` のみ経由）。`conchordal` バイナリに演奏の音声をディスクへ書き出す経路を持たない。

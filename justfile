@@ -13,9 +13,17 @@ clippy:
 
 test:
     #!/usr/bin/env bash
-    set -o pipefail
-    ( RUST_BACKTRACE=1 {{cargo}} test -- --nocapture ) 2>&1 | tee test_report.txt
-    rc=$?
+    set -euo pipefail
+    if [[ -e test_report.txt || -e test_status.txt ]]; then
+        mkdir -p .orchestration/test-history
+        previous=$(mktemp -d .orchestration/test-history/run.XXXXXXXX)
+        for record in test_report.txt test_status.txt; do
+            if [[ -e "$record" ]]; then mv "$record" "$previous/"; fi
+        done
+        echo "Previous test records in $previous" >&2
+    fi
+    rc=0
+    ( RUST_BACKTRACE=1 {{cargo}} test -- --nocapture ) 2>&1 | tee test_report.txt || rc=$?
     echo "cargo test exit=$rc @ $(date -Iseconds)" > test_status.txt
     exit "$rc"
 

@@ -11,18 +11,13 @@
    (directory-file-name (file-name-directory (or load-file-name buffer-file-name))))
   "Checkout the workers start in.")
 
-(defconst conchordal-worker-model "gpt-6.2-sol"
-  "Model every worker shell requests before its first prompt (author, 2026-11-18).")
-
 (defun conchordal-worker-start (name)
   "Start a background Codex worker shell called NAME and return its buffer name.
-The model is `conchordal-worker-model', independent of this Emacs's Codex
-default; the effort comes from the Codex defaults.  The KEIO account is forced
+Use the session's model and effort settings.  Keep the KEIO account
 because Codex otherwise resolves this checkout to RIKEN."
   (let* ((default-directory conchordal-worker-root)
          (my/profile-override 'keio)
          (config (agent-shell-openai-make-codex-config)))
-    (setf (alist-get :default-model-id config) (lambda () conchordal-worker-model))
     (let ((buffer (agent-shell--start
                    :config config
                    :no-focus t

@@ -381,7 +381,7 @@ mod tests {
         let mut hop = |h: u64| {
             let mut mix = [0.; 256];
             for (i, tone) in tones.iter_mut().enumerate() {
-                if h % 64 == 0 {
+                if h.is_multiple_of(64) {
                     tone.trigger_impulse(1.);
                     tone.schedule_update(
                         h * 256,

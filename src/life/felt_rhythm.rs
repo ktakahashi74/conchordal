@@ -379,17 +379,7 @@ mod tests {
             cmds.clear();
             events.clear();
             onsets.clear();
-            e.tick(
-                &ctx,
-                &state,
-                None,
-                0.0,
-                1.0,
-                None,
-                &mut cmds,
-                &mut events,
-                &mut onsets,
-            );
+            e.tick(&ctx, &state, None, &mut cmds, &mut events, &mut onsets);
             total += onsets.len();
             for on in &onsets {
                 assert!(

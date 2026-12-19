@@ -110,14 +110,14 @@ const TONE_POOL_RECYCLE_CAP: usize = 128;
 /// `Tone` buffers (`AnyBackend` vectors and `pending_updates`) in steady state.
 struct TonePool {
     active: Vec<(ToneKey, RoutedTone)>,
-    free: Vec<(crate::life::sound::BodySnapshot, Tone)>,
+    free: std::collections::VecDeque<(crate::life::sound::BodySnapshot, Tone)>,
 }
 
 impl TonePool {
     fn new() -> Self {
         Self {
             active: Vec::with_capacity(TONE_POOL_INITIAL_CAP),
-            free: Vec::with_capacity(TONE_POOL_INITIAL_CAP),
+            free: std::collections::VecDeque::with_capacity(TONE_POOL_INITIAL_CAP),
         }
     }
 
@@ -180,16 +180,16 @@ impl TonePool {
             }
         }
         for (_, rt) in self.active.drain(write..) {
-            if self.free.len() < TONE_POOL_RECYCLE_CAP
-                && let Some(shape) = rt.support_shape
-            {
-                self.free.push((shape, rt.tone));
+            if let Some(shape) = rt.support_shape {
+                // A full cache of past timbres must still admit new ones.
+                if self.free.len() == TONE_POOL_RECYCLE_CAP {
+                    self.free.pop_front();
+                }
+                self.free.push_back((shape, rt.tone));
             }
         }
-        // Preserve sorted order after swaps when reclaiming finished tones.
-        if write < len {
-            self.active.sort_unstable_by_key(|(k, _)| *k);
-        }
+        // Forward compaction writes survivors in their original mix order.
+        debug_assert!(self.active.is_sorted_by_key(|(key, _)| *key));
     }
 
     fn take_recycled(
@@ -197,12 +197,12 @@ impl TonePool {
         body: &crate::life::sound::BodySnapshot,
     ) -> Option<(crate::life::sound::BodySnapshot, Tone)> {
         let idx = self.free.iter().rposition(|(b, _)| b == body)?;
-        Some(self.free.swap_remove(idx))
+        self.free.swap_remove_back(idx)
     }
 
     fn put_recycled(&mut self, body: crate::life::sound::BodySnapshot, tone: Tone) {
         if self.free.len() < TONE_POOL_RECYCLE_CAP {
-            self.free.push((body, tone));
+            self.free.push_back((body, tone));
         }
     }
 
@@ -328,7 +328,33 @@ impl RoutedTone {
     }
 }
 
+use crate::core::stream::loo::OwnerKey;
 pub(crate) use crate::core::stream::loo::SourcePcm;
+
+/// Index only the slots. Never reorder the PCM buffers or the tone mix.
+#[derive(Default)]
+struct SourceSlots(Vec<(OwnerKey, usize)>);
+impl SourceSlots {
+    fn sync(&mut self, sources: &[SourcePcm]) {
+        if self.0.len() == sources.len() && self.0.iter().all(|&(key, i)| sources[i].owner == key) {
+            return;
+        }
+        self.0.clear();
+        self.0
+            .extend(sources.iter().enumerate().map(|(i, s)| (s.owner, i)));
+        self.0.sort_unstable_by_key(|&(key, _)| key);
+        assert!(
+            self.0.windows(2).all(|w| w[0].0 != w[1].0),
+            "duplicate source PCM identity"
+        );
+    }
+    fn find(&self, key: OwnerKey) -> Option<usize> {
+        self.0
+            .binary_search_by_key(&key, |&(owner, _)| owner)
+            .ok()
+            .map(|i| self.0[i].1)
+    }
+}
 
 struct SelfSound {
     site_id: u32,
@@ -436,6 +462,8 @@ pub struct ScheduleRenderer {
     buf_presentation: Vec<f32>,
     buf_habitat: Vec<f32>,
     pub(crate) loo_pcm: Vec<SourcePcm>,
+    loo_slots: SourceSlots,
+    source_slots: SourceSlots,
     scratch_rhythms: Vec<MeterState>,
     scratch_pcm: Vec<f32>,
     #[cfg(test)]
@@ -883,6 +911,8 @@ impl ScheduleRenderer {
             buf_presentation: vec![0.0; time.hop],
             buf_habitat: vec![0.0; time.hop],
             loo_pcm: Vec::new(),
+            loo_slots: SourceSlots::default(),
+            source_slots: SourceSlots::default(),
             scratch_rhythms: vec![MeterState::default(); time.hop],
             scratch_pcm: vec![0.0; time.hop],
             #[cfg(test)]
@@ -1182,14 +1212,8 @@ impl ScheduleRenderer {
             assert_eq!(source.habitat.len(), self.time.hop, "source PCM hop length");
             source.habitat.fill(0.);
         }
-        for (index, source) in sources.iter().enumerate() {
-            assert!(
-                !sources[..index]
-                    .iter()
-                    .any(|previous| previous.owner == source.owner),
-                "duplicate source PCM identity"
-            );
-        }
+        self.source_slots.sync(sources);
+        self.loo_slots.sync(&self.loo_pcm);
         self.retire_prototype_sources(now);
         let mut checkpoint = self.profile.as_ref().map(|_| Instant::now());
         self.profile = self.profile.map(|_| RenderProfile::default());
@@ -1301,8 +1325,8 @@ impl ScheduleRenderer {
         }
         for (key, tone) in &mut self.tones {
             let owner = crate::life::owner::voice(key.source_id, key.generation);
-            tone.source_pcm_slot = sources.iter().position(|source| source.owner == owner);
-            tone.loo_slot = self.loo_pcm.iter().position(|source| source.owner == owner);
+            tone.source_pcm_slot = self.source_slots.find(owner);
+            tone.loo_slot = self.loo_slots.find(owner);
         }
         let commands_us = profile_lap(&mut checkpoint);
         self.research.prepare_execution_log(&self.tones);
@@ -1328,8 +1352,10 @@ impl ScheduleRenderer {
                 source.render_add(&mut self.buf_presentation, &mut self.buf_habitat);
             }
             let owner = source.owner();
-            if let Some(pcm) = self.loo_pcm.iter_mut().find(|s| s.owner == owner) {
-                pcm.habitat.copy_from_slice(source.own_habitat_pcm());
+            if let Some(slot) = self.loo_slots.find(owner) {
+                self.loo_pcm[slot]
+                    .habitat
+                    .copy_from_slice(source.own_habitat_pcm());
             }
         }
         #[cfg(all(test, feature = "native", feature = "loo-diagnostic"))]
@@ -2539,7 +2565,7 @@ mod tests {
                     renderer
                         .render(std::slice::from_ref(&batch), now, &rhythms)
                         .unwrap();
-                    assert_eq!(renderer.execution_log.phrase.len(), 2);
+                    assert_eq!(renderer.research.execution_log.phrase.len(), 2);
                     renderer.render(&[], now + 256, &rhythms).unwrap();
                 }
                 crate::runtime_profile::begin_allocations();
@@ -2554,7 +2580,7 @@ mod tests {
                     renderer
                         .render(std::slice::from_ref(&batch), now, &rhythms)
                         .unwrap();
-                    assert_eq!(renderer.execution_log.phrase.len(), 2);
+                    assert_eq!(renderer.research.execution_log.phrase.len(), 2);
                     renderer.render(&[], now + 256, &rhythms).unwrap();
                 }
                 let counts = crate::runtime_profile::finish_allocations().unwrap();
@@ -3248,6 +3274,22 @@ mod tests {
                 assert!((hz - 337. * (1. + clock.offset(tick, time.fs, amount))).abs() < 0.01);
             }
         }
+    }
+
+    #[test]
+    fn full_tone_pool_can_reuse_a_new_timbre() {
+        let mut renderer = ScheduleRenderer::new(Timebase {
+            fs: 48000.,
+            hop: 256,
+        });
+        let mut batch = outcome_batch(BodyKind::Harmonic);
+        for i in 0..=TONE_POOL_RECYCLE_CAP {
+            batch.tones[0].body.brightness = i as f32 / TONE_POOL_RECYCLE_CAP as f32;
+            renderer.apply_phonation_batches(std::slice::from_ref(&batch), 0);
+            renderer.tones.retain_and_recycle(|_, _| false);
+        }
+        assert_eq!(renderer.tones.free.len(), TONE_POOL_RECYCLE_CAP);
+        assert!(renderer.tones.take_recycled(&batch.tones[0].body).is_some());
     }
 
     pub(super) fn outcome_batch(kind: BodyKind) -> PhonationBatch {

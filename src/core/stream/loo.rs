@@ -34,6 +34,29 @@ pub(crate) struct ObservationRequest {
     pub diagnostic: bool,
 }
 
+// Keep the common case (same owners in the same order) linear and allocation
+// free. Only a change of membership/order needs a search of the unused tail.
+pub(crate) fn align_owner<T>(
+    slots: &mut Vec<T>,
+    at: usize,
+    owner: OwnerKey,
+    key: impl Fn(&T) -> OwnerKey,
+    create: impl FnOnce() -> T,
+) -> bool {
+    if slots.get(at).is_some_and(|slot| key(slot) == owner) {
+        return false;
+    }
+    if let Some(offset) = slots[at..].iter().position(|slot| key(slot) == owner) {
+        slots.swap(at, at + offset);
+        false
+    } else {
+        let last = slots.len();
+        slots.push(create());
+        slots.swap(at, last);
+        true
+    }
+}
+
 pub(crate) struct SourcePcm {
     pub owner: OwnerKey,
     pub request: ObservationRequest,
@@ -513,6 +536,24 @@ pub(crate) mod test_support {
 mod tests {
     use super::test_support::{flora, flora_request, voice, voice_request};
     use super::*;
+
+    #[test]
+    fn owner_reordering_keeps_history_and_rebirth_starts_fresh() {
+        let mut slots = vec![(voice(2, 0), 10), (voice(3, 0), 20), (flora(2), 30)];
+        let desired = [flora(2), voice(2, 1), voice(3, 0), voice(2, 0)];
+        for (at, owner) in desired.into_iter().enumerate() {
+            align_owner(&mut slots, at, owner, |entry| entry.0, || (owner, 0));
+        }
+        assert_eq!(
+            slots,
+            [
+                (flora(2), 30),
+                (voice(2, 1), 0),
+                (voice(3, 0), 20),
+                (voice(2, 0), 10)
+            ]
+        );
+    }
 
     #[cfg(feature = "research")]
     #[test]

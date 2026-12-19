@@ -213,7 +213,12 @@ impl EcologyViews {
     }
 
     pub(crate) fn observation(&self, owner: loo::OwnerKey) -> Option<&loo::Observation> {
-        self.observations.iter().find(|o| o.owner == owner)
+        // Analysis publishes snapshots sorted by the complete owner key.
+        let slot = self
+            .observations
+            .binary_search_by_key(&owner, |o| o.owner)
+            .ok()?;
+        Some(&self.observations[slot])
     }
 }
 

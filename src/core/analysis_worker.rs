@@ -267,28 +267,33 @@ impl AnalysisState {
         stream: &mut AnalysisStream,
         loo_streams: &mut Vec<crate::core::stream::loo::Observer>,
         hop: &[f32],
-        sources: impl Iterator<Item = &'a crate::core::stream::loo::SourcePcm> + Clone,
+        sources: impl Iterator<Item = &'a crate::core::stream::loo::SourcePcm>,
         spatial: bool,
     ) {
-        loo_streams.retain(|s| sources.clone().any(|pcm| pcm.owner == s.owner));
+        let mut count = 0;
         for source in sources {
-            let existing = loo_streams.iter().position(|s| s.owner == source.owner);
+            let birth = crate::core::stream::loo::align_owner(
+                loo_streams,
+                count,
+                source.owner,
+                |s| s.owner,
+                || {
+                    crate::core::stream::loo::Observer::sharing(
+                        source.owner,
+                        source.request,
+                        stream.hop_samples(),
+                    )
+                },
+            );
+            let observer = &mut loo_streams[count];
             #[cfg(feature = "research")]
-            let birth = existing.is_none();
-            let index = existing.unwrap_or_else(|| {
-                loo_streams.push(crate::core::stream::loo::Observer::sharing(
-                    source.owner,
-                    source.request,
-                    stream.hop_samples(),
-                ));
-                loo_streams.len() - 1
-            });
-            #[cfg(feature = "research")]
-            {
-                loo_streams[index].configure_tonal(stream, source.request.tonal_context, birth);
-            }
-            loo_streams[index].observe(stream, hop, &source.habitat, spatial);
+            observer.configure_tonal(stream, source.request.tonal_context, birth);
+            #[cfg(not(feature = "research"))]
+            let _ = birth;
+            observer.observe(stream, hop, &source.habitat, spatial);
+            count += 1;
         }
+        loo_streams.truncate(count);
     }
 
     pub(crate) fn snapshot(&self) -> Landscape {
@@ -321,6 +326,7 @@ impl AnalysisState {
                 .collect();
         }
         frame.ecology.observations = loo_streams.iter().map(|s| s.snapshot_in(stream)).collect();
+        frame.ecology.observations.sort_unstable_by_key(|s| s.owner);
         frame
     }
 }
@@ -343,6 +349,7 @@ pub(crate) fn make_step(
     let mut state = AnalysisState::new(stream, temporal);
     #[cfg(test)]
     let mut l1_probe = crate::runtime::l1_probe::Probe::new("analysis");
+    let mut hops = Vec::with_capacity(8);
     move |first_hop: AnalysisHop| {
         #[cfg(test)]
         let l1_begin = l1_probe.as_mut().map(|p| p.before(first_hop.0));
@@ -353,7 +360,6 @@ pub(crate) fn make_step(
             crate::runtime_profile::begin_allocations();
         }
         // Preserve frame IDs through backlog draining so gaps cannot splice audio together.
-        let mut hops = Vec::with_capacity(8);
         hops.push(first_hop);
         hops.extend(hop_rx.try_iter().take(hop_rx.len()));
 
@@ -364,7 +370,7 @@ pub(crate) fn make_step(
 
         // Process each hop in-order to preserve the per-hop dt used by the normalizers.
         let mut analysis = None;
-        for (frame_id, hop, loo_pcm) in hops {
+        for (frame_id, hop, loo_pcm) in hops.drain(..) {
             if state.begin_hop(frame_id) {
                 // Invalidation must arrive even when old snapshots fill the result queue.
                 match &delivery {

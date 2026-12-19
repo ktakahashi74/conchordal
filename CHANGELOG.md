@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.6.4 — 2026-12-19
+
+- **Atelier compatibility.** New trials use schema 2. Use v0.6.3 to read
+  schema 1 trials, or rerun them with v0.6.4. For a named choice, use
+  `decide DIR --variant NAME --note TEXT`. For a blind choice, use
+  `decide DIR --audition ID --pick LABEL --note TEXT`.
+- Pin the renderer and scores for each Atelier comparison, verify trial
+  artifacts before use, and protect score and configuration files from
+  conflicting output paths.
+- Apply `parallel()` edits to shared handles in score time. A later release
+  preserves earlier updates, and an override cancels subsequent ramp steps.
+  A placement after a valuation change at the same time uses the new field.
+  Voice onset responses now follow live `leave_self_out()` changes.
+- Keep automatic release tails out of the last section and exclude normal
+  shutdown from Atelier extinction counts. Bound a finite performance's
+  profile by the shorter of its duration and the requested limit.
+- Preserve the final display snapshot when browser playback ends and keep
+  timing counters aligned during long performances. Use the engine and GUI
+  from the same release. The display packet format has changed from 5 to 6.
+- Reduce score copying and repeated searches during rendering. Align gate
+  statistics with the display at hop boundaries. Update the English and
+  Japanese Rhai guides and report evaluation tools.
+
 ## 0.6.3 — 2026-12-12
 
 - Require WebGL2 for live demo playback. If the display loses its WebGL2

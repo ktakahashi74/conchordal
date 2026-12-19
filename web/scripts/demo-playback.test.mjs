@@ -77,3 +77,16 @@ test('repeat honors a switch when the old piece ends during its stop fade', asyn
   await settle();
   assert.deepEqual(starts, ['colony', 'weave', 'weave']);
 });
+
+test('rolling worker timings keep their original playback window numbers', async () => {
+  const { collectTimings } = await import('../src/scripts/demo-windows.js');
+  const rows = [{ underruns: 3 }];
+  for (const count of [119, 120, 121]) {
+    const first = Math.max(0, count - 120);
+    const means = Array.from({ length: count - first }, (_, i) => i + first);
+    collectTimings(rows, { first, hopMeanMs: means, hopMaxMs: means.map(x => x + 1) });
+    assert.equal(rows.length, count);
+    assert.deepEqual(rows[0], { underruns: 3, mean: 0, max: 1 });
+    assert.equal(rows[count - 1].mean, count - 1);
+  }
+});

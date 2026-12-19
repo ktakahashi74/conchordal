@@ -62,7 +62,7 @@ function metrics() {
     }
   }
   return { snapshot: snapshotTimes.distribution(), stages: { worker, ecology, listener },
-    windows: { sec: WINDOW_SEC, hopMeanMs, hopMaxMs },
+    windows: { sec: WINDOW_SEC, first: Math.max(0, lastWindow - MAX_WINDOWS + 1), hopMeanMs, hopMaxMs },
     targetFrames, hops: times.count, generatedFrames: produced, generatedSeconds: produced / sampleRate,
     firstHopMs, meanMs: times.count ? times.sum / times.count : null,
     p50Ms: quantile(sorted, 0.5), p95Ms: quantile(sorted, 0.95), p99Ms: quantile(sorted, 0.99),

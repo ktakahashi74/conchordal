@@ -21,3 +21,44 @@ test("late device close cannot finish the next performance", async () => {
     assert.deepEqual(states, ["ended"]);
   }
 });
+
+test("natural end drains late snapshots once, manual stop discards them", async (t) => {
+  const mocks = {
+    AudioContext: class {
+      sampleRate = 48000;
+      baseLatency = 0.01;
+      outputLatency = 0.01;
+      audioWorklet = { addModule() {} };
+      resume() {}
+      close() {}
+      createGain() { return { connect() {} }; }
+    },
+    AudioWorkletNode: class {
+      port = { postMessage() {}, close() {} };
+      connect(gain) { return gain; }
+      disconnect() {}
+    },
+    Worker: class { postMessage() {} terminate() {} },
+    MessageChannel: class {},
+  };
+  for (const [key, mock] of Object.entries(mocks)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    t.after(() => previous ? Object.defineProperty(globalThis, key, previous) : delete globalThis[key]);
+    globalThis[key] = mock;
+  }
+  for (const order of [["snapshot","complete","ended"], ["ended","snapshot","complete"],
+    ["snapshot","ended","complete"], ["ended","snapshot","stopped"]]) {
+    const seen = [];
+    const player = new BrowserPlayer(undefined, bytes => seen.push(bytes[0]));
+    await player.start({ script: "", seed: 1 });
+    const {node,worker} = player.session;
+    for (const type of order) {
+      if (type === "ended") node.port.onmessage({ data: { type, playedFrames: 48000, queuedFrames: 0 } });
+      else if (type === "stopped") await player.stop();
+      else worker.onmessage({ data: { type, buffer: Uint8Array.of(7).buffer, frame: 48000 } });
+    }
+    await Promise.resolve();
+    assert.deepEqual(seen, order.includes("stopped") ? [] : [7]);
+    assert.equal(player.session, null);
+  }
+});

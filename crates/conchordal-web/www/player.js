@@ -46,7 +46,7 @@ export class BrowserPlayer {
           if (data.underruns > (session.underruns ?? 0) && session.initialized) worker.postMessage({ type: "grow" });
           session.underruns = data.underruns;
           session.playedFrames = data.playedFrames;
-          this.release(session, data.type === "ended");
+          this.release(session);
           if (this.session !== session) return;
           this.update({ ...data, bufferedMs: data.queuedFrames / context.sampleRate * 1000,
             minBufferedMs: data.minBufferedFrames === null ? null : data.minBufferedFrames / context.sampleRate * 1000 });
@@ -111,6 +111,11 @@ export class BrowserPlayer {
 
   async finish(session, state = "ended", error) {
     if (this.session !== session) return;
+    // The final snapshot can arrive on the worker port after the worklet ends.
+    if (state === "ended" && session.snapshots?.length) {
+      this.release(session, true);
+      if (this.session !== session) return;
+    }
     const result = this.result;
     this.session = null;
     session.node?.port.postMessage({ type: "stop" });

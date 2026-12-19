@@ -1,3 +1,4 @@
+import { collectTimings, WINDOW_LIMIT } from './demo-windows.js';
 const byId = (id) => document.getElementById(`demo-${id}`);
 const page = document.querySelector('.demo-page');
 const ja = page.dataset.locale === 'ja';
@@ -51,9 +52,19 @@ function beginRun(piece) {
     guiShownMs: 0, guiSince: byId('view').getAttribute('aria-pressed') === 'true' ? performance.now() : null, underruns: 0, latency: null };
 }
 function observe(result) {
-  if (!run || !result.sampleRate || result.playedFrames === undefined) return;
+  if (!run || !result.sampleRate) return;
+  const timings = result.worker?.windows;
+  if (timings && timings !== run.lastTimings) {
+    collectTimings(run.windows, timings);
+    run.lastTimings = timings;
+  }
+  if (result.playedFrames === undefined) return;
   const w = Math.floor(result.playedFrames / (WINDOW_SEC * result.sampleRate));
-  const window = run.windows[w] ??= { minBufferedMs: Infinity, underruns: 0, hidden: 0, gui: 0 };
+  const window = w < WINDOW_LIMIT ? (run.windows[w] ??= {}) : {};
+  window.minBufferedMs ??= Infinity;
+  window.underruns ??= 0;
+  window.hidden ??= 0;
+  window.gui ??= 0;
   if (result.bufferedMs !== undefined && result.state === 'playing') window.minBufferedMs = Math.min(window.minBufferedMs, result.bufferedMs);
   if (result.underruns > run.underruns) {
     window.underruns += result.underruns - run.underruns;
@@ -93,10 +104,10 @@ function record(result) {
       decode: distribution(g.decode_ms ?? []), ui: distribution(g.ui_ms ?? []), cpu: distribution(g.cpu_ms ?? []) },
     hiddenSec: round((run.hiddenMs + (run.hiddenSince === null ? 0 : now - run.hiddenSince)) / 1000, 1),
     windows: { sec: WINDOW_SEC,
-      hopMeanMs: (w.windows?.hopMeanMs ?? []).map((v) => round(v)), hopMaxMs: (w.windows?.hopMaxMs ?? []).map((v) => round(v)),
+      hopMeanMs: run.windows.map((x) => round(x.mean)), hopMaxMs: run.windows.map((x) => round(x.max)),
       minBufferedMs: run.windows.map((x) => x && Number.isFinite(x.minBufferedMs) ? round(x.minBufferedMs, 0) : null),
-      underruns: run.windows.map((x) => x?.underruns ?? 0), hidden: run.windows.map((x) => x?.hidden ?? 0),
-      gui: run.windows.map((x) => x?.gui ?? 0) },
+      underruns: run.windows.map((x) => x.underruns ?? null), hidden: run.windows.map((x) => x.hidden ?? null),
+      gui: run.windows.map((x) => x.gui ?? null) },
   };
 }
 // Indented JSON with each number array on one line, for the live display.

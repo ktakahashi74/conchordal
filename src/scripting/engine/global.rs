@@ -479,7 +479,7 @@ pub(super) fn register_timeline(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
     engine.register_fn(
         "parallel",
         move |call_ctx: NativeCallContext, callbacks: Array| -> Result<(), Box<EvalAltResult>> {
-            let (start_time, before) = {
+            let start_time = {
                 let mut ctx = ctx_for_parallel.lock().expect("lock script context");
                 if ctx.scenario.end == ScenarioEnd::Open {
                     return Err(EvalAltResult::ErrorRuntime(
@@ -489,23 +489,14 @@ pub(super) fn register_timeline(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
                     .into());
                 }
                 ctx.parallel_used = true;
-                (
-                    ctx.cursor,
-                    ctx.begin_parallel_ramps(call_ctx.call_position()),
-                )
+                ctx.begin_parallel(call_ctx.call_position());
+                ctx.cursor
             };
             let mut max_end = start_time;
-            let mut branch_ramps = Vec::new();
             for (idx, callback) in callbacks.into_iter().enumerate() {
                 let Some(fn_ptr) = callback.try_cast::<FnPtr>() else {
                     let mut ctx = ctx_for_parallel.lock().expect("lock script context");
-                    let _ = ctx.finish_parallel_ramps(
-                        start_time,
-                        max_end,
-                        before,
-                        branch_ramps,
-                        call_ctx.call_position(),
-                    );
+                    let _ = ctx.finish_parallel(max_end, call_ctx.call_position());
                     return Err(Box::new(EvalAltResult::ErrorRuntime(
                         format!("parallel expects closures (index {idx})").into(),
                         call_ctx.call_position(),
@@ -523,27 +514,14 @@ pub(super) fn register_timeline(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
                 // pending here must be emitted at this branch's end.
                 ctx.emit_pending_actions(call_ctx.call_position());
                 ctx.pop_scope(call_ctx.call_position());
-                branch_ramps.extend(ctx.drain_branch_ramps());
                 max_end = max_end.max(end_time);
                 if let Err(err) = result {
-                    let _ = ctx.finish_parallel_ramps(
-                        start_time,
-                        max_end,
-                        before,
-                        branch_ramps,
-                        call_ctx.call_position(),
-                    );
+                    let _ = ctx.finish_parallel(max_end, call_ctx.call_position());
                     return Err(err);
                 }
             }
             let mut ctx = ctx_for_parallel.lock().expect("lock script context");
-            ctx.finish_parallel_ramps(
-                start_time,
-                max_end,
-                before,
-                branch_ramps,
-                call_ctx.call_position(),
-            )?;
+            ctx.finish_parallel(max_end, call_ctx.call_position())?;
             Ok(())
         },
     );

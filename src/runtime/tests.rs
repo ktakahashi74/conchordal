@@ -152,7 +152,7 @@ wait(0.08);
                 wait_user_exit: false,
                 start_playing: true,
                 audio_prod: None,
-                wav_tx: None,
+                pcm_output: PcmOutput::Disabled,
                 reporter: None,
                 deterministic_analysis: true,
                 deterministic_footprints: true,
@@ -267,7 +267,7 @@ fn instrument_ring_wiring_retains_tails_and_gui_waits_after_finish() {
                         wait_user_exit,
                         start_playing: true,
                         audio_prod: Some(prod),
-                        wav_tx: None,
+                        pcm_output: PcmOutput::Disabled,
                         reporter: None,
                         deterministic_analysis: true,
                         deterministic_footprints: false,
@@ -408,6 +408,7 @@ fn scenario_dispatch_after_ten_minutes_uses_audio_frame_time() {
         harmonic_rhythm: 0,
 
         meter_shaping: Default::default(),
+        score_end_sec: None,
         scene_markers: Vec::new(),
         events: vec![crate::scenario::TimedEvent {
             time: 605.0,
@@ -434,7 +435,7 @@ fn scenario_dispatch_after_ten_minutes_uses_audio_frame_time() {
         state.generator_model.advance_to(now_tick);
         advance_population(&mut state, &cfg, now_tick, ListenerPressure::default());
         assert_eq!(state.pop.abort_requested, frame == 56_719);
-        assert_eq!(state.lifecycle.finish_begun, frame == 56_719);
+        assert_eq!(state.lifecycle.finish_begun(), frame == 56_719);
     }
 }
 
@@ -956,7 +957,7 @@ wait(0.03);
             wait_user_exit: false,
             start_playing: true,
             audio_prod: None,
-            wav_tx: None,
+            pcm_output: PcmOutput::Disabled,
             reporter: None,
             deterministic_analysis: true,
             deterministic_footprints: true,
@@ -1034,6 +1035,7 @@ fn unified_habitat_meter_publishes_the_same_beat_to_voice_and_flora() {
             harmonic_rhythm: 0,
 
             meter_shaping: Default::default(),
+            score_end_sec: None,
             scene_markers: Vec::new(),
             events: vec![crate::scenario::TimedEvent {
                 time: 605.0,
@@ -1161,6 +1163,7 @@ fn realtime_listener_update_does_not_block_on_a_full_queue() {
             harmonic_rhythm: 0,
 
             meter_shaping: Default::default(),
+            score_end_sec: None,
             scene_markers: Vec::new(),
             events: Vec::new(),
             end: crate::scenario::ScenarioEnd::Finite { duration_sec: 1.0 },
@@ -1181,7 +1184,7 @@ fn realtime_listener_update_does_not_block_on_a_full_queue() {
             observation: Default::default(),
             ui_tx: None,
             audio_prod: None,
-            wav_tx: None,
+            pcm_output: PcmOutput::Disabled,
             audio_to_analysis_tx: None,
             analysis_result_rx: bounded(1).1,
             analysis_update_tx: bounded(1).0,
@@ -1250,7 +1253,7 @@ fn runtime_filters_self_sound_without_offline_body_probe() {
             wait_user_exit: false,
             start_playing: true,
             audio_prod: None,
-            wav_tx: Some(wav_tx),
+            pcm_output: PcmOutput::Render(wav_tx),
             reporter: None,
             deterministic_analysis: true,
             deterministic_footprints: true,

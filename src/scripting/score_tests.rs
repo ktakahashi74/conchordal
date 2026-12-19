@@ -134,7 +134,7 @@ fn action_and_payload_overflow_have_deterministic_hop_times() {
 #[test]
 fn pop_retry_consume_and_return_readiness_retry_keep_credit() {
     let stream = ScoreStream::new(None, 1);
-    stream.set_header(ScriptContext::with_seed(1).scenario);
+    stream.set_header(|| ScriptContext::with_seed(1).scenario);
     let event = || {
         ScoreItem::Event(TimedEvent {
             time: 0.0,
@@ -195,7 +195,7 @@ fn pop_retry_consume_and_return_readiness_retry_keep_credit() {
 fn worker_transfers_credit_without_visiting_actions() {
     for count in [1, ACTION_CAPACITY] {
         let stream = ScoreStream::new(None, ACTION_CAPACITY);
-        stream.set_header(ScriptContext::with_seed(1).scenario);
+        stream.set_header(|| ScriptContext::with_seed(1).scenario);
         RETAINED_ACTION_VISITS.with(|visits| visits.set(0));
         stream
             .push(ScoreItem::Event(TimedEvent {

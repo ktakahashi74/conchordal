@@ -600,13 +600,8 @@ impl Community {
         } else {
             None
         }
-        .and_then(|(gate_tick, scan)| {
-            if gate_tick >= now && gate_tick < frame_end {
-                Some(scan)
-            } else {
-                None
-            }
-        });
+        .filter(|_| gate_boundary_in_hop)
+        .map(|(_, scan)| scan);
         let mut pred_acc = PredGateAccum::default();
         let mut phonation_onsets_in_hop = 0u32;
         let mut used = 0usize;
@@ -945,6 +940,11 @@ impl Community {
             if enabled && (excluded || temporal) {
                 voice.refresh_support_template(landscape);
             }
+            if !excluded && let Some(response) = &mut voice.pitch_ctl.respond {
+                response.core.pending = 0.;
+                response.core.primed = false;
+                response.core.listening_bins = 0;
+            }
             let input = voice.pitch_ctl.loo_input_mut();
             #[cfg(feature = "research")]
             if temporal {
@@ -956,8 +956,9 @@ impl Community {
                     };
             }
             input.exact_score = observation.map(|s| s.score_scan.clone());
-            input.onset_habituation_state_scan =
-                observation.and_then(|s| s.onset_habituation_state_scan.clone());
+            input.onset_habituation_state_scan = observation
+                .filter(|_| excluded)
+                .and_then(|s| s.onset_habituation_state_scan.clone());
             input.onset_habituation_end = observation.map_or(0, |s| s.onset_habituation_end);
             input.onset_habituation_known = observation.is_some_and(|s| s.onset_habituation_known);
             #[cfg(feature = "research")]
@@ -2172,6 +2173,41 @@ mod tests {
                 &mut Vec::new(),
             );
             assert_eq!(world.last_pred_next_gate().is_some(), enabled);
+        }
+    }
+
+    #[test]
+    fn gate_stats_and_display_include_the_same_hop_endpoint() {
+        let time = Timebase {
+            fs: 48_000.,
+            hop: 512,
+        };
+        let space = Log2Space::new(55., 880., 12);
+        let landscape = Landscape::new(space.clone());
+        for (tick, expected) in [(511, true), (512, true), (513, false)] {
+            let mut world = GeneratorModel::new(time, space.clone());
+            world.next_gate_tick_est = Some(tick);
+            world.observe_consonance_field_level(0, vec![0.5; space.n_bins()].into());
+            let mut pop = Community::new(time);
+            pop.apply_action(
+                Action::Spawn {
+                    origin: None,
+                    population_id: 2,
+                    ids: vec![77].into(),
+                    spec: spawn_spec_with_freq(440.),
+                    strategy: None,
+                },
+                &landscape,
+            );
+            pop.collect_phonation_batches_into(
+                &mut world,
+                &landscape,
+                0,
+                &Default::default(),
+                &mut Vec::new(),
+            );
+            assert_eq!(pop.last_gate_boundary_in_hop(), Some(expected));
+            assert_eq!(pop.last_pred_gate_stats().is_some(), expected);
         }
     }
 

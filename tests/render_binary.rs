@@ -1379,3 +1379,72 @@ wait(1.0);
     fs::remove_file(proxy_wav).unwrap();
     fs::remove_file(proxy_report).unwrap();
 }
+
+fn dry_score_report(source: &str) -> Vec<serde_json::Value> {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("test.rhai"), source).unwrap();
+    fs::write(dir.path().join("dry.toml"), "[room]\nmode='off'\n").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_conchordal-render"))
+        .current_dir(dir.path())
+        .args([
+            "test.rhai",
+            "--config",
+            "dry.toml",
+            "--seed",
+            "21",
+            "--report",
+            "report.jsonl",
+            "-o",
+            "out.wav",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    fs::read_to_string(dir.path().join("report.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn field_placement_sees_valuation_in_score_order() {
+    let pitch = |before: &str, after: &str| {
+        let rows = dry_score_report(&format!(
+            "place(harmonic().sustain().amp(0.12),at(220)); {before} place(sine().sustain(),consonance(235,320).peak()); {after} wait(0.06);"
+        ));
+        rows.iter().filter(|r| r["type"] == "spawn").nth(1).unwrap()["freq_hz"]
+            .as_f64()
+            .unwrap()
+    };
+    let old = pitch("wait(0.32);", "");
+    let new = pitch("wait(0.309);set_harmonicity_preference(0);wait(0.011);", "");
+    assert_ne!(old, new);
+    assert_eq!(pitch("wait(0.32);set_harmonicity_preference(0);", ""), new);
+    assert_eq!(pitch("wait(0.32);", "set_harmonicity_preference(0);"), old);
+}
+
+#[test]
+fn onset_response_follows_live_self_exclusion() {
+    for (start, enabled) in [(true, false), (false, true), (false, false), (true, true)] {
+        let rows = dry_score_report(&format!(
+            "let v=place(harmonic().sustain().seek_consonance().reattack_above(0).leave_self_out({start}).respond_to_onsets(4.0),at(220)); wait(0.4); v.leave_self_out({enabled}); wait(0.6); place(sine().amp(0.1),at(330)); wait(0.6); place(sine().amp(0.1),at(440)); wait(0.8);"
+        ));
+        let advances = rows.iter().any(|r| {
+            r["type"] == "respond" && r["event"] == "spend" && r["at"].as_u64().unwrap() > 24000
+        });
+        assert_eq!(advances, enabled, "{start} -> {enabled}");
+    }
+}
+
+#[test]
+fn shared_release_in_an_earlier_branch_loads_in_the_renderer() {
+    let rows = dry_score_report(
+        "let v=place(sine().sustain().amp(0.02),at(220)); parallel([|| { wait(0.30); release(v); }, || { wait(0.10); v.amp(0.12); wait(0.30); }]); wait(0.1);",
+    );
+    assert!(rows.iter().any(|r| r["type"] == "performance_end"));
+}

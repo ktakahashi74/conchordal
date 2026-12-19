@@ -316,17 +316,13 @@ pub(super) fn buffer_listener_rhythm_hop(state: &mut WorkerState, cfg: &WorkerCo
     });
 }
 
-pub(super) fn send_runtime_ui_frame(
-    state: &mut WorkerState,
-    channels: &WorkerChannels,
+pub(super) fn runtime_snapshot(
+    state: &WorkerState,
     cfg: &WorkerConfig,
     presentation_chunk: Arc<[f32]>,
     peak_level: f32,
     now_tick: Tick,
-) {
-    let Some(tx) = &channels.ui_tx else {
-        return;
-    };
+) -> UiFrame {
     let mut frame = build_runtime_ui_frame(RuntimeUiFrameInput {
         observation: &state.temporal.observation,
         scenario_name: &cfg.scenario_name,
@@ -357,6 +353,21 @@ pub(super) fn send_runtime_ui_frame(
         frame.meta.audio_rebuilds = counters.rebuilds_total.load(Ordering::Relaxed);
         frame.meta.audio_recovering = counters.recovering.load(Ordering::Acquire);
     }
+    frame
+}
+
+pub(super) fn send_runtime_ui_frame(
+    state: &mut WorkerState,
+    channels: &WorkerChannels,
+    cfg: &WorkerConfig,
+    presentation_chunk: Arc<[f32]>,
+    peak_level: f32,
+    now_tick: Tick,
+) {
+    let Some(tx) = &channels.ui_tx else {
+        return;
+    };
+    let frame = runtime_snapshot(state, cfg, presentation_chunk, peak_level, now_tick);
     // A newer terminal snapshot supersedes an undelivered one from the last hop.
     state.ui.pending_final_ui_frame = None;
     match tx.try_send(frame) {

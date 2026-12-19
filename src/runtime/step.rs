@@ -36,10 +36,6 @@ pub enum StepStatus {
 
 pub struct StepEngine {
     runtime: PreparedRuntime,
-    #[cfg(feature = "native")]
-    presentation: Receiver<Arc<[f32]>>,
-    #[cfg(feature = "native")]
-    ui: Receiver<UiFrame>,
     warnings: Vec<ScriptWarning>,
     /// While presentation PCM equals habitat PCM, listener analysis reuses the field's.
     #[cfg(not(feature = "native"))]
@@ -111,14 +107,6 @@ impl StepEngine {
             ));
         }
         let limiter_mode = wiring::resolve_limiter_mode(&config);
-        #[cfg(feature = "native")]
-        let (output, presentation) = bounded(1);
-        #[cfg(not(feature = "native"))]
-        let output = crate::handoff::Slot::new(1);
-        #[cfg(feature = "native")]
-        let (ui_tx, ui) = bounded(1);
-        #[cfg(not(feature = "native"))]
-        let ui_tx = crate::handoff::Slot::new(1);
         let runtime = prepare_runtime(
             &config,
             sample_rate,
@@ -133,16 +121,15 @@ impl StepEngine {
                 #[cfg(test)]
                 offline_body_probe: None,
                 #[cfg(test)]
-                #[cfg(test)]
                 raw_t2_delay: Duration::ZERO,
-                ui_tx: Some(ui_tx),
+                ui_tx: None,
                 listener_forced: true,
                 wait_user_exit: false,
                 #[cfg(feature = "native")]
                 start_playing: true,
                 #[cfg(feature = "native")]
                 audio_prod: None,
-                wav_tx: Some(output),
+                pcm_output: PcmOutput::Step(None),
                 reporter: None,
                 deterministic_analysis: true,
                 deterministic_footprints: true,
@@ -171,10 +158,6 @@ impl StepEngine {
         );
         Ok(Self {
             runtime,
-            #[cfg(feature = "native")]
-            presentation,
-            #[cfg(feature = "native")]
-            ui,
             warnings,
             #[cfg(not(feature = "native"))]
             listener_follows,
@@ -224,29 +207,24 @@ impl StepEngine {
         if state.lifecycle.playback_state == PlaybackState::NotStarted {
             state.lifecycle.playback_state = PlaybackState::Playing;
         }
-        if cfg.end_request.load(Ordering::SeqCst) && !state.lifecycle.finish_begun {
+        if cfg.end_request.load(Ordering::SeqCst) && !state.lifecycle.finish_begun() {
             state.request_end(state.timebase.frame_start_tick(state.frame_idx));
         }
         let step_began = crate::clock::Instant::now();
-        let ui_output = channels.ui_tx.take();
-        let result = process_hop(cfg, channels, state);
-        channels.ui_tx = ui_output;
-        if let Err(err) = result {
+        if let Err(err) = process_hop(cfg, channels, state) {
             state.lifecycle.failures.push(err.clone());
             return StepStatus::Error(err);
         }
-        buffer_listener_rhythm_hop(state, cfg);
         if !state.lifecycle.failures.is_empty() {
             return StepStatus::Error(state.lifecycle.failures.join("; "));
         }
-        #[cfg(feature = "native")]
-        let output = self.presentation.try_recv();
-        #[cfg(not(feature = "native"))]
-        let output = channels.wav_tx.as_ref().expect("inline output").try_recv();
-        if let Ok(pcm) = output {
-            presentation.copy_from_slice(&pcm);
-            self.last_presentation = pcm;
-        }
+        let pcm = match &mut channels.pcm_output {
+            PcmOutput::Step(slot) => slot.take().expect("step produced presentation PCM"),
+            #[cfg(feature = "native")]
+            _ => unreachable!("step output configured at creation"),
+        };
+        presentation.copy_from_slice(&pcm);
+        self.last_presentation = pcm;
         #[cfg(feature = "native")]
         if !analysis_handle.step() || !listener_analysis_handle.as_mut().is_some_and(|a| a.step()) {
             state
@@ -335,7 +313,7 @@ impl StepEngine {
             .extend_last_hop(cfg.hop_duration, step_began.elapsed());
         if !state.lifecycle.failures.is_empty() {
             StepStatus::Error(state.lifecycle.failures.join("; "))
-        } else if state.lifecycle.finished {
+        } else if state.lifecycle.finished() {
             StepStatus::Finished
         } else {
             StepStatus::Running
@@ -357,38 +335,27 @@ impl StepEngine {
             self.last_presentation.clone()
         };
         let runtime = &mut self.runtime;
-        #[cfg(feature = "native")]
-        for _ in self.ui.try_iter() {}
-        #[cfg(not(feature = "native"))]
-        for _ in runtime.channels.ui_tx.as_ref()?.try_iter() {}
         let [left_peak, right_peak] = runtime.state.ui.channel_peak;
         let now = runtime
             .state
             .timebase
             .frame_start_tick(runtime.state.frame_idx);
-        send_runtime_ui_frame(
-            &mut runtime.state,
-            &runtime.channels,
+        let frame = runtime_snapshot(
+            &runtime.state,
             &runtime.cfg,
             left,
             left_peak.max(right_peak),
             now,
         );
-        #[cfg(feature = "native")]
-        {
-            self.ui.try_recv().ok()
-        }
-        #[cfg(not(feature = "native"))]
-        {
-            runtime.channels.ui_tx.as_ref()?.try_recv().ok()
-        }
+        runtime.state.ui.ui_rhythm_hops.clear();
+        Some(frame)
     }
 
     pub fn request_end(&mut self) {
         self.runtime.cfg.end_request.store(true, Ordering::SeqCst);
     }
     pub fn finished(&self) -> bool {
-        self.runtime.state.lifecycle.finished
+        self.runtime.state.lifecycle.finished()
     }
     /// Wall-clock milliseconds of the last hop's worker, ecology and listener stages,
     /// for the browser host's performance counters.
@@ -438,7 +405,7 @@ mod tests {
                 wait_user_exit: false,
                 start_playing: true,
                 audio_prod: None,
-                wav_tx: Some(tx),
+                pcm_output: PcmOutput::Render(tx),
                 reporter: None,
                 deterministic_analysis: true,
                 deterministic_footprints: true,
@@ -1023,7 +990,10 @@ mod strict_room_readers {
             assert!(pcm.iter().all(|s| *s == 0.));
             assert_eq!(step.runtime.state.frame_idx, 2);
             assert!(Arc::ptr_eq(&last, &step.last_presentation));
-            assert!(step.presentation.is_empty());
+            assert!(matches!(
+                step.runtime.channels.pcm_output,
+                PcmOutput::Step(None)
+            ));
             assert!(step.ui_frame().is_none());
         }
     }

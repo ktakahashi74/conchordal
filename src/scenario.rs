@@ -215,6 +215,8 @@ pub struct Scenario {
     pub meter_shaping: MeterShaping,
     pub scene_markers: Vec<SceneMarker>,
     pub events: Vec<TimedEvent>,
+    /// Last authored cursor, before automatic release tails extend Finish.
+    pub(crate) score_end_sec: Option<f64>,
     pub end: ScenarioEnd,
 }
 
@@ -225,7 +227,6 @@ pub struct ResearchScenario {
     pub(crate) observe_felt_beat: bool,
     pub(crate) harmonic_relation_sources: Option<usize>,
     pub(crate) expression: Option<expression::Expression>,
-    pub(crate) expression_cursor: Option<f64>,
     pub remember_pitch_set: f64,
     pub(crate) pitch_set_position: Option<(usize, usize)>,
 }

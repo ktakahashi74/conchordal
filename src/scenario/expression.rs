@@ -173,12 +173,12 @@ impl Scenario {
                 }
             }
         }
-        let mut finish = expression.performance(self.end.duration_sec().unwrap());
-        // Finish already contains physical release tails. Recover the score
-        // cursor saved by the compiler instead of stretching those tails.
-        if let Some(cursor) = self.research.expression_cursor {
-            finish = expression.performance(cursor);
-        }
+        // Stretch the authored score, leaving physical releases in real seconds.
+        let score_end = expression.performance(
+            self.score_end_sec
+                .unwrap_or_else(|| self.end.duration_sec().unwrap()),
+        );
+        let mut finish = score_end;
         for event in &self.events {
             for action in &event.actions {
                 if let Action::ReleasePopulation { fade_sec, .. } = action {
@@ -200,6 +200,7 @@ impl Scenario {
             self.research.expression = None;
             return;
         }
+        self.score_end_sec = Some(score_end);
         for event in &mut self.events {
             event.time = if event.actions.iter().any(|a| matches!(a, Action::Finish)) {
                 finish

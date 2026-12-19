@@ -197,7 +197,7 @@ fn indefinite_estimator_precision_v7() {
         wait_user_exit: false,
         start_playing: true,
         audio_prod: None,
-        wav_tx: None,
+        pcm_output: PcmOutput::Disabled,
         reporter: None,
         deterministic_analysis: true,
         deterministic_footprints: false,

@@ -36,13 +36,44 @@ pub(super) struct WorkerConfig {
     pub(super) deterministic_analysis: bool,
 }
 
+/// Presentation PCM leaves the engine through exactly one host path.
+pub(super) enum PcmOutput {
+    #[cfg(feature = "native")]
+    Disabled,
+    #[cfg(feature = "native")]
+    Render(Sender<Arc<[f32]>>),
+    Step(Option<Arc<[f32]>>),
+}
+
+impl PcmOutput {
+    pub(super) fn deliver(
+        &mut self,
+        mono: &Arc<[f32]>,
+        stereo: Option<&[f32]>,
+    ) -> Result<(), String> {
+        let pcm = || stereo.map_or_else(|| Arc::clone(mono), Arc::from);
+        match self {
+            #[cfg(feature = "native")]
+            Self::Disabled => Ok(()),
+            #[cfg(feature = "native")]
+            Self::Render(tx) => tx
+                .send(pcm())
+                .map_err(|err| format!("WAV render output disconnected: {err}")),
+            Self::Step(slot) => {
+                *slot = Some(pcm());
+                Ok(())
+            }
+        }
+    }
+}
+
 /// Channel endpoints and the audio ring-buffer producer owned by the worker.
 pub(super) struct WorkerChannels {
     pub(super) observation: TemporalChannels,
     pub(super) ui_tx: Option<Sender<UiFrame>>,
     #[cfg(feature = "native")]
     pub(super) audio_prod: Option<ringbuf::HeapProd<f32>>,
-    pub(super) wav_tx: Option<Sender<Arc<[f32]>>>,
+    pub(super) pcm_output: PcmOutput,
     pub(super) audio_to_analysis_tx: Option<Sender<analysis_worker::AnalysisHop>>,
     pub(super) analysis_result_rx: Receiver<analysis_worker::AnalysisResult>,
     pub(super) analysis_update_tx: Sender<LandscapeUpdate>,
@@ -83,16 +114,22 @@ pub(super) struct WorkerState {
 
 pub(super) struct PlaybackLifecycle {
     pub(super) playback_state: PlaybackState,
-    pub(super) finish_begun: bool,
+    /// Explicit release schedule. Natural scores already include releases.
     pub(super) end_sequence: Option<EndSequence>,
-    pub(super) finish_logged: bool,
-    pub(super) finished: bool,
-    #[cfg(feature = "native")]
-    pub(super) finalized: bool,
-    pub(super) scenario_end_tick: Option<Tick>,
+    /// Actual Finish dispatch, when only the final audio tail can remain.
+    pub(super) tail_started_at: Option<Tick>,
     #[cfg(feature = "native")]
     pub(super) script_error_reported: bool,
     pub(super) failures: Vec<String>,
+}
+
+impl PlaybackLifecycle {
+    pub(super) fn finish_begun(&self) -> bool {
+        self.tail_started_at.is_some()
+    }
+    pub(super) fn finished(&self) -> bool {
+        self.playback_state == PlaybackState::Finished
+    }
 }
 
 pub(super) struct UiDelivery {
@@ -143,16 +180,15 @@ pub(super) struct EndSequence {
 
 impl WorkerState {
     pub(super) fn begin_finish(&mut self, now_tick: Tick) {
-        if self.lifecycle.finish_begun {
+        if self.lifecycle.finish_begun() {
             return;
         }
-        self.lifecycle.finish_begun = true;
+        self.lifecycle.tail_started_at = Some(now_tick);
         if self.schedule_renderer.room.is_some() {
             self.lifecycle.playback_state = PlaybackState::Ending;
         }
         self.pop
             .apply_action(Action::Finish, &self.current_landscape);
-        self.lifecycle.scenario_end_tick = Some(now_tick);
         self.pop.voices.clear();
         for source in self.pop.placed_mut() {
             source.release_at_scenario_end();
@@ -161,7 +197,7 @@ impl WorkerState {
     }
 
     pub(super) fn request_end(&mut self, now_tick: Tick) {
-        if self.lifecycle.finish_begun || self.lifecycle.end_sequence.is_some() {
+        if self.lifecycle.finish_begun() || self.lifecycle.end_sequence.is_some() {
             return;
         }
         self.conductor.discard_pending();
@@ -322,13 +358,8 @@ impl WorkerState {
             phonation_batches_buf: Vec::new(),
             lifecycle: PlaybackLifecycle {
                 playback_state: PlaybackState::NotStarted,
-                finish_begun: false,
                 end_sequence: None,
-                finish_logged: false,
-                finished: false,
-                #[cfg(feature = "native")]
-                finalized: false,
-                scenario_end_tick: None,
+                tail_started_at: None,
                 #[cfg(feature = "native")]
                 script_error_reported: false,
                 failures: Vec::new(),
@@ -382,6 +413,7 @@ pub(super) fn worker_loop(
         state.lifecycle.playback_state = PlaybackState::Playing;
     }
     let samples_per_hop = cfg.hop * (1 + usize::from(state.schedule_renderer.room.is_some()));
+    let mut finalized = false;
     let idle_silence = vec![0.0f32; samples_per_hop];
     #[cfg(test)]
     let mut l1_probe = super::l1_probe::Probe::new("audio");
@@ -416,8 +448,13 @@ pub(super) fn worker_loop(
         {
             cfg.exiting.store(true, Ordering::SeqCst);
         }
-        if cfg.exiting.load(Ordering::SeqCst) || state.lifecycle.finished {
-            if !state.lifecycle.finalized {
+        if cfg.exiting.load(Ordering::SeqCst) || state.lifecycle.finished() {
+            if !finalized {
+                finalized = true;
+                if !cfg.wait_user_exit && state.lifecycle.finished() {
+                    drain_device(&cfg, &channels, &state);
+                    cfg.exiting.store(true, Ordering::SeqCst);
+                }
                 #[cfg(test)]
                 drop(l1_probe.take());
                 finish_run(&cfg, &mut channels, &mut state);
@@ -427,7 +464,7 @@ pub(super) fn worker_loop(
             }
         }
 
-        if cfg.end_request.load(Ordering::SeqCst) && !state.lifecycle.finish_begun {
+        if cfg.end_request.load(Ordering::SeqCst) && !state.lifecycle.finish_begun() {
             let now = state.timebase.frame_start_tick(state.frame_idx);
             state.request_end(now);
         }
@@ -440,7 +477,7 @@ pub(super) fn worker_loop(
             state.lifecycle.playback_state = PlaybackState::Playing;
         }
 
-        if state.lifecycle.finished && cfg.wait_user_exit {
+        if state.lifecycle.finished() && cfg.wait_user_exit {
             if let Some(frame) = state.ui.pending_final_ui_frame.take()
                 && let Some(tx) = &channels.ui_tx
                 && let Err(crate::handoff::TrySendError::Full(frame)) = tx.try_send(frame)
@@ -463,7 +500,7 @@ pub(super) fn worker_loop(
                 .as_ref()
                 .is_some_and(|prod| prod.vacant_len() >= samples_per_hop)
                 && !cfg.exiting.load(Ordering::SeqCst)
-                && !state.lifecycle.finished
+                && !state.lifecycle.finished()
                 && !state.exit_during_recovery(&cfg)
             {
                 process_hop(&cfg, &mut channels, &mut state)?;
@@ -523,6 +560,30 @@ pub(super) fn worker_loop(
 }
 
 #[cfg(feature = "native")]
+fn drain_device(cfg: &WorkerConfig, channels: &WorkerChannels, state: &WorkerState) {
+    // `exiting` doubles as the stop flag that releases the output stream, so a
+    // natural end first lets the device play the queued tail. The wait is
+    // bounded by twice the ring duration; stop, recovery and failure end it.
+    if state.lifecycle.failures.is_empty()
+        && let Some(prod) = channels.audio_prod.as_ref()
+    {
+        let buffer_capacity =
+            prod.capacity().get() / (1 + usize::from(state.schedule_renderer.room.is_some()));
+        let deadline = Instant::now()
+            + Duration::from_secs_f64(2.0 * buffer_capacity as f64 / f64::from(cfg.fs));
+        while prod.occupied_len() > 0
+            && Instant::now() < deadline
+            && !cfg.exiting.load(Ordering::SeqCst)
+            && !cfg.audio_counters.as_ref().is_some_and(|c| {
+                c.recovering.load(Ordering::Acquire) || c.failed.load(Ordering::Acquire)
+            })
+        {
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
+#[cfg(feature = "native")]
 pub(super) fn finish_run(
     cfg: &WorkerConfig,
     channels: &mut WorkerChannels,
@@ -565,7 +626,7 @@ pub(super) fn finish_run(
                 }
             }
         }
-        if state.lifecycle.scenario_end_tick.is_none() && state.reporter.is_some() {
+        if state.lifecycle.tail_started_at.is_none() && state.reporter.is_some() {
             for voice in &state.pop.voices {
                 if let Some(mut record) = voice.pitch_ctl.research.dwell_state {
                     record.event = "end";
@@ -612,8 +673,12 @@ pub(super) fn finish_run(
         .end_sequence
         .as_ref()
         .map(|end| end.score_end_tick)
-        .or(state.lifecycle.scenario_end_tick)
+        .or(state.lifecycle.tail_started_at)
         .unwrap_or_else(|| state.timebase.frame_start_tick(state.frame_idx));
+    let score_end = state
+        .conductor
+        .score_end_tick
+        .map_or(score_end, |end| score_end.min(end));
     report_try(&mut state.reporter, "performance end", |writer| {
         let failed = state.lifecycle.script_error_reported
             || state.conductor.score.as_ref().is_some_and(|session| {
@@ -649,7 +714,6 @@ pub(super) fn finish_run(
     if let Some(err) = failure {
         state.lifecycle.failures.push(err);
     }
-    state.lifecycle.finalized = true;
     if !state.lifecycle.failures.is_empty() {
         cfg.exiting.store(true, Ordering::SeqCst);
     }
@@ -741,7 +805,20 @@ pub(super) fn process_hop(
     {
         relations.advance(&support, &mut state.current_landscape);
     }
-    let phonation_count = advance_population(state, cfg, now_tick, listener_pressure);
+    let (phonation_count, update) = advance_population(state, cfg, now_tick, listener_pressure);
+    if update.is_some() {
+        publish_valuation(
+            update,
+            &channels.analysis_update_tx,
+            channels.listener_analysis_update_tx.as_ref().map(|tx| {
+                (
+                    tx,
+                    &mut state.listener.pending_listener_update,
+                    cfg.deterministic_analysis,
+                )
+            }),
+        );
+    }
     let population_elapsed = population_start
         .map(|start| start.elapsed())
         .unwrap_or_default();
@@ -892,14 +969,14 @@ pub(super) fn process_hop(
     }
 
     let room = state.schedule_renderer.room.as_ref();
-    let normal_wet_finish = state.lifecycle.finish_begun
+    let normal_wet_finish = state.lifecycle.finish_begun()
         && room.is_some()
         && state.lifecycle.failures.is_empty()
         && !cfg.exiting.load(Ordering::SeqCst);
     let abort_without_tails = state.pop.abort_requested;
     let abort_without_tails = abort_without_tails && !cfg.render_prototype.enabled();
     let finished_now = if let Some(room) = room {
-        state.lifecycle.finish_begun
+        state.lifecycle.finish_begun()
             && room.drained()
             && state
                 .schedule_renderer
@@ -908,7 +985,7 @@ pub(super) fn process_hop(
     } else if abort_without_tails && !state.pop.has_placed_source {
         true
     } else {
-        state.lifecycle.scenario_end_tick.is_some()
+        state.lifecycle.tail_started_at.is_some()
             && state.schedule_renderer.is_idle()
             && state.pop.placed().next().is_none()
     };
@@ -916,15 +993,15 @@ pub(super) fn process_hop(
         state.lifecycle.playback_state = PlaybackState::Finished;
     }
     #[cfg(feature = "native")]
-    if finished_now && channels.wav_tx.is_some() {
-        channels.wav_tx.take();
+    if finished_now && matches!(channels.pcm_output, PcmOutput::Render(_)) {
+        channels.pcm_output = PcmOutput::Disabled;
         info!("[t={:.6}] WAV closed.", state.current_time());
     }
 
     let should_send_ui = channels.ui_tx.is_some()
         && (finished_now || state.ui.last_ui_update.elapsed() >= UI_MIN_INTERVAL);
 
-    if channels.ui_tx.is_some() {
+    if channels.ui_tx.is_some() || matches!(channels.pcm_output, PcmOutput::Step(_)) {
         buffer_listener_rhythm_hop(state, cfg);
     }
 
@@ -944,38 +1021,12 @@ pub(super) fn process_hop(
     }
 
     if finished_now {
-        state.lifecycle.finished = true;
-        if !state.lifecycle.finish_logged {
-            let note = if cfg.wait_user_exit {
-                "Waiting for user exit."
-            } else {
-                "Exiting."
-            };
-            info!("[t={:.6}] Scenario finished. {note}", state.current_time());
-            state.lifecycle.finish_logged = true;
-        }
-        if !cfg.wait_user_exit {
-            // `exiting` doubles as the stop flag that releases the output stream, so a
-            // natural end first lets the device play the queued tail. The wait is
-            // bounded by twice the ring duration; stop, recovery and failure end it.
-            #[cfg(feature = "native")]
-            if state.lifecycle.failures.is_empty()
-                && let Some(prod) = channels.audio_prod.as_ref()
-            {
-                let deadline = Instant::now()
-                    + Duration::from_secs_f64(2.0 * buffer_capacity as f64 / f64::from(cfg.fs));
-                while prod.occupied_len() > 0
-                    && Instant::now() < deadline
-                    && !cfg.exiting.load(Ordering::SeqCst)
-                    && !cfg.audio_counters.as_ref().is_some_and(|c| {
-                        c.recovering.load(Ordering::Acquire) || c.failed.load(Ordering::Acquire)
-                    })
-                {
-                    thread::sleep(Duration::from_millis(1));
-                }
-            }
-            cfg.exiting.store(true, Ordering::SeqCst);
-        }
+        let note = if cfg.wait_user_exit {
+            "Waiting for user exit."
+        } else {
+            "Exiting."
+        };
+        info!("[t={:.6}] Scenario finished. {note}", state.current_time());
     }
 
     state.ui.monitor.update(
@@ -990,7 +1041,7 @@ pub(super) fn process_hop(
         analysis_wait,
         listener_wait,
         cfg.underrun_frames.as_deref(),
-        state.lifecycle.finish_begun && !normal_wet_finish,
+        state.lifecycle.finish_begun() && !normal_wet_finish,
         cfg.telemetry,
         #[cfg(feature = "native")]
         state
@@ -1002,7 +1053,7 @@ pub(super) fn process_hop(
         cfg.audio_counters.as_deref(),
     );
 
-    if !state.lifecycle.finished {
+    if !state.lifecycle.finished() {
         state.frame_idx += 1;
     }
     // Include preceding telemetry in the hop cost, but exclude this record's own write.

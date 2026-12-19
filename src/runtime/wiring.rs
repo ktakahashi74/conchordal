@@ -142,7 +142,7 @@ pub(super) struct WiringOptions {
     pub(super) start_playing: bool,
     #[cfg(feature = "native")]
     pub(super) audio_prod: Option<ringbuf::HeapProd<f32>>,
-    pub(super) wav_tx: Option<Sender<Arc<[f32]>>>,
+    pub(super) pcm_output: PcmOutput,
     pub(super) reporter: Option<JsonlReporter>,
     pub(super) deterministic_analysis: bool,
     /// Offline render only: footprints return at the hop that asked, whatever the worker's
@@ -369,7 +369,7 @@ pub(super) fn prepare_runtime(
         start_playing,
         #[cfg(feature = "native")]
         audio_prod,
-        wav_tx,
+        pcm_output,
         reporter,
         deterministic_analysis,
         deterministic_footprints,
@@ -443,7 +443,8 @@ pub(super) fn prepare_runtime(
         .with_power(reporter.is_some() || habitat_tap || resource_power)
         .with_spectral_history(reporter.is_some());
     let mut research_analysis = research_analysis::AnalysisSetup::new(&scenario);
-    let gui_support = ui_tx.is_some();
+    let display = ui_tx.is_some() || matches!(pcm_output, PcmOutput::Step(_));
+    let gui_support = display;
     #[cfg(test)]
     let gui_support = gui_support && !DISABLE_GUI_SUPPORT.get();
     let open = scenario.end == crate::scenario::ScenarioEnd::Open;
@@ -606,7 +607,7 @@ pub(super) fn prepare_runtime(
         .unwrap_or(0);
     pop.reserve_runtime_ids_through(scenario_max_id.max(reserve_runtime_ids_through));
     pop.set_seed(scenario.seed);
-    pop.collect_gate_prediction = ui_tx.is_some();
+    pop.collect_gate_prediction = display;
     pop.onset_habituation_config =
         onset_habituation_enabled.then_some((core.lparams.habituation, onset_period));
     pop.set_control_update_mode(scenario.control_update_mode);
@@ -717,7 +718,7 @@ pub(super) fn prepare_runtime(
         ui_tx,
         #[cfg(feature = "native")]
         audio_prod,
-        wav_tx,
+        pcm_output,
         audio_to_analysis_tx: Some(audio_to_analysis_tx),
         analysis_result_rx,
         analysis_update_tx,
@@ -947,7 +948,7 @@ pub(crate) fn init_runtime(
             start_playing: !config.playback.wait_user_start,
             #[cfg(feature = "native")]
             audio_prod,
-            wav_tx: None,
+            pcm_output: PcmOutput::Disabled,
             reporter,
             deterministic_analysis,
             deterministic_footprints: false,
@@ -1092,7 +1093,7 @@ pub fn run_render(
             wait_user_exit: false,
             start_playing: true,
             audio_prod: None,
-            wav_tx: Some(wav_tx),
+            pcm_output: PcmOutput::Render(wav_tx),
             reporter,
             deterministic_analysis: true,
             deterministic_footprints: true,

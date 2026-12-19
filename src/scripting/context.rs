@@ -32,7 +32,6 @@ pub(super) struct PendingRamp {
     start: f64,
     step: f64,
     duration: f64,
-    until: f64,
     from: f64,
     to: f64,
     exp: bool,
@@ -116,11 +115,18 @@ pub(super) type ScriptWarnings = Arc<Mutex<super::diagnostics::WarningStore>>;
 #[derive(Debug, Clone)]
 pub(super) struct ScopeFrame {}
 
-#[derive(Default)]
-pub(super) struct RampResidents {
-    populations: BTreeMap<u64, PopulationState>,
-    flora: BTreeMap<u64, FloraState>,
-    rain: BTreeMap<u64, RainState>,
+#[derive(Debug, Clone)]
+enum ParallelEdit {
+    Ramp(RampKey, Option<PendingRamp>),
+    Release(RampResident, u64),
+}
+
+#[derive(Debug, Clone)]
+struct ParallelTimeline {
+    depth: usize,
+    first_event: usize,
+    ramps: BTreeMap<RampKey, PendingRamp>,
+    edits: Vec<(f64, ParallelEdit)>,
 }
 
 #[derive(Debug, Clone)]
@@ -147,7 +153,7 @@ pub struct ScriptContext {
     pub(super) next_voice_id: u64,
     pub(super) populations: BTreeMap<u64, PopulationState>,
     ramps: BTreeMap<RampKey, PendingRamp>,
-    parallel_ramps: Vec<BTreeMap<RampKey, PendingRamp>>,
+    parallel: Vec<ParallelTimeline>,
     pub(super) scopes: Vec<ScopeFrame>,
     pub(super) temporal_mode_declared: bool,
     pub(super) parallel_used: bool,
@@ -191,6 +197,34 @@ impl ScriptContext {
 
     /// A fresh context seeded with `seed`. Scripts still override this via a
     /// `seed()` call, which wins because it runs during evaluation.
+    fn empty_scenario(seed: u64) -> Scenario {
+        Scenario {
+            #[cfg(feature = "research")]
+            research: Default::default(),
+
+            seed,
+            output_gain_db: 0.0,
+            room: None,
+            room_kind: None,
+            sites: Vec::new(),
+            output_gain_position: None,
+            temporal_mode: crate::scenario::TemporalMode::Off,
+            control_update_mode: ControlUpdateMode::SnapshotPhased,
+            scaffold: ScaffoldConfig::Off,
+            harmonic_rhythm: 0,
+
+            meter_shaping: MeterShaping::default(),
+            score_end_sec: None,
+            scene_markers: Vec::new(),
+            events: Vec::new(),
+            end: ScenarioEnd::Finite { duration_sec: 0.0 },
+        }
+    }
+
+    pub(super) fn take_scenario(&mut self) -> Scenario {
+        std::mem::replace(&mut self.scenario, Self::empty_scenario(self.seed))
+    }
+
     pub(super) fn with_seed(seed: u64) -> Self {
         Self {
             placement_names: BTreeMap::new(),
@@ -215,26 +249,7 @@ impl ScriptContext {
             emitted_any_event: false,
             cursor: 0.0,
 
-            scenario: Scenario {
-                #[cfg(feature = "research")]
-                research: Default::default(),
-
-                seed,
-                output_gain_db: 0.0,
-                room: None,
-                room_kind: None,
-                sites: Vec::new(),
-                output_gain_position: None,
-                temporal_mode: crate::scenario::TemporalMode::Off,
-                control_update_mode: ControlUpdateMode::SnapshotPhased,
-                scaffold: ScaffoldConfig::Off,
-                harmonic_rhythm: 0,
-
-                meter_shaping: MeterShaping::default(),
-                scene_markers: Vec::new(),
-                events: Vec::new(),
-                end: ScenarioEnd::Finite { duration_sec: 0.0 },
-            },
+            scenario: Self::empty_scenario(seed),
             seed,
             next_event_order: 1,
             next_population_id: 1,
@@ -245,7 +260,7 @@ impl ScriptContext {
             next_voice_id: 1,
             populations: BTreeMap::new(),
             ramps: BTreeMap::new(),
-            parallel_ramps: Vec::new(),
+            parallel: Vec::new(),
             scopes: Vec::new(),
             temporal_mode_declared: false,
             parallel_used: false,
@@ -752,6 +767,7 @@ impl ScriptContext {
             actions.push(action);
             Ok(())
         };
+        let shared_depth = self.parallel.last().map(|scope| scope.depth);
         let result = (|| -> Result<(), ScriptError> {
             for (&id, p) in &mut self.populations {
                 if depth.is_some_and(|d| p.depth != d) {
@@ -803,7 +819,13 @@ impl ScriptContext {
                         population_id: id,
                         fade_sec: p.spec.release_sec(),
                     })?;
-                    p.status = PopulationStatus::Released;
+                    p.pending_release = false;
+                    p.status = if shared_depth.is_some_and(|d| p.depth <= d) {
+                        // Siblings still need this handle at earlier score times.
+                        PopulationStatus::Live
+                    } else {
+                        PopulationStatus::Released
+                    };
                 }
             }
             for (&id, f) in &mut self.flora {
@@ -815,7 +837,12 @@ impl ScriptContext {
                         flora_id: id,
                         fade_sec: f.spec.fade_sec,
                     })?;
-                    f.status = PopulationStatus::Released;
+                    f.status = if shared_depth.is_some_and(|d| f.depth <= d) {
+                        // Siblings still need this handle at earlier score times.
+                        PopulationStatus::Live
+                    } else {
+                        PopulationStatus::Released
+                    };
                 }
             }
             for (&id, rain) in &mut self.rain {
@@ -827,7 +854,12 @@ impl ScriptContext {
                         rain_id: id,
                         fade_sec: rain.fade_sec,
                     })?;
-                    rain.status = PopulationStatus::Released;
+                    rain.status = if shared_depth.is_some_and(|d| rain.depth <= d) {
+                        // Siblings still need this handle at earlier score times.
+                        PopulationStatus::Live
+                    } else {
+                        PopulationStatus::Released
+                    };
                 }
             }
             Ok(())
@@ -984,6 +1016,7 @@ impl ScriptContext {
             }
         }
         let mut end_time = self.finalize_duration();
+        self.scenario.score_end_sec = Some(end_time);
         #[cfg(feature = "research")]
         {
             if !self.research.expression_sections.is_empty() {
@@ -998,7 +1031,6 @@ impl ScriptContext {
                 match result {
                     Ok(()) => {
                         self.scenario.research.expression = Some(expression);
-                        self.scenario.research.expression_cursor = Some(self.cursor);
                     }
                     Err(reason) => self.warn(
                         "expression_unsupported",
@@ -1014,7 +1046,6 @@ impl ScriptContext {
                 && expression.validate(&self.scenario).is_ok()
             {
                 self.scenario.research.expression = Some(expression);
-                self.scenario.research.expression_cursor = Some(self.cursor);
             }
         }
         let release_tail = self.max_release_tail();
@@ -1415,99 +1446,126 @@ impl ScriptContext {
         Ok(())
     }
 
+    // Defer only operations on handles shared by siblings. Branch-local ramps
+    // still run on the branch clock and expire with the branch's own scope.
+    fn parallel_for(&mut self, kind: RampResident, id: u64) -> Option<&mut ParallelTimeline> {
+        if self.parallel.is_empty() {
+            return None;
+        }
+        let depth = match kind {
+            RampResident::Population => self.populations.get(&id)?.depth,
+            RampResident::Flora => self.flora.get(&id)?.depth,
+            RampResident::Rain => self.rain.get(&id)?.depth,
+        };
+        self.parallel.iter_mut().find(|p| depth <= p.depth)
+    }
+
+    fn change_ramp(&mut self, key: RampKey, ramp: Option<PendingRamp>) {
+        let at = self.cursor;
+        if let Some(scope) = self.parallel_for(key.0, key.1) {
+            scope.edits.push((at, ParallelEdit::Ramp(key, ramp)));
+        } else if let Some(ramp) = ramp {
+            self.ramps.insert(key, ramp);
+        } else {
+            self.ramps.remove(&key);
+        }
+    }
+
     pub(super) fn cancel_ramp(&mut self, resident: RampResident, id: u64, name: &'static str) {
-        let key = (resident, id, name);
-        self.ramps.remove(&key);
-        for outer in &mut self.parallel_ramps {
-            if let Some(ramp) = outer.get_mut(&key) {
-                ramp.until = ramp.until.min(self.cursor);
-            }
-        }
+        self.change_ramp((resident, id, name), None);
     }
 
-    pub(super) fn begin_parallel_ramps(&mut self, position: Position) -> RampResidents {
+    pub(super) fn begin_parallel(&mut self, position: Position) {
         self.emit_pending_actions(position);
-        // Earlier steps may need to be emitted even after a branch releases the handle.
-        let mut before = RampResidents::default();
-        for &(kind, id, _) in self.ramps.keys() {
-            match kind {
-                RampResident::Population => {
-                    before
-                        .populations
-                        .entry(id)
-                        .or_insert_with(|| self.populations[&id].clone());
-                }
-                RampResident::Flora => {
-                    before
-                        .flora
-                        .entry(id)
-                        .or_insert_with(|| self.flora[&id].clone());
-                }
-                RampResident::Rain => {
-                    before
-                        .rain
-                        .entry(id)
-                        .or_insert_with(|| self.rain[&id].clone());
-                }
-            }
-        }
-        self.parallel_ramps.push(std::mem::take(&mut self.ramps));
-        before
+        self.parallel.push(ParallelTimeline {
+            depth: self.scopes.len(),
+            first_event: self.scenario.events.len(),
+            ramps: std::mem::take(&mut self.ramps),
+            edits: Vec::new(),
+        });
     }
 
-    pub(super) fn drain_branch_ramps(&mut self) -> Vec<(RampKey, PendingRamp)> {
-        std::mem::take(&mut self.ramps).into_iter().collect()
-    }
-
-    pub(super) fn finish_parallel_ramps(
+    pub(super) fn finish_parallel(
         &mut self,
-        start_time: f64,
-        max_end: f64,
-        mut before: RampResidents,
-        branch_ramps: Vec<(RampKey, PendingRamp)>,
+        end: f64,
         position: Position,
     ) -> Result<(), Box<EvalAltResult>> {
-        let mut outer = self.parallel_ramps.pop().expect("parallel scope");
-        // Replay the prefix against the pre-branch state, preserving later edits and releases.
-        for (key, ramp) in outer.extract_if(.., |_, r| r.until.is_finite()) {
-            if ramp.next_time() < ramp.until {
-                self.ramps.insert(key, ramp);
+        let mut scope = self.parallel.pop().expect("matched parallel scope");
+        self.ramps = scope.ramps;
+        scope.edits.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut released = std::collections::BTreeSet::new();
+        for (time, edit) in scope.edits {
+            // An explicit edit at a step boundary takes precedence over the step.
+            self.materialize_ramps_to(time, position, false)?;
+            match edit {
+                ParallelEdit::Ramp(key, ramp) => {
+                    if !released.contains(&(key.0, key.1)) {
+                        self.change_ramp(key, ramp);
+                    }
+                }
+                ParallelEdit::Release(kind, id) => {
+                    self.cancel_resident_ramps(kind, id);
+                    released.insert((kind, id));
+                    match kind {
+                        RampResident::Population => {
+                            self.populations.remove(&id);
+                        }
+                        RampResident::Flora => {
+                            self.flora.remove(&id);
+                        }
+                        RampResident::Rain => {
+                            self.rain.remove(&id);
+                        }
+                    }
+                }
             }
         }
-        if !self.ramps.is_empty() {
-            let swap_residents = |ctx: &mut Self, saved: &mut RampResidents| {
-                std::mem::swap(&mut ctx.populations, &mut saved.populations);
-                std::mem::swap(&mut ctx.flora, &mut saved.flora);
-                std::mem::swap(&mut ctx.rain, &mut saved.rain);
-            };
-            swap_residents(self, &mut before);
-            self.cursor = start_time;
-            let result = self.materialize_ramps_to(max_end, position);
-            swap_residents(self, &mut before);
-            result?;
+        if !self.materialize_ramps_to(end, position, true)? {
+            self.advance_cursor_to(end, position)?;
         }
-        for (key, ramp) in branch_ramps {
-            outer.insert(key, ramp);
-        }
-        self.ramps = outer;
-        self.cancel_inactive_ramps();
-        self.cursor = start_time;
-        let advanced_to_target = self.materialize_ramps_to(max_end, position)?;
-        if !advanced_to_target {
-            self.advance_cursor_to(max_end, position)?;
+        if !released.is_empty() {
+            // The event order breaks ties at equal score times. Never retract
+            // earlier edits when the release branch happened to run first.
+            let events = &mut self.scenario.events;
+            // The stored score must retain monotonically increasing emission IDs.
+            let mut timeline: Vec<_> = events[scope.first_event..].iter_mut().collect();
+            timeline.sort_unstable_by(|a, b| a.time.total_cmp(&b.time).then(a.order.cmp(&b.order)));
+            released.clear();
+            for event in timeline {
+                event.actions.retain(|action| match action {
+                    Action::ReleasePopulation { population_id, .. } => {
+                        released.insert((RampResident::Population, *population_id))
+                    }
+                    Action::ReleaseFlora { flora_id, .. } => {
+                        released.insert((RampResident::Flora, *flora_id))
+                    }
+                    Action::ReleaseRain { rain_id, .. } => {
+                        released.insert((RampResident::Rain, *rain_id))
+                    }
+                    Action::UpdatePopulation { population_id, .. } => {
+                        !released.contains(&(RampResident::Population, *population_id))
+                    }
+                    Action::UpdateFlora { flora_id, .. } => {
+                        !released.contains(&(RampResident::Flora, *flora_id))
+                    }
+                    Action::UpdateRain { rain_id, .. } => {
+                        !released.contains(&(RampResident::Rain, *rain_id))
+                    }
+                    _ => true,
+                });
+            }
+            events.retain(|e| !e.actions.is_empty());
         }
         Ok(())
     }
 
     fn cancel_resident_ramps(&mut self, resident: RampResident, id: u64) {
-        self.ramps
-            .retain(|&(kind, target_id, _), _| kind != resident || target_id != id);
-        for outer in &mut self.parallel_ramps {
-            for (&(kind, target_id, _), ramp) in outer.iter_mut() {
-                if kind == resident && target_id == id {
-                    ramp.until = ramp.until.min(self.cursor);
-                }
-            }
+        let at = self.cursor;
+        if let Some(scope) = self.parallel_for(resident, id) {
+            scope.edits.push((at, ParallelEdit::Release(resident, id)));
+        } else {
+            self.ramps
+                .retain(|&(kind, target_id, _), _| kind != resident || target_id != id);
         }
     }
 
@@ -1559,15 +1617,13 @@ impl ScriptContext {
         }
         let order = self.next_event_order;
         self.next_event_order += 1;
-        self.cancel_ramp(resident, id, name);
-        self.ramps.insert(
+        self.change_ramp(
             (resident, id, name),
-            PendingRamp {
+            Some(PendingRamp {
                 patch,
                 start,
                 step,
                 duration: ramp.over_sec,
-                until: f64::INFINITY,
                 from: ramp.from,
                 to: ramp.to,
                 exp: ramp.curve == RampCurve::Exp,
@@ -1575,7 +1631,7 @@ impl ScriptContext {
                 count,
                 order,
                 position,
-            },
+            }),
         );
         Ok(())
     }
@@ -1724,7 +1780,7 @@ impl ScriptContext {
             let crossed = stream.bound.is_some_and(|bound| next > bound);
             self.cursor = if crossed { stream.bound.unwrap() } else { next };
             if self.cursor > 0.0 {
-                stream.set_header(self.scenario.clone());
+                stream.set_header(|| self.scenario.clone());
             }
             stream.advance(self.cursor, !crossed);
             if crossed {
@@ -1746,6 +1802,7 @@ impl ScriptContext {
         &mut self,
         target: f64,
         position: Position,
+        inclusive: bool,
     ) -> Result<bool, Box<EvalAltResult>> {
         let mut advanced_to_target = false;
         while let Some(step_time) = self
@@ -1754,7 +1811,7 @@ impl ScriptContext {
             .map(PendingRamp::next_time)
             .min_by(f64::total_cmp)
         {
-            if step_time > target {
+            if step_time > target || (!inclusive && step_time == target) {
                 break;
             }
             #[cfg(feature = "native")]
@@ -1781,7 +1838,7 @@ impl ScriptContext {
             for (key, mut ramp) in due {
                 let value = ramp.value();
                 ramp.index += 1;
-                if ramp.index <= ramp.count && ramp.next_time() < ramp.until {
+                if ramp.index <= ramp.count {
                     self.ramps.insert(key, ramp.clone());
                 } else {
                     self.ramps.remove(&key);
@@ -1840,7 +1897,7 @@ impl ScriptContext {
         self.emit_pending_actions(position);
         self.check_emission()?;
         let target = self.cursor + sec.max(0.0);
-        let advanced_to_target = self.materialize_ramps_to(target, position)?;
+        let advanced_to_target = self.materialize_ramps_to(target, position, true)?;
         if !advanced_to_target {
             self.advance_cursor_to(target, position)?;
         }

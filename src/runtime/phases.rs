@@ -11,13 +11,13 @@ use crate::core::stream::loo::{ObservationRequest, SourcePcm};
 use crate::life::owner;
 
 /// Dispatch scenario events, collect phonation batches, and step the ecology.
-/// Returns the number of valid batches in `state.phonation_batches_buf`.
+/// Return valid batch count and one coalesced update for the analysis streams.
 pub(super) fn advance_population(
     state: &mut WorkerState,
     cfg: &WorkerConfig,
     now_tick: Tick,
     listener_pressure: ListenerPressure,
-) -> usize {
+) -> (usize, Option<LandscapeUpdate>) {
     #[cfg(test)]
     #[cfg(feature = "research")]
     crate::life::body_metabolism::assay::begin_hop(now_tick);
@@ -28,6 +28,22 @@ pub(super) fn advance_population(
     if cfg.end_request.load(Ordering::SeqCst) {
         state.request_end(now_tick);
     }
+    // Both transports preserve score order. Revalue existing sensory evidence
+    // before the next action without advancing habituation a second time.
+    let mut outgoing: Option<LandscapeUpdate> = None;
+    let mut apply = |action| {
+        state.pop.apply_action(action, &state.current_landscape);
+        if let Some(update) = state.pop.take_pending_update() {
+            if apply_valuation(update, &mut state.lparams, &mut state.current_landscape) {
+                apply_current_habituation(
+                    &mut state.current_landscape,
+                    &state.listener.hab_ecology,
+                    &state.lparams,
+                );
+            }
+            outgoing.get_or_insert_default().merge(update);
+        }
+    };
     #[cfg(feature = "native")]
     if let Some(session) = &state.conductor.score {
         let stream = session.stream.clone();
@@ -61,7 +77,7 @@ pub(super) fn advance_population(
                             &action,
                             &mut state.temporal.meter,
                         );
-                        state.pop.apply_action(action, &state.current_landscape);
+                        apply(action);
                     }
                 }
                 crate::scripting::score::ScoreItem::Marker(marker) => {
@@ -74,10 +90,7 @@ pub(super) fn advance_population(
             stream.return_credit(charge);
         }
     }
-    let finish_dispatched =
-        state
-            .conductor
-            .dispatch_until(now_tick, &state.current_landscape, &mut state.pop);
+    let finish_dispatched = state.conductor.dispatch_actions(now_tick, &mut apply);
     #[cfg(feature = "native")]
     if state.reporter.is_some() {
         let markers = state.conductor.take_dispatched_markers();
@@ -97,7 +110,7 @@ pub(super) fn advance_population(
             .as_ref()
             .is_some_and(|end| now_tick >= end.finish_tick);
     let wet_finish =
-        state.schedule_renderer.room.is_some() && (finish_due || state.lifecycle.finish_begun);
+        state.schedule_renderer.room.is_some() && (finish_due || state.lifecycle.finish_begun());
     #[cfg(feature = "research")]
     for receipt in state
         .schedule_renderer
@@ -324,7 +337,7 @@ pub(super) fn advance_population(
         now_tick,
         state.reporter.is_some(),
     );
-    let phonation_count = if !state.lifecycle.finish_begun && !wet_finish {
+    let phonation_count = if !state.lifecycle.finish_begun() && !wet_finish {
         state.pop.collect_phonation_batches_into(
             &mut state.generator_model,
             &state.current_landscape,
@@ -392,7 +405,7 @@ pub(super) fn advance_population(
                         )
                     });
                 }
-                if state.lifecycle.scenario_end_tick.is_none()
+                if state.lifecycle.tail_started_at.is_none()
                     && finish_due
                     && let Some(mut record) = voice.pitch_ctl.research.dwell_state
                 {
@@ -405,7 +418,7 @@ pub(super) fn advance_population(
                 }
             }
             if let Some(gap) = &mut voice.phonation_engine.span.habituation {
-                if state.lifecycle.scenario_end_tick.is_none() && finish_due {
+                if state.lifecycle.tail_started_at.is_none() && finish_due {
                     gap.finish(now_tick);
                 }
                 for transition in gap.trace.drain(..) {
@@ -460,10 +473,10 @@ pub(super) fn advance_population(
     state.pop.cleanup_dead(
         state.frame_idx,
         cfg.hop_duration.as_secs_f32(),
-        state.lifecycle.finish_begun,
+        state.lifecycle.finish_begun(),
         &state.current_landscape,
     );
-    phonation_count
+    (phonation_count, outgoing)
 }
 
 /// Emit per-hop JSONL report records. No-op without a reporter.
@@ -735,60 +748,49 @@ pub(super) fn render_and_route_audio(
         };
         let spatial = state.schedule_renderer.sites.is_some();
         let sources = &mut state.schedule_renderer.loo_pcm;
-        sources.retain(|source| match source.owner.namespace {
-            owner::VOICE => state.pop.voices.iter().any(|v| {
-                v.id() == source.owner.id && v.metadata.generation == source.owner.generation
-            }),
-            _ => state.pop.placed().any(|p| p.owner() == source.owner),
-        });
+        let mut count = 0;
+        let mut capture = |owner, request, site_id| {
+            crate::core::stream::loo::align_owner(
+                sources,
+                count,
+                owner,
+                |s| s.owner,
+                || SourcePcm {
+                    owner,
+                    request,
+                    site_id,
+                    habitat: vec![0.; cfg.hop],
+                },
+            );
+            sources[count].request = request;
+            count += 1;
+        };
         for voice in &state.pop.voices {
-            let key = owner::voice(voice.id(), voice.metadata.generation);
-            if state.pop.captures_loo(voice.metadata.population_id)
-                && !sources.iter().any(|s| s.owner == key)
-            {
+            if state.pop.captures_loo(voice.metadata.population_id) {
                 let pitch = &voice.effective_control.pitch;
-                sources.push(SourcePcm {
-                    owner: key,
-                    request: ObservationRequest {
+                capture(
+                    owner::voice(voice.id(), voice.metadata.generation),
+                    ObservationRequest {
                         hr: true,
-                        onset_history: pitch.respond_to_onsets > 0.0 && pitch.leave_self_out,
+                        // A later patch may enable self exclusion on this same observer.
+                        onset_history: pitch.respond_to_onsets > 0.0,
+                        #[cfg(feature = "research")]
+                        tonal_context: (pitch.research.follow_tonal_context > 0.)
+                            .then_some(pitch.leave_self_out),
                         #[cfg(feature = "loo-diagnostic")]
                         diagnostic: true,
                         ..Default::default()
                     },
-                    site_id: voice.effective_control.body.site_id,
-                    habitat: vec![0.; cfg.hop],
-                });
-            }
-        }
-        #[cfg(feature = "research")]
-        for source in sources
-            .iter_mut()
-            .filter(|s| s.owner.namespace == owner::VOICE)
-        {
-            {
-                source.request.tonal_context = state
-                    .pop
-                    .voices
-                    .iter()
-                    .find(|v| owner::voice(v.id(), v.metadata.generation) == source.owner)
-                    .filter(|v| v.effective_control.pitch.research.follow_tonal_context > 0.)
-                    .map(|v| v.effective_control.pitch.leave_self_out);
+                    voice.effective_control.body.site_id,
+                );
             }
         }
         for source in state.pop.placed() {
-            let key = source.owner();
-            if let Some(request) = source.observation_request(spatial)
-                && !sources.iter().any(|s| s.owner == key)
-            {
-                sources.push(SourcePcm {
-                    owner: key,
-                    request,
-                    site_id: source.site_id(),
-                    habitat: vec![0.0; cfg.hop],
-                });
+            if let Some(request) = source.observation_request(spatial) {
+                capture(source.owner(), request, source.site_id());
             }
         }
+        sources.truncate(count);
     }
     let (metabolism_pcm, placed) = state.pop.render_inputs();
     let frame = state.schedule_renderer.render_with_source_pcm(
@@ -865,11 +867,13 @@ pub(super) fn render_and_route_audio(
     }
 
     let presentation_chunk: Arc<[f32]> = Arc::from(frame.presentation);
-    let output_chunk = channels.wav_tx.as_ref().map(|_| {
-        frame
-            .stereo
-            .map_or_else(|| Arc::clone(&presentation_chunk), Arc::from)
-    });
+    if let Err(err) = channels
+        .pcm_output
+        .deliver(&presentation_chunk, frame.stereo)
+    {
+        state.lifecycle.failures.push(err);
+        cfg.exiting.store(true, Ordering::SeqCst);
+    }
     let habitat_chunk: Arc<[f32]> = Arc::from(frame.habitat);
     if state.pop.rest_enabled {
         for source in &state.schedule_renderer.rest_sources {
@@ -930,15 +934,6 @@ pub(super) fn render_and_route_audio(
                     )
                 });
             });
-    }
-    if let (Some(tx), Some(pcm)) = (channels.wav_tx.as_ref(), output_chunk)
-        && let Err(err) = tx.send(pcm)
-    {
-        state
-            .lifecycle
-            .failures
-            .push(format!("WAV render output disconnected: {err}"));
-        cfg.exiting.store(true, Ordering::SeqCst);
     }
     if let Some(tx) = channels.presentation_to_listener_tx.as_ref() {
         if cfg.deterministic_analysis {
@@ -1022,7 +1017,7 @@ pub(super) fn drive_habitat_meter(
     channels: &mut temporal_ports::TemporalChannels,
     habitat_chunk: &[f32],
 ) {
-    if state.lifecycle.finished {
+    if state.lifecycle.finished() {
         return;
     }
     if let Some(observer) = state.temporal.temporal_expectation.as_mut() {

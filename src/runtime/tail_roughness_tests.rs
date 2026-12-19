@@ -88,7 +88,7 @@ fn render(directory: &Path, script: &str, config: AppConfig, native: bool) {
             wait_user_exit: false,
             start_playing: true,
             audio_prod: None,
-            wav_tx: Some(wav_tx),
+            pcm_output: PcmOutput::Render(wav_tx),
             reporter: Some(reporter),
             deterministic_analysis: true,
             deterministic_footprints: true,

@@ -395,3 +395,82 @@ fn ramp_ends_at_requested_time_including_partial_intervals() {
         assert_eq!(updates, expected);
     }
 }
+
+#[test]
+fn parallel_edits_follow_score_time_across_sibling_branches() {
+    for (a, b, expected) in [
+        (
+            "wait(0.30); release(v);",
+            "wait(0.10); v.amp(0.12); wait(0.30);",
+            vec![(100, 0.12)],
+        ),
+        (
+            "v.amp(ramp(0.02,0.12,0.5).step(0.1)); wait(0.55);",
+            "wait(0.25); v.amp(0.06);",
+            vec![(100, 0.04), (200, 0.06), (250, 0.06)],
+        ),
+    ] {
+        for (first, second) in [(a, b), (b, a)] {
+            let source = format!(
+                "let v=place(sine().sustain().amp(0.02),at(220)); parallel([|| {{ {first} }}, || {{ {second} }}]); wait(0.1);"
+            );
+            let (score, warnings) = ScriptHost::compile_source(&source, Some(21)).unwrap();
+            assert!(warnings.is_empty(), "{warnings:?}");
+            assert!(score.events.windows(2).all(|w| w[0].order < w[1].order));
+            let mut actual = Vec::new();
+            for event in score.events {
+                for action in event.actions {
+                    if let Action::UpdatePopulation { patch, .. } = action
+                        && let Some(amp) = patch.amp
+                    {
+                        actual.push(((1000. * event.time).round() as i32, amp));
+                    }
+                }
+            }
+            actual.sort_by_key(|e| e.0);
+            assert_eq!(actual, expected, "{source}");
+        }
+    }
+}
+
+#[test]
+fn nested_parallel_keeps_only_edits_before_the_first_shared_release() {
+    let (score, warnings) = ScriptHost::compile_source(
+        r#"
+        let f=place(flora().amp(0.02).fade(0.1), random(110,880));
+        let r=place(rain().amp(0.01).fade(0.1), consonance(150,1200));
+        parallel([
+            || { parallel([|| { wait(0.25); release([f,r]); }]); },
+            || { wait(0.1); f.amp(0.05); r.amp(0.03); wait(0.3); f.amp(0.01); r.amp(0.01); }
+        ]);
+        wait(0.1);
+    "#,
+        Some(21),
+    )
+    .unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let mut edits = Vec::new();
+    for e in score.events {
+        for a in e.actions {
+            match a {
+                Action::UpdateFlora { .. } | Action::UpdateRain { .. } => {
+                    edits.push((e.time, "edit"))
+                }
+                Action::ReleaseFlora { .. } | Action::ReleaseRain { .. } => {
+                    edits.push((e.time, "release"))
+                }
+                _ => {}
+            }
+        }
+    }
+    edits.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(
+        edits,
+        [
+            (0.1, "edit"),
+            (0.1, "edit"),
+            (0.25, "release"),
+            (0.25, "release")
+        ]
+    );
+}

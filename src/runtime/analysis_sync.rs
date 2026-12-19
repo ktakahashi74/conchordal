@@ -10,6 +10,22 @@ pub(super) fn analysis_ok(frame_idx: u64, last_analysis: Option<u64>, max_lag: u
     }
 }
 
+fn invalidate_observations(field: &mut Landscape) {
+    field.harmonic.support = None;
+    field.acoustic.onset_habituation_known = false;
+    #[cfg(feature = "research")]
+    {
+        field.ecology.research.tonal_context = None;
+        field.ecology.research.tonal_observations.clear();
+    }
+    for (_, site) in &mut field.ecology.sites {
+        let site = Arc::make_mut(site);
+        invalidate_observations(site);
+        site.ecology.observations.clear();
+        site.ecology.site_resource_power = None;
+    }
+}
+
 /// Returns `(updated, unavailable, space_changed)`. `unavailable` means the analysis thread is
 /// gone or invalidated: fixed-lag field analysis cannot generate the recovery
 /// window while waiting, so the caller must end the run instead of waiting.
@@ -35,29 +51,8 @@ pub(super) fn merge_latest_analysis_results(
             }
             Ok((_, None)) => {
                 unavailable = true;
-                current_landscape.harmonic.support = None;
-                for (_, site) in &mut current_landscape.ecology.sites {
-                    let site = Arc::make_mut(site);
-                    site.ecology.observations.clear();
-                    #[cfg(feature = "research")]
-                    {
-                        site.ecology.research.tonal_observations.clear();
-                        site.ecology.research.tonal_context = None;
-                    }
-                    site.acoustic.onset_habituation_known = false;
-                    site.harmonic.support = None;
-                    site.ecology.site_resource_power = None;
-                }
-                current_landscape.acoustic.onset_habituation_known = false;
-                #[cfg(feature = "research")]
-                {
-                    current_landscape.ecology.research.tonal_context = None;
-                    current_landscape
-                        .ecology
-                        .research
-                        .tonal_observations
-                        .clear();
-                }
+                invalidate_observations(current_landscape);
+                // A gap also invalidates the latest buffered frame and its history.
                 current_landscape.ecology.spectral_history = None;
                 current_landscape.ecology.observations.clear();
                 *last_analysis_frame = None;
@@ -66,30 +61,9 @@ pub(super) fn merge_latest_analysis_results(
             Err(TryRecvError::Empty) => break,
             #[cfg(feature = "native")]
             Err(TryRecvError::Disconnected) => {
+                // A completed frame already in the queue remains consumable.
                 unavailable = true;
-                current_landscape.harmonic.support = None;
-                for (_, site) in &mut current_landscape.ecology.sites {
-                    let site = Arc::make_mut(site);
-                    site.ecology.observations.clear();
-                    #[cfg(feature = "research")]
-                    {
-                        site.ecology.research.tonal_observations.clear();
-                        site.ecology.research.tonal_context = None;
-                    }
-                    site.acoustic.onset_habituation_known = false;
-                    site.harmonic.support = None;
-                    site.ecology.site_resource_power = None;
-                }
-                current_landscape.acoustic.onset_habituation_known = false;
-                #[cfg(feature = "research")]
-                {
-                    current_landscape.ecology.research.tonal_context = None;
-                    current_landscape
-                        .ecology
-                        .research
-                        .tonal_observations
-                        .clear();
-                }
+                invalidate_observations(current_landscape);
                 break;
             }
         }
@@ -215,6 +189,17 @@ pub(super) fn drive_and_apply_habituation(
             &lparams.harmonicity_kernel.params,
             dt_sec,
         ),
+    }
+    apply_current_habituation(landscape, hab, lparams);
+}
+
+pub(super) fn apply_current_habituation(
+    landscape: &mut Landscape,
+    hab: &crate::core::habituation::HabituationField,
+    lparams: &LandscapeParams,
+) {
+    if !hab.is_enabled() {
+        return;
     }
     for (_, local) in &mut landscape.ecology.sites {
         Arc::make_mut(local).apply_habituation(
@@ -397,7 +382,8 @@ pub(super) fn apply_landscape_updates(
         &state.lparams,
         cfg.hop_duration.as_secs_f32(),
     );
-    if (analysis_updated || landscape_params_updated)
+    if state.pop.collect_gate_prediction
+        && (analysis_updated || landscape_params_updated)
         && let Some(analysis_id) = state.listener.last_analysis_frame
     {
         // Analysis frames are right-aligned; the observed scan is stamped at the frame end.
@@ -509,49 +495,66 @@ pub(super) fn apply_pending_landscape_update(
     listener: Option<(&Sender<LandscapeUpdate>, &mut Option<LandscapeUpdate>, bool)>,
 ) -> bool {
     let update = pop.take_pending_update();
-    let mut valuation_changed = false;
-    if let Some(update) = update {
-        #[cfg(feature = "research")]
+    let changed = update.is_some_and(|u| apply_valuation(u, params, current_landscape));
+    publish_valuation(update, analysis_update_tx, listener);
+    changed
+}
+
+pub(super) fn apply_valuation(
+    update: LandscapeUpdate,
+    params: &mut LandscapeParams,
+    current_landscape: &mut Landscape,
+) -> bool {
+    #[cfg(feature = "research")]
+    {
+        if let Some(weight) = update.research.harmonic_relations_weight
+            && weight.is_finite()
+            && (-1. ..=1.).contains(&weight)
         {
-            if let Some(weight) = update.research.harmonic_relations_weight
-                && weight.is_finite()
-                && (-1. ..=1.).contains(&weight)
-            {
-                current_landscape.harmonic.research.relations_weight = weight;
-            }
-            if let Some(weight) = update.research.harmonic_continuation_weight
-                && weight.is_finite()
-                && (-1. ..=1.).contains(&weight)
-            {
-                current_landscape.harmonic.research.continuation_weight = weight;
-            }
-            for (axis, value) in update.research.support_preference.iter().enumerate() {
-                if let Some(value) = value {
-                    current_landscape
-                        .harmonic
-                        .research
-                        .support_weights
-                        .set(axis, *value);
-                }
+            current_landscape.harmonic.research.relations_weight = weight;
+        }
+        if let Some(weight) = update.research.harmonic_continuation_weight
+            && weight.is_finite()
+            && (-1. ..=1.).contains(&weight)
+        {
+            current_landscape.harmonic.research.continuation_weight = weight;
+        }
+        for (axis, value) in update.research.support_preference.iter().enumerate() {
+            if let Some(value) = value {
+                current_landscape
+                    .harmonic
+                    .research
+                    .support_weights
+                    .set(axis, *value);
             }
         }
-        let roughness_changed = update
-            .roughness_aversion
-            .is_some_and(|w| params.set_roughness_aversion(w));
-        let harmonicity_changed = update
-            .harmonicity_preference
-            .is_some_and(|w| params.set_harmonicity_preference(w));
-        valuation_changed = roughness_changed || harmonicity_changed;
-        if let Some(mode) = update.pitch_objective_mode {
-            current_landscape.pitch_objective_mode = mode;
-        }
-        if valuation_changed {
-            current_landscape.acoustic.consonance_kernel = params.consonance_field_kernel();
-            current_landscape.recompute_consonance(params);
-        }
-        if let Err(err) = analysis_update_tx.send(update) {
-            warn!("analysis update disconnected: {err}");
-        }
+    }
+    let roughness_changed = update
+        .roughness_aversion
+        .is_some_and(|w| params.set_roughness_aversion(w));
+    let harmonicity_changed = update
+        .harmonicity_preference
+        .is_some_and(|w| params.set_harmonicity_preference(w));
+    let valuation_changed = roughness_changed || harmonicity_changed;
+    if let Some(mode) = update.pitch_objective_mode {
+        current_landscape.pitch_objective_mode = mode;
+    }
+    if valuation_changed {
+        current_landscape.acoustic.consonance_kernel = params.consonance_field_kernel();
+        current_landscape.recompute_consonance(params);
+    }
+    valuation_changed
+}
+
+pub(super) fn publish_valuation(
+    update: Option<LandscapeUpdate>,
+    analysis_update_tx: &Sender<LandscapeUpdate>,
+    listener: Option<(&Sender<LandscapeUpdate>, &mut Option<LandscapeUpdate>, bool)>,
+) {
+    if let Some(update) = update
+        && let Err(err) = analysis_update_tx.send(update)
+    {
+        warn!("analysis update disconnected: {err}");
     }
     // The real-time listener thread may be blocked sending results this worker has
     // not read yet, so a full queue keeps the merged update for the next hop.
@@ -576,7 +579,6 @@ pub(super) fn apply_pending_landscape_update(
             }
         }
     }
-    valuation_changed
 }
 
 pub(super) fn compose_consonance_field_score_level_with_params(

@@ -9,7 +9,9 @@ released.
 `place()` creates a `Population`, `Flora`, or `Rain` immediately at the current
 cursor and returns its live handle. `wait(seconds)` emits pending live updates
 and advances the cursor. `flush()` emits pending live updates without advancing
-time.
+time. A valuation change such as `set_harmonicity_preference(0)` affects a
+placement that follows it, even at the same cursor time. A placement earlier
+in the script at that time uses the previous valuation.
 
 ```rhai
 let spec = harmonic()
@@ -85,6 +87,9 @@ default step reaches the target in one update at 0.25 seconds.
 `parallel([callbacks])` forks independent cursors from the current time and
 advances the main cursor to the end of the longest branch. Each branch is also
 a scope that releases its own placements when it finishes.
+For a handle shared by branches, edits take effect in time order. A release
+at 0.30 s leaves an update at 0.10 s intact in either branch order. Edits
+after the first release are discarded.
 
 ```rhai
 section("overlap", || {

@@ -74,6 +74,7 @@ pub(crate) struct ScoreOutbox {
     #[cfg(test)]
     pub script_sizes: (usize, usize, usize),
     pub header: Option<Scenario>,
+    published: bool,
     pub ring: VecDeque<(ScoreItem, Credit)>,
     pub watermark_sec: f64,
     pub credit: Credit,
@@ -120,7 +121,8 @@ impl ScoreStream {
                 #[cfg(test)]
                 script_sizes: (0, 0, 0),
                 header: None,
-                ring: VecDeque::with_capacity(capacity.actions),
+                published: false,
+                ring: VecDeque::new(),
                 watermark_sec: 0.0,
                 credit: capacity,
                 unreturned: Credit::default(),
@@ -167,6 +169,11 @@ impl ScoreStream {
                 ));
             }
             if charge.fits(state.credit) {
+                // Only streamed scores use the ring. Reserve its full capacity
+                // on the producer before the first item can become visible.
+                if state.ring.capacity() == 0 {
+                    state.ring.reserve_exact(self.capacity.actions);
+                }
                 state.credit.actions -= charge.actions;
                 state.credit.bytes -= charge.bytes;
                 state.ring.push_back((item, charge));
@@ -175,7 +182,7 @@ impl ScoreStream {
                 self.changed.notify_all();
                 return Ok(());
             }
-            if state.header.is_none() {
+            if !state.published {
                 return Err(ScriptError::new(
                     "score items before time advances exceed the ring capacity",
                     None,
@@ -192,9 +199,10 @@ impl ScoreStream {
         }
     }
 
-    pub fn set_header(&self, header: Scenario) {
+    pub fn set_header(&self, make: impl FnOnce() -> Scenario) {
         let mut state = self.state.lock().unwrap();
-        if state.terminal.is_none() && state.header.is_none() {
+        if state.terminal.is_none() && !state.published {
+            let header = make();
             // Pre-header events are still invisible and owned by the producer.
             if let Some((a, b)) = header.meter_shaping.basin_hz {
                 let (lo, hi) = crate::core::meter::sane_basin(a, b);
@@ -249,6 +257,7 @@ impl ScoreStream {
                 }
             }
             state.header = Some(header);
+            state.published = true;
             self.changed.notify_all();
         }
     }
@@ -358,7 +367,7 @@ impl ScoreStream {
 
     pub fn pop_due(&self, tick: Tick, tb: Timebase) -> Option<(ScoreItem, Credit)> {
         let mut state = self.state.lock().unwrap();
-        if state.header.is_none()
+        if !state.published
             || (state.terminal.is_none() && tb.sec_to_tick(state.watermark_sec) <= tick)
         {
             return None;
@@ -430,7 +439,7 @@ impl ScriptSession {
             self.stream.wait_ready(tick, tb, stop, stop, false)?;
             {
                 let state = self.stream.state.lock().unwrap();
-                if state.header.is_none() {
+                if !state.published {
                     match &state.terminal {
                         Some(Terminal::Failed(error)) => return Err(error.to_string()),
                         Some(Terminal::Closed(reason)) => return Err(reason.clone()),

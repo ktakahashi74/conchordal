@@ -116,7 +116,7 @@ fn n3_offline_body_equivalence() {
             wait_user_exit: false,
             start_playing: true,
             audio_prod: None,
-            wav_tx: None,
+            pcm_output: PcmOutput::Disabled,
             reporter: Some(reporter),
             deterministic_analysis: true,
             deterministic_footprints: true,
@@ -219,7 +219,11 @@ fn render_metabolism_flags(metabolism: Option<bool>, prototype: bool) -> Vec<Fla
             wait_user_exit: false,
             start_playing: true,
             audio_prod: None,
-            wav_tx: prototype.then_some(wav_tx),
+            pcm_output: if prototype {
+                PcmOutput::Render(wav_tx)
+            } else {
+                PcmOutput::Disabled
+            },
             reporter: None,
             deterministic_analysis: true,
             deterministic_footprints: true,
@@ -429,7 +433,7 @@ fn b7_dynamic_etude_render() {
             wait_user_exit: false,
             start_playing: true,
             audio_prod: None,
-            wav_tx: None,
+            pcm_output: PcmOutput::Disabled,
             reporter: Some(reporter),
             deterministic_analysis: true,
             deterministic_footprints: true,

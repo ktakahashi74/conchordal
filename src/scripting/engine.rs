@@ -125,7 +125,7 @@ impl ScriptHost {
                         .then(|| ScriptError::new("Scenario has no events", None))
                 });
                 if error.is_none() {
-                    producer.set_header(ctx.scenario.clone());
+                    producer.set_header(|| ctx.take_scenario());
                 }
                 producer.finish(error);
             })
@@ -155,11 +155,6 @@ impl ScriptHost {
             }
             let mut state = session.stream.state.lock().unwrap();
             if let Some(header) = state.header.take() {
-                // Retain a header sentinel for visibility and the pre-header admission rule.
-                let mut sentinel = header.clone();
-                sentinel.events.clear();
-                sentinel.scene_markers.clear();
-                state.header = Some(sentinel);
                 drop(state);
                 let warnings = session.stream.warnings.lock().unwrap().snapshot();
                 if header.end == ScenarioEnd::Open {
@@ -310,7 +305,7 @@ impl ScriptHost {
             .lock()
             .expect("lock script warnings")
             .snapshot();
-        Ok((ctx.scenario.clone(), warnings))
+        Ok((ctx.take_scenario(), warnings))
     }
 }
 

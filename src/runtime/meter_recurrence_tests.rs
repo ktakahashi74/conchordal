@@ -118,7 +118,7 @@ fn check_metric_population(
             wait_user_exit: false,
             start_playing: true,
             audio_prod: None,
-            wav_tx: None,
+            pcm_output: PcmOutput::Disabled,
             reporter: None,
             deterministic_analysis: true,
             deterministic_footprints: true,

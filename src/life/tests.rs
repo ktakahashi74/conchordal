@@ -116,6 +116,7 @@ fn conductor_returns_finish_for_worker_on_time() {
         harmonic_rhythm: 0,
 
         meter_shaping: crate::core::meter::MeterShaping::default(),
+        score_end_sec: None,
         scene_markers: Vec::new(),
         events: vec![event],
         end: crate::scenario::ScenarioEnd::Finite { duration_sec: 2.0 },
@@ -150,6 +151,7 @@ fn conductor_keeps_future_events_queued_in_order() {
         harmonic_rhythm: 0,
 
         meter_shaping: crate::core::meter::MeterShaping::default(),
+        score_end_sec: None,
         scene_markers: Vec::new(),
         events: vec![
             TimedEvent {
@@ -1052,6 +1054,7 @@ fn indefinite_conductor_dispatches_tick_boundaries() {
         control_update_mode: crate::scenario::ControlUpdateMode::SnapshotPhased,
         scaffold: crate::scenario::ScaffoldConfig::Off,
         meter_shaping: crate::core::meter::MeterShaping::default(),
+        score_end_sec: None,
         scene_markers: vec![],
         events: vec![],
         end: crate::scenario::ScenarioEnd::Finite { duration_sec: 1.0 },

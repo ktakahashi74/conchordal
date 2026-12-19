@@ -13,7 +13,7 @@ fn options() -> WiringOptions {
         wait_user_exit: false,
         start_playing: true,
         audio_prod: None,
-        wav_tx: None,
+        pcm_output: PcmOutput::Disabled,
         reporter: None,
         deterministic_analysis: true,
         deterministic_footprints: true,
@@ -593,7 +593,7 @@ fn renderer_tail_does_not_bypass_ui_rate_limit_before_finish() {
     let saw_tail = Arc::new(AtomicBool::new(false));
     let tail = Arc::clone(&saw_tail);
     opts.offline_body_probe = Some(Box::new(move |state, _, _, _| {
-        if state.lifecycle.scenario_end_tick.is_some() && !state.schedule_renderer.is_idle() {
+        if state.lifecycle.tail_started_at.is_some() && !state.schedule_renderer.is_idle() {
             tail.store(true, Ordering::SeqCst);
             UI_FRAME_BUILDS.with(|count| assert_eq!(count.get(), 1));
         }
@@ -734,7 +734,7 @@ fn flora_force_stop_ends_generation_without_waiting_for_release() {
         opts.offline_body_probe = Some(Box::new(move |state, _, _, _| {
             if state.frame_idx == 8 {
                 assert!(!state.pop.flora.is_empty());
-                assert!(state.lifecycle.scenario_end_tick.is_some());
+                assert!(state.lifecycle.tail_started_at.is_some());
                 trigger.store(true, Ordering::SeqCst);
             }
         }));
@@ -1126,7 +1126,7 @@ fn open_queue_exhaustion_keeps_voices_and_respawn_running() {
         opts.duration_sec = Some(0.15);
         opts.offline_body_probe = Some(Box::new(move |state, tick, _, _| {
             if tick == 10 * 512 {
-                assert!(!state.lifecycle.finish_begun);
+                assert!(!state.lifecycle.finish_begun());
                 assert_eq!(state.lifecycle.playback_state, PlaybackState::Playing);
                 assert!(!state.pop.voices.is_empty());
                 if respawn {
@@ -1172,7 +1172,7 @@ fn duration_dispatches_due_events_then_releases_and_keeps_old_fades() {
         }
         if let Some(end) = &state.lifecycle.end_sequence {
             if tick < end.finish_tick {
-                assert!(!state.lifecycle.finish_begun);
+                assert!(!state.lifecycle.finish_begun());
                 // A fading Voice must survive until its gain reaches zero.
                 if tick < 4096 {
                     assert!(
@@ -1184,7 +1184,7 @@ fn duration_dispatches_due_events_then_releases_and_keeps_old_fades() {
                     );
                 }
             } else {
-                assert!(state.lifecycle.finish_begun);
+                assert!(state.lifecycle.finish_begun());
                 assert!(
                     state
                         .pop
@@ -1231,7 +1231,7 @@ fn human_end_discards_due_events_and_pending_scripted_finish() {
                 "human end discards undispatched events"
             );
             assert_eq!(state.lifecycle.playback_state, PlaybackState::Ending);
-            assert!(!state.lifecycle.finish_begun);
+            assert!(!state.lifecycle.finish_begun());
             assert_eq!(
                 state.conductor.current_scene_name(tick).as_deref(),
                 Some("active")
@@ -1267,7 +1267,7 @@ fn end_during_recovery_exits_even_when_ring_is_full() {
             opts.duration_sec = Some(0.0);
             opts.offline_body_probe = Some(Box::new(move |state, _, _, _| {
                 assert!(state.lifecycle.end_sequence.is_some());
-                assert!(!state.lifecycle.finish_begun);
+                assert!(!state.lifecycle.finish_begun());
                 recovering.recovering.store(true, Ordering::Release);
             }));
         } else {
@@ -1302,7 +1302,7 @@ fn open_harmonic_queue_does_not_finish_on_exhaustion() {
     opts.duration_sec = Some(0.15);
     opts.offline_body_probe = Some(Box::new(move |state, tick, _, _| {
         if tick == 10 * 512 {
-            assert!(!state.lifecycle.finish_begun);
+            assert!(!state.lifecycle.finish_begun());
             assert!(
                 state
                     .pop
@@ -1331,7 +1331,7 @@ fn duration_keeps_existing_rain_release_tail() {
         if let Some(end) = &state.lifecycle.end_sequence {
             assert!(end.finish_tick >= 21_600);
             if tick < 20_000 {
-                assert!(!state.lifecycle.finish_begun);
+                assert!(!state.lifecycle.finish_begun());
                 assert!(!state.pop.rain.is_empty());
                 observed.store(true, Ordering::SeqCst);
             }
@@ -1409,7 +1409,7 @@ fn incremental_duration_reports_and_presynth_are_repeatable_v4() {
         opts.offline_body_probe = Some(Box::new(move |state, tick, _, _| {
             saved.lock().unwrap().push((
                 tick,
-                state.lifecycle.finish_begun,
+                state.lifecycle.finish_begun(),
                 state
                     .pop
                     .voices
@@ -1755,7 +1755,7 @@ fn strict_exhaustion_joins_waiting_worker_and_discards_the_failed_hop() {
     opts.listener_forced = true;
     opts.reporter = Some(JsonlReporter::create(path.to_str().unwrap()).unwrap());
     opts.ui_tx = Some(ui);
-    opts.wav_tx = Some(wav);
+    opts.pcm_output = PcmOutput::Render(wav);
     let config = AppConfig::from_toml("[room]\nmode='both'").unwrap();
     let (scene, _) = ScriptHost::compile_source(
         "place(sine().sustain().leave_self_out(true), at(330).count(2)); wait(1);",
@@ -1890,7 +1890,7 @@ fn wet_finish_follows_the_actual_dry_release_of_each_body() {
         let observed = last.clone();
         let mut opts = options();
         opts.offline_body_probe = Some(Box::new(move |state, now, proposals, pcm| {
-            if state.lifecycle.finish_begun {
+            if state.lifecycle.finish_begun() {
                 assert_eq!(state.lifecycle.playback_state, PlaybackState::Ending);
                 assert_eq!(proposals, 0);
                 assert!(state.pop.voices.is_empty());
@@ -1901,7 +1901,7 @@ fn wet_finish_follows_the_actual_dry_release_of_each_body() {
             }
         }));
         let (tx, rx) = bounded(4);
-        opts.wav_tx = Some(tx);
+        opts.pcm_output = PcmOutput::Render(tx);
         let wiring = wire_runtime(
             &config,
             48_000,
@@ -2213,7 +2213,7 @@ mod research {
             guard.clone(),
             gain,
         );
-        opts.wav_tx = Some(tx);
+        opts.pcm_output = PcmOutput::Render(tx);
         opts.guard_meter = guard;
         let wiring = wire_runtime(
             &config,

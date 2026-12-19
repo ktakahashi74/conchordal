@@ -3,7 +3,9 @@ use std::collections::VecDeque;
 
 use tracing::info;
 
+#[cfg(test)]
 use super::community::Community;
+#[cfg(test)]
 use crate::core::landscape::Landscape;
 use crate::core::timebase::{Tick, Timebase};
 use crate::scenario::{Action, Scenario, SceneMarker, TimedEvent};
@@ -26,6 +28,8 @@ pub struct Conductor {
     pub(crate) current_scene: Option<String>,
     event_queue: VecDeque<QueuedEvent>,
     end: Option<f64>,
+    #[cfg(feature = "native")]
+    pub(crate) score_end_tick: Option<Tick>,
     scenes: Vec<SceneMarker>,
     timebase: Timebase,
     #[cfg(feature = "native")]
@@ -67,6 +71,11 @@ impl Conductor {
             current_scene: None,
             event_queue: events.into(),
             end,
+            #[cfg(feature = "native")]
+            score_end_tick: s.score_end_sec.map(|sec| {
+                let hop = timebase.hop as Tick;
+                timebase.sec_to_tick(sec).div_ceil(hop).saturating_mul(hop)
+            }),
             scenes,
             timebase,
             #[cfg(feature = "native")]
@@ -79,12 +88,17 @@ impl Conductor {
     ///
     /// Note: spawn placement rules (e.g. minimum ERB distance between fundamentals) are enforced
     /// inside `Community` when handling spawn actions.
+    #[cfg(test)]
     pub fn dispatch_until(
         &mut self,
         tick: Tick,
         landscape: &Landscape,
         community: &mut Community,
     ) -> bool {
+        self.dispatch_actions(tick, |action| community.apply_action(action, landscape))
+    }
+
+    pub(crate) fn dispatch_actions(&mut self, tick: Tick, mut apply: impl FnMut(Action)) -> bool {
         let mut finish = false;
         // Audio thread: pop-then-restore avoids an `expect`, and logging one line per
         // action avoids joining descriptions into a temporary `String`.
@@ -100,7 +114,7 @@ impl Conductor {
                 if matches!(action, Action::Finish) {
                     finish = true;
                 } else {
-                    community.apply_action(action, landscape);
+                    apply(action);
                 }
             }
         }

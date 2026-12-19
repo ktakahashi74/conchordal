@@ -78,17 +78,18 @@ Every run logs its seed:
 scenario seed: 3821650944810716341 (replay with --seed 3821650944810716341)
 ```
 
-Top-level samples start from a fresh, unseeded run every time so they expose
-the system's variation rather than prescribe one fixed result. When a run is
-worth keeping, replay it exactly with the logged value:
+Top-level samples start with a fresh seed each time. To repeat the random
+choices for a score, pass the logged value when you run it again.
 
 ```bash
 cargo run --release -- samples/05_generations.rhai --seed 3821650944810716341
 ```
 
-`--seed` works the same way on `conchordal-render` for turning a kept
-performance into a WAV. A script-level `seed(...)` call always wins over the
-flag, since it runs during script evaluation and overwrites whatever seed the
+For an offline comparison, use the same renderer build, score, configuration,
+and seed. The live instrument gets its sample rate from the device. With no
+explicit room, 48 kHz enables the presentation room and other rates use the
+direct sound. A WAV from `conchordal-render` is a new performance.
+A script-level `seed(...)` call always wins over the flag, since it runs during script evaluation and overwrites whatever seed the
 run started with — reach for it only when a script itself must be
 reproducible regardless of how it is invoked.
 
@@ -100,15 +101,28 @@ Run with `--report`, pointing at a file to write:
 cargo run --release -- samples/05_generations.rhai --report run.jsonl
 ```
 
+New outputs are written directly to the requested paths. If a report, profile, or offline
+WAV already exists, a successful run replaces it. On failure, the original
+survives and the error identifies any retained partial output. Give each output
+its own destination, separate from the score and the configuration. Use a
+private directory. Replacement creates a new file and may change ownership
+or access control lists in a shared directory.
+
 `--report` works on both `conchordal` (including with `--nogui`) and
-`conchordal-render` (recording JSONL telemetry alongside an offline WAV).
+`conchordal-render` (recording JSONL telemetry alongside an offline WAV). Reports include
+measurements of the performance, such as spectral history. The instrument
+never records the audio itself.
 
 The file is JSON Lines — one record per line, tagged by `type`. The record
 families are:
 
-- `meta` — the effective scenario seed, written first.
-- `scene_marker` — the start of each `section("name", || { ... })`, so later
-  records can be grouped by the most recent marker.
+- `meta` — the effective seed, engine version, sample rate, hop size, room mode,
+  and room name (`null` when off), written first.
+- `scene_marker` — the start of a `section("name", || { ... })` reached during
+  performance. Stopping early leaves later sections out of the report.
+- `performance_end` — the end of score playback in seconds (`score_end_sec`),
+  excluding the release and room tail added on shutdown. `script_failed`
+  records whether the script failed, independently of what it printed.
 - `spawn` / `respawn` / `death` — population turnover per voice: `spawn` and
   `respawn` carry the entry frequency (and, for `respawn`, the parent voice);
   `death` carries configured nominal endurance, energy-depletion time,
@@ -126,7 +140,11 @@ families are:
 - `rhythm_observation` — instantaneous global Kuramoto and environment rhythm
   state. `rhythm_summary` reports onset density, inter-onset-interval
   regularity, and burstiness globally and per Population; its Kuramoto summary
-  is global only.
+  is global only. Onsets and the onset window refer to Voices. An absent
+  window or undefined density is `null`. The scene row gives the full
+  rhythm observation span separately (`observation_start_sec` and
+  `observation_end_sec`), plus `rain_impact_count` and `flora_samples`.
+  Flora samples count reports, not attacks.
 - `listener_confidence_summary` — peak and late-window beat confidence.
 - `dcc_pressure` — listener-derived tension pressure and the pitch-temperature
   bonus applied by DCC.
@@ -172,6 +190,40 @@ When revising a scenario across multiple seeds, the separate offline CLI
 ```bash
 cargo run --release --bin conchordal-atelier -- \
     identity --seeds 1,2 before.rhai after.rhai
+```
+
+`trial` saves the exact input scores under `scores/`. Partial failures remain
+in the manifest. If all renders fail the command exits unsuccessfully.
+Only a variant with a successful run can be chosen. Use
+`decide DIR --variant NAME --note TEXT` for a named choice. For a blind
+choice use `decide DIR --audition ID --pick A --note TEXT` with the ID
+printed by that audition. An earlier blind key cannot override a name.
+
+Trial format 2 records SHA-256 digests for the WAV and report. Both files
+are checked when preparing an audition and recording a decision. Blind
+auditions use independent copies, which are also checked. A decision also
+checks the saved score and configuration. Run an older trial again in a new
+directory before auditioning it or recording a new decision.
+
+Auditions include each effective seed once per variant after filtering.
+`diff` shows how many effective seeds overlap and flags unmatched groups.
+Its columns summarize all successful, distinct seeds for each variant.
+`identity` reports overrides and repeated pairs.
+
+### Listen for the moss in *Line*
+
+Copy `samples/demo/line-moss-response.rhai` to `line-off.rhai` and change only
+the moss’s `respond_to_onsets(16)` to `respond_to_onsets(0)`. From the
+repository root, render both with the same 48 kHz configuration. Listen to the
+moss as the line releases at 18 seconds and enters again at 30 seconds.
+Listen again at 61–73 seconds. After a trial, `audition DIR --section absence
+--occurrence 2` plays the second gap. The interval ends at the next marker
+or the end of score playback, whichever comes first. Use `--len` to shorten
+it. To hear the tail, use `--from` with a time in seconds inside the WAV.
+
+```bash
+cargo run --release --bin conchordal-render -- samples/demo/line-moss-response.rhai --seed 21 -o line-on.wav
+cargo run --release --bin conchordal-render -- line-off.rhai --seed 21 -o line-off.wav
 ```
 
 ## The GUI

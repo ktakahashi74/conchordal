@@ -1,6 +1,7 @@
 use super::{Community, Voice};
 use crate::core::float::unit_gaussian;
 use crate::core::landscape::Landscape;
+#[cfg(any(test, feature = "research"))]
 use crate::life::voice::SoundBody;
 use crate::scenario::control::VoiceControl;
 use crate::scenario::{FieldSampling, FieldTarget, SpawnStrategy};
@@ -142,7 +143,7 @@ impl Community {
     }
 
     /// Returns true if `freq_hz` is within `min_dist_erb` (ERB scale) of any existing
-    /// voice's base frequency, or of any `reserved` frequency claimed earlier in the
+    /// habitat voice's base frequency, or any `reserved` frequency claimed earlier in the
     /// same spawn batch.
     fn is_range_occupied_with(
         voices: &[Voice],
@@ -154,8 +155,7 @@ impl Community {
             return false;
         }
         let target_erb = crate::core::erb::hz_to_erb(freq_hz.max(1e-6));
-        for voice in voices {
-            let base_hz = voice.body.base_freq_hz();
+        for base_hz in voices.iter().filter_map(Self::habitat_base_hz) {
             if !base_hz.is_finite() {
                 continue;
             }
@@ -1310,6 +1310,37 @@ mod tests {
                 assert!(seen.len() > 1, "fallback must sample the requested range");
             }
         }
+    }
+
+    #[test]
+    fn field_spacing_ignores_presentation_only_voices_but_keeps_batch_reservations() {
+        let mut pop = test_pop();
+        let landscape = Landscape::new(Log2Space::new(100.0, 400.0, 24));
+        pop.apply_action(
+            crate::scenario::Action::Spawn {
+                origin: None,
+                population_id: 1,
+                ids: vec![1].into(),
+                spec: super::super::tests::spawn_spec_with_freq(220.0),
+                strategy: None,
+            },
+            &landscape,
+        );
+        let hz = pop.voices[0].body.base_freq_hz();
+        assert!(Community::is_range_occupied_with(&pop.voices, hz, 1.0, &[]));
+        pop.voices[0].effective_control.body.routing.to_habitat = false;
+        assert!(!Community::is_range_occupied_with(
+            &pop.voices,
+            hz,
+            1.0,
+            &[]
+        ));
+        assert!(Community::is_range_occupied_with(
+            &pop.voices,
+            hz,
+            1.0,
+            &[hz]
+        ));
     }
 
     #[test]

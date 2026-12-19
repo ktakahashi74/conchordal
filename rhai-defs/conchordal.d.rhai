@@ -214,56 +214,56 @@ fn attack_recharge_fraction(population_spec: PopulationSpec, value: f64) -> Popu
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn attack_recharge_fraction(population_spec: PopulationSpec, value: i64) -> PopulationSpec;
 
-/// Crowding repulsion from neighboring voices.
-/// With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
+/// Discourage pitches near living habitat Voices.
+/// This optional author rule reads base pitches directly, including silent Voices routed to habitat. Presentation-only Voices are excluded. The penalty does not prohibit unisons. With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn avoid_neighbors(population: Population, strength: Ramp) -> Population;
-/// Crowding repulsion from neighboring voices.
-/// With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
+/// Discourage pitches near living habitat Voices.
+/// This optional author rule reads base pitches directly, including silent Voices routed to habitat. Presentation-only Voices are excluded. The penalty does not prohibit unisons. With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn avoid_neighbors(population: Population, strength: f64) -> Population;
-/// Crowding repulsion from neighboring voices.
-/// With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
+/// Discourage pitches near living habitat Voices.
+/// This optional author rule reads base pitches directly, including silent Voices routed to habitat. Presentation-only Voices are excluded. The penalty does not prohibit unisons. With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn avoid_neighbors(population: Population, strength: f64, sigma_cents: f64) -> Population;
-/// Crowding repulsion from neighboring voices.
-/// With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
+/// Discourage pitches near living habitat Voices.
+/// This optional author rule reads base pitches directly, including silent Voices routed to habitat. Presentation-only Voices are excluded. The penalty does not prohibit unisons. With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn avoid_neighbors(population: Population, strength: f64, sigma_cents: i64) -> Population;
-/// Crowding repulsion from neighboring voices.
-/// With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
+/// Discourage pitches near living habitat Voices.
+/// This optional author rule reads base pitches directly, including silent Voices routed to habitat. Presentation-only Voices are excluded. The penalty does not prohibit unisons. With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn avoid_neighbors(population: Population, strength: i64) -> Population;
-/// Crowding repulsion from neighboring voices.
-/// With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
+/// Discourage pitches near living habitat Voices.
+/// This optional author rule reads base pitches directly, including silent Voices routed to habitat. Presentation-only Voices are excluded. The penalty does not prohibit unisons. With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn avoid_neighbors(population: Population, strength: i64, sigma_cents: f64) -> Population;
-/// Crowding repulsion from neighboring voices.
-/// With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
+/// Discourage pitches near living habitat Voices.
+/// This optional author rule reads base pitches directly, including silent Voices routed to habitat. Presentation-only Voices are excluded. The penalty does not prohibit unisons. With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn avoid_neighbors(population: Population, strength: i64, sigma_cents: i64) -> Population;
-/// Crowding repulsion from neighboring voices.
-/// With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
+/// Discourage pitches near living habitat Voices.
+/// This optional author rule reads base pitches directly, including silent Voices routed to habitat. Presentation-only Voices are excluded. The penalty does not prohibit unisons. With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn avoid_neighbors(population_spec: PopulationSpec, strength: f64) -> PopulationSpec;
-/// Crowding repulsion from neighboring voices.
-/// With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
+/// Discourage pitches near living habitat Voices.
+/// This optional author rule reads base pitches directly, including silent Voices routed to habitat. Presentation-only Voices are excluded. The penalty does not prohibit unisons. With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn avoid_neighbors(population_spec: PopulationSpec, strength: f64, sigma_cents: f64) -> PopulationSpec;
-/// Crowding repulsion from neighboring voices.
-/// With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
+/// Discourage pitches near living habitat Voices.
+/// This optional author rule reads base pitches directly, including silent Voices routed to habitat. Presentation-only Voices are excluded. The penalty does not prohibit unisons. With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn avoid_neighbors(population_spec: PopulationSpec, strength: f64, sigma_cents: i64) -> PopulationSpec;
-/// Crowding repulsion from neighboring voices.
-/// With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
+/// Discourage pitches near living habitat Voices.
+/// This optional author rule reads base pitches directly, including silent Voices routed to habitat. Presentation-only Voices are excluded. The penalty does not prohibit unisons. With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn avoid_neighbors(population_spec: PopulationSpec, strength: i64) -> PopulationSpec;
-/// Crowding repulsion from neighboring voices.
-/// With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
+/// Discourage pitches near living habitat Voices.
+/// This optional author rule reads base pitches directly, including silent Voices routed to habitat. Presentation-only Voices are excluded. The penalty does not prohibit unisons. With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn avoid_neighbors(population_spec: PopulationSpec, strength: i64, sigma_cents: f64) -> PopulationSpec;
-/// Crowding repulsion from neighboring voices.
-/// With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
+/// Discourage pitches near living habitat Voices.
+/// This optional author rule reads base pitches directly, including silent Voices routed to habitat. Presentation-only Voices are excluded. The penalty does not prohibit unisons. With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn avoid_neighbors(population_spec: PopulationSpec, strength: i64, sigma_cents: i64) -> PopulationSpec;
 
@@ -1028,35 +1028,35 @@ fn proposal_interval(population_spec: PopulationSpec, seconds: i64) -> Populatio
 fn rain() -> RainSpec;
 
 /// Build a stepped parameter curve from `from` to `to` over `over` seconds.
-/// Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span unless cancelled by a branch.
+/// The final step lands at the requested duration even when the last interval is shorter. Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span up to the first branch cancellation of that parameter.
 /// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
 fn ramp(from: f64, to: f64, over: f64) -> Ramp;
 /// Build a stepped parameter curve from `from` to `to` over `over` seconds.
-/// Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span unless cancelled by a branch.
+/// The final step lands at the requested duration even when the last interval is shorter. Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span up to the first branch cancellation of that parameter.
 /// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
 fn ramp(from: f64, to: f64, over: i64) -> Ramp;
 /// Build a stepped parameter curve from `from` to `to` over `over` seconds.
-/// Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span unless cancelled by a branch.
+/// The final step lands at the requested duration even when the last interval is shorter. Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span up to the first branch cancellation of that parameter.
 /// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
 fn ramp(from: f64, to: i64, over: f64) -> Ramp;
 /// Build a stepped parameter curve from `from` to `to` over `over` seconds.
-/// Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span unless cancelled by a branch.
+/// The final step lands at the requested duration even when the last interval is shorter. Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span up to the first branch cancellation of that parameter.
 /// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
 fn ramp(from: f64, to: i64, over: i64) -> Ramp;
 /// Build a stepped parameter curve from `from` to `to` over `over` seconds.
-/// Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span unless cancelled by a branch.
+/// The final step lands at the requested duration even when the last interval is shorter. Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span up to the first branch cancellation of that parameter.
 /// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
 fn ramp(from: i64, to: f64, over: f64) -> Ramp;
 /// Build a stepped parameter curve from `from` to `to` over `over` seconds.
-/// Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span unless cancelled by a branch.
+/// The final step lands at the requested duration even when the last interval is shorter. Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span up to the first branch cancellation of that parameter.
 /// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
 fn ramp(from: i64, to: f64, over: i64) -> Ramp;
 /// Build a stepped parameter curve from `from` to `to` over `over` seconds.
-/// Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span unless cancelled by a branch.
+/// The final step lands at the requested duration even when the last interval is shorter. Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span up to the first branch cancellation of that parameter.
 /// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
 fn ramp(from: i64, to: i64, over: f64) -> Ramp;
 /// Build a stepped parameter curve from `from` to `to` over `over` seconds.
-/// Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span unless cancelled by a branch.
+/// The final step lands at the requested duration even when the last interval is shorter. Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span up to the first branch cancellation of that parameter.
 /// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
 fn ramp(from: i64, to: i64, over: i64) -> Ramp;
 
@@ -1247,12 +1247,12 @@ fn respawn_random(population_spec: PopulationSpec) -> PopulationSpec;
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn respawn_settle(population_spec: PopulationSpec, placement: Placement) -> PopulationSpec;
 
-/// Keep each replacement at least this many cents from every living Voice.
-/// Applies to `respawn_consonance()`; default 0 disables it. Extracted consonance peaks at least this far from every living Voice are chosen first; only when no clear peak exists does a replacement move to the nearest free frequency on a 0.05-semitone grid within 1.5 semitones, preferring the side with the higher Consonance Field score. Negative or non-finite values become 0.
+/// Prefer this minimum distance in cents from living habitat Voices.
+/// Applies to `respawn_consonance()`; default 0 disables it. Extracted consonance peaks at least this far from every living habitat Voice are chosen first; only when no clear peak exists does a replacement move to the nearest free frequency on a 0.05-semitone grid within 1.5 semitones, preferring the side with the higher Consonance Field score. If no position is clear, the original candidate is kept. The respawn report marks this with `spacing_met: false`. This optional author rule reads base pitches directly, including silent habitat Voices and excluding presentation-only Voices. Negative or non-finite values become 0.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn respawn_spacing(population_spec: PopulationSpec, cents: f64) -> PopulationSpec;
-/// Keep each replacement at least this many cents from every living Voice.
-/// Applies to `respawn_consonance()`; default 0 disables it. Extracted consonance peaks at least this far from every living Voice are chosen first; only when no clear peak exists does a replacement move to the nearest free frequency on a 0.05-semitone grid within 1.5 semitones, preferring the side with the higher Consonance Field score. Negative or non-finite values become 0.
+/// Prefer this minimum distance in cents from living habitat Voices.
+/// Applies to `respawn_consonance()`; default 0 disables it. Extracted consonance peaks at least this far from every living habitat Voice are chosen first; only when no clear peak exists does a replacement move to the nearest free frequency on a 0.05-semitone grid within 1.5 semitones, preferring the side with the higher Consonance Field score. If no position is clear, the original candidate is kept. The respawn report marks this with `spacing_met: false`. This optional author rule reads base pitches directly, including silent habitat Voices and excluding presentation-only Voices. Negative or non-finite values become 0.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn respawn_spacing(population_spec: PopulationSpec, cents: i64) -> PopulationSpec;
 
@@ -1499,12 +1499,14 @@ fn site(placement: Placement, x: i64, y: f64) -> Placement;
 /// Evidence: Author rule: the one-metre minimum, uniform diffuse send, shared sensitivity and fixed positions are compositional choices.
 fn site(placement: Placement, x: i64, y: i64) -> Placement;
 
-/// Minimum ERB distance between placed voices; valid on field placements.
+/// Requested separation in ERB for field placement of Voices.
+/// Checks base pitches of existing Voices routed to the habitat and pitches already reserved in this batch. Presentation-only Voices from earlier placements do not occupy a band.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 fn spacing(placement: Placement, min_erb: f64) -> Placement;
-/// Minimum ERB distance between placed voices; valid on field placements.
+/// Requested separation in ERB for field placement of Voices.
+/// Checks base pitches of existing Voices routed to the habitat and pitches already reserved in this batch. Presentation-only Voices from earlier placements do not occupy a band.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).

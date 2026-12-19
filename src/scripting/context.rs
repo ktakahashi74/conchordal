@@ -31,6 +31,8 @@ pub(super) struct PendingRamp {
     patch: RampPatch,
     start: f64,
     step: f64,
+    duration: f64,
+    until: f64,
     from: f64,
     to: f64,
     exp: bool,
@@ -42,11 +44,19 @@ pub(super) struct PendingRamp {
 
 impl PendingRamp {
     fn next_time(&self) -> f64 {
-        self.start + self.index as f64 * self.step
+        self.start
+            + if self.index == self.count {
+                self.duration
+            } else {
+                self.index as f64 * self.step
+            }
     }
 
     fn value(&self) -> f64 {
-        let fraction = self.index as f64 / self.count as f64;
+        if self.index == self.count {
+            return self.to;
+        }
+        let fraction = self.index as f64 * self.step / self.duration;
         if self.exp {
             self.from * (self.to / self.from).powf(fraction)
         } else {
@@ -106,6 +116,13 @@ pub(super) type ScriptWarnings = Arc<Mutex<super::diagnostics::WarningStore>>;
 #[derive(Debug, Clone)]
 pub(super) struct ScopeFrame {}
 
+#[derive(Default)]
+pub(super) struct RampResidents {
+    populations: BTreeMap<u64, PopulationState>,
+    flora: BTreeMap<u64, FloraState>,
+    rain: BTreeMap<u64, RainState>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ScriptContext {
     pub(super) placement_names: BTreeMap<Position, [u8; 16]>,
@@ -130,8 +147,7 @@ pub struct ScriptContext {
     pub(super) next_voice_id: u64,
     pub(super) populations: BTreeMap<u64, PopulationState>,
     ramps: BTreeMap<RampKey, PendingRamp>,
-    parallel_depth: usize,
-    parallel_cancelled_ramps: Vec<RampKey>,
+    parallel_ramps: Vec<BTreeMap<RampKey, PendingRamp>>,
     pub(super) scopes: Vec<ScopeFrame>,
     pub(super) temporal_mode_declared: bool,
     pub(super) parallel_used: bool,
@@ -229,8 +245,7 @@ impl ScriptContext {
             next_voice_id: 1,
             populations: BTreeMap::new(),
             ramps: BTreeMap::new(),
-            parallel_depth: 0,
-            parallel_cancelled_ramps: Vec::new(),
+            parallel_ramps: Vec::new(),
             scopes: Vec::new(),
             temporal_mode_declared: false,
             parallel_used: false,
@@ -1403,18 +1418,41 @@ impl ScriptContext {
     pub(super) fn cancel_ramp(&mut self, resident: RampResident, id: u64, name: &'static str) {
         let key = (resident, id, name);
         self.ramps.remove(&key);
-        if self.parallel_depth > 0 {
-            self.parallel_cancelled_ramps.push(key);
+        for outer in &mut self.parallel_ramps {
+            if let Some(ramp) = outer.get_mut(&key) {
+                ramp.until = ramp.until.min(self.cursor);
+            }
         }
     }
 
-    pub(super) fn begin_parallel_ramps(
-        &mut self,
-    ) -> (BTreeMap<RampKey, PendingRamp>, Vec<RampKey>) {
-        self.parallel_depth += 1;
-        let outer = std::mem::take(&mut self.ramps);
-        let prev_cancelled = std::mem::take(&mut self.parallel_cancelled_ramps);
-        (outer, prev_cancelled)
+    pub(super) fn begin_parallel_ramps(&mut self, position: Position) -> RampResidents {
+        self.emit_pending_actions(position);
+        // Earlier steps may need to be emitted even after a branch releases the handle.
+        let mut before = RampResidents::default();
+        for &(kind, id, _) in self.ramps.keys() {
+            match kind {
+                RampResident::Population => {
+                    before
+                        .populations
+                        .entry(id)
+                        .or_insert_with(|| self.populations[&id].clone());
+                }
+                RampResident::Flora => {
+                    before
+                        .flora
+                        .entry(id)
+                        .or_insert_with(|| self.flora[&id].clone());
+                }
+                RampResident::Rain => {
+                    before
+                        .rain
+                        .entry(id)
+                        .or_insert_with(|| self.rain[&id].clone());
+                }
+            }
+        }
+        self.parallel_ramps.push(std::mem::take(&mut self.ramps));
+        before
     }
 
     pub(super) fn drain_branch_ramps(&mut self) -> Vec<(RampKey, PendingRamp)> {
@@ -1425,18 +1463,28 @@ impl ScriptContext {
         &mut self,
         start_time: f64,
         max_end: f64,
-        mut outer: BTreeMap<RampKey, PendingRamp>,
-        prev_cancelled: Vec<RampKey>,
+        mut before: RampResidents,
         branch_ramps: Vec<(RampKey, PendingRamp)>,
         position: Position,
     ) -> Result<(), Box<EvalAltResult>> {
-        self.parallel_depth = self.parallel_depth.saturating_sub(1);
-        let cancelled = std::mem::replace(&mut self.parallel_cancelled_ramps, prev_cancelled);
-        for key in cancelled {
-            outer.remove(&key);
-            if self.parallel_depth > 0 {
-                self.parallel_cancelled_ramps.push(key);
+        let mut outer = self.parallel_ramps.pop().expect("parallel scope");
+        // Replay the prefix against the pre-branch state, preserving later edits and releases.
+        for (key, ramp) in outer.extract_if(.., |_, r| r.until.is_finite()) {
+            if ramp.next_time() < ramp.until {
+                self.ramps.insert(key, ramp);
             }
+        }
+        if !self.ramps.is_empty() {
+            let swap_residents = |ctx: &mut Self, saved: &mut RampResidents| {
+                std::mem::swap(&mut ctx.populations, &mut saved.populations);
+                std::mem::swap(&mut ctx.flora, &mut saved.flora);
+                std::mem::swap(&mut ctx.rain, &mut saved.rain);
+            };
+            swap_residents(self, &mut before);
+            self.cursor = start_time;
+            let result = self.materialize_ramps_to(max_end, position);
+            swap_residents(self, &mut before);
+            result?;
         }
         for (key, ramp) in branch_ramps {
             outer.insert(key, ramp);
@@ -1454,6 +1502,13 @@ impl ScriptContext {
     fn cancel_resident_ramps(&mut self, resident: RampResident, id: u64) {
         self.ramps
             .retain(|&(kind, target_id, _), _| kind != resident || target_id != id);
+        for outer in &mut self.parallel_ramps {
+            for (&(kind, target_id, _), ramp) in outer.iter_mut() {
+                if kind == resident && target_id == id {
+                    ramp.until = ramp.until.min(self.cursor);
+                }
+            }
+        }
     }
 
     fn cancel_inactive_ramps(&mut self) {
@@ -1484,8 +1539,13 @@ impl ScriptContext {
     ) -> Result<(), Box<EvalAltResult>> {
         let start = self.cursor;
         let step = ramp.step_sec;
-        let count = (ramp.over_sec / step).round().max(1.0) as usize;
-        if start + step <= start || !(start + count as f64 * step).is_finite() {
+        let steps = ramp.over_sec / step;
+        // A decimal multiple such as 0.07 / 0.01 can round just above an integer.
+        let count = (steps - f64::EPSILON * steps).ceil().max(1.0) as usize;
+        if start + step.min(ramp.over_sec) <= start
+            || !(start + ramp.over_sec).is_finite()
+            || !steps.is_finite()
+        {
             return Err(Box::new(EvalAltResult::ErrorRuntime(
                 "ramp step or end falls outside representable score time".into(),
                 position,
@@ -1499,12 +1559,15 @@ impl ScriptContext {
         }
         let order = self.next_event_order;
         self.next_event_order += 1;
+        self.cancel_ramp(resident, id, name);
         self.ramps.insert(
             (resident, id, name),
             PendingRamp {
                 patch,
                 start,
                 step,
+                duration: ramp.over_sec,
+                until: f64::INFINITY,
                 from: ramp.from,
                 to: ramp.to,
                 exp: ramp.curve == RampCurve::Exp,
@@ -1718,7 +1781,7 @@ impl ScriptContext {
             for (key, mut ramp) in due {
                 let value = ramp.value();
                 ramp.index += 1;
-                if ramp.index <= ramp.count {
+                if ramp.index <= ramp.count && ramp.next_time() < ramp.until {
                     self.ramps.insert(key, ramp.clone());
                 } else {
                     self.ramps.remove(&key);

@@ -5,7 +5,7 @@ use super::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     fmt::Write,
     fs::OpenOptions,
     io::Write as _,
@@ -13,11 +13,11 @@ use std::{
 };
 
 const DEFINITIONS: &str = "- Ranges show the median [min, max] across successful runs, using the first requested run for each effective seed per variant. Counts of ok and failed runs cover all requests.
-- WAV peak is max(abs(PCM i16)) / 32768. dBFS is 20 log10(peak); silence is −∞ (JSON null inside a dBFS range). Clipped samples count both i16 endpoints. Duration comes from WAV frames / sample rate.
+- WAV peak is max(abs(PCM i16)) / 32768. dBFS is 20 log10(peak); silence is −∞ (JSON null inside a dBFS range). Clipped samples count |PCM i16| >= 32767, the renderer’s quantization limit after output conditioning. Duration comes from WAV frames / sample rate.
 - Peak log warnings are wall-clock-throttled diagnostics; peak warning seeds count independent runs with any such line. Script warnings count emitted diagnostic lines.
 - Population totals count Voice spawn, respawn and death records separately. Extinction means the sum of alive_count across Populations reached zero on a reported hop after a positive count; rhythm_observation marks empty hops as well. Death lifetime pools only observed death.lifetime_sec events, with the event count shown.
-- Sections use scene_marker name and occurrence ordered by time_sec and order. Each interval ends at the next marker or WAV end, whichever comes first. Markers beyond WAV end are omitted here.
-- Section consonance uses population_step.mean_c_field_score and mean_c_field_level, each weighted by alive_count. Beat confidence and stability use sample means of listener_state.beat_confidence and stability_level. Onsets count onset records. Flora activity is the mean of flora.total_biomass_mass across reported Flora samples.
+- Sections use scene_marker name and occurrence ordered by time_sec and order. Only dispatched markers count. Sections stop at the next marker or the end of the performed score, excluding release and room tails after the score.
+- Section consonance uses population_step.mean_c_field_score and mean_c_field_level, each weighted by alive_count. Beat confidence and stability use sample means of listener_state.beat_confidence and stability_level. Onsets count Voice attacks. Rain counts impacts by sample time. Flora samples count reports. Flora activity is the mean of flora.total_biomass_mass across reported Flora samples.
 - N/A indicates no applicable observations.";
 
 #[derive(Serialize, Deserialize)]
@@ -69,12 +69,15 @@ struct SectionSummary {
     occurrence: usize,
     samples: usize,
     start_sec: Option<Range>,
+    end_sec: Option<Range>,
     duration_sec: Option<Range>,
     mean_consonance_score: Option<Range>,
     mean_consonance_level: Option<Range>,
     mean_beat_confidence: Option<Range>,
     mean_stability_level: Option<Range>,
     onset_count: Option<Range>,
+    rain_impact_count: Option<Range>,
+    flora_samples: Option<Range>,
     mean_flora_biomass_mass: Option<Range>,
 }
 
@@ -147,12 +150,15 @@ impl VariantSummary {
                     occurrence,
                     samples: group.len(),
                     start_sec: range(|s| s.start_sec),
+                    end_sec: range(|s| s.start_sec + s.duration_sec),
                     duration_sec: range(|s| s.duration_sec),
                     mean_consonance_score: score,
                     mean_consonance_level: level,
                     mean_beat_confidence: beat,
                     mean_stability_level: stability,
                     onset_count: range(|s| s.onset_count as f64),
+                    rain_impact_count: range(|s| s.rain_impact_count as f64),
+                    flora_samples: range(|s| s.flora_samples as f64),
                     mean_flora_biomass_mass: flora,
                 }
             })
@@ -252,6 +258,9 @@ pub(super) fn write(
         manifest.runs.len(),
         directory.display()
     );
+    if failures == manifest.runs.len() {
+        return Err("all renders failed; see manifest.json and individual logs".into());
+    }
     Ok(())
 }
 
@@ -316,12 +325,15 @@ const POPULATION_FIELDS: &[&str] = &[
 const SECTION_FIELDS: &[&str] = &[
     "samples",
     "start_sec",
+    "end_sec",
     "duration_sec",
     "mean_consonance_score",
     "mean_consonance_level",
     "mean_beat_confidence",
     "mean_stability_level",
     "onset_count",
+    "rain_impact_count",
+    "flora_samples",
     "mean_flora_biomass_mass",
 ];
 
@@ -395,6 +407,28 @@ pub(super) fn diff(directory: &Path, a: &str, b: &str) -> Result<()> {
             .ok_or_else(|| format!("unknown variant {name:?}"))
     };
     let (summary_a, summary_b) = (variant(a)?, variant(b)?);
+    let manifest: Manifest = read_json(&directory.join("manifest.json"))?;
+    check_version(manifest.schema_version, "manifest")?;
+    let seeds = |name: &str| {
+        manifest
+            .runs
+            .iter()
+            .filter(|run| run.status == Status::Ok && run.variant == name)
+            .filter_map(|run| run.effective_seed)
+            .collect::<BTreeSet<_>>()
+    };
+    let (sa, sb) = (seeds(a), seeds(b));
+    let common = sa.intersection(&sb).count();
+    println!(
+        "Common effective seeds: {common} (A only: {}, B only: {}).",
+        sa.len() - common,
+        sb.len() - common
+    );
+    if common == 0 || sa != sb {
+        println!(
+            "Unpaired descriptive statistics. Each column uses its own successful effective seeds."
+        );
+    }
     println!("| Metric | {a} | {b} | Δ B − A (median for ranges) |");
     println!("|---|---:|---:|---:|");
     let (a, b) = (

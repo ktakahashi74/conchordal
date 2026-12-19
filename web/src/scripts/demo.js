@@ -47,7 +47,7 @@ function distribution(values) {
   return { meanMs: round(values.reduce((a, b) => a + b, 0) / values.length), p99Ms: round(q(0.99)), maxMs: round(sorted.at(-1)) };
 }
 function beginRun(piece) {
-  run = { piece, end: null, windows: [], underrunAtSec: [], hiddenMs: 0, hiddenSince: document.hidden ? performance.now() : null,
+  run = { piece, epoch, end: null, windows: [], underrunAtSec: [], hiddenMs: 0, hiddenSince: document.hidden ? performance.now() : null,
     guiShownMs: 0, guiSince: byId('view').getAttribute('aria-pressed') === 'true' ? performance.now() : null, underruns: 0, latency: null };
 }
 function observe(result) {
@@ -200,13 +200,16 @@ function update(result) {
     lastShown = performance.now();
     showMetrics(record(result));
   }
+  const completed = run;
   if (result.state === 'ended' || result.state === 'error') {
     void finishRun(result, result.state === 'error' ? 'error' : undefined);
   }
   controls();
-  if (result.state === 'ended' && byId('repeat').checked) {
-    const current = epoch;
-    setTimeout(() => { if (epoch === current && byId('repeat').checked && !player.session) start(); }, 0);
+  // A natural end during a switch belongs to the old performance.
+  if (result.state === 'ended' && completed?.epoch === epoch && byId('repeat').checked) {
+    setTimeout(() => {
+      if (epoch === completed.epoch && byId('repeat').checked && !player.session) start(completed.piece);
+    }, 0);
   }
 }
 function select(id) {

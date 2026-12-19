@@ -32,7 +32,14 @@ Feeding both buses is the default because it implements **Direct Cognitive
 Coupling**: what the listener hears and what the ecology perceives are the same
 physical event. Splitting the buses is a deliberate compositional gesture —
 `send(habitat_bus)` casts unseen terrain, while `send(presentation_bus)` adds
-audible material outside the ecology's world.
+audible material outside the habitat.
+
+At placement, `spacing` checks the pitches already reserved in the same batch
+and the base pitches of existing Voices routed to `habitat_bus`.
+The optional spacing rules `avoid_neighbors` and `respawn_spacing` read the
+base pitches of living Voices routed to `habitat_bus`, even during silence.
+They exclude presentation-only Voices. The listener can still hear the
+presentation bus and can influence exploration if DCC feedback is enabled.
 
 ## The Listener Twin
 

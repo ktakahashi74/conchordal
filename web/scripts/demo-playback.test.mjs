@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import test from 'node:test';
+import { setImmediate as settle } from 'node:timers/promises';
+import { BrowserPlayer as Player } from '../../crates/conchordal-web/www/player.js';
+
+// Load the page with controlled assets and the real player's stop/finish ordering.
+let player;
+const starts = [];
+export class BrowserPlayer extends Player {
+  async start({ script }) {
+    player = this;
+    starts.push(script);
+    this.session = {
+      context: { currentTime: 0, close: async () => {} },
+      gain: { gain: { setValueAtTime() {}, linearRampToValueAtTime() {} } },
+    };
+    this.result = { state: 'playing' };
+    this.update({});
+  }
+}
+export default async function init() {}
+export class WebGui {
+  start() {}
+  set_viewport_scale() {}
+  set_playback_state() {}
+  set_measurement() {}
+  metrics() { return '{}'; }
+  reset() {}
+}
+
+test('repeat honors a switch when the old piece ends during its stop fade', async (t) => {
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier.startsWith('test-asset:')) return { shortCircuit: true, url: import.meta.url };
+      return next(specifier, context);
+    },
+  });
+  t.after(() => hooks.deregister());
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const element = (piece = 'colony') => ({
+    dataset: { piece, assets: 'test-asset:' },
+    getContext: () => ({ isContextLost: () => false }),
+    getAttribute: () => 'false', closest: () => ({ open: false }),
+    querySelector: () => ({ textContent: piece }),
+    setAttribute() {}, addEventListener() {}, remove() {},
+  });
+  const buttons = [element(), element('weave')];
+  const elements = {};
+  const getElementById = id => elements[id] ??= element();
+  Object.assign(globalThis, {
+    document: {
+      getElementById, addEventListener() {},
+      querySelector: selector => element(selector.includes('weave') ? 'weave' : 'colony'),
+      querySelectorAll: selector => selector.startsWith('button.') ? buttons : [],
+    },
+    AudioWorkletNode: class {}, ResizeObserver: class { observe() {} },
+    requestAnimationFrame() {}, addEventListener() {},
+  });
+  await import('../src/scripts/demo.js');
+  elements['demo-send'].checked = false;
+  getElementById('demo-repeat').checked = true;
+  elements['demo-start'].onclick();
+  await settle();
+  assert.deepEqual(starts, ['colony']);
+  buttons[1].onclick();
+  await settle();
+  await player.finish(player.session);
+  t.mock.timers.tick(1);
+  await settle();
+  t.mock.timers.tick(100);
+  await settle();
+  assert.deepEqual(starts, ['colony', 'weave']);
+
+  await player.finish(player.session);
+  t.mock.timers.tick(1);
+  await settle();
+  assert.deepEqual(starts, ['colony', 'weave', 'weave']);
+});

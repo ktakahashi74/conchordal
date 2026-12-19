@@ -22,10 +22,6 @@ pub struct PredGateStats {
     pub raw_min: f32,
     pub raw_max: f32,
     pub raw_mean: f32,
-    pub mixed_min: f32,
-    pub mixed_max: f32,
-    pub mixed_mean: f32,
-    pub sync_mean: f32,
     pub count: u32,
 }
 
@@ -35,28 +31,18 @@ struct PredGateAccum {
     raw_min: f32,
     raw_max: f32,
     raw_sum: f32,
-    mixed_min: f32,
-    mixed_max: f32,
-    mixed_sum: f32,
-    sync_sum: f32,
 }
 
 impl PredGateAccum {
-    fn push(&mut self, raw: f32, mixed: f32, sync: f32) {
+    fn push(&mut self, raw: f32) {
         if self.count == 0 {
             self.raw_min = raw;
             self.raw_max = raw;
-            self.mixed_min = mixed;
-            self.mixed_max = mixed;
         } else {
             self.raw_min = self.raw_min.min(raw);
             self.raw_max = self.raw_max.max(raw);
-            self.mixed_min = self.mixed_min.min(mixed);
-            self.mixed_max = self.mixed_max.max(mixed);
         }
         self.raw_sum += raw;
-        self.mixed_sum += mixed;
-        self.sync_sum += sync;
         self.count += 1;
     }
 
@@ -69,10 +55,6 @@ impl PredGateAccum {
             raw_min: self.raw_min,
             raw_max: self.raw_max,
             raw_mean: self.raw_sum * inv,
-            mixed_min: self.mixed_min,
-            mixed_max: self.mixed_max,
-            mixed_mean: self.mixed_sum * inv,
-            sync_mean: self.sync_sum * inv,
             count: self.count,
         })
     }
@@ -104,11 +86,15 @@ pub struct Community {
     seed: u64,
     spawn_counter: u64,
     populations: BTreeMap<u64, RuntimePopulationState>,
+    /// Sorted finite-score IDs. Consulted only at placement.
+    pub(crate) loo_plan: Vec<u64>,
+    pub(crate) loo_population_count: usize,
     births: u64,
     deaths: u64,
     death_observed: HashSet<u64>,
     next_runtime_id: u64,
     control_update_mode: ControlUpdateMode,
+    pub(crate) collect_gate_prediction: bool,
     last_pred_gate_stats: Option<PredGateStats>,
     last_gate_boundary_in_hop: Option<bool>,
     last_phonation_onsets_in_hop: Option<u32>,
@@ -197,6 +183,7 @@ struct PopulationSway {
 
 #[derive(Debug, Clone)]
 struct RuntimePopulationState {
+    capture_loo: bool,
     origin: Option<crate::scenario::PlacementOrigin>,
     template: VoiceSpec,
     strategy: Option<SpawnStrategy>,
@@ -221,6 +208,7 @@ struct SpawnParams {
     parent_id: Option<u64>,
     parent_generation: Option<u32>,
     reason: SpawnReason,
+    spacing_met: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -252,6 +240,7 @@ pub struct RuntimeEvent {
     pub parent_id: Option<u64>,
     pub generation: u32,
     pub reason: SpawnReason,
+    pub spacing_met: Option<bool>,
 }
 
 /// A `phonate_when_viable()` gate's false->true latch moment (see
@@ -328,11 +317,14 @@ impl Community {
             seed: 0,
             spawn_counter: 0,
             populations: BTreeMap::new(),
+            loo_plan: Vec::new(),
+            loo_population_count: 0,
             births: 0,
             deaths: 0,
             death_observed: HashSet::new(),
             next_runtime_id: 1,
             control_update_mode: ControlUpdateMode::SnapshotPhased,
+            collect_gate_prediction: true,
             last_pred_gate_stats: None,
             last_gate_boundary_in_hop: None,
             last_phonation_onsets_in_hop: None,
@@ -354,8 +346,8 @@ impl Community {
             .and_then(|population| population.origin)
     }
 
-    pub(crate) fn contains_population(&self, id: u64) -> bool {
-        self.populations.contains_key(&id)
+    pub(crate) fn captures_loo(&self, id: u64) -> bool {
+        self.populations.get(&id).is_some_and(|p| p.capture_loo)
     }
 
     pub(crate) fn can_respawn(&self, id: u64) -> bool {
@@ -603,15 +595,18 @@ impl Community {
         let gate_boundary_in_hop = generator_model
             .next_gate_tick_est
             .is_some_and(|gate_tick| gate_tick > now && gate_tick <= frame_end);
-        let pred_scan = generator_model
-            .predict_consonance_field_level_next_gate()
-            .and_then(|(gate_tick, scan)| {
-                if gate_tick >= now && gate_tick < frame_end {
-                    Some(scan)
-                } else {
-                    None
-                }
-            });
+        let pred_scan = if self.collect_gate_prediction {
+            generator_model.predict_consonance_field_level_next_gate()
+        } else {
+            None
+        }
+        .and_then(|(gate_tick, scan)| {
+            if gate_tick >= now && gate_tick < frame_end {
+                Some(scan)
+            } else {
+                None
+            }
+        });
         let mut pred_acc = PredGateAccum::default();
         let mut phonation_onsets_in_hop = 0u32;
         let mut used = 0usize;
@@ -677,7 +672,7 @@ impl Community {
                 let gain_raw = generator_model
                     .sample_scan_field_level(scan, voice.body.base_freq_hz())
                     .clamp(0.0, 1.0);
-                pred_acc.push(gain_raw, 1.0, 0.0);
+                pred_acc.push(gain_raw);
             }
             let arrival_context = arrival.for_voice(voice, now);
             let depth = voice.effective_control.phonation.sway;
@@ -772,6 +767,7 @@ impl Community {
             parent_id,
             parent_generation,
             reason,
+            spacing_met,
         } = params;
         if self.voices.iter().any(|v| v.id() == id) {
             warn!("Spawn: id collision for {id} in population {population_id}");
@@ -881,6 +877,7 @@ impl Community {
                 parent_id,
                 generation,
                 reason,
+                spacing_met,
             });
         }
     }
@@ -1119,6 +1116,16 @@ impl Community {
             .any(|v| v.is_alive() && v.effective_control.pitch.crowding_strength > 0.0)
     }
 
+    // Spacing rules read configured pitches, including silent Voices on the habitat bus.
+    fn habitat_base_hz(voice: &Voice) -> Option<f32> {
+        voice
+            .effective_control
+            .body
+            .routing
+            .to_habitat
+            .then(|| voice.body.base_freq_hz())
+    }
+
     fn prepare_substep_snapshot(&mut self, crowding_active: bool) {
         let scratch = &mut self.advance_scratch;
         scratch.freq_snapshot.clear();
@@ -1127,15 +1134,16 @@ impl Community {
         if !crowding_active {
             return;
         }
-        // Deferred decision 5: optional crowding reads live Voice pitch, outside acoustic evidence.
         // Snapshot once per substep to avoid order-dependent updates.
         scratch.freq_snapshot.reserve(self.voices.len());
         for voice in &self.voices {
-            if voice.is_alive() {
+            if voice.is_alive()
+                && let Some(hz) = Self::habitat_base_hz(voice)
+            {
                 scratch.freq_snapshot.push((
                     voice.id(),
                     voice.metadata.population_id,
-                    voice.body.base_freq_hz().max(1.0).log2(),
+                    hz.max(1.0).log2(),
                 ));
             }
         }
@@ -1248,6 +1256,9 @@ impl Community {
             if !voice.is_alive() || voice.id() == actor_id {
                 continue;
             }
+            let Some(hz) = Self::habitat_base_hz(voice) else {
+                continue;
+            };
             let neighbor_population_id = voice.metadata.population_id;
             let visible = self
                 .populations
@@ -1262,9 +1273,7 @@ impl Community {
                 })
                 .unwrap_or(neighbor_population_id == actor_population_id);
             if visible {
-                scratch
-                    .neighbor_pitch_log2
-                    .push(voice.body.base_freq_hz().max(1.0).log2());
+                scratch.neighbor_pitch_log2.push(hz.max(1.0).log2());
                 scratch
                     .neighbor_salience
                     .push(Self::pairwise_split_sign(actor_id, voice.id()));
@@ -1447,12 +1456,15 @@ impl Community {
         });
         let removed_count = before_count - self.voices.len();
         self.deaths = self.deaths.saturating_add(removed_count as u64);
+        self.loo_population_count = 0;
         self.populations.retain(|id, population| {
-            !population.released
+            let keep = !population.released
                 || self
                     .voices
                     .iter()
-                    .any(|voice| voice.metadata.population_id == *id && voice.is_alive())
+                    .any(|voice| voice.metadata.population_id == *id && voice.is_alive());
+            self.loo_population_count += usize::from(keep && population.capture_loo);
+            keep
         });
         self.advance_scratch
             .population_visibility
@@ -1964,8 +1976,13 @@ mod tests {
         )
     }
 
-    fn run_cross_population_visibility_trial(other_population_visible: bool) -> f32 {
+    fn run_cross_population_visibility_trial(
+        mode: ControlUpdateMode,
+        other_population_visible: bool,
+        to_habitat: bool,
+    ) -> f32 {
         let mut pop = test_pop();
+        pop.set_control_update_mode(mode);
         pop.set_seed(303);
         let landscape = crowding_order_landscape();
 
@@ -1977,6 +1994,7 @@ mod tests {
 
         let mut neighbor_spec = spawn_spec_with_freq(330.0);
         neighbor_spec.control.pitch.mode = PitchMode::Lock;
+        neighbor_spec.control.body.routing.to_habitat = to_habitat;
 
         pop.apply_action(
             Action::Spawn {
@@ -2096,12 +2114,22 @@ mod tests {
 
     #[test]
     fn cross_population_crowding_follows_target_visibility_policy() {
-        let hidden = run_cross_population_visibility_trial(false);
-        let visible = run_cross_population_visibility_trial(true);
-        assert!(
-            visible > hidden + 1e-6,
-            "cross-population crowding should only affect behavior when target population allows visibility"
-        );
+        for mode in [
+            ControlUpdateMode::SnapshotPhased,
+            ControlUpdateMode::SequentialRotating,
+        ] {
+            let hidden = run_cross_population_visibility_trial(mode, false, true);
+            let visible = run_cross_population_visibility_trial(mode, true, true);
+            let presentation = run_cross_population_visibility_trial(mode, true, false);
+            assert!(
+                visible > hidden + 1e-6,
+                "{mode:?} should avoid a visible habitat neighbor"
+            );
+            assert_eq!(
+                presentation, hidden,
+                "{mode:?} should ignore a presentation-only neighbor"
+            );
+        }
     }
 
     #[test]
@@ -2120,6 +2148,31 @@ mod tests {
         let id = pop.allocate_runtime_id();
 
         assert_eq!(id, 13);
+    }
+
+    #[test]
+    fn gate_prediction_only_runs_when_requested() {
+        let time = Timebase {
+            fs: 48_000.0,
+            hop: 512,
+        };
+        let space = Log2Space::new(55.0, 880.0, 12);
+        let landscape = Landscape::new(space.clone());
+        let mut world = GeneratorModel::new(time, space.clone());
+        let mut pop = Community::new(time);
+        for enabled in [false, true] {
+            pop.collect_gate_prediction = enabled;
+            world.next_gate_tick_est = Some(128);
+            world.observe_consonance_field_level(0, vec![0.5; space.n_bins()].into());
+            pop.collect_phonation_batches_into(
+                &mut world,
+                &landscape,
+                0,
+                &Default::default(),
+                &mut Vec::new(),
+            );
+            assert_eq!(world.last_pred_next_gate().is_some(), enabled);
+        }
     }
 
     #[test]

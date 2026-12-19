@@ -146,12 +146,22 @@ fn select_output_config(device: &cpal::Device) -> anyhow::Result<cpal::Supported
     Ok(selected)
 }
 
-/// The rate `AudioOutput::new` will open the default device at, read before the room is resolved.
-pub(crate) fn default_output_sample_rate() -> anyhow::Result<u32> {
-    let device = cpal::default_host()
+pub(crate) struct OutputDevice {
+    device: cpal::Device,
+    backend: String,
+    pub(crate) supported: cpal::SupportedStreamConfig,
+}
+
+pub(crate) fn default_output_device() -> anyhow::Result<OutputDevice> {
+    let host = cpal::default_host();
+    let device = host
         .default_output_device()
         .context("No default output device")?;
-    Ok(select_output_config(&device)?.sample_rate())
+    Ok(OutputDevice {
+        supported: select_output_config(&device)?,
+        device,
+        backend: format!("{:?}", host.id()),
+    })
 }
 
 /// Module for connecting to the output device.
@@ -246,26 +256,28 @@ impl AudioOutput {
     }
 
     /// Start AudioOutput and return a Producer for the worker loop.
-    pub fn new(
-        latency_ms: f32,
-        hop_size: usize,
+    pub(crate) fn new(
+        selection: OutputDevice,
+        settings: &crate::config::AppConfig,
         guard_mode: LimiterMode,
         guard_meter: Option<Arc<LimiterMeter>>,
         output_gain: f32,
         defer_start: bool,
-        output_channels: usize,
     ) -> anyhow::Result<(Self, HeapProd<f32>)> {
-        let host = cpal::default_host();
-        let device = host
-            .default_output_device()
-            .context("No default output device")?;
+        let OutputDevice {
+            device,
+            backend,
+            supported: supported_config,
+        } = selection;
+        let latency_ms = settings.audio.latency_ms;
+        let hop_size = settings.analysis.hop_size;
+        let output_channels = settings.output_channels();
         let device_name = device
             .description()
             .context("No audio device description")?
             .name()
             .to_string();
 
-        let supported_config = select_output_config(&device)?;
         let sample_rate = supported_config.sample_rate();
         let channels = supported_config.channels();
         ensure!(channels > 0, "audio output device has no channels");
@@ -331,7 +343,7 @@ impl AudioOutput {
                 stream: Some(stream),
                 config,
                 device_info: AudioDeviceInfo {
-                    backend: format!("{:?}", host.id()),
+                    backend,
                     device_name,
                     sample_rate,
                     channels,

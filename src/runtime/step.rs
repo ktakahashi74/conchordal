@@ -361,7 +361,7 @@ impl StepEngine {
         for _ in self.ui.try_iter() {}
         #[cfg(not(feature = "native"))]
         for _ in runtime.channels.ui_tx.as_ref()?.try_iter() {}
-        let peak = left.iter().fold(0.0f32, |p, x| p.max(x.abs())) * runtime.cfg.output_gain;
+        let [left_peak, right_peak] = runtime.state.ui.channel_peak;
         let now = runtime
             .state
             .timebase
@@ -371,8 +371,7 @@ impl StepEngine {
             &runtime.channels,
             &runtime.cfg,
             left,
-            peak,
-            [peak; 2],
+            left_peak.max(right_peak),
             now,
         );
         #[cfg(feature = "native")]
@@ -912,6 +911,57 @@ mod strict_room_readers {
             audible += usize::from(raw > 0.0);
         }
         assert!(audible > 10);
+    }
+
+    #[test]
+    fn future_observers_wait_for_birth_including_delayed_activation() {
+        let mut engine = StepEngine::new(
+            "place(sine().anchor().sustain(), at(220)); wait(0.03);
+             let p = place(sine().sustain(), at(330)); wait(0.08);
+             p.leave_self_out(true); wait(1.0);
+             place(sine().leave_self_out(), at(440)); wait(1.0);",
+            DRY,
+            Some(1),
+            48_000,
+        )
+        .unwrap();
+        let mut output = vec![0.; engine.hop_len()];
+        for i in 0..14 {
+            assert_eq!(engine.step(&mut output), StepStatus::Running);
+            assert_eq!(
+                engine.runtime.state.pop.loo_population_count,
+                usize::from(i >= 3)
+            );
+        }
+    }
+
+    #[test]
+    fn ui_peaks_match_both_room_channels_before_limiting() {
+        let mut engine = StepEngine::new(
+            "place(sine().sustain().amp(0.5), at(330)); wait(1.0);",
+            "",
+            Some(21),
+            48_000,
+        )
+        .unwrap();
+        let mut output = vec![0.; 2 * engine.hop_len()];
+        let mut different = false;
+        for _ in 0..32 {
+            assert_eq!(engine.step(&mut output), StepStatus::Running);
+            let peaks = [0, 1].map(|ch| {
+                output
+                    .iter()
+                    .skip(ch)
+                    .step_by(2)
+                    .fold(0f32, |p, x| p.max(x.abs()))
+                    * engine.output_gain()
+            });
+            different |= peaks[0] != peaks[1];
+            let frame = engine.ui_frame().unwrap();
+            assert_eq!(frame.meta.channel_peak, peaks);
+            assert_eq!(frame.meta.peak_level, peaks[0].max(peaks[1]));
+        }
+        assert!(different);
     }
 
     #[test]

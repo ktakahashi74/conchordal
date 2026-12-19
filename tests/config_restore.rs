@@ -138,6 +138,8 @@ fn config_load_custom_values() {
     let path = unique_path("custom.toml");
     let path_str = path.to_string_lossy().to_string();
     let custom = AppConfig {
+        #[cfg(feature = "native")]
+        source_path: None,
         room: None,
         #[cfg(feature = "research")]
         body_metabolism: None,

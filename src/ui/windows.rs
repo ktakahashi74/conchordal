@@ -1230,23 +1230,7 @@ pub fn main_window(
                 } else {
                     ui.label("pred_gain_raw=None");
                 }
-                if let (Some(min), Some(mean), Some(max)) = (
-                    frame.prediction.pred_gain_mixed_min,
-                    frame.prediction.pred_gain_mixed_mean,
-                    frame.prediction.pred_gain_mixed_max,
-                ) {
-                    ui.label(format!(
-                        "pred_gain_mixed min/mean/max={min:.3}/{mean:.3}/{max:.3}"
-                    ));
-                } else {
-                    ui.label("pred_gain_mixed=None");
-                }
-                let pred_sync = frame
-                    .prediction
-                    .pred_sync_mean
-                    .map(|val| format!("{val:.3}"))
-                    .unwrap_or_else(|| "None".to_string());
-                ui.label(format!("pred_sync_mean={pred_sync}"));
+                ui.label("Prediction mixing and synchronization: disabled");
             });
         });
     });

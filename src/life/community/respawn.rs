@@ -536,15 +536,13 @@ impl Community {
         self.voices
             .iter()
             .filter(|v| v.is_alive())
-            .filter_map(|v| {
-                let hz = v.body.base_freq_hz();
-                (hz.is_finite() && hz > 0.0).then_some(hz)
-            })
+            .filter_map(Self::habitat_base_hz)
+            .filter(|hz| hz.is_finite() && *hz > 0.0)
             .all(|living_hz| (1200.0 * (freq_hz / living_hz).log2()).abs() + 1e-6 >= min_cents)
     }
 
     /// Nearest frequency on a 0.05-semitone grid within 1.5 semitones that keeps a
-    /// replacement at least `min_cents` from every living voice. When both `+step` and
+    /// replacement at least `min_cents` from every living habitat voice when possible. When both `+step` and
     /// `-step` are clear, move to the side with the higher Consonance Field score.
     fn spaced_birth_frequency(
         &self,
@@ -857,6 +855,19 @@ impl Community {
                     parent_id,
                     parent_generation,
                     reason: SpawnReason::Respawn,
+                    spacing_met: match population.respawn_policy {
+                        RespawnPolicy::PeakBiased { config }
+                            if self.auto_observe.is_some() && config.min_separation_cents > 0.0 =>
+                        {
+                            Some(
+                                self.is_clear_of_living_voices(
+                                    freq_hz,
+                                    config.min_separation_cents,
+                                ),
+                            )
+                        }
+                        _ => None,
+                    },
                 },
                 &population.template,
                 landscape,
@@ -1663,6 +1674,15 @@ mod tests {
             let cents = cents_from_living(10.0, seed);
             assert!((9.99..15.01).contains(&cents), "cents {cents}");
         }
+        pop.prepare_substep_snapshot(true);
+        assert_eq!(pop.advance_scratch.freq_snapshot.len(), 1);
+        pop.voices[0].effective_control.body.routing.to_habitat = false;
+        pop.prepare_substep_snapshot(true);
+        assert!(pop.advance_scratch.freq_snapshot.is_empty());
+        assert_eq!(
+            pop.spaced_birth_frequency(&landscape, living_hz, 100.0, 880.0, 10.0),
+            living_hz
+        );
     }
 
     #[test]

@@ -9,9 +9,9 @@
 ## 1. 中核原則（変わらない契約）
 
 1. **直接認知結合（DCC）**：音名・音階・拍子記号をエンジン内部に持たず、`Log2Space`（対数周波数軸）上の聴覚認知ポテンシャル場（R・H・C・慣れ）を環境として音を生成する。
-2. **音だけで結合する（Only through sound）**：Population（Voice）・Flora・Rain は互いの内部状態を読まず、habitat バス上の実音と共通の聴覚モデルだけを介して相互作用する。
+2. **音だけで結合する（Only through sound）**：Population（Voice）・Flora・Rain の聴覚による相互作用は、habitat バス上の実音と共通の聴覚モデルを介する。場から初期音高を決める `spacing` は、habitat バスに送る既存の Voice の基音と、同じ配置で確保済みの音高を参照する。演奏中の間隔には既定で無効の作者規則もある。`avoid_neighbors`（Weave）は近接回避に、`respawn_spacing`（Colony）は再出生する音高の選択に、habitat バスに送る生存中の Voice の基音を直接使う。提示専用の Voice は対象外とし、解析側の無音の Voice は含む。
 3. **根拠の3区分（台帳 §9.3.104）**：すべての機構を `Principle`（聴覚原理）／`Candidate`（公刊モデル候補）／`Author rule`（作者・作曲者規則）に分け、原理は既定で働く。候補と作者規則の新規軸は既定で中立とし、既存の基礎動作は維持する。
-4. **Air-Gap**：楽器バイナリ `conchordal` は演奏の音声を保存しない。`--report` を指定したときはスペクトルの履歴などの解析値をローカルに記録する。Web 版は音声と音声由来の値を保存・送信しない。オフライン書き出しは別バイナリ `conchordal-render` が担う。
+4. **Air-Gap**：楽器バイナリ `conchordal` は演奏の音声を保存しない。`--report` を指定したときはスペクトルの履歴などの解析値をローカルに記録する。Web 版は音声と音声由来の値を保存・送信しない。オフラインの音声書き出しは別バイナリ `conchordal-render` が担う。
 5. **単一コア共有**：`native`（GUI / cpal / WAV）と `web`（`StepEngine`・単一スレッド・ファイル/音声I/Oなし）が同じエンジンコアを共有する。
 
 ---
@@ -36,7 +36,7 @@ Rhai 台本 (finite: 一括評価 / endless: 逐次スレッド)
        位相再割当て, 臨界帯域圧縮, S6 密度)              │ (dcc.coupling_strength > 0 時のみ
               │                                          │  static_pull_level を温度へ還流)
               ▼                                          ▼
-     Landscape (R, H, C, Habituation, Meter,   UiFrame (viewdata / viewdata_web, wire v5) ─▶ GUI
+     Landscape (R, H, C, Habituation, Meter,   UiFrame (viewdata / viewdata_web, wire v6) ─▶ GUI
        OwnerKey ごとの LOO 観測/Tonal/Support)
               │
               └─▶ 次 hop の Community へ還流
@@ -58,7 +58,7 @@ Rhai 台本 (finite: 一括評価 / endless: 逐次スレッド)
 
 Flora と Rain は、実行時の共通契約 `PlacedSource`（`src/life/placed.rs`）を実装する。観測の要求、自分の habitat PCM、描画、終わりの解放、余韻、終了の判定、Habitat パネルへの投影を共通のループで扱う。保存は具体の型（`Community::flora` と `Community::rain`）のままで、共通ループは常に Flora、Rain の順に回る。この順が habitat の f32 加算の順を決める。両者の増減のランプは `time/ramp.rs` の `LinearRamp`（`ceil(秒 × fs)` 標本、閉形式）を共有する。拍の観測は `time::MeterObservation` を共有する。
 
-GUI の Habitat パネルは、住人の種別で分岐しない。`UiFrame` の `HabitatFrame`（wire v5）が運ぶのは次の三つで、パネルはそれを描くだけである。
+GUI の Habitat パネルは、住人の種別で分岐しない。`UiFrame` の `HabitatFrame`（wire v6）が運ぶのは次の三つで、パネルはそれを描くだけである。
 - 地面または天蓋に付く正規化した帯
 - 点（水準、重み、鳴っているか、目標）
 - 凡例（住人の名前空間と Rhai の `place` 呼び出し箇所で集約し、呼び出し箇所に固定した色・変数名・行番号を表示する。出所が無い時は実行時 id を使う）

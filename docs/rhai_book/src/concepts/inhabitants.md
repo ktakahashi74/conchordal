@@ -47,7 +47,7 @@ not a rigid point-versus-surface partition — they are three concrete ways of
 combining discrete points and continuous distributions.
 
 Their **Habitat contract** (`place()`, `send()`, live `Ramp` updates,
-`release()`, and sound-only coupling) is identical, while their **API and
+`release()`, and listening through the habitat bus) is identical, while their **API and
 evidence standing** differs: **Population (Voices)** is the instrument's Core
 foundation (and the primary focus of the later ecology, rhythm, and memory
 chapters), whereas **Flora** and **Rain** are Experimental authored rules. That
@@ -78,10 +78,15 @@ Regardless of which inhabitant you place, the scenario contract is uniform:
    Exiting a `section()` or `play()` block automatically releases every
    inhabitant placed inside it.
 
-## Coexisting through sound alone
+## Coexisting through sound
 
-Because coupling passes strictly through radiated audio, Voices, Flora, and
-Rain compose together without private links:
+Voices, Flora, and Rain hear each other through the habitat bus. Two optional
+author rules also use the base pitches of living habitat Voices directly. In
+*Weave*, `avoid_neighbors` lowers the score for pitches near other Voices. In *Colony*,
+`respawn_spacing` uses that information when a replacement Voice chooses its
+starting pitch. Both rules are off by default.
+
+In the following score the three inhabitants respond to the sound in the habitat.
 
 ```rhai
 temporal_basin(1.8, 2.6);

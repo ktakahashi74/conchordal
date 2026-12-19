@@ -22,7 +22,7 @@ mod summary;
 mod telemetry;
 
 type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
-const SCHEMA_VERSION: u32 = 1;
+const SCHEMA_VERSION: u32 = 2;
 
 #[derive(Parser)]
 #[command(
@@ -75,9 +75,13 @@ enum Action {
     /// Append a choice with the provenance of the trial.
     Decide {
         dir: PathBuf,
-        #[arg(long)]
-        pick: String,
-        #[arg(long)]
+        /// Select a variant by its real name, independent of blind auditions.
+        #[arg(long, conflicts_with_all = ["pick", "audition"], required_unless_present = "pick")]
+        variant: Option<String>,
+        /// Select a blind label in the specified audition.
+        #[arg(long, requires = "audition")]
+        pick: Option<String>,
+        #[arg(long, requires = "pick")]
         audition: Option<String>,
         #[arg(long)]
         note: String,
@@ -104,6 +108,7 @@ struct Provenance {
 struct Variant {
     name: String,
     script: Provenance,
+    snapshot_path: PathBuf,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,7 +128,9 @@ struct Run {
     partial_output: bool,
     error: Option<String>,
     wav_path: PathBuf,
+    wav_sha256: Option<String>,
     report_path: PathBuf,
+    report_sha256: Option<String>,
     log_path: PathBuf,
     wav_metrics: Option<render::WavMetrics>,
     log_metrics: Option<render::LogMetrics>,
@@ -175,10 +182,16 @@ fn execute(action: Action) -> Result<bool> {
         } => return render::identity(&parse_seeds(&seeds)?, render, [&score_a, &score_b]),
         Action::Decide {
             dir,
+            variant,
             pick,
             audition,
             note,
-        } => audition::decide(&dir, &pick, audition.as_deref(), &note)?,
+        } => audition::decide(
+            &dir,
+            &variant.or(pick).expect("clap requires a selection"),
+            audition.as_deref(),
+            &note,
+        )?,
     }
     Ok(true)
 }

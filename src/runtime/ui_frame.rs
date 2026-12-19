@@ -238,10 +238,6 @@ pub(super) fn build_runtime_ui_frame(input: RuntimeUiFrameInput<'_>) -> UiFrame 
             pred_gain_raw_mean: pred_stats.map(|stats| stats.raw_mean),
             pred_gain_raw_min: pred_stats.map(|stats| stats.raw_min),
             pred_gain_raw_max: pred_stats.map(|stats| stats.raw_max),
-            pred_gain_mixed_mean: pred_stats.map(|stats| stats.mixed_mean),
-            pred_gain_mixed_min: pred_stats.map(|stats| stats.mixed_min),
-            pred_gain_mixed_max: pred_stats.map(|stats| stats.mixed_max),
-            pred_sync_mean: pred_stats.map(|stats| stats.sync_mean),
             gate_boundary_in_hop: input.pop.last_gate_boundary_in_hop(),
             pred_available_in_hop: Some(pred_available_in_hop),
             phonation_onsets_in_hop: input.pop.last_phonation_onsets_in_hop(),
@@ -326,7 +322,6 @@ pub(super) fn send_runtime_ui_frame(
     cfg: &WorkerConfig,
     presentation_chunk: Arc<[f32]>,
     peak_level: f32,
-    channel_peak: [f32; 2],
     now_tick: Tick,
 ) {
     let Some(tx) = &channels.ui_tx else {
@@ -347,7 +342,7 @@ pub(super) fn send_runtime_ui_frame(
         current_time: state.current_time(),
         playback_state: state.lifecycle.playback_state,
         peak_level,
-        channel_peak,
+        channel_peak: state.ui.channel_peak,
         now_tick,
         hop: cfg.hop,
         fs: cfg.fs,

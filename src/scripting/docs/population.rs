@@ -520,8 +520,8 @@ sampler's candidate choice. Musically the movement-tension dial; its placement t
             "avoid_neighbors(strength)",
             "avoid_neighbors(strength, sigma_cents)",
         ],
-        summary: "Crowding repulsion from neighboring voices.",
-        details: "With one argument the repulsion width uses the default; \
+        summary: "Discourage pitches near living habitat Voices.",
+        details: "This optional author rule reads base pitches directly, including silent Voices routed to habitat. Presentation-only Voices are excluded. The penalty does not prohibit unisons. With one argument the repulsion width uses the default; \
 the two-argument form sets it explicitly in cents.",
     },
     FnDoc {
@@ -724,8 +724,8 @@ original Placement's. Requires a strategy-bearing placement: `consonance()`, \
         style: Style::Method,
         patch: Patch::Initial,
         usage: &["respawn_spacing(cents)"],
-        summary: "Keep each replacement at least this many cents from every living Voice.",
-        details: "Applies to `respawn_consonance()`; default 0 disables it. Extracted consonance peaks at least this far from every living Voice are chosen first; only when no clear peak exists does a replacement move to the nearest free frequency on a 0.05-semitone grid within 1.5 semitones, preferring the side with the higher Consonance Field score. Negative or non-finite values become 0.",
+        summary: "Prefer this minimum distance in cents from living habitat Voices.",
+        details: "Applies to `respawn_consonance()`; default 0 disables it. Extracted consonance peaks at least this far from every living habitat Voice are chosen first; only when no clear peak exists does a replacement move to the nearest free frequency on a 0.05-semitone grid within 1.5 semitones, preferring the side with the higher Consonance Field score. If no position is clear, the original candidate is kept. The respawn report marks this with `spacing_met: false`. This optional author rule reads base pitches directly, including silent habitat Voices and excluding presentation-only Voices. Negative or non-finite values become 0.",
     },
     FnDoc {
         name: "respawn_background_death_rate",

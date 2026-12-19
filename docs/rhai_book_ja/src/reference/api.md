@@ -443,7 +443,7 @@ spacing(min_erb)
 
 適用対象：`Placement`。
 
-Minimum ERB distance between placed voices; valid on field placements.
+Requested separation in ERB for field placement of Voices. Checks base pitches of existing Voices routed to the habitat and pitches already reserved in this batch. Presentation-only Voices from earlier placements do not occupy a band.
 
 **根拠:** 該当なし（配置）：H/Rと作者が定めたConsonance Fieldの評価を入力とする。set_roughness_aversion、set_harmonicity_preference、set_pitch_objectiveを参照。<br>原理：入力となるH/Rの感覚機能。個々の式・定数の原典一致を認定する札ではない（§9.3.56、§9.3.104）。<br>作者規則：極値・密度・間隔・緊張に基づく選択（§9.3.56）。
 
@@ -517,7 +517,7 @@ Close every live Population, Flora, or Rain handle in an array. Applies the same
 ramp(from, to, over) -> Ramp
 ```
 
-Build a stepped parameter curve from `from` to `to` over `over` seconds. Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span unless cancelled by a branch.
+Build a stepped parameter curve from `from` to `to` over `over` seconds. The final step lands at the requested duration even when the last interval is shorter. Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span up to the first branch cancellation of that parameter.
 
 **根拠:** 該当なし（大きな形）：Scenarioの時間構成、配置、解放。入力の機構の札は各語を参照。
 
@@ -1009,7 +1009,7 @@ avoid_neighbors(strength, sigma_cents)
 
 適用対象：`PopulationSpec`と`Population`。 実行中に更新可能：`Population`内で鳴っているVoiceを更新する。 配置済み参照では`Ramp`も渡せる。
 
-Crowding repulsion from neighboring voices. With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
+Discourage pitches near living habitat Voices. This optional author rule reads base pitches directly, including silent Voices routed to habitat. Presentation-only Voices are excluded. The penalty does not prohibit unisons. With one argument the repulsion width uses the default; the two-argument form sets it explicitly in cents.
 
 **根拠:** 作者規則：代謝、生存可能性、近傍個体との相互作用、生存過程・再生成。感覚入力を使っても、生態則が聴覚モデルになるわけではない（§9.3.57）。
 
@@ -1198,7 +1198,7 @@ respawn_spacing(cents)
 
 適用対象：`PopulationSpec`のみ。 初期設定専用：`place()`より前に`PopulationSpec`へ設定する。
 
-Keep each replacement at least this many cents from every living Voice. Applies to `respawn_consonance()`; default 0 disables it. Extracted consonance peaks at least this far from every living Voice are chosen first; only when no clear peak exists does a replacement move to the nearest free frequency on a 0.05-semitone grid within 1.5 semitones, preferring the side with the higher Consonance Field score. Negative or non-finite values become 0.
+Prefer this minimum distance in cents from living habitat Voices. Applies to `respawn_consonance()`; default 0 disables it. Extracted consonance peaks at least this far from every living habitat Voice are chosen first; only when no clear peak exists does a replacement move to the nearest free frequency on a 0.05-semitone grid within 1.5 semitones, preferring the side with the higher Consonance Field score. If no position is clear, the original candidate is kept. The respawn report marks this with `spacing_met: false`. This optional author rule reads base pitches directly, including silent habitat Voices and excluding presentation-only Voices. Negative or non-finite values become 0.
 
 **根拠:** 作者規則：代謝、生存可能性、近傍個体との相互作用、生存過程・再生成。感覚入力を使っても、生態則が聴覚モデルになるわけではない（§9.3.57）。
 

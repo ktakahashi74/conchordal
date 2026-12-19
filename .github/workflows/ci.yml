@@ -130,6 +130,14 @@ jobs:
           cargo test --features profile-alloc --lib
           cargo test --features profile-alloc --test runtime_profile_binary
 
+      - name: Evaluate a report from the current renderer
+        run: |
+          printf "[room]\nmode='off'\n" > "$RUNNER_TEMP/dry.toml"
+          printf '%s\n' 'harmonic_rhythm(1); section("intro", || { place(sine().sustain(), at(220)); wait(0.5); });' > "$RUNNER_TEMP/intro.rhai"
+          python scripts/evaluate_beta.py --skip-build --binary target/debug/conchordal-render \
+            --config "$RUNNER_TEMP/dry.toml" --samples "$RUNNER_TEMP/intro.rhai" \
+            --seeds 1 --warmup-sec 0 --output "$RUNNER_TEMP/beta-smoke"
+
       - name: Release recovery tests
         env:
           CARGO_PROFILE_RELEASE_LTO: 'false'

@@ -164,8 +164,8 @@ Pairs with peak() (nearest step, sharp) or density (a broader cloud around it)."
         style: Style::Method,
         patch: Patch::Na,
         usage: &["spacing(min_erb)"],
-        summary: "Minimum ERB distance between placed voices; valid on field placements.",
-        details: "",
+        summary: "Requested separation in ERB for field placement of Voices.",
+        details: "Checks base pitches of existing Voices routed to the habitat and pitches already reserved in this batch. Presentation-only Voices from earlier placements do not occupy a band.",
     },
 ];
 

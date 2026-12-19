@@ -26,7 +26,7 @@ def report_fixture():
     listener.update(type="listener_state", time_sec=1.0)
     summary = {key: 0.0 for key in beta.RHYTHM_FIELDS}
     summary.update({key: None for key in beta.RHYTHM_OPTIONAL})
-    summary.update(type="rhythm_summary", population_id=None, onset_count=0)
+    summary.update(type="rhythm_summary", population_id=None, onset_count=0, rain_impact_count=0, flora_samples=0)
     timings = [dict(type="hop_timing", frame_idx=i, time_sec=float(i), elapsed_us=float(i * 10 + 10),
                     analysis_wait_us=1.0, listener_wait_us=2.0, hop_budget_us=1_000_000.0,
                     audio_output="no_device", underrun_frames_total=None) for i in range(4)]
@@ -55,6 +55,13 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(timing["stats_us"]["elapsed_us"]["p99"], 39.9)
         self.assertIsNone(timing["underrun_frames_total"])
         self.assertEqual(metrics["listener"]["stats"]["static_pull_level"]["count"], 1)
+
+    def test_performance_end_rejects_script_failure_and_negative_time(self):
+        end = dict(type="performance_end", score_end_sec=3.5, script_failed=False)
+        self.parse([*report_fixture(), end])
+        for invalid in [dict(end, script_failed=True), dict(end, score_end_sec=-1.0)]:
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "failed script or invalid score end"):
+                self.parse([*report_fixture(), invalid])
 
     def test_contour_report_preserves_unknown_evidence_and_signed_scores(self):
         contour = dict.fromkeys(beta.CONTOUR_FLOATS)
@@ -113,6 +120,28 @@ class ReportTests(unittest.TestCase):
             self.path.write_text(line + "\n", encoding="utf-8")
             with self.subTest(line=line), self.assertRaises(ValueError):
                 beta.parse_report(self.path, 21, 2)
+
+    def test_rain_and_flora_are_counted_separately_from_voice_onsets(self):
+        records = report_fixture()
+        records[1:1] = [
+            dict(type="estimator_status", freeze_count=0, frozen_at_issue=0),
+            dict(type="rain_impact", rain_id=1, sample=10, sample_rate=48000),
+            dict(type="flora", time_sec=1.0, flora_id=1, total_biomass_mass=0.25),
+        ]
+        records[-1].update(rain_impact_count=1, flora_samples=1,
+                           observation_start_sec=0.0, observation_end_sec=3.0)
+        result = self.parse(records)
+        self.assertEqual(result["record_counts"]["rain_impact"], 1)
+        self.assertIsNone(result["rhythm"]["global"]["onset_density_hz"])
+        for change in (dict(rain_impact_count=0), dict(flora_samples=0),
+                       dict(window_start_sec=0.0), dict(onset_density_hz=0.0)):
+            invalid = copy.deepcopy(records)
+            invalid[-1].update(change)
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "rhythm summary"):
+                self.parse(invalid)
+        records[1]["type"] = "unknown"
+        with self.assertRaisesRegex(ValueError, "unknown"):
+            self.parse(records)
 
     def test_rejects_inconsistent_population_summary(self):
         records = report_fixture()

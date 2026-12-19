@@ -25,8 +25,9 @@ import sample_emergence
 
 
 DEFAULT_SAMPLES = ["07_heartbeat", "08_murmuration", "09_flow", "11_emergence_and_resolution"]
-RHYTHM_FIELDS = "time_sec window_start_sec window_end_sec onset_density_hz".split()
-RHYTHM_OPTIONAL = ("ioi_mean_sec ioi_cv beat_stability mean_plv kuramoto_order_mean "
+RHYTHM_FIELDS = ["time_sec"]
+RHYTHM_OPTIONAL = ("window_start_sec window_end_sec observation_start_sec observation_end_sec "
+                   "onset_density_hz ioi_mean_sec ioi_cv beat_stability mean_plv kuramoto_order_mean "
                    "kuramoto_order_max sync_emergence_sec burstiness one_over_f_slope "
                    "ioi_one_over_f_slope").split()
 LISTENER_FLOATS = ("stability_level nearby_improvement_level static_pull_level attention_level beat_hz "
@@ -40,6 +41,18 @@ CONTOUR_FLOATS = ("onset_sec periodic_frequency_hz periodicity delta_log2 gain_b
 SCHEMAS = {
     "meta": {"seed": "i", "hop_timing_scope": "s"},
     "scene_marker": {"time_sec": "n", "order": "i", "name": "s"},
+    "performance_end": {"score_end_sec": "n", "script_failed": "b"},
+    "estimator_status": {"freeze_count": "i", "frozen_at_issue": "i"},
+    "habitat_sensation": {"time_sec": "n", "harmonicity01": "?n", "roughness01": "?n"},
+    "spectral_history": {"bus": "s", "generated_through_sample": "i", "observed_through_sample": "i",
+                         "sample_rate": "n", "window_samples": "i", "bins_per_octave": "i"},
+    "harmonic_rhythm": {"hop_start": "i", "observed_end": "?i", "source": "s"},
+    "harmonic_voice": {"voice_id": "i", "generation": "i"},
+    "onset_habituation_scan": {"time_sec": "n", "observation_end": "i", "known": "b", "state_scan": "scan"},
+    "flora": {"time_sec": "n", "flora_id": "i", "total_biomass_mass": "n"},
+    "span_gap": {"generation": "i", "sample_rate": "i", "execution_at": "i", "state": "s"},
+    "rain_field": {"time_sec": "n", "rain_id": "i", "first_bin": "i", "n_bins": "i", "observed": "b"},
+    "rain_impact": {"rain_id": "i", "sample": "i", "sample_rate": "i"},
     "spawn": dict.fromkeys("time_sec freq_hz".split(), "n") | dict.fromkeys(
         "population_id voice_id generation member_idx".split(), "i"),
     "respawn": dict.fromkeys("time_sec freq_hz".split(), "n") | dict.fromkeys(
@@ -87,7 +100,8 @@ SCHEMAS = {
     "habituation_scan": {"time_sec": "n", "fmin_hz": "n", "bins_per_octave": "i", "n_bins": "i",
                          "state_scan": "scan", "raw_score_scan": "scan", "eff_score_scan": "scan"},
     "rhythm_summary": dict.fromkeys(RHYTHM_FIELDS, "n")
-        | dict.fromkeys(RHYTHM_OPTIONAL, "?n") | {"population_id": "?i", "onset_count": "i"},
+        | dict.fromkeys(RHYTHM_OPTIONAL, "?n")
+        | {"population_id": "?i", "onset_count": "i", "rain_impact_count": "?i", "flora_samples": "?i"},
     "listener_confidence_summary": dict.fromkeys(
         "window_start_sec window_end_sec beat_confidence_peak beat_confidence_late_mean".split(), "n")
         | {"sample_count": "i"},
@@ -98,7 +112,8 @@ SCHEMAS = {
         | {"frame_idx": "i", "audio_output": "s", "underrun_frames_total": "?i"},
 }
 SUMMARY_FIELDS = ("case sample seed status wav_duration_sec wav_peak wav_rms clipping_fraction "
-                  "silence_fraction all_silent onset_count onset_density_hz ioi_cv beat_stability mean_plv "
+                  "silence_fraction all_silent observation_start_sec observation_end_sec window_start_sec window_end_sec "
+                  "onset_count onset_density_hz rain_impact_count flora_samples ioi_cv beat_stability mean_plv "
                   "kuramoto_order_mean sync_emergence_sec "
                   "listener_tension_mean listener_beat_confidence_peak hop_elapsed_p95_ms "
                   "hop_elapsed_p99_ms analysis_wait_p95_ms listener_wait_p95_ms error").split()
@@ -108,7 +123,8 @@ POLICY = {
     "hop_percentiles": "linear interpolation at (n-1)*p; exclude time_sec < warmup_sec",
     "timing_scope": "offline process_hop wall time; no audio device or real-time acceptance claim",
     "rhythm_scope": "all reported onsets, including habitat-only routing; IOI uses hop timestamps",
-    "summary_scope": "rhythm window is first-to-last onset; listener late mean includes the final quarter/tail",
+    "summary_scope": "onset window is first-to-last Voice onset, null if absent. Density requires a positive span. "
+                     "Rain impacts and Flora samples are counted separately. Listener late mean includes the final quarter/tail.",
 }
 
 
@@ -158,6 +174,7 @@ def finite_float(value):
 
 def parse_report(path, seed, warmup_sec):
     records = collections.defaultdict(list)
+    totals = collections.Counter()
     with path.open(encoding="utf-8") as stream:
         for number, line in enumerate(stream, 1):
             try:
@@ -290,9 +307,15 @@ def parse_report(path, seed, warmup_sec):
                             or (record["perc_external_band_energy"] is not None) != observed
                             or (observed and record["perc_memory_external_band_energy"] is None)):
                         raise ValueError("participation context: inconsistent observation windows")
+                if kind == "performance_end" and (record["script_failed"] or record["score_end_sec"] < 0):
+                    raise ValueError("failed script or invalid score end")
                 if number == 1 and kind != "meta":
                     raise ValueError("first record must be meta")
-                records[kind].append(record)
+                totals[kind] += 1
+                # Large diagnostics such as spectral history are only counted.
+                if kind in ("meta", "rhythm_summary", "listener_state", "listener_confidence_summary",
+                            "onset", "hop_timing", "scene_marker"):
+                    records[kind].append(record)
             except (ValueError, TypeError, OverflowError) as error:
                 raise ValueError(f"{path.name}:{number}: {error}") from error
     if len(records["meta"]) != 1 or records["meta"][0]["seed"] != seed:
@@ -307,6 +330,16 @@ def parse_report(path, seed, warmup_sec):
             or len(groups) != len(counts)
             or {r["population_id"]: r["onset_count"] for r in groups} != dict(counts)):
         raise ValueError("rhythm summaries do not match recorded onset counts")
+    for row in summaries:
+        start, end = row["window_start_sec"], row["window_end_sec"]
+        has_onsets = row["onset_count"] > 0
+        if ((start is not None) != has_onsets or (end is not None) != has_onsets
+                or (has_onsets and end < start)
+                or (row["onset_density_hz"] is not None) != (has_onsets and end > start)):
+            raise ValueError("rhythm summary: inconsistent onset window or density")
+    if (global_rows[0]["rain_impact_count"] != totals["rain_impact"]
+            or global_rows[0]["flora_samples"] != totals["flora"]):
+        raise ValueError("rhythm summary: inconsistent Rain or Flora counts")
     confidence = records["listener_confidence_summary"]
     if len(confidence) != 1 or confidence[0]["sample_count"] != len(records["listener_state"]):
         raise ValueError("listener confidence summary does not match listener state count")
@@ -324,7 +357,7 @@ def parse_report(path, seed, warmup_sec):
             raise ValueError("invalid hop timing duration")
     retained = [r for r in timings if r["time_sec"] >= warmup_sec]
     listener = records["listener_state"]
-    return {"meta": records["meta"][0], "record_counts": {k: len(v) for k, v in records.items()},
+    return {"meta": records["meta"][0], "record_counts": dict(totals),
             "rhythm": {"global": global_rows[0], "populations": groups},
             "scene_markers": records["scene_marker"],
             "listener": {"stats": {key: stats([r[key] for r in listener])
@@ -341,7 +374,8 @@ def wav_metrics(path):
     count = total_square = peak = clipped = silent = 0
     with wave.open(str(path), "rb") as stream:
         if stream.getnchannels() != 1 or stream.getsampwidth() != 2 or stream.getcomptype() != "NONE":
-            raise ValueError("WAV must be mono PCM16")
+            raise ValueError("WAV must be mono PCM16. For this comparison use --config with "
+                             "[room] mode='off' and a score without a stereo room override.")
         rate, expected = stream.getframerate(), stream.getnframes()
         if rate <= 0 or expected <= 0:
             raise ValueError("WAV sample rate and frame count must be positive")
@@ -438,7 +472,9 @@ def write_tables(output, cases, status):
         if "report" in case:
             report = case["report"]
             row.update({key: report["rhythm"]["global"][key] for key in
-                        ("onset_count", "onset_density_hz", "ioi_cv", "beat_stability", "mean_plv",
+                        ("observation_start_sec", "observation_end_sec", "window_start_sec", "window_end_sec",
+                         "onset_count", "onset_density_hz", "rain_impact_count", "flora_samples",
+                         "ioi_cv", "beat_stability", "mean_plv",
                          "kuramoto_order_mean", "sync_emergence_sec")})
             row["listener_tension_mean"] = report["listener"]["stats"]["static_pull_level"]["mean"]
             row["listener_beat_confidence_peak"] = report["listener"]["stats"]["beat_confidence"]["max"]
@@ -486,7 +522,8 @@ def write_tables(output, cases, status):
         "PCM16 の正規化分母は32768。clip率はrendererの量子化倍率32767に合わせた絶対値32767以上、無音率は絶対値1以下の標本の割合です。"
         "プリリミッターのclippingや無音区間の長さを示す値ではありません。\n\n"
         "rhythm_summary は全報告onsetを含み、habitatのみのVoiceも対象です。IOIはhop時刻に量子化され、"
-        "global値は同時発音の影響を受けます。分母は最初〜最後のonsetです。population別の値とWAVを併読してください。"
+        "global値は同時発音の影響を受けます。観測区間と最初から最後の発音までの区間を別に示します。"
+        "発音区間の長さが正のときだけ密度を求めます。Rain の滴と Flora の観測回数は発音に含めず、別に数えます。"
         "listenerのlate meanは全尺の最後25%なのでrelease尾部を含みます。12の窓はscript操作時刻であり、知覚的な相とは未確認です。\n\n"
         "`manifest.json` にHEAD、source/config/binaryのSHA256、版、実行コマンドを保存しています。"
         "`source/` と差分patchは src/Cargo/samples/scripts/tests/AGENTS の許可対象のみ。"

@@ -26,7 +26,7 @@ spec + placement --place()--> Community の住人
 
 GUI 上では Flora のレーンや Rain の共鳴体も離散的な点として現れるため、三者はきれいな「点と面」の分割ではなく、点と連続分布を組み合わせる三つの具体例である。
 
-**Habitat との境界契約**（`place()`、`send()`、`Ramp` を含む実行中更新、`release()`、音だけの結合）は三者で共通である。一方、**API 層と根拠区分**は異なる。**Population（Voice）** は楽器の Core 基盤であり本書の後半章（フィードバック・音高・リズム・記憶）の主軸を成すのに対し、**Flora** と **Rain** は Experimental の作者規則として位置づけられる。ただしこの差は根拠と API の段の違いであって音楽上の軽重ではない。Flora や Rain を単なる背景伴奏とは見なさない。
+**Habitat との境界契約**（`place()`、`send()`、`Ramp` を含む実行中更新、`release()`、共有のバスを介した聴取）は三者で共通である。一方、**API 層と根拠区分**は異なる。**Population（Voice）** は楽器の Core 基盤であり本書の後半章（フィードバック・音高・リズム・記憶）の主軸を成すのに対し、**Flora** と **Rain** は Experimental の作者規則として位置づけられる。ただしこの差は根拠と API の段の違いであって音楽上の軽重ではない。Flora や Rain を単なる背景伴奏とは見なさない。
 
 ## 共通の契約と配置の読み方
 
@@ -38,9 +38,11 @@ GUI 上では Flora のレーンや Rain の共鳴体も離散的な点として
 4. **既定で二つのバスへ送る。** `send()` で切り分けない限り、すべての住人が `habitat_bus`（生態系が聴く音）と `presentation_bus`（聴き手と ListenerTwin が聴く音）の双方へ放射する。
 5. **`release()` または区間終了で退く。** `release(handle)`、あるいは複数種の参照を混ぜた `release([a, b, c])` で退出フェードへ入る。`section()` や `play()` を抜けると、その中で配置されたすべての住人が自動で解放される。
 
-## 音だけを通じた共存
+## 音を通じた共存
 
-結びつきは放射音だけを介するため、Voice・Flora・Rain は互いの内部へ触れることなく共存する。
+Voice・Flora・Rain は `habitat_bus` に届く音を聴く。Voice の音高間隔には、解析バスに送る生存中の Voice の基音を直接使う作者規則もある。「Weave」の `avoid_neighbors` は近くの Voice と音高が重なる候補の評価を下げる。「Colony」の `respawn_spacing` は Voice が再生成されるとき、生きている Voice から離れた音高を優先する。どちらも既定では無効である。
+
+次の台本では、三者が同じバスに送った音に応答する。
 
 ```rhai
 temporal_basin(1.8, 2.6);

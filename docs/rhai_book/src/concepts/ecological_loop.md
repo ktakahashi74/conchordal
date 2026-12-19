@@ -145,7 +145,9 @@ Choose the respawn policy that matches the musical lineage you want:
   Consonance Field level.
 - `respawn_consonance()` — chooses among high field-score peaks biased around
   an energy-weighted living parent. Combine with `respawn_spacing(cents)` to
-  keep replacements from landing directly on top of a living pitch.
+  favor pitches away from other living habitat Voices. If the local search
+  finds no free position, the replacement keeps the original pitch. In that
+  case the `respawn` record reports `spacing_met` as `false`.
 - `respawn_capacity(n)` sets the maximum living membership (at least the
   founder count); `respawn_settle(placement)` overrides the region from which
   replacements are drawn; `respawn_min_consonance(level)` sets a minimum

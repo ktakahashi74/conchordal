@@ -169,7 +169,9 @@ the following is a conditional budget, not an exact allocation census.
   the room. A clock jump resets every bus and invalidates own histories.
   D/W reserves P and R. W/W adds H and the reserved own streams. Hop timing
   counts these buses in reserved, active and peak. R is presentation-only.
-  ListenerTwin, presentation spectra, meters, UI peak and DCC read left P.
+  ListenerTwin, presentation spectra, the rhythm meter and DCC read left P.
+  The L/R display measures both output channels after gain and before the
+  limiter. Mono duplicates the peak. The output peak is the larger of the two.
   On normal wet shutdown, keep Ending through dry release and the last wet
   bus's exclusive FIR end. The hop covering that end is the final output;
   a bus with no input adds no wait. Compare finite scores before the
@@ -225,7 +227,8 @@ the following is a conditional budget, not an exact allocation census.
 The `life` layer has its own conditional allocations. The prediction scan in
 `TerrainPredictor::predict_consonance_field_level_at` (`src/life/generator_model.rs`)
 builds a Vec/Arc when extrapolating two observations; `cache_pred_next_gate` reuses
-the gate result until invalidated. `Community::advance_substep_sequential_current`
+the gate result until invalidated. Native runs without a UI skip this diagnostic
+prediction. `Community::advance_substep_sequential_current`
 (`src/life/community.rs`) computes rotating indices directly, without an order Vec.
 `Community::respawn_on_new_deaths` (`src/life/community/respawn.rs`) returns before
 Vec/BTreeMap construction if no new death exists. `dying_ids` in
@@ -277,8 +280,11 @@ deferred participation without a proposal-triggered On, missing observations,
 environment recovery and Flora retain their existing contracts. Shared LOO
 snapshots are never overwritten. This is an author rule, not a future-tail
 predictor; its score scratch is allocated on first use and reused thereafter.
-Both histories
-reset on gaps. Processing uses reused scratch; publication owns per-Voice H/R and
+Both histories reset on gaps. For a finite score, the runtime collects the
+IDs of Populations that will need self-exclusion at any point. It checks that
+plan on placement, so a later switch to self-exclusion has history from birth.
+Only registered Populations contribute to observer work on each hop.
+Processing uses reused scratch; publication owns per-Voice H/R and
 score scans and therefore allocates. Each habitat-routed Flora with
 `leave_self_out(true)` (the default) also evaluates H/R through an auditory observer cloned from the mixed pre-birth history.
 The same observer projects its resource power from its own filterbank, so H/R and
@@ -718,8 +724,10 @@ We represent frequency-direction terrains as **Log2Space-aligned scans**.
   `r1_reactor_hall` or `york_minster`, the default; see `docs/room-generation.md`).
   The last finite declaration applies from sample zero. In endless scores declare it before time advances.
   The optional TOML section requires `mode`. Without either setting, a 48 kHz run uses
-  `"presentation"` (the native instrument reads the device rate first) and other rates
-  use dry mono, like `"off"`. At 48000 Hz, `"presentation"` and `"both"` produce stereo output
+  `"presentation"` and other rates use dry mono, like `"off"`. The native
+  instrument selects the device and stream configuration once. Validation,
+  room selection, gain, channel routing and playback use that same selection.
+  At 48000 Hz, `"presentation"` and `"both"` produce stereo output
   with common direct sound and distinct reflected responses. `"both"` also
   applies the left room response to the mono habitat and self-return histories.
   The only enabled self-return setting is `self_return = "strict"` (implicit when
@@ -875,7 +883,8 @@ in `src/scenario.rs`.
 - Modifiers: `.peak()` / `.density()` set `FieldSampling` (`src/scenario.rs`;
   `Density` is the default), `.tension(t)` sets the tension degree in `[0,1]`
   (Consonance target only), `.count(n)` sets the batch size, `.spacing(erb)` sets the
-  minimum separation.
+  requested separation. Existing Voices count only if routed to the habitat bus.
+  Pitches already reserved in the same batch also count.
 - Spawn sampling is range-local in `Community::decide_frequency`
   (`src/life/community/frequency.rs`): it builds local masses with occupancy masks
   and normalizes in-range.

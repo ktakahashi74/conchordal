@@ -57,16 +57,6 @@ pub(super) fn advance_population(
                 crate::scripting::score::ScoreItem::Event(event) => {
                     for action in event.actions {
                         info!("[t={:.3}] Event: {action}", event.time);
-                        if let Action::Spawn {
-                            population_id,
-                            spec,
-                            ..
-                        } = &action
-                            && (spec.needs_loo_observer())
-                            && !state.loo_populations.contains(population_id)
-                        {
-                            state.loo_populations.push(*population_id);
-                        }
                         crate::core::felt_config::FeltConfig::before_action(
                             &action,
                             &mut state.temporal.meter,
@@ -88,6 +78,15 @@ pub(super) fn advance_population(
         state
             .conductor
             .dispatch_until(now_tick, &state.current_landscape, &mut state.pop);
+    #[cfg(feature = "native")]
+    if state.reporter.is_some() {
+        let markers = state.conductor.take_dispatched_markers();
+        if !markers.is_empty() {
+            report_try(&mut state.reporter, "scene markers", |writer| {
+                writer.write_scene_markers(markers)
+            });
+        }
+    }
     if !finish_dispatched && cfg.duration_tick.is_some_and(|end| now_tick >= end) {
         state.request_end(now_tick);
     }
@@ -464,9 +463,6 @@ pub(super) fn advance_population(
         state.lifecycle.finish_begun,
         &state.current_landscape,
     );
-    state.loo_populations.retain(|id| {
-        state.pop.contains_population(*id) || state.conductor.has_pending_population(*id)
-    });
     phonation_count
 }
 
@@ -672,14 +668,14 @@ pub(super) fn emit_hop_reports(
 /// Render one hop and route it to the two mono buses:
 ///   presentation_chunk -> cpal output + wav + UI metering
 ///   habitat_chunk -> generator rhythm + auditory analysis
-/// Returns both buses, their peak, and renderer time (including own observation and match reports).
+/// Returns both buses, output channel peaks and renderer time.
 pub(super) fn render_and_route_audio(
     state: &mut WorkerState,
     channels: &mut WorkerChannels,
     cfg: &WorkerConfig,
     now_tick: Tick,
     phonation_count: usize,
-) -> Result<(Arc<[f32]>, Arc<[f32]>, f32, Duration), String> {
+) -> Result<(Arc<[f32]>, Arc<[f32]>, [f32; 2], Duration), String> {
     #[cfg(feature = "research")]
     {
         state.schedule_renderer.research.harmonic_recorder =
@@ -706,7 +702,7 @@ pub(super) fn render_and_route_audio(
         .prepare(&state.pop.voices, now_tick, &state.lparams);
     let synthesis_start = state.profile.as_ref().map(|_| Instant::now());
     if state.schedule_renderer.sites.is_some()
-        || !state.loo_populations.is_empty()
+        || state.pop.loo_population_count != 0
         || state.pop.has_placed_observer
     {
         // Reuse one owned packet. Backpressure is included in the audio deadline.
@@ -747,9 +743,7 @@ pub(super) fn render_and_route_audio(
         });
         for voice in &state.pop.voices {
             let key = owner::voice(voice.id(), voice.metadata.generation);
-            if state
-                .loo_populations
-                .contains(&voice.metadata.population_id)
+            if state.pop.captures_loo(voice.metadata.population_id)
                 && !sources.iter().any(|s| s.owner == key)
             {
                 let pitch = &voice.effective_control.pitch;
@@ -841,13 +835,20 @@ pub(super) fn render_and_route_audio(
         .map(|start| start.elapsed())
         .unwrap_or_default();
 
-    let mut max_p = 0.0f32;
-    for &s in frame.presentation {
-        let abs_s = s.abs();
-        if abs_s > max_p {
-            max_p = abs_s;
-        }
-    }
+    let peaks = if let Some(stereo) = frame.stereo {
+        stereo
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .fold([0.0_f32; 2], |p, pair| {
+                [p[0].max(pair[0].abs()), p[1].max(pair[1].abs())]
+            })
+    } else {
+        [frame
+            .presentation
+            .iter()
+            .fold(0.0_f32, |p, x| p.max(x.abs())); 2]
+    };
 
     #[cfg(feature = "native")]
     if let Some(prod) = channels.audio_prod.as_mut() {
@@ -982,7 +983,7 @@ pub(super) fn render_and_route_audio(
             writer.write_phrase_execution(receipt)
         });
     }
-    Ok((presentation_chunk, habitat_chunk, max_p, synthesis_elapsed))
+    Ok((presentation_chunk, habitat_chunk, peaks, synthesis_elapsed))
 }
 
 pub(super) fn participation_outcome(

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "native")]
 use std::fs;
 #[cfg(feature = "native")]
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -311,6 +311,10 @@ pub struct RoomConfig {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct AppConfig {
+    /// Input protected from output overwrites when this configuration was read from disk.
+    #[cfg(feature = "native")]
+    #[serde(skip)]
+    pub source_path: Option<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub room: Option<RoomConfig>,
     /// Body-weighted energy metabolism; omission leaves the point path unchanged.
@@ -946,6 +950,7 @@ impl AppConfig {
                 .with_context(|| format!("failed to parse config file '{path}'"))?;
             cfg.validate_settings()
                 .with_context(|| format!("invalid config file '{path}'"))?;
+            cfg.source_path = Some(fs::canonicalize(path_obj)?);
             cfg.round_f32_inplace();
             return Ok(cfg);
         }
@@ -953,7 +958,7 @@ impl AppConfig {
         ensure!(create_default, "config file does not exist: '{path}'");
 
         // Only the implicit config.toml path may create a template.
-        let default_cfg = Self::default().rounded();
+        let mut default_cfg = Self::default().rounded();
         let mut template = default_cfg.clone();
         template.audio.output_gain_db = Some(default_cfg.resolved_output_gain_db(false));
         if let Ok(text) = toml::to_string_pretty(&template) {
@@ -988,8 +993,18 @@ impl AppConfig {
                     commented.push('\n');
                 }
             }
-            if let Err(err) = fs::write(path_obj, commented) {
-                eprintln!("Failed to write default config to {path}: {err}");
+            match fs::File::create_new(path_obj) {
+                Ok(mut file) => {
+                    use std::io::Write;
+                    default_cfg.source_path = Some(fs::canonicalize(path_obj)?);
+                    if let Err(err) = file.write_all(commented.as_bytes()) {
+                        eprintln!("Failed to write default config to {path}: {err}");
+                    }
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                    return Self::load_config(path, false);
+                }
+                Err(err) => eprintln!("Failed to write default config to {path}: {err}"),
             }
         } else {
             eprintln!("Failed to serialize default config; continuing with defaults");
@@ -1293,6 +1308,8 @@ mod tests {
         let path = unique_path("custom.toml");
         let path_str = path.to_string_lossy().to_string();
         let custom = AppConfig {
+            #[cfg(feature = "native")]
+            source_path: None,
             room: None,
             #[cfg(feature = "research")]
             body_metabolism: None,

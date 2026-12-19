@@ -123,7 +123,14 @@ fn open_compile_only_and_cli_bounds_are_explicit() {
         ],
     );
     assert!(output.status.success(), "{:?}", output);
-    assert!(fs::metadata(report).unwrap().len() > 0);
+    let rows = fs::read_to_string(report).unwrap();
+    let meta: serde_json::Value = serde_json::from_str(rows.lines().next().unwrap()).unwrap();
+    assert_eq!(meta["type"], "meta");
+    assert_eq!(meta["seed"], 21);
+    assert_eq!(meta["sample_rate"], 48000);
+    assert_eq!(meta["hop_size"], 512);
+    assert_eq!(meta["room_mode"], "off");
+    assert_eq!(meta.get("room_kind"), Some(&serde_json::Value::Null));
     let profile: serde_json::Value = serde_json::from_slice(&fs::read(profile).unwrap()).unwrap();
     assert!(profile.is_object());
     assert!(!Path::new("unused.jsonl").exists());
@@ -394,6 +401,113 @@ fn oversized_item_after_header_is_reported_and_ecology_continues() {
         String::from_utf8_lossy(&rendered.stderr).contains("score item exceeds the ring capacity")
     );
     assert!(fs::metadata(dir.join("failed-script.wav")).unwrap().len() > 44);
+}
+
+#[test]
+fn compile_only_identifies_an_offline_only_site_without_rejecting_the_score() {
+    let (dir, _cleanup) = fixture();
+    fs::write(
+        dir.join("input.rhai"),
+        "room(\"off\");\nplace(sine(), at(220.0).site(0, 1)); wait(0.032);",
+    )
+    .unwrap();
+    let compiled = instrument(&dir, &["--compile-only"]);
+    let diagnostics = String::from_utf8_lossy(&compiled.stderr);
+    assert!(compiled.status.success(), "{diagnostics}");
+    assert!(
+        diagnostics.contains("input.rhai:2:")
+            && diagnostics.contains("finite offline rendering with conchordal-render"),
+        "{diagnostics}"
+    );
+    assert!(render(&dir, "site.wav", &[]).status.success());
+}
+
+#[test]
+fn stereo_wav_bounds_are_checked_before_creating_outputs() {
+    let (dir, _cleanup) = fixture();
+    fs::write(
+        dir.join("input.rhai"),
+        "room(\"presentation\"); wait(23000.0);",
+    )
+    .unwrap();
+    // An invalid report directory bounds this test even if WAV preflight regresses.
+    for args in [vec![], vec!["--duration", "22500"]] {
+        let mut arguments = args;
+        arguments.extend(["--report", dir.to_str().unwrap()]);
+        let result = render(&dir, "large.wav", &arguments);
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && error.contains("WAV size limit"),
+            "{error}"
+        );
+        assert!(!dir.join("large.wav").exists());
+    }
+}
+
+#[test]
+fn render_and_instrument_protect_inputs_and_output_aliases() {
+    let (dir, _cleanup) = fixture();
+    let input = dir.join("input.rhai");
+    let config = dir.join("config.toml");
+    let original = b"room(\"off\"); wait(0.032);";
+    fs::write(&input, original).unwrap();
+    let config_bytes = fs::read(&config).unwrap();
+    let alias = dir.join("alias");
+    fs::hard_link(&input, &alias).unwrap();
+    let previous = dir.join("saved.wav");
+    fs::write(&previous, b"previous output").unwrap();
+    for outcome in [
+        render(&dir, "input.rhai", &[]),
+        render(&dir, "config.toml", &[]),
+        render(&dir, "saved.wav", &["--report", previous.to_str().unwrap()]),
+        instrument(&dir, &["--report", alias.to_str().unwrap()]),
+        instrument(&dir, &["--profile", input.to_str().unwrap()]),
+    ] {
+        let stderr = String::from_utf8_lossy(&outcome.stderr);
+        assert!(
+            !outcome.status.success() && stderr.contains("paths must differ"),
+            "{stderr}"
+        );
+    }
+    assert_eq!(fs::read(input).unwrap(), original);
+    assert_eq!(fs::read(config).unwrap(), config_bytes);
+    assert_eq!(fs::read(previous).unwrap(), b"previous output");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn failed_render_preserves_existing_wav_and_keeps_its_new_partial() {
+    let (dir, _cleanup) = fixture();
+    fs::write(dir.join("input.rhai"), "wait(0.032);").unwrap();
+    let wav = dir.join("saved.wav");
+    fs::write(&wav, b"previous WAV").unwrap();
+    let failed = render(&dir, "saved.wav", &["--report", "/dev/full"]);
+    assert!(!failed.status.success());
+    assert_eq!(fs::read(&wav).unwrap(), b"previous WAV");
+    let partial = fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path().join("partial.wav"))
+        .find(|file| file.is_file())
+        .unwrap();
+    assert!(hound::WavReader::open(&partial).unwrap().duration() > 0);
+    assert!(
+        String::from_utf8_lossy(&failed.stderr)
+            .contains(partial.parent().unwrap().to_str().unwrap())
+    );
+    let report = dir.join("saved.jsonl");
+    fs::write(&report, b"previous report").unwrap();
+    assert!(
+        render(&dir, "saved.wav", &["--report", report.to_str().unwrap()])
+            .status
+            .success()
+    );
+    assert!(hound::WavReader::open(wav).unwrap().duration() > 0);
+    assert!(
+        fs::read_to_string(report)
+            .unwrap()
+            .contains("\"type\":\"meta\"")
+    );
 }
 
 #[test]

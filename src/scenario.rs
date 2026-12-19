@@ -702,7 +702,7 @@ pub struct RespawnPeakBiasConfig {
     pub local_search_radius_st: f32,
     pub local_search_step_st: f32,
     pub scene_score_exponent: f32,
-    /// Minimum distance in cents between a replacement and every living voice; 0 disables it.
+    /// Preferred minimum distance from living habitat voices in cents. Zero disables spacing.
     pub min_separation_cents: f32,
 }
 

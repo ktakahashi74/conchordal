@@ -52,7 +52,7 @@ jobs:
           node --check web/scripts/demo-smoke.mjs
 
       - name: Test audio playback
-        run: node --test crates/conchordal-web/www/*.test.mjs
+        run: node --test crates/conchordal-web/www/*.test.mjs web/scripts/demo-playback.test.mjs
 
       - name: Check the counter endpoint
         run: node web/metrics-worker/test.mjs

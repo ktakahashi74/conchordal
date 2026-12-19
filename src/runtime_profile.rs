@@ -110,7 +110,7 @@ pub(crate) struct RunProfile {
 
 impl RunProfile {
     #[allow(clippy::too_many_arguments)]
-    #[cfg(feature = "native")]
+    #[cfg(all(feature = "native", test))]
     pub(crate) fn create(
         path: &str,
         seed: u64,
@@ -122,6 +122,30 @@ impl RunProfile {
         audio: Option<(AudioDeviceInfo, Arc<AudioCallbackCounters>)>,
     ) -> Result<Self, String> {
         let file = File::create(path).map_err(|err| format!("create profile {path}: {err}"))?;
+        Self::from_file(
+            file,
+            seed,
+            report_enabled,
+            dcc_coupling_strength,
+            listener_enabled,
+            sample_rate,
+            hop_size,
+            audio,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[cfg(feature = "native")]
+    pub(crate) fn from_file(
+        file: File,
+        seed: u64,
+        report_enabled: bool,
+        dcc_coupling_strength: f32,
+        listener_enabled: bool,
+        sample_rate: u32,
+        hop_size: usize,
+        audio: Option<(AudioDeviceInfo, Arc<AudioCallbackCounters>)>,
+    ) -> Result<Self, String> {
         let mut hops = Vec::new();
         hops.try_reserve_exact(PROFILE_HOP_CAPACITY)
             .map_err(|err| format!("reserve profile hops: {err}"))?;

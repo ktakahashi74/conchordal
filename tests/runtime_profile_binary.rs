@@ -241,7 +241,14 @@ fn device_free_profile_is_independent_of_report_and_tracks_effective_listener() 
 #[test]
 fn profile_creation_failure_exits_nonzero() {
     let dir = fixture(false);
-    let output = profile_command(&dir, &dir).output().unwrap();
+    let report = dir.join("previous.jsonl");
+    fs::write(&report, b"saved report").unwrap();
+    let output = profile_command(&dir, &dir)
+        .arg("--report")
+        .arg(&report)
+        .output()
+        .unwrap();
+    assert_eq!(fs::read(report).unwrap(), b"saved report");
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("create profile"));
     fs::remove_dir_all(dir).unwrap();
@@ -251,6 +258,7 @@ fn profile_creation_failure_exits_nonzero() {
 fn profile_and_report_must_not_share_a_file() {
     let dir = fixture(false);
     let path = dir.join("profile.json");
+    fs::write(&path, b"original contents").unwrap();
     let output = profile_command(&dir, &path)
         .arg("--report")
         .arg(&path)
@@ -260,6 +268,7 @@ fn profile_and_report_must_not_share_a_file() {
     assert!(
         String::from_utf8_lossy(&output.stderr).contains("profile and report paths must differ")
     );
+    assert_eq!(fs::read(&path).unwrap(), b"original contents");
     fs::remove_dir_all(dir).unwrap();
 }
 

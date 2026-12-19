@@ -211,7 +211,7 @@ on the PopulationSpec first; the returned Population exposes only live patches a
         patch: Patch::Na,
         usage: &["ramp(from, to, over)"],
         summary: "Build a stepped parameter curve from `from` to `to` over `over` seconds.",
-        details: "Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span unless cancelled by a branch.",
+        details: "The final step lands at the requested duration even when the last interval is shorter. Defaults to a linear curve sampled every 1.0 second; chain `.exp()`, `.linear()`, or `.step(seconds)` and pass to a live numeric method on a `Population`, `Flora`, or `Rain` handle. Steps materialize as `wait()` advances; a later numeric patch on the same parameter, handle release, or scope exit cancels remaining steps. Inside `parallel()`, each branch runs its own ramps independently and ramps on outer handles continue across the parallel span up to the first branch cancellation of that parameter.",
     },
     FnDoc {
         name: "linear",

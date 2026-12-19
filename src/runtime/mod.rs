@@ -72,6 +72,8 @@ mod onset_ports;
 #[cfg(not(feature = "research"))]
 #[path = "onset_ports/inactive.rs"]
 mod onset_ports;
+#[cfg(feature = "native")]
+mod output_files;
 mod phases;
 mod scenario_load;
 pub mod step;

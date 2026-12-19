@@ -16,14 +16,6 @@ pub struct QueuedEvent {
     pub actions: Vec<Action>,
 }
 
-#[derive(Debug, Clone)]
-struct SceneInfo {
-    name: String,
-    time: f64,
-    tick: Tick,
-    order: u64,
-}
-
 #[derive(Debug)]
 pub struct Conductor {
     #[cfg(feature = "research")]
@@ -34,22 +26,16 @@ pub struct Conductor {
     pub(crate) current_scene: Option<String>,
     event_queue: VecDeque<QueuedEvent>,
     end: Option<f64>,
-    scenes: Vec<SceneInfo>,
+    scenes: Vec<SceneMarker>,
+    timebase: Timebase,
+    #[cfg(feature = "native")]
+    next_marker: usize,
     dispatched_through: Option<Tick>,
 }
 
 impl Conductor {
     pub fn from_scenario(s: Scenario, timebase: Timebase) -> Self {
-        let mut scenes: Vec<SceneInfo> = s
-            .scene_markers
-            .into_iter()
-            .map(|SceneMarker { name, time, order }| SceneInfo {
-                name,
-                time,
-                tick: timebase.sec_to_tick(time),
-                order,
-            })
-            .collect();
+        let mut scenes = s.scene_markers;
         scenes.sort_by(|a, b| cmp_time_order(a.time, a.order, b.time, b.order));
 
         let mut events: Vec<QueuedEvent> = s
@@ -82,6 +68,9 @@ impl Conductor {
             event_queue: events.into(),
             end,
             scenes,
+            timebase,
+            #[cfg(feature = "native")]
+            next_marker: 0,
             dispatched_through: None,
         }
     }
@@ -127,19 +116,12 @@ impl Conductor {
         self.event_queue.clear();
         self.scenes.retain(|scene| {
             self.dispatched_through
-                .is_some_and(|tick| scene.tick <= tick)
+                .is_some_and(|tick| self.timebase.sec_to_tick(scene.time) <= tick)
         });
     }
 
     pub fn end(&self) -> Option<f64> {
         self.end
-    }
-
-    pub(crate) fn has_pending_population(&self, id: u64) -> bool {
-        self.event_queue.iter().any(|event| {
-            event.actions.iter().any(|action|
-            matches!(action, Action::Spawn { population_id, .. } if *population_id == id))
-        })
     }
 
     pub fn pending_events(&self) -> usize {
@@ -150,20 +132,30 @@ impl Conductor {
         self.event_queue.len()
     }
 
+    #[cfg(feature = "native")]
+    pub(crate) fn take_dispatched_markers(&mut self) -> &[SceneMarker] {
+        let start = self.next_marker;
+        if let Some(tick) = self.dispatched_through {
+            while self
+                .scenes
+                .get(self.next_marker)
+                .is_some_and(|s| self.timebase.sec_to_tick(s.time) <= tick)
+            {
+                self.next_marker += 1;
+            }
+        }
+        &self.scenes[start..self.next_marker]
+    }
+
     pub fn current_scene_name(&self, tick: Tick) -> Option<String> {
         #[cfg(feature = "native")]
         if self.score.is_some() {
             return self.current_scene.clone();
         }
-        let mut current: Option<String> = None;
-        for scene in &self.scenes {
-            if tick >= scene.tick {
-                current = Some(scene.name.clone());
-            } else {
-                break;
-            }
-        }
-        current
+        let end = self
+            .scenes
+            .partition_point(|s| self.timebase.sec_to_tick(s.time) <= tick);
+        self.scenes[..end].last().map(|s| s.name.clone())
     }
 }
 

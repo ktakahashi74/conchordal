@@ -125,7 +125,10 @@ const ALLOWED_BARE_ASCII_WORDS: &[&str] = &[
     "Todd",
     "Friberg",
     "Sundberg",
-    // Official English titles of the curated samples in reference/samples.md
+    // Official titles of the curated samples and demo pieces.
+    "Colony",
+    "Line",
+    "Weave",
     "Single",
     "Constellation",
     "Tension",

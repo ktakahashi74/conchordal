@@ -68,7 +68,10 @@ fn main() -> eframe::Result<()> {
         }
         config.playback.wait_user_start = false;
         config.playback.wait_user_exit = false;
-        app::run_headless(args, config, stop_flag);
+        if let Err(err) = app::run_headless(args, config, stop_flag) {
+            eprintln!("{err}");
+            std::process::exit(1);
+        }
         return Ok(());
     }
 

@@ -86,7 +86,7 @@ fn n3_offline_body_equivalence() {
     });
     let mut reporter =
         JsonlReporter::create(directory.join("native.jsonl").to_str().unwrap()).unwrap();
-    reporter.write_meta(seed).unwrap();
+    reporter.write_meta(seed, 48_000, &config).unwrap();
     let profile = RunProfile::create(
         directory.join("profile.json").to_str().unwrap(),
         seed,
@@ -410,7 +410,7 @@ fn b7_dynamic_etude_render() {
     });
     let mut reporter =
         JsonlReporter::create(directory.join("native.jsonl").to_str().unwrap()).unwrap();
-    reporter.write_meta(scenario.seed).unwrap();
+    reporter.write_meta(scenario.seed, 48_000, &config).unwrap();
     let wiring = wire_runtime(
         &config,
         48_000,

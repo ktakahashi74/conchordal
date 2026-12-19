@@ -54,7 +54,9 @@ fn acquire() {
         out.join("native.jsonl")
     };
     let mut reporter = JsonlReporter::create(report.to_str().unwrap()).unwrap();
-    reporter.write_meta(scenario.seed).unwrap();
+    reporter
+        .write_meta(scenario.seed, config.audio.sample_rate, &config)
+        .unwrap();
     reporter
         .write_scene_markers(&scenario.scene_markers)
         .unwrap();
@@ -292,7 +294,9 @@ fn render_reservation() {
         writeln!(actions, "{}", json!([tick, voices, notes])).unwrap();
     });
     let mut reporter = JsonlReporter::create(out.join("report.jsonl").to_str().unwrap()).unwrap();
-    reporter.write_meta(seed).unwrap();
+    reporter
+        .write_meta(seed, config.audio.sample_rate, &config)
+        .unwrap();
     reporter
         .write_scene_markers(&scenario.scene_markers)
         .unwrap();

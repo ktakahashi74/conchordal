@@ -1357,7 +1357,7 @@ fn incremental_cycle_state_is_bounded_with_respawn_and_flora_v2() {
             let score = stream.state.lock().unwrap();
             let sizes = (
                 state.pop.population_count(),
-                state.loo_populations.len(),
+                state.pop.loo_population_count,
                 score.ring.len(),
                 score.script_sizes,
                 score.warnings.len(),
@@ -2121,12 +2121,9 @@ mod research {
             .output_gain;
         let mut reporter =
             JsonlReporter::create(directory.join("report.jsonl").to_str().unwrap()).unwrap();
-        reporter.write_meta(scenario.seed).unwrap();
-        if scenario.research.expression.is_none() {
-            reporter
-                .write_scene_markers(&scenario.scene_markers)
-                .unwrap();
-        }
+        reporter
+            .write_meta(scenario.seed, config.audio.sample_rate, &config)
+            .unwrap();
         let mut evidence = std::io::BufWriter::new(
             std::fs::File::create(directory.join("commands.jsonl")).unwrap(),
         );
@@ -2209,7 +2206,7 @@ mod research {
         let guard = Some(Arc::new(LimiterMeter::default()));
         let wav = crate::audio::writer::WavOutput::run(
             rx,
-            directory.join("audio.wav").to_string_lossy().into_owned(),
+            std::fs::File::create(directory.join("audio.wav")).unwrap(),
             48000,
             config.output_channels(),
             super::super::wiring::resolve_limiter_mode(&config),

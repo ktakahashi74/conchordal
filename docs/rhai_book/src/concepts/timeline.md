@@ -75,7 +75,10 @@ wait(2.0);
 
 Steps materialize as `wait()` advances in both finite and `endless()` scores. A
 later numeric update on the same parameter, `release()`, or scope exit cancels
-remaining steps.
+remaining steps. Even inside `parallel()`, a later update preserves all
+earlier steps of an outer ramp. The last interval shortens as needed to
+reach the endpoint at exactly `over` seconds. A 0.25-second ramp with the
+default step reaches the target in one update at 0.25 seconds.
 
 ## Parallel timelines
 

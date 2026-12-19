@@ -335,3 +335,63 @@ fn zero_arg_boolean_methods_match_explicit_true() {
     .0;
     assert_eq!(format!("{shorthand:?}"), format!("{explicit:?}"));
 }
+
+#[test]
+fn ramp_prefix_survives_later_parallel_overrides_and_release() {
+    for body in [
+        "parallel([|| { wait(2.5); v.amp(0.04); }, || { wait(4.0); }]);",
+        "parallel([|| { wait(4.0); }, || { wait(2.5); v.amp(0.04); }]);",
+        "parallel([|| { wait(2.5); release(v); }, || { wait(4.0); }]);",
+        "parallel([|| { parallel([|| { wait(2.5); v.amp(0.04); }]); }, || { wait(4.0); }]);",
+    ] {
+        let (scenario, warnings) = ScriptHost::compile_source(
+            &format!("let v=place(sine().amp(0.02).sustain(), at(220.0)); v.amp(ramp(0.02,0.12,4.0)); {body}"),
+            Some(1)).unwrap();
+        assert!(warnings.is_empty(), "{body}: {warnings:?}");
+        let mut updates: Vec<_> = scenario
+            .events
+            .iter()
+            .flat_map(|e| {
+                e.actions.iter().filter_map(move |action| {
+                    if let Action::UpdatePopulation { patch, .. } = action {
+                        patch.amp.map(|v| (e.time, v))
+                    } else {
+                        None
+                    }
+                })
+            })
+            .collect();
+        updates.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut expected = vec![(1.0, 0.045), (2.0, 0.07)];
+        if !body.contains("release") {
+            expected.push((2.5, 0.04));
+        }
+        assert_eq!(updates, expected, "{body}");
+    }
+}
+
+#[test]
+fn ramp_ends_at_requested_time_including_partial_intervals() {
+    for (duration, expected) in [
+        (0.25, vec![(0.25, 0.36)]),
+        (2.6, vec![(1.0, 0.2), (2.0, 0.3), (2.6, 0.36)]),
+    ] {
+        let (scenario,warnings)=ScriptHost::compile_source(&format!(
+            "let v=place(sine().amp(0.1).sustain(), at(220.0)); v.amp(ramp(0.1,0.36,{duration})); wait(3.0);"),Some(1)).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let updates: Vec<_> = scenario
+            .events
+            .iter()
+            .flat_map(|e| {
+                e.actions.iter().filter_map(move |action| {
+                    if let Action::UpdatePopulation { patch, .. } = action {
+                        patch.amp.map(|v| (e.time, v))
+                    } else {
+                        None
+                    }
+                })
+            })
+            .collect();
+        assert_eq!(updates, expected);
+    }
+}

@@ -161,7 +161,7 @@ fn trial_audition_reveal_diff_and_decide_use_real_renderer_artifacts() {
     assert!(!ws.0.join("config.toml").exists());
 
     let manifest = ws.json(&format!("{trial}/manifest.json"));
-    assert_eq!(manifest["schema_version"], 1);
+    assert_eq!(manifest["schema_version"], 2);
     assert_eq!(manifest["renderer"]["sha256"], hash(RENDERER));
     assert_eq!(
         manifest["effective_config"]["sha256"],
@@ -319,6 +319,10 @@ fn trial_audition_reveal_diff_and_decide_use_real_renderer_artifacts() {
     );
     assert!(ok(ws.cli(&["reveal", trial])).contains(&second));
     let comparison = ok(ws.cli(&["diff", trial, "voice-private", "flora-private"]));
+    assert!(
+        comparison.contains("Common effective seeds: 0")
+            && comparison.contains("Unpaired descriptive")
+    );
     assert!(comparison.contains("Δ B − A") && comparison.contains("wav_max_peak_dbfs"));
     assert!(
         comparison.contains("total_spawns")
@@ -338,7 +342,7 @@ fn trial_audition_reveal_diff_and_decide_use_real_renderer_artifacts() {
     ok(ws.cli(&[
         "decide",
         trial,
-        "--pick",
+        "--variant",
         "voice-private",
         "--note",
         "Direct selection.",
@@ -465,7 +469,7 @@ fn renderer_precedence_config_validation_and_partial_output() {
             .output()
             .unwrap()
     };
-    ok(run("partial", &[]));
+    assert!(!run("partial", &[]).status.success());
     let manifest = ws.json("partial/manifest.json");
     let partial = &manifest["runs"][0];
     assert_eq!(partial["exit_code"], 19);
@@ -491,7 +495,13 @@ fn identity_distinguishes_wav_headers_frame_counts_and_stereo_channels() {
     use std::os::unix::fs::PermissionsExt;
 
     let ws = Workspace::new();
-    ws.write("renderer", "#!/bin/sh\ncp \"$1.wav\" \"$3\"\n");
+    ws.write(
+        "renderer",
+        r#"#!/bin/sh
+cp "$1.wav" "$3"
+printf '{"type":"meta","seed":1}\n{"type":"performance_end","score_end_sec":0.1,"script_failed":false}\n' > "$9"
+"#,
+    );
     let renderer = ws.0.join("renderer");
     fs::set_permissions(&renderer, fs::Permissions::from_mode(0o700)).unwrap();
 
@@ -548,5 +558,349 @@ fn identity_distinguishes_wav_headers_frame_counts_and_stereo_channels() {
             && format.contains("sample_rate: 48000")
             && format.contains("sample_rate: 24000"),
         "{format}"
+    );
+}
+
+#[test]
+fn decisions_are_bound_to_an_explicit_audition_or_a_successful_variant() {
+    let ws = Workspace::new();
+    ws.write("a.rhai", &format!("seed(7); {VOICE}"));
+    ws.write("b.rhai", &VOICE.replace("220.0", "330.0"));
+    ws.write("bad.rhai", "wait(mistake);");
+    ok(ws.cli(&[
+        "trial",
+        "--out",
+        "out",
+        "--seeds",
+        "1,2",
+        "--renderer",
+        RENDERER,
+        "A=a.rhai",
+        "B=b.rhai",
+        "bad=bad.rhai",
+    ]));
+    ok(ws.cli(&[
+        "audition",
+        "out",
+        "--blind",
+        "--blind-seed",
+        "3",
+        "--dry-run",
+    ]));
+    let latest = ws.json("out/latest-audition.json");
+    let id = latest["audition_id"].as_str().unwrap();
+    let key = ws.json(&format!("out/auditions/{id}/blind-key.json"));
+    assert_eq!(key["entries"].as_array().unwrap().len(), 3);
+    ok(ws.cli(&["audition", "out", "--variants", "A", "--dry-run"]));
+    for args in [
+        vec!["--pick", "A"],
+        vec!["--variant", "bad"],
+        vec!["--pick", "bad", "--audition", id],
+        vec!["--variant", "A", "--audition", id],
+    ] {
+        let mut command = vec!["decide", "out", "--note", "ambiguous"];
+        command.extend(args);
+        assert!(!ws.cli(&command).status.success());
+    }
+    ok(ws.cli(&["decide", "out", "--variant", "A", "--note", "name"]));
+    let decision = ws.json("out/decisions.jsonl");
+    assert_eq!(decision["variant"], "A");
+    assert!(decision["audition_id"].is_null());
+    let identity = ok(ws.cli(&[
+        "identity",
+        "--seeds",
+        "1,2",
+        "--renderer",
+        RENDERER,
+        "a.rhai",
+        "a.rhai",
+    ]));
+    assert!(
+        identity.contains("IDENTICAL requested seed 2, effective seeds A=7 B=7 (repeated pair):")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn later_seeds_use_the_snapshot_even_after_an_edit() {
+    use std::os::unix::fs::PermissionsExt;
+    let ws = Workspace::new();
+    ws.write("a.rhai", VOICE);
+    let original = hash(ws.0.join("a.rhai"));
+    ws.write(
+        "edit",
+        &format!(
+            r#"#!/bin/sh
+"{}" "$@" || exit $?
+echo 'wait(mistake);' > a.rhai
+"#,
+            RENDERER
+        ),
+    );
+    fs::set_permissions(ws.0.join("edit"), fs::Permissions::from_mode(0o700)).unwrap();
+    ok(ws.cli(&[
+        "trial",
+        "--jobs",
+        "1",
+        "--out",
+        "out",
+        "--seeds",
+        "1,2",
+        "--renderer",
+        "edit",
+        "a=a.rhai",
+    ]));
+    let m = ws.json("out/manifest.json");
+    assert_ne!(hash(ws.0.join("a.rhai")), original);
+    assert_eq!(m["variants"][0]["script"]["sha256"], original);
+    assert_eq!(
+        hash(
+            ws.0.join("out")
+                .join(m["variants"][0]["snapshot_path"].as_str().unwrap())
+        ),
+        original
+    );
+    assert_eq!(m["runs"][1]["status"], "ok");
+}
+
+#[test]
+fn rain_impacts_and_marker_boundaries_are_independent_of_voice_onsets() {
+    let ws = Workspace::new();
+    ws.write(
+        "rain.rhai",
+        r#"
+        room("off");
+        let r=place(rain().rate(150.0).fade(0.02), random(200.0, 2000.0));
+        section("drops", || { wait(0.2); });
+        section("fade", || { release(r); wait(0.1); });
+    "#,
+    );
+    ok(ws.cli(&[
+        "trial",
+        "--out",
+        "out",
+        "--seeds",
+        "1",
+        "--renderer",
+        RENDERER,
+        "rain=rain.rhai",
+    ]));
+    let rows: Vec<Value> = ws
+        .read("out/rain_s1.jsonl")
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    let rhythm = rows.iter().find(|r| r["type"] == "rhythm_summary").unwrap();
+    assert!(rhythm["window_end_sec"].is_null());
+    assert!(rhythm["onset_density_hz"].is_null());
+    assert!(rhythm["observation_end_sec"].as_f64().unwrap() >= 0.2);
+    let impacts: Vec<_> = rows.iter().filter(|r| r["type"] == "rain_impact").collect();
+    assert_eq!(rhythm["rain_impact_count"], impacts.len());
+    let count = impacts
+        .iter()
+        .filter(|r| r["sample"].as_u64().unwrap() < 9600)
+        .count();
+    assert!(count > 0);
+    let summary = ws.json("out/summary.json");
+    let first = &summary["variants"][0]["sections"][0];
+    assert_eq!(first["end_sec"]["median"], 0.2);
+    assert_eq!(first["rain_impact_count"]["median"], count as f64);
+    assert_eq!(first["onset_count"]["median"], 0.0);
+    let audition = ok(ws.cli(&["audition", "out", "--section", "drops", "--dry-run"]));
+    assert!(audition.contains("--length=0.2"), "{audition}");
+}
+
+#[test]
+fn trial_rejects_replaced_audio_report_and_blind_copy_at_the_point_of_use() {
+    let ws = Workspace::new();
+    ws.write("a.rhai", VOICE);
+    ws.write("b.rhai", &VOICE.replace("220.0", "440.0"));
+    ws.write("dry.toml", "[room]\nmode='off'");
+    ok(ws.cli(&[
+        "trial",
+        "--config",
+        "dry.toml",
+        "--out",
+        "out",
+        "--seeds",
+        "7",
+        "low=a.rhai",
+        "high=b.rhai",
+    ]));
+    let audition = [
+        "audition",
+        "out",
+        "--blind",
+        "--blind-seed",
+        "7",
+        "--dry-run",
+    ];
+    ok(ws.cli(&audition));
+    let latest = ws.json("out/latest-audition.json");
+    let id = latest["audition_id"].as_str().unwrap();
+    let key = ws.json(&format!("out/auditions/{id}/blind-key.json"));
+    let label = key["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["variant"] == "low")
+        .unwrap()["entry_label"]
+        .as_str()
+        .unwrap();
+    let choose = [
+        "decide",
+        "out",
+        "--audition",
+        id,
+        "--pick",
+        label,
+        "--note",
+        "test",
+    ];
+    let original = ws.0.join("out/low_s7.wav");
+    let blind = ws.0.join(format!("out/auditions/{id}/{label}.wav"));
+    let low = fs::read(&original).unwrap();
+    let high = fs::read(ws.0.join("out/high_s7.wav")).unwrap();
+    assert_ne!(low, high);
+    fs::write(&original, &high).unwrap();
+    assert_eq!(fs::read(&blind).unwrap(), low);
+    let refused = ws.cli(&audition);
+    assert!(!refused.status.success());
+    let err = String::from_utf8(refused.stderr).unwrap();
+    assert!(err.contains("SHA-256") && !err.contains("low"), "{err}");
+    assert!(!ws.cli(&choose).status.success());
+    assert!(
+        !ws.cli(&["decide", "out", "--variant", "low", "--note", "test"])
+            .status
+            .success()
+    );
+    fs::write(&original, &low).unwrap();
+    fs::write(&blind, &high).unwrap();
+    assert!(!ws.cli(&choose).status.success());
+    fs::write(&blind, &low).unwrap();
+    ws.write("out/low_s7.jsonl", "{}\n");
+    assert!(!ws.cli(&audition).status.success());
+    assert!(!ws.cli(&choose).status.success());
+    assert!(!ws.0.join("out/decisions.jsonl").exists());
+}
+
+#[test]
+fn sections_stop_at_performed_end_but_explicit_offsets_can_reach_the_tail() {
+    let ws = Workspace::new();
+    ws.write(
+        "short.rhai",
+        r#"
+        let v=place(sine().anchor().sustain().adsr(0.01,0.1,1.0,0.5), at(220));
+        section("first", || {wait(0.20);});
+        section("later", || {place(sine().sustain(), at(880));wait(0.5);});
+        release(v);wait(1.0);
+    "#,
+    );
+    ws.write("dry.toml", "[room]\nmode='off'");
+    ok(ws.cli(&[
+        "trial",
+        "--out",
+        "out",
+        "--seeds",
+        "8",
+        "--duration",
+        "0.10",
+        "--config",
+        "dry.toml",
+        "cut=short.rhai",
+    ]));
+    let report = ws.read("out/cut_s8.jsonl");
+    assert!(!report.contains("\"later\""));
+    let summary = ws.json("out/summary.json");
+    let sections = summary["variants"][0]["sections"].as_array().unwrap();
+    assert_eq!(sections.len(), 1);
+    let end = sections[0]["end_sec"]["median"].as_f64().unwrap();
+    assert!((0.10..0.12).contains(&end));
+    let clip = |flag: &str, arg: &str| ws.cli(&["audition", "out", "--dry-run", flag, arg]);
+    assert!(!clip("--section", "later").status.success());
+    assert!(ok(clip("--section", "first")).contains(&format!("--length={end}")));
+    assert!(ok(clip("--from", "0.2")).contains("--start=0.2"));
+    assert!(!clip("--from", "9000").status.success());
+}
+
+#[test]
+fn script_outcome_is_independent_of_printed_diagnostics() {
+    let ws = Workspace::new();
+    ws.write(
+        "printed.rhai",
+        &format!("print(\"info\\nscript: demonstration\"); {VOICE}"),
+    );
+    ws.write(
+        "failed.rhai",
+        r#"endless(); place(sine().sustain(), at(220)); wait(0.03); throw "intentional";"#,
+    );
+    ws.write("dry.toml", "[room]\nmode='off'");
+    ok(ws.cli(&[
+        "trial",
+        "--out",
+        "out",
+        "--seeds",
+        "1",
+        "--config",
+        "dry.toml",
+        "--duration",
+        "0.1",
+        "printed=printed.rhai",
+        "failed=failed.rhai",
+    ]));
+    let m = ws.json("out/manifest.json");
+    let runs = &m["runs"];
+    assert_eq!(runs[0]["status"], "ok");
+    assert_eq!(runs[1]["exit_code"], 0);
+    assert_eq!(runs[1]["status"], "failed");
+    assert!(
+        runs[1]["error"]
+            .as_str()
+            .unwrap()
+            .contains("script failure")
+    );
+    for (name, expected) in [("printed.rhai", true), ("failed.rhai", false)] {
+        let result = ws.cli(&[
+            "identity",
+            "--config",
+            "dry.toml",
+            "--duration",
+            "0.1",
+            name,
+            name,
+        ]);
+        assert_eq!(result.status.success(), expected, "{result:?}");
+    }
+}
+
+#[test]
+fn clipped_samples_include_both_signs_at_the_renderers_quantization_limit() {
+    let ws = Workspace::new();
+    ws.write(
+        "peak.toml",
+        "[room]\nmode='off'\n[audio]\nlimiter='none'\noutput_gain_db=12.0",
+    );
+    ws.write(
+        "peak.rhai",
+        "place(sine().anchor().sustain().amp(0.8).adsr(0.005,0.1,1.0,0.1),at(220));wait(0.35);",
+    );
+    ok(ws.cli(&[
+        "trial",
+        "--out",
+        "out",
+        "--config",
+        "peak.toml",
+        "--seeds",
+        "1",
+        "peak=peak.rhai",
+    ]));
+    let mut wav = hound::WavReader::open(ws.0.join("out/peak_s1.wav")).unwrap();
+    let samples = wav.samples::<i16>().collect::<Result<Vec<_>, _>>().unwrap();
+    let positive = samples.iter().filter(|&&x| x == 32767).count();
+    let negative = samples.iter().filter(|&&x| x == -32767).count();
+    assert!(positive > 0 && negative > 0);
+    assert_eq!(
+        ws.json("out/manifest.json")["runs"][0]["wav_metrics"]["wav_clipped_samples"],
+        positive + negative
     );
 }

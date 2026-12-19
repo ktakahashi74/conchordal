@@ -433,6 +433,16 @@ section("report fixture", || {
         .collect();
     assert_eq!(records[0]["type"], "meta");
     assert_eq!(records[0]["seed"], 73);
+    assert_eq!(records[0]["engine_version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        records[0]["sample_rate"],
+        hound::WavReader::open(&wav_path)
+            .unwrap()
+            .spec()
+            .sample_rate
+    );
+    assert_eq!(records[0]["room_mode"], "presentation");
+    assert_eq!(records[0]["room_kind"], "york_minster");
     assert!(
         records[0]["hop_timing_scope"]
             .as_str()

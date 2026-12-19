@@ -132,7 +132,9 @@ cargo run --release -- samples/01_a_single_voice.rhai --compile-only
 `--compile-only` evaluates the script and validates every placement, option,
 and conflict without starting audio or the GUI. Warnings show the source
 position and explain any ignored option; invalid enum names or conflicting
-same-axis choices stop evaluation with an error.
+same-axis choices stop evaluation with an error. A valid finite score using
+`site()` also prints its source location and identifies `conchordal-render` as
+the host that can run it.
 
 ## Where to go next
 

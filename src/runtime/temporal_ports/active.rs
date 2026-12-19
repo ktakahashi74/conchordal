@@ -406,7 +406,8 @@ pub(super) fn finish_analysis(
             state.ui.last_ui_update = earlier;
         }
         let now_tick = state.timebase.frame_start_tick(state.frame_idx);
-        send_runtime_ui_frame(state, channels, cfg, Arc::from([]), 0.0, [0.0; 2], now_tick);
+        state.ui.channel_peak = [0.0; 2];
+        send_runtime_ui_frame(state, channels, cfg, Arc::from([]), 0.0, now_tick);
     }
 }
 

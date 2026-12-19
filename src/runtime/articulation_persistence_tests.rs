@@ -107,16 +107,15 @@ fn render_case(
     });
     let mut reporter =
         JsonlReporter::create(directory.join("native.jsonl").to_str().unwrap()).unwrap();
-    reporter.write_meta(scenario.seed).unwrap();
     reporter
-        .write_scene_markers(&scenario.scene_markers)
+        .write_meta(scenario.seed, config.audio.sample_rate, &config)
         .unwrap();
     let guard_mode = resolve_limiter_mode(&config);
     let guard_meter = Some(Arc::new(LimiterMeter::default()));
     let (wav_tx, wav_rx) = bounded::<Arc<[f32]>>(16);
     let wav_handle = crate::audio::writer::WavOutput::run(
         wav_rx,
-        directory.join("audio.wav").to_string_lossy().into_owned(),
+        std::fs::File::create(directory.join("audio.wav")).unwrap(),
         config.audio.sample_rate,
         config.output_channels(),
         guard_mode,

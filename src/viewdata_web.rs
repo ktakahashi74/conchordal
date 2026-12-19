@@ -180,7 +180,7 @@ mod tests {
         let first = encoder.encode(source.web_snapshot()).unwrap();
         let header_len = u32::from_le_bytes(first[..4].try_into().unwrap()) as usize;
         let header: serde_json::Value = serde_json::from_slice(&first[4..4 + header_len]).unwrap();
-        assert_eq!(header["version"], 5);
+        assert_eq!(header["version"], 6);
         let landscape = header["frame"]["landscape"].as_object().unwrap();
         let keys = [
             "space",

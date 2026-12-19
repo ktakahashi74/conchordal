@@ -57,7 +57,6 @@ pub(super) struct WorkerState {
     pub(super) ui: UiDelivery,
     pub(super) listener: ListenerSync,
     pub(super) temporal: TemporalState,
-    pub(super) loo_populations: Vec<u64>,
     #[cfg(feature = "native")]
     pub(super) loo_recycle: (
         Sender<crate::core::stream::loo::CaptureStorage>,
@@ -103,6 +102,7 @@ pub(super) struct UiDelivery {
     pub(super) last_guard_log: Option<Instant>,
     pub(super) last_tick_log: Instant,
     pub(super) monitor: AudioMonitor,
+    pub(super) channel_peak: [f32; 2],
 }
 
 pub(super) struct ListenerSync {
@@ -136,6 +136,8 @@ pub(super) struct TemporalState {
 }
 
 pub(super) struct EndSequence {
+    #[cfg(feature = "native")]
+    score_end_tick: Tick,
     pub(super) finish_tick: Tick,
 }
 
@@ -186,7 +188,11 @@ impl WorkerState {
             .saturating_add(voice_ticks.max(placed_ticks))
             .div_ceil(hop)
             .saturating_mul(hop);
-        self.lifecycle.end_sequence = Some(EndSequence { finish_tick });
+        self.lifecycle.end_sequence = Some(EndSequence {
+            #[cfg(feature = "native")]
+            score_end_tick: now_tick,
+            finish_tick,
+        });
         self.lifecycle.playback_state = PlaybackState::Ending;
     }
 
@@ -293,7 +299,6 @@ impl WorkerState {
             #[cfg(test)]
             offline_body_probe: None,
             pop,
-            loo_populations: Vec::new(),
             conductor,
             current_landscape,
             lparams,
@@ -334,6 +339,7 @@ impl WorkerState {
                 last_ui_update: now,
                 last_guard_log: None,
                 last_tick_log: now,
+                channel_peak: [0.; 2],
                 monitor,
             },
             listener: ListenerSync {
@@ -601,6 +607,23 @@ pub(super) fn finish_run(
         "listener confidence summary",
         |writer| writer.write_listener_confidence_summary(),
     );
+    let score_end = state
+        .lifecycle
+        .end_sequence
+        .as_ref()
+        .map(|end| end.score_end_tick)
+        .or(state.lifecycle.scenario_end_tick)
+        .unwrap_or_else(|| state.timebase.frame_start_tick(state.frame_idx));
+    report_try(&mut state.reporter, "performance end", |writer| {
+        let failed = state.lifecycle.script_error_reported
+            || state.conductor.score.as_ref().is_some_and(|session| {
+                matches!(
+                    session.stream.state.lock().unwrap().terminal,
+                    Some(crate::scripting::score::Terminal::Failed(_))
+                )
+            });
+        writer.write_performance_end(state.timebase.tick_to_sec(score_end), failed)
+    });
     report_try(&mut state.reporter, "flush", |writer| writer.flush());
     let mut failure = state
         .reporter
@@ -736,7 +759,7 @@ pub(super) fn process_hop(
         .unwrap_or_default();
 
     let render_start = state.profile.as_ref().map(|_| Instant::now());
-    let (presentation_chunk, habitat_chunk, max_abs, synthesis_elapsed) =
+    let (presentation_chunk, habitat_chunk, peaks, synthesis_elapsed) =
         render_and_route_audio(state, channels, cfg, now_tick, phonation_count).map_err(|e| {
             if state.profile.is_some() {
                 finish_allocations();
@@ -790,7 +813,7 @@ pub(super) fn process_hop(
         }
     }
     let mut loo_chunk = (state.schedule_renderer.sites.is_some()
-        || !state.loo_populations.is_empty()
+        || state.pop.loo_population_count != 0
         || state.pop.has_placed_observer)
         .then(|| crate::core::stream::loo::PcmPacket {
             sites: state
@@ -804,8 +827,9 @@ pub(super) fn process_hop(
             recycle: state.loo_recycle.0.clone(),
         });
     // Levels are reported as the host outputs them, after its gain.
-    let max_abs = max_abs * cfg.output_gain;
-    let channel_peak = [max_abs, max_abs];
+    state.ui.channel_peak = peaks.map(|peak| peak * cfg.output_gain);
+    let [left, right] = state.ui.channel_peak;
+    let max_abs = left.max(right);
 
     temporal_ports::send_before_meter(state, channels, cfg, &habitat_chunk, &mut loo_chunk);
     drive_habitat_meter(
@@ -915,7 +939,6 @@ pub(super) fn process_hop(
             cfg,
             presentation_chunk,
             peak_level,
-            channel_peak,
             now_tick,
         );
     }

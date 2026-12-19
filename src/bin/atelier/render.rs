@@ -37,8 +37,6 @@ pub(super) struct WavMetrics {
 pub(super) struct LogMetrics {
     pub(super) peak_log_warnings: u64,
     pub(super) script_warnings: u64,
-    #[serde(skip)]
-    script_failure: bool,
 }
 
 pub(super) struct Analysis {
@@ -155,7 +153,7 @@ pub(super) fn trial(
 ) -> Result<()> {
     let directory = std::path::absolute(directory)?;
     let mut names = HashSet::new();
-    let variants: Vec<_> = inputs
+    let mut variants: Vec<_> = inputs
         .iter()
         .map(|input| {
             let Some((name, script)) = input.split_once('=') else {
@@ -165,22 +163,33 @@ pub(super) fn trial(
                 return Err(format!("invalid or duplicate variant name {name:?}").into());
             }
             let path = file_path(Path::new(script))?;
+            if !path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("rhai"))
+            {
+                return Err(format!("expected a .rhai script: {}", path.display()).into());
+            }
             Ok(Variant {
                 name: name.into(),
                 script: Provenance {
-                    sha256: sha256(&path)?,
+                    sha256: String::new(),
                     path,
                 },
+                snapshot_path: PathBuf::from("scores").join(format!("{name}.rhai")),
             })
         })
         .collect::<Result<_>>()?;
 
+    let snapshots = directory.join("scores");
+    if snapshots.try_exists()? {
+        return Err(format!("trial output already exists: {}", snapshots.display()).into());
+    }
     let mut runs = Vec::new();
-    for variant in &variants {
+    for (index, variant) in variants.iter().enumerate() {
         for &seed in seeds {
             let prefix = format!("{}_s{seed}", variant.name);
             runs.push((
-                variant,
+                index,
                 Run {
                     variant: variant.name.clone(),
                     requested_seed: seed,
@@ -194,6 +203,8 @@ pub(super) fn trial(
                     log_path: format!("{prefix}.log").into(),
                     wav_metrics: None,
                     log_metrics: None,
+                    wav_sha256: None,
+                    report_sha256: None,
                 },
             ));
         }
@@ -217,6 +228,13 @@ pub(super) fn trial(
     }
 
     let renderer = Renderer::new(options, &directory)?;
+    // All seeds consume the same bytes even if the composer edits the original mid-trial.
+    fs::create_dir(&snapshots)?;
+    for variant in &mut variants {
+        let source = fs::read(&variant.script.path)?;
+        variant.script.sha256 = hex_digest(&Sha256::digest(&source));
+        File::create_new(directory.join(&variant.snapshot_path))?.write_all(&source)?;
+    }
     let renderer_hash = sha256(&renderer.path)?;
     let config_hash = sha256(&renderer.config)?;
     let timestamp = timestamp();
@@ -234,8 +252,12 @@ pub(super) fn trial(
                     let Some((index, (variant, run))) = next else {
                         break;
                     };
-                    let (run, analysis) =
-                        trial_run(&renderer, &directory, &variant.script.path, run);
+                    let (run, analysis) = trial_run(
+                        &renderer,
+                        &directory,
+                        &directory.join(&variants[variant].snapshot_path),
+                        run,
+                    );
                     completed.push((index, run, analysis));
                 }
                 completed
@@ -294,17 +316,12 @@ fn trial_run(
         }
         let log = log_metrics(&log_path)?;
         run.log_metrics = Some(log);
-        if log.script_failure {
-            return Err(format!(
-                "renderer reported a script failure; see {}",
-                run.log_path.display()
-            )
-            .into());
-        }
         let wav = wav_metrics(&wav_path)?;
         run.wav_metrics = Some(wav);
         let report = telemetry::analyze(&report_path, wav.duration_sec)?;
         run.effective_seed = Some(report.effective_seed);
+        run.wav_sha256 = Some(sha256(&wav_path)?);
+        run.report_sha256 = Some(sha256(&report_path)?);
         Ok(Analysis { wav, log, report })
     })();
     match result {
@@ -333,7 +350,6 @@ fn log_metrics(path: &Path) -> Result<LogMetrics> {
         if line.contains(": warning: ") {
             metrics.script_warnings += 1;
         }
-        metrics.script_failure |= line.starts_with("script: ");
     }
     Ok(metrics)
 }
@@ -363,7 +379,7 @@ fn wav_metrics(path: &Path) -> Result<WavMetrics> {
     for sample in wav.samples::<i16>() {
         let sample = sample?;
         peak = peak.max(sample.unsigned_abs());
-        clipped += u64::from(sample == i16::MAX || sample == i16::MIN);
+        clipped += u64::from(sample.unsigned_abs() >= i16::MAX as u16);
     }
     let linear = f64::from(peak) / 32768.0;
     Ok(WavMetrics {
@@ -376,34 +392,29 @@ fn wav_metrics(path: &Path) -> Result<WavMetrics> {
     })
 }
 
-struct TempDir(PathBuf);
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
 pub(super) fn identity(seeds: &[u64], options: RenderOptions, scores: [&Path; 2]) -> Result<bool> {
     let scores = [file_path(scores[0])?, file_path(scores[1])?];
-    let temp = env::temp_dir().join(format!(
-        "conchordal-atelier-{}-{:016x}",
-        std::process::id(),
-        rand::random::<u64>()
-    ));
-    fs::create_dir(&temp)?;
-    let temp = TempDir(temp);
-    let renderer = Renderer::new(options, &temp.0)?;
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o700));
+    }
+    let temp = builder.prefix("conchordal-atelier-").tempdir()?;
+    let renderer = Renderer::new(options, temp.path())?;
     let mut identical = true;
+    let mut observed = HashSet::new();
     for &seed in seeds {
         let wavs = [
-            temp.0.join(format!("a_s{seed}.wav")),
-            temp.0.join(format!("b_s{seed}.wav")),
+            temp.path().join(format!("a_s{seed}.wav")),
+            temp.path().join(format!("b_s{seed}.wav")),
         ];
+        let mut effective = [0; 2];
         for (index, (score, wav)) in scores.iter().zip(&wavs).enumerate() {
             let log = wav.with_extension("log");
-            let status = renderer.run(score, seed, wav, None, &log)?;
-            if !status.success() || log_metrics(&log)?.script_failure {
+            let report = wav.with_extension("jsonl");
+            let status = renderer.run(score, seed, wav, Some(&report), &log)?;
+            if !status.success() {
                 let output = fs::read_to_string(log)?;
                 return Err(format!(
                     "identity seed {seed} score {}: renderer {status}\n{}",
@@ -420,8 +431,21 @@ pub(super) fn identity(seeds: &[u64], options: RenderOptions, scores: [&Path; 2]
                 )
                 .into());
             }
+            effective[index] = telemetry::completed_seed(&report)?;
+            fs::remove_file(report)?;
         }
-        identical &= compare_wavs(seed, &wavs)?;
+        let repeated = !observed.insert(effective);
+        let label = if effective != [seed; 2] || repeated {
+            format!(
+                "requested seed {seed}, effective seeds A={} B={}{}",
+                effective[0],
+                effective[1],
+                if repeated { " (repeated pair)" } else { "" }
+            )
+        } else {
+            format!("seed {seed}")
+        };
+        identical &= compare_wavs(&label, &wavs)?;
         for wav in wavs {
             fs::remove_file(wav.with_extension("log"))?;
             fs::remove_file(wav)?;
@@ -430,7 +454,7 @@ pub(super) fn identity(seeds: &[u64], options: RenderOptions, scores: [&Path; 2]
     Ok(identical)
 }
 
-fn compare_wavs(seed: u64, paths: &[PathBuf; 2]) -> Result<bool> {
+fn compare_wavs(label: &str, paths: &[PathBuf; 2]) -> Result<bool> {
     let mut a = open_wav(&paths[0])?;
     let mut b = open_wav(&paths[1])?;
     let spec = a.spec();
@@ -438,7 +462,7 @@ fn compare_wavs(seed: u64, paths: &[PathBuf; 2]) -> Result<bool> {
     let other_frames = b.duration();
     if spec != b.spec() {
         println!(
-            "MISMATCH seed {seed}: WAV format A={spec:?}, B={:?}; frames A={frames}, B={other_frames}",
+            "MISMATCH {label}: WAV format A={spec:?}, B={:?}; frames A={frames}, B={other_frames}",
             b.spec()
         );
         return Ok(false);
@@ -473,7 +497,7 @@ fn compare_wavs(seed: u64, paths: &[PathBuf; 2]) -> Result<bool> {
         let time = frame as f64 / f64::from(spec.sample_rate);
         let display = |sample: Option<i16>| sample.map_or_else(|| "EOF".into(), |s| s.to_string());
         println!(
-            "MISMATCH seed {seed}: first differing frame {frame} at {time:.9} sec, channel {channel} (zero-based), A={}, B={}; frames A={frames}, B={other_frames}; max absolute difference {max_diff} over shared samples",
+            "MISMATCH {label}: first differing frame {frame} at {time:.9} sec, channel {channel} (zero-based), A={}, B={}; frames A={frames}, B={other_frames}; max absolute difference {max_diff} over shared samples",
             display(a),
             display(b)
         );
@@ -481,7 +505,7 @@ fn compare_wavs(seed: u64, paths: &[PathBuf; 2]) -> Result<bool> {
     }
     let duration = f64::from(frames) / f64::from(spec.sample_rate);
     println!(
-        "IDENTICAL seed {seed}: {} channels, {} Hz, PCM i16, {frames} frames, {duration:.9} sec, PCM SHA-256 {}",
+        "IDENTICAL {label}: {} channels, {} Hz, PCM i16, {frames} frames, {duration:.9} sec, PCM SHA-256 {}",
         spec.channels,
         spec.sample_rate,
         hex_digest(&hash.finalize())

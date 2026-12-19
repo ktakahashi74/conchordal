@@ -1,6 +1,6 @@
 use super::{
     Manifest, Result, Run, SCHEMA_VERSION, Status, check_version, hex_digest, parse_positive,
-    parse_seeds, read_json, safe_name, telemetry, timestamp, write_json,
+    parse_seeds, read_json, safe_name, sha256, telemetry, timestamp, write_json,
 };
 use clap::Args;
 use conchordal::cli::parse_duration;
@@ -54,6 +54,7 @@ struct BlindEntry {
     requested_seed: u64,
     effective_seed: u64,
     original_wav_path: PathBuf,
+    wav_sha256: String,
     start_sec: Option<f64>,
     length_sec: Option<f64>,
 }
@@ -80,6 +81,30 @@ fn manifest(directory: &Path) -> Result<(Manifest, String)> {
         serde_json::from_slice(&bytes).map_err(|err| format!("parse {}: {err}", path.display()))?;
     check_version(manifest.schema_version, "manifest")?;
     Ok((manifest, hex_digest(&Sha256::digest(&bytes))))
+}
+
+fn verify(path: &Path, digest: &str, label: &str, kind: &str) -> Result<()> {
+    // Never reveal the original variant path in blind diagnostics.
+    if !sha256(path).is_ok_and(|actual| actual == digest) {
+        return Err(format!("{label}: {kind} is missing or its SHA-256 has changed").into());
+    }
+    Ok(())
+}
+
+impl Run {
+    fn verify<'a>(&'a self, directory: &Path, label: &str) -> Result<&'a str> {
+        let digest = self.wav_sha256.as_deref().ok_or("missing WAV digest")?;
+        verify(&directory.join(&self.wav_path), digest, label, "WAV")?;
+        verify(
+            &directory.join(&self.report_path),
+            self.report_sha256
+                .as_deref()
+                .ok_or("missing report digest")?,
+            label,
+            "report",
+        )?;
+        Ok(digest)
+    }
 }
 
 fn letter_label(mut index: usize) -> String {
@@ -131,6 +156,7 @@ pub(super) fn play(options: Options) -> Result<()> {
         .map(parse_seeds)
         .transpose()?
         .map(|seeds| seeds.into_iter().collect());
+    let mut seen = HashSet::new();
     let mut groups: HashMap<&str, Vec<&Run>> = HashMap::new();
     for run in &manifest.runs {
         if run.status == Status::Ok
@@ -138,6 +164,7 @@ pub(super) fn play(options: Options) -> Result<()> {
             && seeds
                 .as_ref()
                 .is_none_or(|seeds| seeds.contains(&run.requested_seed))
+            && seen.insert((&run.variant, run.effective_seed))
         {
             groups.entry(&run.variant).or_default().push(run);
         }
@@ -173,10 +200,20 @@ pub(super) fn play(options: Options) -> Result<()> {
             } else {
                 format!("{label}_s{}", run.requested_seed)
             };
+            let wav_sha256 = run.verify(&directory, &entry_label)?;
             let wav = directory.join(&run.wav_path);
+            let duration = run
+                .wav_metrics
+                .as_ref()
+                .ok_or("missing WAV duration")?
+                .duration_sec;
+            if options.from.is_some_and(|start| start >= duration) {
+                return Err(format!("{entry_label}: --from is outside the rendered audio").into());
+            }
             let mut start = options.from;
+            let mut length = options.len;
             if let Some(section) = &options.section {
-                let markers =
+                let (markers, score_end) =
                     telemetry::read_markers(&directory.join(&run.report_path)).map_err(|err| {
                         if options.blind {
                             format!("cannot read scene markers for {entry_label}")
@@ -186,10 +223,11 @@ pub(super) fn play(options: Options) -> Result<()> {
                     })?;
                 let matching: Vec<_> = markers
                     .iter()
-                    .filter(|marker| marker.name == *section)
+                    .enumerate()
+                    .filter(|(_, marker)| marker.name == *section)
                     .collect();
                 let occurrence = options.occurrence.unwrap_or(1);
-                let Some(marker) = matching.get(occurrence - 1) else {
+                let Some(&(marker_index, marker)) = matching.get(occurrence - 1) else {
                     let available: Vec<_> = markers
                         .iter()
                         .map(|marker| {
@@ -226,15 +264,16 @@ pub(super) fn play(options: Options) -> Result<()> {
                         matching.len()
                     ));
                 }
-                if let Some(wav) = &run.wav_metrics
-                    && marker.time_sec >= wav.duration_sec
-                {
-                    return Err(format!(
-                        "{entry_label}: section occurrence {occurrence} starts at {}s, outside the rendered audio ({}s)",
-                        marker.time_sec, wav.duration_sec
-                    ).into());
+                let limit = duration.min(score_end);
+                let end = markers
+                    .get(marker_index + 1)
+                    .map_or(limit, |next| next.time_sec.min(limit));
+                if end <= marker.time_sec {
+                    return Err(format!("{entry_label}: empty marker interval").into());
                 }
                 start = Some(marker.time_sec);
+                let available = end - marker.time_sec;
+                length = Some(length.map_or(available, |requested| requested.min(available)));
             }
             let path = if options.blind {
                 let effective_seed = run.effective_seed.ok_or_else(|| {
@@ -247,8 +286,9 @@ pub(super) fn play(options: Options) -> Result<()> {
                     requested_seed: run.requested_seed,
                     effective_seed,
                     original_wav_path: run.wav_path.clone(),
+                    wav_sha256: wav_sha256.to_owned(),
                     start_sec: start,
-                    length_sec: options.len,
+                    length_sec: length,
                 });
                 PathBuf::from(format!("{entry_label}.wav"))
             } else {
@@ -258,7 +298,7 @@ pub(super) fn play(options: Options) -> Result<()> {
                 label: entry_label,
                 path,
                 start_sec: start,
-                length_sec: options.len,
+                length_sec: length,
             });
         }
     }
@@ -284,17 +324,14 @@ pub(super) fn play(options: Options) -> Result<()> {
             for (entry, blind) in entries.iter().zip(&key_entries) {
                 let source = directory.join(&blind.original_wav_path);
                 let target = path.join(&entry.path);
-                let link = source.canonicalize().and_then(|source| {
-                    fs::hard_link(&source, &target)
-                        .or_else(|_| fs::copy(&source, &target).map(|_| ()))
-                });
-                link.map_err(|err| {
+                fs::copy(&source, &target).map_err(|err| {
                     format!(
                         "cannot create anonymous WAV for {}: {}",
                         entry.label,
                         err.kind()
                     )
                 })?;
+                verify(&target, &blind.wav_sha256, &entry.label, "anonymous WAV")?;
             }
             write_json(
                 &path.join("blind-key.json"),
@@ -332,10 +369,14 @@ pub(super) fn play(options: Options) -> Result<()> {
     }
     for entry in &entries {
         println!(
-            "{}  {:?}  start={}  length={}",
+            "{}  {:?}  start={}  end={}  length={}",
             entry.label,
             entry.path,
             seconds(entry.start_sec, "beginning"),
+            seconds(
+                entry.length_sec.map(|s| entry.start_sec.unwrap_or(0.0) + s),
+                "WAV end"
+            ),
             seconds(entry.length_sec, "full")
         );
     }
@@ -389,17 +430,23 @@ fn blind_key(directory: &Path, id: Option<&str>) -> Result<Option<BlindKey>> {
 pub(super) fn reveal(directory: &Path, id: Option<&str>) -> Result<()> {
     let key = blind_key(directory, id)?.ok_or("no recorded blind audition")?;
     println!("Audition {}", key.audition_id);
-    println!("| Label | Entry | Variant | Requested seed | Effective seed | Start | Length |");
-    println!("|---|---|---|---:|---:|---:|---:|");
+    println!(
+        "| Label | Entry | Variant | Requested seed | Effective seed | Start | End | Length |"
+    );
+    println!("|---|---|---|---:|---:|---:|---:|---:|");
     for entry in key.entries {
         println!(
-            "| {} | {} | {} | {} | {} | {} | {} |",
+            "| {} | {} | {} | {} | {} | {} | {} | {} |",
             entry.label,
             entry.entry_label,
             entry.variant,
             entry.requested_seed,
             entry.effective_seed,
             seconds(entry.start_sec, "beginning"),
+            seconds(
+                entry.length_sec.map(|s| entry.start_sec.unwrap_or(0.0) + s),
+                "WAV end"
+            ),
             seconds(entry.length_sec, "full")
         );
     }
@@ -408,32 +455,89 @@ pub(super) fn reveal(directory: &Path, id: Option<&str>) -> Result<()> {
 
 pub(super) fn decide(directory: &Path, pick: &str, id: Option<&str>, note: &str) -> Result<()> {
     let (manifest, manifest_sha256) = manifest(directory)?;
-    let key = blind_key(directory, id)?;
-    let blind = key.as_ref().and_then(|key| {
-        key.entries
+    let key = if id.is_some() {
+        blind_key(directory, id)?
+    } else {
+        None
+    };
+    let name = if let Some(key) = &key {
+        if key.manifest_sha256 != manifest_sha256 {
+            return Err(format!(
+                "manifest SHA-256 changed since audition {}",
+                key.audition_id
+            )
+            .into());
+        }
+        let audition = directory.join("auditions").join(&key.audition_id);
+        for entry in &key.entries {
+            let run = manifest
+                .runs
+                .iter()
+                .find(|run| {
+                    run.status == Status::Ok
+                        && run.variant == entry.variant
+                        && run.requested_seed == entry.requested_seed
+                        && run.effective_seed == Some(entry.effective_seed)
+                        && run.wav_path == entry.original_wav_path
+                })
+                .ok_or("blind entry does not match trial")?;
+            let digest = run.verify(directory, &entry.entry_label)?;
+            if entry.wav_sha256 != digest || !safe_name(&entry.entry_label) {
+                return Err("blind entry changed since trial".into());
+            }
+            verify(
+                &audition.join(format!("{}.wav", entry.entry_label)),
+                digest,
+                &entry.entry_label,
+                "anonymous WAV",
+            )?;
+        }
+        &key.entries
             .iter()
             .find(|entry| entry.label == pick || entry.entry_label == pick)
-            .map(|entry| (key, entry))
-    });
-    if let Some((key, _)) = blind
-        && key.manifest_sha256 != manifest_sha256
+            .ok_or_else(|| format!("unknown blind label {pick:?} for {}", key.audition_id))?
+            .variant
+    } else {
+        pick
+    };
+    if !manifest
+        .runs
+        .iter()
+        .any(|run| run.variant == name && run.status == Status::Ok)
     {
-        return Err(format!(
-            "manifest SHA-256 changed since audition {}",
-            key.audition_id
-        )
-        .into());
+        return Err(format!("no successful run for variant {name:?}").into());
     }
-    let name = blind.map_or(pick, |(_, entry)| &entry.variant);
     let variant = manifest
         .variants
         .iter()
         .find(|variant| variant.name == name)
         .ok_or_else(|| format!("unknown variant or blind label {pick:?}"))?;
+    if key.is_none() {
+        for run in manifest
+            .runs
+            .iter()
+            .filter(|r| r.variant == name && r.status == Status::Ok)
+        {
+            run.verify(directory, name)?;
+        }
+    }
+    verify(
+        &directory.join(&variant.snapshot_path),
+        &variant.script.sha256,
+        pick,
+        "score",
+    )?;
+    verify(
+        &directory.join(&manifest.effective_config.path),
+        &manifest.effective_config.sha256,
+        pick,
+        "config",
+    )?;
     let mut line = serde_json::to_vec(&serde_json::json!({
         "timestamp": timestamp(),
-        "audition_id": blind.map(|(key, _)| &key.audition_id),
-        "picked_label": blind.map(|_| pick),
+        "manifest_sha256": manifest_sha256,
+        "audition_id": key.as_ref().map(|key| &key.audition_id),
+        "picked_label": key.as_ref().map(|_| pick),
         "variant": variant.name,
         "script_path": variant.script.path,
         "script_sha256": variant.script.sha256,

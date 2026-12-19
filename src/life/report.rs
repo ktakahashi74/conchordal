@@ -44,6 +44,8 @@ pub struct JsonlReporter {
     rhythm_onsets: Vec<OnsetSample>,
     rhythm_observations: Vec<RhythmObservation>,
     listener_beat_confidence: Vec<(f64, f32)>,
+    rain_impact_count: u64,
+    flora_samples: u64,
     rhythm_summary_written: bool,
     pub(crate) failure: Option<String>,
 }
@@ -265,7 +267,17 @@ enum ReportRecord<'a> {
     #[cfg(feature = "native")]
     Meta {
         seed: u64,
+        engine_version: &'static str,
+        sample_rate: u32,
+        hop_size: usize,
+        room_mode: crate::config::RoomMode,
+        room_kind: Option<crate::core::room::RoomKind>,
         hop_timing_scope: &'static str,
+    },
+    #[cfg(feature = "native")]
+    PerformanceEnd {
+        score_end_sec: f64,
+        script_failed: bool,
     },
     #[cfg(any(feature = "native", feature = "research"))]
     SceneMarker {
@@ -289,6 +301,8 @@ enum ReportRecord<'a> {
         member_idx: usize,
         freq_hz: f32,
         parent_id: Option<u64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        spacing_met: Option<bool>,
     },
     Death {
         time_sec: f64,
@@ -488,11 +502,15 @@ enum ReportRecord<'a> {
     #[cfg(feature = "native")]
     RhythmSummary {
         time_sec: f64,
-        window_start_sec: f64,
-        window_end_sec: f64,
+        window_start_sec: Option<f64>,
+        window_end_sec: Option<f64>,
+        observation_start_sec: Option<f64>,
+        observation_end_sec: Option<f64>,
         population_id: Option<u64>,
         onset_count: usize,
-        onset_density_hz: f32,
+        onset_density_hz: Option<f32>,
+        rain_impact_count: Option<u64>,
+        flora_samples: Option<u64>,
         ioi_mean_sec: Option<f32>,
         ioi_cv: Option<f32>,
         beat_stability: Option<f32>,
@@ -527,13 +545,20 @@ impl JsonlReporter {
         time_sec: f64,
         landscape: &crate::core::landscape::Landscape,
     ) -> Result<(), String> {
-        self.write_record(&ReportRecord::Flora(flora.report(time_sec, landscape)))
+        self.write_record(&ReportRecord::Flora(flora.report(time_sec, landscape)))?;
+        self.flora_samples += 1;
+        Ok(())
+    }
+
+    #[cfg(all(feature = "native", test))]
+    pub(crate) fn create(path: &str) -> Result<Self, String> {
+        let file = File::create(path).map_err(|err| format!("create report {path}: {err}"))?;
+        Ok(Self::from_file(path, file))
     }
 
     #[cfg(feature = "native")]
-    pub fn create(path: &str) -> Result<Self, String> {
-        let file = File::create(path).map_err(|err| format!("create report {path}: {err}"))?;
-        Ok(Self {
+    pub(crate) fn from_file(path: &str, file: File) -> Self {
+        Self {
             path: path.to_owned(),
             writer: BufWriter::new(file),
             pending_hop: Vec::new(),
@@ -541,9 +566,11 @@ impl JsonlReporter {
             rhythm_onsets: Vec::new(),
             rhythm_observations: Vec::new(),
             listener_beat_confidence: Vec::new(),
+            rain_impact_count: 0,
+            flora_samples: 0,
             rhythm_summary_written: false,
             failure: None,
-        })
+        }
     }
 
     pub(crate) fn write_estimator_status(&mut self) -> Result<(), String> {
@@ -554,12 +581,21 @@ impl JsonlReporter {
         })
     }
 
-    /// Header record identifying the effective scenario seed, written first
-    /// so a report can be matched back to a `--seed` replay.
     #[cfg(feature = "native")]
-    pub fn write_meta(&mut self, seed: u64) -> Result<(), String> {
+    pub(crate) fn write_meta(
+        &mut self,
+        seed: u64,
+        sample_rate: u32,
+        config: &crate::config::AppConfig,
+    ) -> Result<(), String> {
+        let room_mode = config.room_mode();
         self.write_record(&ReportRecord::Meta {
             seed,
+            engine_version: env!("CARGO_PKG_VERSION"),
+            sample_rate,
+            hop_size: config.analysis.hop_size,
+            room_mode,
+            room_kind: (room_mode != crate::config::RoomMode::Off).then(|| config.room_kind()),
             hop_timing_scope: "process_hop entry through end; excludes hop_timing serialization/write",
         })
     }
@@ -654,6 +690,18 @@ impl JsonlReporter {
         })
     }
 
+    #[cfg(feature = "native")]
+    pub(crate) fn write_performance_end(
+        &mut self,
+        score_end_sec: f64,
+        script_failed: bool,
+    ) -> Result<(), String> {
+        self.write_record(&ReportRecord::PerformanceEnd {
+            score_end_sec,
+            script_failed,
+        })
+    }
+
     #[cfg(any(feature = "native", feature = "research"))]
     pub fn write_scene_markers(&mut self, markers: &[SceneMarker]) -> Result<(), String> {
         for marker in markers {
@@ -685,6 +733,7 @@ impl JsonlReporter {
                     member_idx: event.member_idx,
                     freq_hz: event.freq_hz,
                     parent_id: event.parent_id,
+                    spacing_met: event.spacing_met,
                 })?,
             }
         }
@@ -949,7 +998,9 @@ impl JsonlReporter {
             replace_blocked: impact.replace_blocked,
             meter_weight: impact.meter_weight,
             beat_phase: impact.beat_phase,
-        })
+        })?;
+        self.rain_impact_count += 1;
+        Ok(())
     }
 
     pub(crate) fn write_habituation_scan(
@@ -1060,13 +1111,24 @@ impl JsonlReporter {
 
     #[cfg(feature = "native")]
     fn write_summary_record(&mut self, summary: &RhythmSummary) -> Result<(), String> {
+        let scene = summary.population_id.is_none();
+        let observations = if scene {
+            self.rhythm_observations.as_slice()
+        } else {
+            &[]
+        };
         self.write_record(&ReportRecord::RhythmSummary {
-            time_sec: summary.time_sec,
-            window_start_sec: summary.window_start_sec,
-            window_end_sec: summary.window_end_sec,
+            time_sec: observations.last().map_or(summary.time_sec, |o| o.time_sec),
+            window_start_sec: (summary.onset_count > 0).then_some(summary.window_start_sec),
+            window_end_sec: (summary.onset_count > 0).then_some(summary.window_end_sec),
+            observation_start_sec: observations.first().map(|o| o.time_sec),
+            observation_end_sec: observations.last().map(|o| o.time_sec),
             population_id: summary.population_id,
             onset_count: summary.onset_count,
-            onset_density_hz: summary.onset_density_hz,
+            onset_density_hz: (summary.window_end_sec > summary.window_start_sec)
+                .then_some(summary.onset_density_hz),
+            rain_impact_count: scene.then_some(self.rain_impact_count),
+            flora_samples: scene.then_some(self.flora_samples),
             ioi_mean_sec: summary.ioi_mean_sec,
             ioi_cv: summary.ioi_cv,
             beat_stability: summary.beat_stability,

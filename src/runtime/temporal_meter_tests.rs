@@ -34,7 +34,9 @@ fn continuous_offline_delivery_is_independent_of_producer_delay() {
         let path = directory.join(format!("{name}.jsonl"));
         let scenario = compile_scenario_from_script(&script, None).unwrap();
         let mut reporter = JsonlReporter::create(path.to_str().unwrap()).unwrap();
-        reporter.write_meta(scenario.seed).unwrap();
+        reporter
+            .write_meta(scenario.seed, config.audio.sample_rate, &config)
+            .unwrap();
         let wiring = wire_runtime(
             &config,
             config.audio.sample_rate,

@@ -5,6 +5,7 @@ use crate::core::analysis_worker::AnalysisTemporalInput;
 
 #[cfg(feature = "native")]
 pub(crate) struct RuntimeInit {
+    pub(crate) outputs: super::output_files::RunOutputs,
     pub(crate) ui_frame_rx: Option<Receiver<UiFrame>>,
     pub(crate) worker_handle: Option<std::thread::JoinHandle<Result<(), String>>>,
     pub(crate) analysis_handle: Option<std::thread::JoinHandle<()>>,
@@ -279,21 +280,18 @@ mod research_analysis;
 
 pub(super) struct PreparedScore {
     scenario: Scenario,
-    #[cfg(feature = "research")]
-    expression_markers: bool,
     room: Option<crate::life::schedule_renderer::RoomBuses>,
 }
 
-#[cfg(feature = "native")]
-impl PreparedScore {
-    #[cfg(feature = "research")]
-    fn writes_initial_markers(&self) -> bool {
-        !self.expression_markers
-    }
-
-    #[cfg(not(feature = "research"))]
-    fn writes_initial_markers(&self) -> bool {
-        true
+#[cfg(all(test, feature = "native"))]
+#[test]
+fn resolved_rate_controls_both_validation_and_room_reservation() {
+    for (configured, actual) in [(48_000, 44_100), (44_100, 48_000)] {
+        let mut config = AppConfig::from_toml("").unwrap();
+        config.audio.sample_rate = configured;
+        let (scenario, _) = ScriptHost::compile_source("wait(0.2);", Some(1)).unwrap();
+        let prepared = prepare_score(&config, actual, scenario, false).unwrap();
+        assert_eq!(prepared.room.is_some(), actual == 48_000);
     }
 }
 
@@ -309,15 +307,13 @@ pub(super) fn prepare_score(
     let mut effective = config.clone();
     effective.audio.sample_rate = rate;
     effective.validate_runtime().map_err(|e| format!("{e:#}"))?;
+    let config = &effective;
     #[cfg(feature = "research")]
-    let (mut scenario, expression_markers) = {
-        let expression_markers = scenario.research.expression.is_some();
-        (scenario, expression_markers)
-    };
-    #[cfg(feature = "research")]
-    {
+    let scenario = {
+        let mut scenario = scenario;
         scenario.prepare_expression(fs, hop);
-    }
+        scenario
+    };
     let room_owners = if config.room_mode() == crate::config::RoomMode::Both {
         if streaming {
             return Err("strict room needs a pre-scannable score to bound Voice, Flora and Rain generations".into());
@@ -343,12 +339,7 @@ pub(super) fn prepare_score(
         room_owners,
         !scenario.sites.is_empty(),
     )?;
-    Ok(PreparedScore {
-        scenario,
-        #[cfg(feature = "research")]
-        expression_markers,
-        room,
-    })
+    Ok(PreparedScore { scenario, room })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -361,12 +352,7 @@ pub(super) fn prepare_runtime(
     opts: WiringOptions,
     #[cfg(feature = "native")] inline: bool,
 ) -> Result<PreparedRuntime<impl FnOnce(&WorkerConfig) -> WorkerState + use<>>, String> {
-    let PreparedScore {
-        scenario,
-        #[cfg(feature = "research")]
-        expression_markers,
-        room,
-    } = prepared;
+    let PreparedScore { scenario, room } = prepared;
     let WiringOptions {
         #[cfg(feature = "native")]
         score,
@@ -384,7 +370,7 @@ pub(super) fn prepare_runtime(
         #[cfg(feature = "native")]
         audio_prod,
         wav_tx,
-        reporter: output_reporter,
+        reporter,
         deterministic_analysis,
         deterministic_footprints,
         guard_meter,
@@ -415,18 +401,6 @@ pub(super) fn prepare_runtime(
         sites.plan(&scenario, crate::core::timebase::Timebase { fs, hop });
     }
     let hop_duration = core.hop_duration;
-    #[cfg(feature = "research")]
-    let reporter = {
-        let mut output = output_reporter;
-        if expression_markers {
-            report_try(&mut output, "scene markers", |writer| {
-                writer.write_scene_markers(&scenario.scene_markers)
-            });
-        }
-        output
-    };
-    #[cfg(not(feature = "research"))]
-    let reporter = output_reporter;
     let lparams_runtime = core.lparams.clone();
 
     #[cfg(feature = "native")]
@@ -632,6 +606,7 @@ pub(super) fn prepare_runtime(
         .unwrap_or(0);
     pop.reserve_runtime_ids_through(scenario_max_id.max(reserve_runtime_ids_through));
     pop.set_seed(scenario.seed);
+    pop.collect_gate_prediction = ui_tx.is_some();
     pop.onset_habituation_config =
         onset_habituation_enabled.then_some((core.lparams.habituation, onset_period));
     pop.set_control_update_mode(scenario.control_update_mode);
@@ -642,7 +617,7 @@ pub(super) fn prepare_runtime(
     let harmonic_rhythm = scenario.harmonic_rhythm;
     let meter_shaping = scenario.meter_shaping;
     // Reserve observers from birth, including populations enabled by a later patch.
-    let mut loo_populations = Vec::new();
+    let mut loo_plan = Vec::new();
     for action in scenario.events.iter().flat_map(|event| &event.actions) {
         let population = match action {
             Action::Spawn {
@@ -656,12 +631,13 @@ pub(super) fn prepare_runtime(
             } if patch.leave_self_out == Some(true) => Some(*population_id),
             _ => None,
         };
-        if let Some(id) = population
-            && !loo_populations.contains(&id)
-        {
-            loo_populations.push(id);
+        if let Some(id) = population {
+            loo_plan.push(id);
         }
     }
+    loo_plan.sort_unstable();
+    loo_plan.dedup();
+    pop.loo_plan = loo_plan;
     #[cfg(feature = "research")]
     #[cfg(feature = "native")]
     let harmonic_relations = research_analysis.retains_support_history().then(|| {
@@ -760,7 +736,6 @@ pub(super) fn prepare_runtime(
             reporter,
             cfg,
         );
-        state.loo_populations = loo_populations;
         state.temporal.observation.initialize_capture(&body_capture);
         state.schedule_renderer.body_capture = body_capture;
         state.schedule_renderer.room = room;
@@ -829,7 +804,7 @@ pub(crate) fn init_runtime(
     args: crate::cli::Args,
     mut config: AppConfig,
     stop_flag: Arc<AtomicBool>,
-) -> RuntimeInit {
+) -> Result<RuntimeInit, String> {
     let path = Path::new(&args.scenario_path);
     let (scenario_label, scenario, score) = load_scenario(
         path,
@@ -837,35 +812,26 @@ pub(crate) fn init_runtime(
         args.duration,
         &stop_flag,
         &args.end_request,
-    )
-    .unwrap_or_else(|err| {
-        eprintln!("{err}");
-        std::process::exit(1);
-    });
-    // The default room depends on the rate the device will run at.
-    if args.play
-        && let Ok(rate) = crate::audio::output::default_output_sample_rate()
-    {
-        config.audio.sample_rate = rate;
+    )?;
+    // Room, gain, bus width and stream share a single device selection.
+    let selection = args.play.then(crate::audio::output::default_output_device);
+    if let Some(Ok(output)) = &selection {
+        config.audio.sample_rate = output.supported.sample_rate();
     }
+    let runtime_sample_rate = config.audio.sample_rate;
     let output_gain = resolve_effective_room(&mut config, &scenario, &path.to_string_lossy())
-        .unwrap_or_else(|err| {
-            eprintln!("{err}");
-            std::process::exit(1);
-        })
+        .map_err(|e| e.to_string())?
         .output_gain;
     if let Err(err) = check_site_host(&scenario) {
-        eprintln!(
+        return Err(format!(
             "{}:{}:{}: {}",
             path.display(),
             err.line.unwrap_or(0),
             err.column.unwrap_or(0),
             err.message
-        );
-        std::process::exit(1);
+        ));
     }
     crate::life::modal::register_modal();
-    let latency_ms = config.audio.latency_ms;
     let guard_mode = resolve_limiter_mode(&config);
     let guard_meter = if args.play {
         Some(Arc::new(LimiterMeter::default()))
@@ -877,46 +843,31 @@ pub(crate) fn init_runtime(
     let defer_audio = config.room_mode() != crate::config::RoomMode::Off
         || research_analysis::needs_tonal(&scenario);
     // Audio
-    let (audio_out, audio_prod, mut audio_init_error) = if args.play {
-        match AudioOutput::new(
-            latency_ms,
-            config.analysis.hop_size,
-            guard_mode,
-            guard_meter.clone(),
-            output_gain,
-            defer_audio,
-            config.output_channels(),
-        ) {
+    let (audio_out, audio_prod, mut audio_init_error) = if let Some(selection) = selection {
+        match selection.and_then(|device| {
+            AudioOutput::new(
+                device,
+                &config,
+                guard_mode,
+                guard_meter.clone(),
+                output_gain,
+                defer_audio,
+            )
+        }) {
             Ok((out, prod)) => (Some(out), Some(prod), None),
             Err(e) => {
-                let msg = e.to_string();
-                eprintln!("Audio init failed: {msg}");
+                let message = format!("Audio init failed: {e}");
                 if args.nogui {
-                    std::process::exit(1);
+                    return Err(message);
                 }
-                (None, None, Some(msg))
+                eprintln!("{message}");
+                (None, None, Some(message))
             }
         }
     } else {
         (None, None, None)
     };
 
-    // Decide runtime sample rate: use actual stream rate when playing, otherwise config value.
-    let runtime_sample_rate: u32 = if args.play {
-        let device_rate = audio_out
-            .as_ref()
-            .map(|out| out.config.sample_rate)
-            .unwrap_or(config.audio.sample_rate);
-        if device_rate != config.audio.sample_rate {
-            debug!(
-                "Runtime sample rate overridden by device: {} (config {})",
-                device_rate, config.audio.sample_rate
-            );
-        }
-        device_rate
-    } else {
-        config.audio.sample_rate
-    };
     let (ui_tx, ui_frame_rx) = if args.nogui {
         (None, None)
     } else {
@@ -924,72 +875,57 @@ pub(crate) fn init_runtime(
         (Some(tx), Some(rx))
     };
 
-    if let Err(err) = validate_run_bounds(
+    validate_run_bounds(
         &scenario,
         args.duration,
         runtime_sample_rate,
         config.analysis.hop_size,
-        false,
+        None,
         args.report.is_some(),
         args.profile.is_some(),
-    ) {
-        eprintln!("{err}");
-        std::process::exit(1);
-    }
+    )?;
     let seed = scenario.seed;
     let observing = TemporalConfig::observing(&scenario);
-    let prepared = prepare_score(&config, runtime_sample_rate, scenario, score.is_some())
-        .unwrap_or_else(|err| {
-            eprintln!("{err}");
-            std::process::exit(1);
-        });
+    let prepared = prepare_score(&config, runtime_sample_rate, scenario, score.is_some())?;
+    let mut outputs = if args.report.is_some() || args.profile.is_some() {
+        super::output_files::RunOutputs::new(path, config.source_path.as_deref())?
+    } else {
+        Default::default()
+    };
     let mut reporter = args
         .report
         .as_deref()
-        .map(JsonlReporter::create)
-        .transpose()
-        .unwrap_or_else(|err| {
-            eprintln!("{err}");
-            std::process::exit(1);
-        });
-    report_try(&mut reporter, "meta", |writer| writer.write_meta(seed));
-    if prepared.writes_initial_markers() {
-        report_try(&mut reporter, "scene markers", |writer| {
-            writer.write_scene_markers(&prepared.scenario.scene_markers)
-        });
-    }
-    let deterministic_analysis = (reporter.is_some() || observing) && !args.play;
-    let profile = args.profile.as_deref().map(|path| {
-        if let Some(report_path) = args.report.as_deref()
-            && (Path::new(path) == Path::new(report_path)
-                || Path::new(path)
-                    .canonicalize()
-                    .ok()
-                    .is_some_and(|profile_path| {
-                        Path::new(report_path).canonicalize().ok().as_ref() == Some(&profile_path)
-                    }))
-        {
-            eprintln!("profile and report paths must differ");
-            std::process::exit(1);
-        }
-        let coupling = config.dcc.coupling_strength;
-        RunProfile::create(
-            path,
-            seed,
-            reporter.is_some(),
-            coupling,
-            false,
-            runtime_sample_rate,
-            config.analysis.hop_size,
-            audio_out
-                .as_ref()
-                .map(|out| (out.device_info(), out.counters())),
-        )
-        .unwrap_or_else(|err| {
-            eprintln!("{err}");
-            std::process::exit(1);
+        .map(|path| {
+            outputs.open("report", path).map(|file| {
+                JsonlReporter::from_file(
+                    &outputs.writing_path("report", path).to_string_lossy(),
+                    file,
+                )
+            })
         })
+        .transpose()?;
+    let profile = args
+        .profile
+        .as_deref()
+        .map(|path| {
+            RunProfile::from_file(
+                outputs.open("profile", path)?,
+                seed,
+                reporter.is_some(),
+                config.dcc.coupling_strength,
+                false,
+                runtime_sample_rate,
+                config.analysis.hop_size,
+                audio_out
+                    .as_ref()
+                    .map(|out| (out.device_info(), out.counters())),
+            )
+        })
+        .transpose()?;
+    report_try(&mut reporter, "meta", |writer| {
+        writer.write_meta(seed, runtime_sample_rate, &config)
     });
+    let deterministic_analysis = (reporter.is_some() || observing) && !args.play;
 
     let wiring = start_runtime(
         &config,
@@ -1022,26 +958,23 @@ pub(crate) fn init_runtime(
             telemetry: args.telemetry,
             audio_counters: audio_out.as_ref().map(AudioOutput::counters),
         },
-    )
-    .unwrap_or_else(|error| {
-        eprintln!("{error}");
-        std::process::exit(1);
-    });
+    )?;
 
     if defer_audio
         && let Some(out) = &audio_out
         && let Err(error) = out.start_prepared()
     {
-        let message = error.to_string();
-        eprintln!("Audio start failed: {message}");
+        let message = format!("Audio start failed: {error}");
         stop_flag.store(true, Ordering::SeqCst);
-        if args.nogui {
-            std::process::exit(1);
+        if !args.nogui {
+            eprintln!("{message}");
         }
         audio_init_error = Some(message);
     }
 
-    RuntimeInit {
+    outputs.started();
+    Ok(RuntimeInit {
+        outputs,
         ui_frame_rx,
         worker_handle: Some(wiring.worker_handle),
         analysis_handle: Some(wiring.analysis_handle),
@@ -1049,12 +982,17 @@ pub(crate) fn init_runtime(
         start_flag: wiring.start_flag,
         audio_out,
         audio_init_error,
-    }
+    })
 }
 
 #[cfg(feature = "native")]
-pub fn run_headless(args: crate::cli::Args, config: AppConfig, stop_flag: Arc<AtomicBool>) {
-    let mut rt = init_runtime(args, config, stop_flag.clone());
+pub fn run_headless(
+    args: crate::cli::Args,
+    config: AppConfig,
+    stop_flag: Arc<AtomicBool>,
+) -> Result<(), String> {
+    let mut rt = init_runtime(args, config, stop_flag.clone())?;
+    let mut audio_result = rt.audio_init_error.take().map_or(Ok(()), Err);
     rt.start_flag.store(true, Ordering::SeqCst);
     while rt
         .worker_handle
@@ -1065,21 +1003,19 @@ pub fn run_headless(args: crate::cli::Args, config: AppConfig, stop_flag: Arc<At
         if let Some(audio) = rt.audio_out.as_mut()
             && let Err(err) = audio.supervise(Duration::from_millis(50))
         {
-            eprintln!("{err}");
+            audio_result = Err(err);
             stop_flag.store(true, Ordering::SeqCst);
         }
         thread::sleep(Duration::from_millis(50));
     }
-    if let Err(err) = join_runtime(
+    let runtime_result = join_runtime(
         rt.worker_handle,
         [
             ("analysis", rt.analysis_handle),
             ("listener-analysis", rt.listener_analysis_handle),
         ],
-    ) {
-        eprintln!("{err}");
-        std::process::exit(1);
-    }
+    );
+    rt.outputs.finish(runtime_result.and(audio_result))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1114,31 +1050,29 @@ pub fn run_render(
         duration_sec,
         config.audio.sample_rate,
         config.analysis.hop_size,
-        true,
+        Some(config.output_channels()),
         report_path.is_some(),
         false,
     )?;
     let runtime_sample_rate = config.audio.sample_rate;
     let prepared = prepare_score(&config, runtime_sample_rate, scenario, score.is_some())?;
-    let mut reporter = report_path.map(JsonlReporter::create).transpose()?;
+    let mut outputs = super::output_files::RunOutputs::new(path, config.source_path.as_deref())?;
+    let mut reporter = report_path
+        .map(|path| {
+            outputs.open("report", path).map(|file| {
+                JsonlReporter::from_file(
+                    &outputs.writing_path("report", path).to_string_lossy(),
+                    file,
+                )
+            })
+        })
+        .transpose()?;
+    let wav_file = outputs.open("WAV", &wav_path)?;
     if let Some(writer) = reporter.as_mut() {
-        writer.write_meta(prepared.scenario.seed)?;
-        if prepared.writes_initial_markers() {
-            writer.write_scene_markers(&prepared.scenario.scene_markers)?;
-        }
+        writer.write_meta(prepared.scenario.seed, runtime_sample_rate, &config)?;
     }
 
     let (wav_tx, wav_rx) = bounded::<Arc<[f32]>>(16);
-    let wav_handle = crate::audio::writer::WavOutput::run(
-        wav_rx,
-        wav_path.clone(),
-        runtime_sample_rate,
-        config.output_channels(),
-        guard_mode,
-        guard_meter.clone(),
-        output_gain,
-    );
-
     let wiring = start_runtime(
         &config,
         runtime_sample_rate,
@@ -1162,7 +1096,7 @@ pub fn run_render(
             reporter,
             deterministic_analysis: true,
             deterministic_footprints: true,
-            guard_meter,
+            guard_meter: guard_meter.clone(),
             underrun_frames: None,
             reserve_runtime_ids_through,
             profile: None,
@@ -1171,6 +1105,17 @@ pub fn run_render(
         },
     )?;
 
+    outputs.started();
+    let wav_handle = crate::audio::writer::WavOutput::run(
+        wav_rx,
+        wav_file,
+        runtime_sample_rate,
+        config.output_channels(),
+        guard_mode,
+        guard_meter,
+        output_gain,
+    );
+
     let runtime_result = join_runtime(
         Some(wiring.worker_handle),
         [
@@ -1178,13 +1123,18 @@ pub fn run_render(
             ("listener-analysis", wiring.listener_analysis_handle),
         ],
     );
-    let runtime_result = runtime_result.map_err(|e| format!("{e} (partial WAV {wav_path})"));
+    let runtime_result = runtime_result.map_err(|e| {
+        format!(
+            "{e} (partial WAV {})",
+            outputs.writing_path("WAV", &wav_path).display()
+        )
+    });
     let wav_result = join_thread("wav", wav_handle).and_then(|result| result);
-    match (runtime_result, wav_result) {
+    outputs.finish(match (runtime_result, wav_result) {
         (Ok(()), Ok(())) => Ok(()),
         (Err(err), Ok(())) | (Ok(()), Err(err)) => Err(err),
         (Err(runtime), Err(wav)) => Err(format!("{runtime}; {wav}")),
-    }
+    })
 }
 
 #[cfg(feature = "native")]

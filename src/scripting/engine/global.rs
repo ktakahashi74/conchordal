@@ -479,7 +479,7 @@ pub(super) fn register_timeline(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
     engine.register_fn(
         "parallel",
         move |call_ctx: NativeCallContext, callbacks: Array| -> Result<(), Box<EvalAltResult>> {
-            let (start_time, outer_ramps, prev_cancelled) = {
+            let (start_time, before) = {
                 let mut ctx = ctx_for_parallel.lock().expect("lock script context");
                 if ctx.scenario.end == ScenarioEnd::Open {
                     return Err(EvalAltResult::ErrorRuntime(
@@ -489,8 +489,10 @@ pub(super) fn register_timeline(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
                     .into());
                 }
                 ctx.parallel_used = true;
-                let (outer_ramps, prev_cancelled) = ctx.begin_parallel_ramps();
-                (ctx.cursor, outer_ramps, prev_cancelled)
+                (
+                    ctx.cursor,
+                    ctx.begin_parallel_ramps(call_ctx.call_position()),
+                )
             };
             let mut max_end = start_time;
             let mut branch_ramps = Vec::new();
@@ -500,8 +502,7 @@ pub(super) fn register_timeline(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
                     let _ = ctx.finish_parallel_ramps(
                         start_time,
                         max_end,
-                        outer_ramps,
-                        prev_cancelled,
+                        before,
                         branch_ramps,
                         call_ctx.call_position(),
                     );
@@ -528,8 +529,7 @@ pub(super) fn register_timeline(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
                     let _ = ctx.finish_parallel_ramps(
                         start_time,
                         max_end,
-                        outer_ramps,
-                        prev_cancelled,
+                        before,
                         branch_ramps,
                         call_ctx.call_position(),
                     );
@@ -540,8 +540,7 @@ pub(super) fn register_timeline(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
             ctx.finish_parallel_ramps(
                 start_time,
                 max_end,
-                outer_ramps,
-                prev_cancelled,
+                before,
                 branch_ramps,
                 call_ctx.call_position(),
             )?;

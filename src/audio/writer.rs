@@ -1,3 +1,5 @@
+use std::fs::File;
+use std::io::BufWriter;
 use std::sync::Arc;
 
 use crate::handoff::Receiver;
@@ -10,9 +12,15 @@ pub struct WavOutput {
 }
 
 impl WavOutput {
+    pub(crate) fn max_frames(channels: usize, size_limit: u32) -> u64 {
+        // Hound uses a 36-byte PCM RIFF overhead for 16-bit mono/stereo, 60 for extensible.
+        let overhead = if channels > 2 { 60 } else { 36 };
+        u64::from(size_limit.saturating_sub(overhead)) / (2 * channels as u64)
+    }
+
     pub fn run(
         rx: Receiver<Arc<[f32]>>,
-        path: String,
+        file: File,
         sample_rate: u32,
         channels: usize,
         guard_mode: LimiterMode,
@@ -22,7 +30,7 @@ impl WavOutput {
         std::thread::spawn(move || {
             Self::write(
                 rx,
-                path,
+                file,
                 sample_rate,
                 channels,
                 guard_mode,
@@ -36,7 +44,7 @@ impl WavOutput {
     #[allow(clippy::too_many_arguments)]
     fn write(
         rx: Receiver<Arc<[f32]>>,
-        path: String,
+        file: File,
         sample_rate: u32,
         channels: usize,
         guard_mode: LimiterMode,
@@ -57,16 +65,8 @@ impl WavOutput {
                 bits_per_sample: 16,
                 sample_format: SampleFormat::Int,
             };
-            let mut writer = WavWriter::create(path, spec)?;
-            // Hound uses PCM headers for <=16-bit mono/stereo, extensible otherwise.
-            let riff_overhead = if spec.channels > 2 || spec.bits_per_sample > 16 {
-                60
-            } else {
-                36
-            };
-            let bytes_per_frame =
-                u64::from(spec.bits_per_sample.div_ceil(8)) * u64::from(spec.channels);
-            let max_frames = u64::from(size_limit.saturating_sub(riff_overhead)) / bytes_per_frame;
+            let mut writer = WavWriter::new(BufWriter::new(file), spec)?;
+            let max_frames = Self::max_frames(channels, size_limit);
             let mut frames_written = 0u64;
             let mut total = LimiterStats::default();
 
@@ -127,7 +127,7 @@ mod tests {
         // RIFF overhead 36 + four complete 16-bit mono frames.
         let error = WavOutput::write(
             rx,
-            path.to_string_lossy().into_owned(),
+            File::create(&path).unwrap(),
             48_000,
             1,
             LimiterMode::None,
@@ -163,7 +163,7 @@ mod tests {
         drop(tx);
         WavOutput::write(
             rx,
-            path.to_string_lossy().into_owned(),
+            File::create(&path).unwrap(),
             48_000,
             1,
             LimiterMode::None,
@@ -173,13 +173,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(hound::WavReader::open(&path).unwrap().duration(), 4);
-        std::fs::remove_file(&path).unwrap();
+        let read_only = File::open(&path).unwrap();
         let (tx, rx) = crate::handoff::bounded(1);
         drop(tx);
         assert!(
             WavOutput::write(
                 rx,
-                path.join("missing.wav").to_string_lossy().into_owned(),
+                read_only,
                 48_000,
                 1,
                 LimiterMode::None,
@@ -189,5 +189,6 @@ mod tests {
             )
             .is_err()
         );
+        std::fs::remove_file(path).unwrap();
     }
 }

@@ -326,6 +326,15 @@ pub fn run_compile_only(args: crate::cli::Args) -> Result<(), String> {
         return Ok(());
     }
     validate_scenario(&scenario)?;
+    if let Err(diagnostic) = check_site_host(&scenario) {
+        eprintln!(
+            "{}:{}:{}: {}",
+            path.display(),
+            diagnostic.line.unwrap_or(0),
+            diagnostic.column.unwrap_or(0),
+            diagnostic.message
+        );
+    }
     match scenario.end {
         crate::scenario::ScenarioEnd::Open => eprintln!("end: open"),
         crate::scenario::ScenarioEnd::Finite { duration_sec } => {
@@ -428,12 +437,12 @@ pub(super) fn validate_run_bounds(
     duration: Option<f64>,
     sample_rate: u32,
     hop: usize,
-    render: bool,
+    wav_channels: Option<usize>,
     report: bool,
     profile: bool,
 ) -> Result<(), String> {
     if scenario.end == crate::scenario::ScenarioEnd::Open && duration.is_none() {
-        if render {
+        if wav_channels.is_some() {
             return Err("Open scenarios require --duration for render".into());
         }
         if report {
@@ -448,14 +457,26 @@ pub(super) fn validate_run_bounds(
         if !seconds.is_finite() || seconds < 0.0 || samples >= u64::MAX as f64 {
             return Err("--duration must be finite, non-negative and fit the runtime clock".into());
         }
-        if render && samples.round() * 2.0 + 36.0 > f64::from(u32::MAX) {
-            return Err("--duration alone exceeds the WAV size limit".into());
-        }
         if profile
             && (samples.round() as u64).div_ceil(hop as u64)
                 > crate::runtime_profile::PROFILE_HOP_CAPACITY as u64
         {
             return Err("--duration exceeds PROFILE_HOP_CAPACITY; leave room for end fades".into());
+        }
+    }
+    if let Some(channels) = wav_channels {
+        use crate::scenario::ScenarioEnd;
+        let (seconds, source) = match (scenario.end, duration) {
+            (ScenarioEnd::Finite { duration_sec }, Some(limit)) if limit < duration_sec => {
+                (limit, "--duration")
+            }
+            (ScenarioEnd::Finite { duration_sec }, _) => (duration_sec, "scenario duration"),
+            (ScenarioEnd::Open, Some(limit)) => (limit, "--duration"),
+            (ScenarioEnd::Open, None) => unreachable!("open renders require a duration"),
+        };
+        let max = crate::audio::writer::WavOutput::max_frames(channels, u32::MAX);
+        if (seconds * f64::from(sample_rate)).round() > max as f64 {
+            return Err(format!("{source} alone exceeds the WAV size limit"));
         }
     }
     Ok(())
@@ -500,9 +521,9 @@ mod end_tests {
         let mut scenario = crate::scripting::ScriptContext::default().scenario;
         scenario.end = ScenarioEnd::Open;
         for (render, report, profile, error) in [
-            (true, false, false, "for render"),
-            (false, true, false, "--report"),
-            (false, false, true, "--profile"),
+            (Some(1), false, false, "for render"),
+            (None, true, false, "--report"),
+            (None, false, true, "--profile"),
         ] {
             assert!(
                 validate_run_bounds(&scenario, None, 48000, 512, render, report, profile)
@@ -511,45 +532,76 @@ mod end_tests {
             );
             validate_run_bounds(&scenario, Some(1.0), 48000, 512, render, report, profile).unwrap();
         }
-        validate_run_bounds(&scenario, None, 48000, 512, false, false, false).unwrap();
+        validate_run_bounds(&scenario, None, 48000, 512, None, false, false).unwrap();
         let capacity = crate::runtime_profile::PROFILE_HOP_CAPACITY as f64;
         let last = capacity * 512.0 / 48000.0;
-        validate_run_bounds(&scenario, Some(last), 48000, 512, false, false, true).unwrap();
+        validate_run_bounds(&scenario, Some(last), 48000, 512, None, false, true).unwrap();
         assert!(
             validate_run_bounds(
                 &scenario,
                 Some(last + 512.0 / 48000.0),
                 48000,
                 512,
-                false,
+                None,
                 false,
                 true
             )
             .unwrap_err()
             .contains("PROFILE_HOP_CAPACITY")
         );
-        let max_wav = f64::from((u32::MAX - 36) / 2) / 48000.0;
-        validate_run_bounds(&scenario, Some(max_wav), 48000, 512, true, false, false).unwrap();
-        assert!(
+        for channels in [1, 2] {
+            let max_wav = f64::from((u32::MAX - 36) / (2 * channels as u32)) / 48000.0;
             validate_run_bounds(
                 &scenario,
-                Some(max_wav + 1.0 / 48000.0),
+                Some(max_wav),
                 48000,
                 512,
-                true,
+                Some(channels),
                 false,
-                false
+                false,
             )
-            .unwrap_err()
-            .contains("WAV size limit")
-        );
+            .unwrap();
+            let too_long = max_wav + 1.0 / 48000.0;
+            assert!(
+                validate_run_bounds(
+                    &scenario,
+                    Some(too_long),
+                    48000,
+                    512,
+                    Some(channels),
+                    false,
+                    false
+                )
+                .unwrap_err()
+                .contains("WAV size limit")
+            );
+            scenario.end = ScenarioEnd::Finite {
+                duration_sec: too_long,
+            };
+            assert!(
+                validate_run_bounds(&scenario, None, 48000, 512, Some(channels), false, false)
+                    .unwrap_err()
+                    .contains("scenario duration")
+            );
+            validate_run_bounds(
+                &scenario,
+                Some(0.125),
+                48000,
+                512,
+                Some(channels),
+                false,
+                false,
+            )
+            .unwrap();
+            scenario.end = ScenarioEnd::Open;
+        }
         for invalid in [f64::NAN, f64::INFINITY, -1.0, f64::MAX] {
             assert!(
-                validate_run_bounds(&scenario, Some(invalid), 48000, 512, false, false, false)
+                validate_run_bounds(&scenario, Some(invalid), 48000, 512, None, false, false)
                     .is_err()
             );
         }
         scenario.end = ScenarioEnd::Finite { duration_sec: 1.0 };
-        validate_run_bounds(&scenario, None, 48000, 512, true, true, true).unwrap();
+        validate_run_bounds(&scenario, None, 48000, 512, Some(1), true, true).unwrap();
     }
 }

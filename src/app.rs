@@ -108,10 +108,15 @@ impl App {
     ) -> Self {
         let end_request = args.end_request.clone();
         let drop_started = Arc::new(AtomicBool::new(false));
-        let rt = crate::runtime::init_runtime(args, config, stop_flag.clone());
+        let rt =
+            crate::runtime::init_runtime(args, config, stop_flag.clone()).unwrap_or_else(|err| {
+                eprintln!("{err}");
+                std::process::exit(1);
+            });
         let (runtime_result_tx, runtime_result_rx) = crate::handoff::bounded(1);
         let drop_watch = Arc::clone(&drop_started);
         let failed_watch = Arc::clone(&runtime_failed);
+        let audio_init_error = rt.audio_init_error.clone();
         let repaint_ctx = cc.egui_ctx.clone();
         let stop_flag_watch = stop_flag.clone();
         let shutdown_handle = std::thread::spawn(move || {
@@ -127,6 +132,15 @@ impl App {
                             ("listener-analysis", rt.listener_analysis_handle),
                         ],
                     );
+                    let result = rt.outputs.finish(result.and_then(|()| {
+                        if let Some(error) = audio_init_error {
+                            Err(error)
+                        } else if failed_watch.load(Ordering::SeqCst) {
+                            Err("audio output failed".into())
+                        } else {
+                            Ok(())
+                        }
+                    }));
                     if let Err(err) = &result {
                         tracing::error!("{err}");
                         failed_watch.store(true, Ordering::SeqCst);
@@ -156,9 +170,7 @@ impl App {
             ui_frame_rx: rt.ui_frame_rx.expect("GUI frame receiver"),
             last_frame: UiFrame::default(),
             _audio: rt.audio_out,
-            runtime_error: rt
-                .audio_init_error
-                .map(|err| format!("Audio init failed: {err}")),
+            runtime_error: rt.audio_init_error,
             shutdown_handle: Some(shutdown_handle),
             runtime_result_rx,
             exiting: stop_flag,

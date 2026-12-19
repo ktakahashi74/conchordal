@@ -104,10 +104,6 @@ pub struct PredictionFrame {
     pub pred_gain_raw_mean: Option<f32>,
     pub pred_gain_raw_min: Option<f32>,
     pub pred_gain_raw_max: Option<f32>,
-    pub pred_gain_mixed_mean: Option<f32>,
-    pub pred_gain_mixed_min: Option<f32>,
-    pub pred_gain_mixed_max: Option<f32>,
-    pub pred_sync_mean: Option<f32>,
     pub gate_boundary_in_hop: Option<bool>,
     pub pred_available_in_hop: Option<bool>,
     pub phonation_onsets_in_hop: Option<u32>,
@@ -496,7 +492,7 @@ impl Encoder {
             }
         }
         let header = serde_json::to_vec(&Envelope {
-            version: 5,
+            version: 6,
             axes: !unchanged,
             frame,
         })?;
@@ -538,7 +534,7 @@ impl Decoder {
         let length = u32::from_le_bytes(length.try_into().unwrap()) as usize;
         let header = bytes.get(4..4 + length).ok_or_else(truncated)?;
         let packet: Envelope = serde_json::from_slice(header).map_err(|e| e.to_string())?;
-        if packet.version != 5 {
+        if packet.version != 6 {
             return Err(format!(
                 "Unsupported UI snapshot version {}",
                 packet.version
@@ -598,7 +594,7 @@ mod tests {
     #[test]
     fn rejects_unknown_version_missing_axes_and_truncated_packet() {
         let header = serde_json::to_vec(&Envelope {
-            version: 4,
+            version: 5,
             axes: true,
             frame: UiFrame::default(),
         })
@@ -609,7 +605,7 @@ mod tests {
             Decoder::default()
                 .decode(&bytes)
                 .unwrap_err()
-                .contains("version 4")
+                .contains("version 5")
         );
         let mut encoder = Encoder::default();
         let first = encoder.encode(UiFrame::default()).unwrap();

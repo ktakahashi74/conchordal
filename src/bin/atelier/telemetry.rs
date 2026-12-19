@@ -12,6 +12,10 @@ struct Record<'a> {
     #[serde(rename = "type")]
     kind: &'a str,
     seed: Option<u64>,
+    score_end_sec: Option<f64>,
+    script_failed: Option<bool>,
+    sample: Option<u64>,
+    sample_rate: Option<f64>,
     time_sec: Option<f64>,
     order: Option<u64>,
     name: Option<String>,
@@ -55,6 +59,8 @@ pub(super) struct Section {
     pub(super) start_sec: f64,
     pub(super) duration_sec: f64,
     pub(super) onset_count: u64,
+    pub(super) rain_impact_count: u64,
+    pub(super) flora_samples: u64,
     consonance_score: Mean,
     consonance_level: Mean,
     beat_confidence: Mean,
@@ -95,6 +101,7 @@ enum Observation {
     },
     Flora(Option<f64>),
     Onset,
+    RainImpact,
 }
 
 #[derive(Default)]
@@ -124,7 +131,9 @@ impl Alive {
     }
 }
 
-fn records(path: &Path, mut visit: impl FnMut(Record<'_>) -> Result<()>) -> Result<()> {
+fn records(path: &Path, mut visit: impl FnMut(Record<'_>) -> Result<()>) -> Result<(u64, f64)> {
+    let mut seed = None;
+    let mut end = None;
     let file = File::open(path).map_err(|err| format!("open report {}: {err}", path.display()))?;
     let mut reader = BufReader::new(file);
     let mut line = String::new();
@@ -132,13 +141,43 @@ fn records(path: &Path, mut visit: impl FnMut(Record<'_>) -> Result<()>) -> Resu
     loop {
         line.clear();
         if reader.read_line(&mut line)? == 0 {
-            return Ok(());
+            return Ok((
+                seed.ok_or("missing report meta.seed")?,
+                end.ok_or("missing performance_end")?,
+            ));
         }
         number += 1;
         if !line.trim().is_empty() {
-            let result = serde_json::from_str(&line)
+            let result = serde_json::from_str::<Record<'_>>(&line)
                 .map_err(Into::into)
-                .and_then(&mut visit);
+                .and_then(|record| {
+                    if end.is_some() {
+                        return Err("unexpected record after performance_end".into());
+                    }
+                    match record.kind {
+                        "meta" => {
+                            if seed
+                                .replace(record.seed.ok_or("meta missing seed")?)
+                                .is_some()
+                            {
+                                return Err("duplicate meta record".into());
+                            }
+                        }
+                        "performance_end" => {
+                            if record.script_failed.ok_or("missing script_failed")? {
+                                return Err("renderer reported a script failure".into());
+                            }
+                            end = Some(
+                                record
+                                    .score_end_sec
+                                    .filter(|s| *s >= 0.)
+                                    .ok_or("invalid score_end_sec")?,
+                            );
+                        }
+                        _ => visit(record)?,
+                    }
+                    Ok(())
+                });
             result.map_err(|err: Box<dyn std::error::Error + Send + Sync>| {
                 format!("report {} line {number}: {err}", path.display())
             })?;
@@ -146,6 +185,11 @@ fn records(path: &Path, mut visit: impl FnMut(Record<'_>) -> Result<()>) -> Resu
     }
 }
 
+pub(super) fn completed_seed(path: &Path) -> Result<u64> {
+    records(path, |_| Ok(())).map(|(seed, _)| seed)
+}
+
+// A failed renderer can leave just the header.
 pub(super) fn read_seed(path: &Path) -> Result<u64> {
     let mut line = String::new();
     BufReader::new(File::open(path)?).read_line(&mut line)?;
@@ -172,36 +216,28 @@ fn sort_markers(markers: &mut [Marker]) {
     });
 }
 
-pub(super) fn read_markers(path: &Path) -> Result<Vec<Marker>> {
+pub(super) fn read_markers(path: &Path) -> Result<(Vec<Marker>, f64)> {
     let mut markers = Vec::new();
-    records(path, |record| {
+    let (_, end) = records(path, |record| {
         if record.kind == "scene_marker" {
             markers.push(marker(record)?);
         }
         Ok(())
     })?;
     sort_markers(&mut markers);
-    Ok(markers)
+    Ok((markers, end))
 }
 
 pub(super) fn analyze(path: &Path, duration: f64) -> Result<Analysis> {
-    let mut effective_seed = None;
     let mut spawns = 0;
     let mut respawns = 0;
     let mut death_lifetimes = Vec::new();
     let mut alive = Alive::default();
     let mut markers = Vec::new();
     let mut observations = Vec::new();
-    records(path, |record| {
+    let (effective_seed, score_end) = records(path, |record| {
         let time = || record.time_sec.ok_or("record missing time_sec");
         let observation = match record.kind {
-            "meta" => {
-                let seed = record.seed.ok_or("meta missing seed")?;
-                if effective_seed.replace(seed).is_some() {
-                    return Err("duplicate meta record".into());
-                }
-                return Ok(());
-            }
             "scene_marker" => {
                 markers.push(marker(record)?);
                 return Ok(());
@@ -241,17 +277,27 @@ pub(super) fn analyze(path: &Path, duration: f64) -> Result<Analysis> {
             },
             "flora" => Observation::Flora(record.total_biomass_mass),
             "onset" => Observation::Onset,
+            "rain_impact" => {
+                let sample = record.sample.ok_or("rain impact missing sample")?;
+                let rate = record
+                    .sample_rate
+                    .filter(|r| *r > 0.0)
+                    .ok_or("invalid rain sample rate")?;
+                observations.push((sample as f64 / rate, Observation::RainImpact));
+                return Ok(());
+            }
             _ => return Ok(()),
         };
         observations.push((time()?, observation));
         Ok(())
     })?;
+    let duration = duration.min(score_end);
     alive.finish_hop();
     sort_markers(&mut markers);
     let mut occurrences = HashMap::new();
     let mut sections = Vec::new();
     for (index, mark) in markers.iter().enumerate() {
-        if mark.time_sec > duration {
+        if mark.time_sec >= duration {
             break;
         }
         let end = markers
@@ -265,6 +311,8 @@ pub(super) fn analyze(path: &Path, duration: f64) -> Result<Analysis> {
             start_sec: mark.time_sec,
             duration_sec: end - mark.time_sec,
             onset_count: 0,
+            rain_impact_count: 0,
+            flora_samples: 0,
             consonance_score: Mean::default(),
             consonance_level: Mean::default(),
             beat_confidence: Mean::default(),
@@ -294,12 +342,16 @@ pub(super) fn analyze(path: &Path, duration: f64) -> Result<Analysis> {
                 section.beat_confidence.add(confidence, 1);
                 section.stability_level.add(stability, 1);
             }
-            Observation::Flora(mass) => section.flora_biomass_mass.add(mass, 1),
+            Observation::Flora(mass) => {
+                section.flora_samples += 1;
+                section.flora_biomass_mass.add(mass, 1);
+            }
+            Observation::RainImpact => section.rain_impact_count += 1,
             Observation::Onset => section.onset_count += 1,
         }
     }
     Ok(Analysis {
-        effective_seed: effective_seed.ok_or("missing report meta.seed")?,
+        effective_seed,
         spawns,
         respawns,
         death_lifetimes,

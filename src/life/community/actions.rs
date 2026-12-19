@@ -258,6 +258,7 @@ impl Community {
                     parent_id: None,
                     parent_generation: None,
                     reason: SpawnReason::Initial,
+                    spacing_met: None,
                 },
                 &spec,
                 landscape,
@@ -274,6 +275,8 @@ impl Community {
         strategy: Option<SpawnStrategy>,
         member_count: usize,
     ) {
+        let capture_loo =
+            spec.needs_loo_observer() || self.loo_plan.binary_search(&population_id).is_ok();
         let current_members = self
             .voices
             .iter()
@@ -283,6 +286,7 @@ impl Community {
             // Runtime currently allows multiple Spawn actions with the same population_id.
             // In that case we treat it as "refresh population template/strategy" while preserving
             // existing runtime policies. New Spawn implicitly re-activates the population.
+            population.capture_loo |= capture_loo;
             population.template = spec;
             population.strategy = strategy;
             population.released = false;
@@ -293,6 +297,7 @@ impl Community {
         self.populations.insert(
             population_id,
             RuntimePopulationState {
+                capture_loo,
                 origin: None,
                 template: spec,
                 strategy,

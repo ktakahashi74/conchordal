@@ -1,8 +1,9 @@
-//! Display-only wire contract. Version 5 carries no engine state or audio output API.
+//! Display-only wire contract. The packet carries no engine state or audio output API.
 //! A packet is a little-endian u32 header length, a JSON header without float arrays,
 //! then the arrays as little-endian binary in the order of `arrays`. Frequency axes
 //! travel only when they change; `Decoder` restores them from the last packet that had them.
 use std::sync::Arc;
+const WIRE_VERSION: u32 = 6;
 pub const RHYTHM_HISTORY_SEC: f64 = 30.;
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct WaveFrame {
@@ -492,7 +493,7 @@ impl Encoder {
             }
         }
         let header = serde_json::to_vec(&Envelope {
-            version: 6,
+            version: WIRE_VERSION,
             axes: !unchanged,
             frame,
         })?;
@@ -534,7 +535,7 @@ impl Decoder {
         let length = u32::from_le_bytes(length.try_into().unwrap()) as usize;
         let header = bytes.get(4..4 + length).ok_or_else(truncated)?;
         let packet: Envelope = serde_json::from_slice(header).map_err(|e| e.to_string())?;
-        if packet.version != 6 {
+        if packet.version != WIRE_VERSION {
             return Err(format!(
                 "Unsupported UI snapshot version {}",
                 packet.version

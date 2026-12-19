@@ -28,11 +28,12 @@ corresponding subsystem.
       A source sends an opaque `OwnerKey` (namespace, id, generation) and an
       `ObservationRequest` (`hr`, `onset_history`, `resource_power`, `density_mass`,
       `level`, `tonal_context`); `core` compares keys whole and never interprets the
-      namespace. Requests are read when the observer is born, except the tonal context,
-      which is refreshed every hop. One `Observer::new` enables resource power on the
+      namespace. An observer reserves onset history at birth if the source can use
+      it. Live self-exclusion controls consumption and clears pending responses
+      when disabled. Tonal context is refreshed every hop. One `Observer::new` enables resource power on the
       pre-birth stream before taking the H/R copy. `EcologyViews::observations` holds every
       published `Observation` (optional `Perception`, power, mass and level scans) and
-      `observation(owner)` finds one.
+      `observation(owner)` uses binary search over the published keys.
     - `erb.rs`: Equivalent Rectangular Bandwidth scales.
   - `audio/` (Real-time I/O):
     - `output.rs`: cpal stream management (ringbuffer producer).
@@ -98,8 +99,10 @@ corresponding subsystem.
       While presentation PCM is bit-identical to habitat PCM, listener analysis
       reuses the field's perception; on the first differing hop it adopts the
       field's pre-hop front end and continues alone.
-      It returns raw interleaved presentation PCM; the host applies `output_gain()` and the
-      Limiter. Endless scores and background-thread analyses are rejected.
+      The step writes raw interleaved presentation PCM to a single in-memory
+      slot. The host applies `output_gain()` and the Limiter. Snapshot requests
+      read the current state after analysis, independently of PCM delivery.
+      Endless scores and background-thread analyses are rejected.
   - `temporal_cognition/` (declared by `temporal_cognition.rs`): ordered auditory
     evidence, grouping, body observation, arrival, proposals, and opt-in T2 integration.
   - `listener_twin/` (listener-side model).
@@ -110,7 +113,7 @@ corresponding subsystem.
     `viewdata_web.rs` projects a `UiFrame` to the display-only snapshot that the
     web GUI decodes (`gui/src/frame.rs`: a JSON header, binary float arrays, and
     frequency axes only when they change, kept by a per-session encoder/decoder).
-    The wire version is 5. `HabitatFrame` and its parts are defined once in
+    The wire version is 6. `HabitatFrame` and its parts are defined once in
     `gui/src/frame.rs` and re-exported here; its habituated level and band values
     travel in the binary part. The GUI draws the Habitat panel from these primitives
     (bands anchored to ground or canopy, points, legend) without branching on
@@ -142,10 +145,13 @@ the following is a conditional budget, not an exact allocation census.
 
 ### Runtime, Routing, and Publication
 
+- **Finite score**: Compilation transfers the completed scenario once. The score
+  end precedes any automatic release tail and is rounded up to the hop boundary.
 - **Incremental score**: Endless scripts own their Engine and action builders on a
-  dedicated thread. The preallocated score outbox accounts for action count and heap
-  capacity; popped items stay charged until dispatch consumes them. The worker does
-  not allocate score queues or copy action payloads; it returns credit and frees
+  dedicated thread. The producer allocates the score outbox on first publication.
+  It accounts for action count and heap capacity. Popped items stay charged until
+  dispatch consumes them. The worker does not allocate score queues or copy
+  action payloads. It returns credit and frees
   consumed items. Runtime action effects, LOO registration and UI/report snapshots
   retain their separate allocation costs.
 - `render_and_route_audio` (`src/runtime/phases.rs`) creates two `Arc<[f32]>`
@@ -177,8 +183,8 @@ the following is a conditional budget, not an exact allocation census.
   a bus with no input adds no wait. Compare finite scores before the
   dispatched Finish tick and measure release and room tails separately.
 - `apply_landscape_updates` (`src/runtime/analysis_sync.rs`) allocates the observed
-  field `Arc` for `GeneratorModel::observe_consonance_field_level` only after analysis
-  or valuation updates with an available analysis frame.
+  field `Arc` for `GeneratorModel::observe_consonance_field_level` only when gate prediction
+  is collected and analysis or valuation has changed with an available frame.
 - `drive_and_apply_habituation` (`src/runtime/analysis_sync.rs`) advances the default
   `channel_p` drive in place from the S6 density: no root projection and no
   steady-state drive/projection storage. `channel_q` likewise, plus one extra

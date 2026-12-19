@@ -457,23 +457,25 @@ pub(super) fn validate_run_bounds(
         if !seconds.is_finite() || seconds < 0.0 || samples >= u64::MAX as f64 {
             return Err("--duration must be finite, non-negative and fit the runtime clock".into());
         }
-        if profile
-            && (samples.round() as u64).div_ceil(hop as u64)
-                > crate::runtime_profile::PROFILE_HOP_CAPACITY as u64
-        {
-            return Err("--duration exceeds PROFILE_HOP_CAPACITY; leave room for end fades".into());
+    }
+    use crate::scenario::ScenarioEnd;
+    let (seconds, source) = match (scenario.end, duration) {
+        (ScenarioEnd::Finite { duration_sec }, Some(limit)) if limit < duration_sec => {
+            (limit, "--duration")
         }
+        (ScenarioEnd::Finite { duration_sec }, _) => (duration_sec, "scenario duration"),
+        (ScenarioEnd::Open, Some(limit)) => (limit, "--duration"),
+        (ScenarioEnd::Open, None) => return Ok(()),
+    };
+    if profile
+        && ((seconds * f64::from(sample_rate)).round() as u64).div_ceil(hop as u64)
+            > crate::runtime_profile::PROFILE_HOP_CAPACITY as u64
+    {
+        return Err(format!(
+            "{source} exceeds PROFILE_HOP_CAPACITY; leave room for end fades"
+        ));
     }
     if let Some(channels) = wav_channels {
-        use crate::scenario::ScenarioEnd;
-        let (seconds, source) = match (scenario.end, duration) {
-            (ScenarioEnd::Finite { duration_sec }, Some(limit)) if limit < duration_sec => {
-                (limit, "--duration")
-            }
-            (ScenarioEnd::Finite { duration_sec }, _) => (duration_sec, "scenario duration"),
-            (ScenarioEnd::Open, Some(limit)) => (limit, "--duration"),
-            (ScenarioEnd::Open, None) => unreachable!("open renders require a duration"),
-        };
         let max = crate::audio::writer::WavOutput::max_frames(channels, u32::MAX);
         if (seconds * f64::from(sample_rate)).round() > max as f64 {
             return Err(format!("{source} alone exceeds the WAV size limit"));

@@ -309,3 +309,14 @@ fn requested_audio_cannot_silently_fall_back_to_device_free_execution() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("Audio init failed:"));
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn finite_profile_uses_the_shorter_score_bound() {
+    let dir = fixture(false);
+    let out = profile_command(&dir, &dir.join("profile.json"))
+        .args(["--duration", "2000"])
+        .output()
+        .unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert_success(&out);
+}

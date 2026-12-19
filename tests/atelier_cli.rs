@@ -498,7 +498,7 @@ fn identity_distinguishes_wav_headers_frame_counts_and_stereo_channels() {
     ws.write(
         "renderer",
         r#"#!/bin/sh
-cp "$1.wav" "$3"
+cp "$(basename "$1").wav" "$3"
 printf '{"type":"meta","seed":1}\n{"type":"performance_end","score_end_sec":0.1,"script_failed":false}\n' > "$9"
 "#,
     );
@@ -633,6 +633,7 @@ fn later_seeds_use_the_snapshot_even_after_an_edit() {
             r#"#!/bin/sh
 "{}" "$@" || exit $?
 echo 'wait(mistake);' > a.rhai
+printf '#!/bin/sh\\nexit 19\\n' > edit
 "#,
             RENDERER
         ),
@@ -661,6 +662,34 @@ echo 'wait(mistake);' > a.rhai
         original
     );
     assert_eq!(m["runs"][1]["status"], "ok");
+    assert_ne!(m["renderer"]["sha256"], hash(ws.0.join("edit")));
+}
+
+#[cfg(unix)]
+#[test]
+fn identity_pins_both_scores_before_the_first_render() {
+    use std::os::unix::fs::PermissionsExt;
+    let ws = Workspace::new();
+    ws.write("a.rhai", VOICE);
+    ws.write("b.rhai", VOICE);
+    ws.write(
+        "edit",
+        &format!(
+            "#!/bin/sh\necho 'wait(mistake);' > b.rhai\nexec \"{}\" \"$@\"\n",
+            RENDERER
+        ),
+    );
+    fs::set_permissions(ws.0.join("edit"), fs::Permissions::from_mode(0o700)).unwrap();
+    ok(ws.cli(&[
+        "identity",
+        "--seeds",
+        "1,2",
+        "--renderer",
+        "edit",
+        "a.rhai",
+        "b.rhai",
+    ]));
+    assert_ne!(ws.read("b.rhai"), VOICE);
 }
 
 #[test]
@@ -903,4 +932,44 @@ fn clipped_samples_include_both_signs_at_the_renderers_quantization_limit() {
         ws.json("out/manifest.json")["runs"][0]["wav_metrics"]["wav_clipped_samples"],
         positive + negative
     );
+}
+
+#[test]
+fn final_release_and_shutdown_do_not_extend_sections_or_count_as_extinction() {
+    let ws = Workspace::new();
+    ws.write("dry.toml", "[room]\nmode='off'\n");
+    let voice = "let v=place(sine().sustain().adsr(0.005,0.1,1.0,0.06),at(220));";
+    ws.write(
+        "alive.rhai",
+        &format!("{voice} section(\"a\",||{{wait(0.20);}});"),
+    );
+    ws.write(
+        "tail.rhai",
+        &format!("section(\"a\",||{{{voice} wait(0.20);}});"),
+    );
+    ws.write(
+        "early.rhai",
+        &format!("{voice} wait(0.04);release(v);wait(0.16);"),
+    );
+    ok(ws.cli(&[
+        "trial",
+        "--out",
+        "out",
+        "--seeds",
+        "21",
+        "--config",
+        "dry.toml",
+        "alive=alive.rhai",
+        "tail=tail.rhai",
+        "early=early.rhai",
+    ]));
+    let summary = ws.json("out/summary.json");
+    let variants = summary["variants"].as_array().unwrap();
+    assert_eq!(
+        variants[0]["sections"][0]["end_sec"],
+        variants[1]["sections"][0]["end_sec"]
+    );
+    for (variant, expected) in variants.iter().zip([0, 0, 1]) {
+        assert_eq!(variant["population_stats"]["extinction_seeds"], expected);
+    }
 }

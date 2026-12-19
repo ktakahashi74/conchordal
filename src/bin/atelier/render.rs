@@ -17,8 +17,20 @@ use std::{
     thread,
 };
 
+fn private_workspace() -> Result<tempfile::TempDir> {
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o700));
+    }
+    Ok(builder.prefix("conchordal-atelier-").tempdir()?)
+}
+
 struct Renderer {
     path: PathBuf,
+    executable: PathBuf,
+    _snapshot: tempfile::TempDir,
     config: PathBuf,
     duration: Option<f64>,
 }
@@ -43,6 +55,12 @@ pub(super) struct Analysis {
     pub(super) wav: WavMetrics,
     pub(super) log: LogMetrics,
     pub(super) report: telemetry::Analysis,
+}
+
+fn snapshot_score(path: &Path, snapshot: &Path) -> Result<String> {
+    let source = fs::read(path)?;
+    File::create_new(snapshot)?.write_all(&source)?;
+    Ok(hex_digest(&Sha256::digest(&source)))
 }
 
 fn file_path(path: &Path) -> Result<PathBuf> {
@@ -99,8 +117,16 @@ impl Renderer {
             .open(&config)
             .map_err(|err| format!("create {}: {err}", config.display()))?;
         file.write_all(config_text.as_bytes())?;
+        // Pin the bytes used by every seed, even across a concurrent rebuild.
+        let snapshot = private_workspace()?;
+        let executable = snapshot
+            .path()
+            .join(path.file_name().ok_or("renderer has no file name")?);
+        fs::copy(&path, &executable)?;
         Ok(Self {
             path,
+            executable,
+            _snapshot: snapshot,
             config,
             duration: options.duration,
         })
@@ -115,7 +141,7 @@ impl Renderer {
         log: &Path,
     ) -> Result<ExitStatus> {
         let log_file = OpenOptions::new().write(true).create_new(true).open(log)?;
-        let mut command = Command::new(&self.path);
+        let mut command = Command::new(&self.executable);
         command
             .arg(score)
             .arg("-o")
@@ -231,11 +257,12 @@ pub(super) fn trial(
     // All seeds consume the same bytes even if the composer edits the original mid-trial.
     fs::create_dir(&snapshots)?;
     for variant in &mut variants {
-        let source = fs::read(&variant.script.path)?;
-        variant.script.sha256 = hex_digest(&Sha256::digest(&source));
-        File::create_new(directory.join(&variant.snapshot_path))?.write_all(&source)?;
+        variant.script.sha256 = snapshot_score(
+            &variant.script.path,
+            &directory.join(&variant.snapshot_path),
+        )?;
     }
-    let renderer_hash = sha256(&renderer.path)?;
+    let renderer_hash = sha256(&renderer.executable)?;
     let config_hash = sha256(&renderer.config)?;
     let timestamp = timestamp();
     let jobs = jobs
@@ -394,14 +421,16 @@ fn wav_metrics(path: &Path) -> Result<WavMetrics> {
 
 pub(super) fn identity(seeds: &[u64], options: RenderOptions, scores: [&Path; 2]) -> Result<bool> {
     let scores = [file_path(scores[0])?, file_path(scores[1])?];
-    let mut builder = tempfile::Builder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        builder.permissions(fs::Permissions::from_mode(0o700));
-    }
-    let temp = builder.prefix("conchordal-atelier-").tempdir()?;
+    let temp = private_workspace()?;
     let renderer = Renderer::new(options, temp.path())?;
+    let mut scores = scores;
+    for (side, score) in ["a", "b"].into_iter().zip(&mut scores) {
+        let dir = temp.path().join(side);
+        fs::create_dir(&dir)?;
+        let snapshot = dir.join(score.file_name().ok_or("score has no file name")?);
+        snapshot_score(score, &snapshot)?;
+        *score = snapshot;
+    }
     let mut identical = true;
     let mut observed = HashSet::new();
     for &seed in seeds {

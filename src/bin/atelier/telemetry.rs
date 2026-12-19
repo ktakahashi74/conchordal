@@ -108,7 +108,7 @@ enum Observation {
 struct Alive {
     current: Option<(f64, u64)>,
     ever_positive: bool,
-    extinct: bool,
+    first_extinction: Option<f64>,
 }
 
 impl Alive {
@@ -124,8 +124,10 @@ impl Alive {
     }
 
     fn finish_hop(&mut self) {
-        if let Some((_, count)) = self.current.take() {
-            self.extinct |= self.ever_positive && count == 0;
+        if let Some((time, count)) = self.current.take() {
+            if self.ever_positive && count == 0 {
+                self.first_extinction.get_or_insert(time);
+            }
             self.ever_positive |= count > 0;
         }
     }
@@ -355,7 +357,7 @@ pub(super) fn analyze(path: &Path, duration: f64) -> Result<Analysis> {
         spawns,
         respawns,
         death_lifetimes,
-        extinct: alive.extinct,
+        extinct: alive.first_extinction.is_some_and(|at| at < score_end),
         sections,
     })
 }

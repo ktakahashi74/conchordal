@@ -645,106 +645,156 @@ impl PitchControl {
     }
 
     pub fn apply_update(&mut self, update: &ControlUpdate) {
+        self.apply_pitch_patch(update);
+    }
+
+    fn apply_pitch_patch(&mut self, update: &ControlUpdate) -> bool {
+        let mut touched = false;
         #[cfg(feature = "research")]
         if let Some(weight) = update.tail_roughness_aversion {
+            touched = true;
             self.research.tail_roughness_aversion = crate::core::float::sanitize01(weight);
         }
         if let Some(cents) = update.rearticulate_above_cents {
+            touched = true;
             self.set_rearticulate_above_cents_clamped(cents);
         }
         if let Some(freq) = update.freq {
+            touched = true;
             self.set_freq_lock_clamped(freq);
         }
         if let Some(cents) = update.neighbor_step_cents {
+            touched = true;
             self.set_neighbor_step_cents_clamped(cents);
         }
         if let Some(gravity) = update.tessitura_gravity {
+            touched = true;
             self.set_tessitura_gravity_clamped(gravity);
         }
         if let Some(weight) = update.landscape_weight {
+            touched = true;
             self.set_landscape_weight_clamped(weight);
         }
         if let Some(strength) = update.crowding_strength {
+            touched = true;
             self.set_crowding_strength_clamped(strength);
         }
         if let Some(sigma) = update.crowding_sigma_cents {
+            touched = true;
             self.set_crowding_sigma_cents_clamped(sigma);
         }
         if let Some(enabled) = update.leave_self_out {
+            touched = true;
             self.set_leave_self_out(enabled);
         }
         if let Some(coeff) = update.move_cost_coeff {
+            touched = true;
             self.set_move_cost_coeff_clamped(coeff);
         }
         if let Some(exp) = update.move_cost_exp {
+            touched = true;
             self.set_move_cost_exp_clamped(exp);
         }
         if let Some(interval) = update.proposal_interval_sec {
+            touched = true;
             self.set_proposal_interval_sec_clamped(interval);
         }
         if let Some(count) = update.global_peak_count {
+            touched = true;
             self.set_global_peak_count_clamped(count);
         }
         if let Some(min_sep) = update.global_peak_min_sep_cents {
+            touched = true;
             self.set_global_peak_min_sep_cents_clamped(min_sep);
         }
         if let Some(enabled) = update.use_ratio_candidates {
+            touched = true;
             self.set_use_ratio_candidates(enabled);
         }
         if let Some(count) = update.ratio_candidate_count {
+            touched = true;
             self.set_ratio_candidate_count_clamped(count);
         }
         if let Some(cents) = update.window_cents {
+            touched = true;
             self.set_window_cents_clamped(cents);
         }
         if let Some(top_k) = update.top_k {
+            touched = true;
             self.set_top_k_clamped(top_k);
         }
         if let Some(temperature) = update.temperature {
+            touched = true;
             self.set_temperature_clamped(temperature);
         }
         if let Some(cents) = update.sigma_cents {
+            touched = true;
             self.set_sigma_cents_clamped(cents);
         }
         if let Some(count) = update.random_candidates {
+            touched = true;
             self.set_random_candidates_clamped(count);
         }
         if let Some(scale) = update.move_cost_time_scale {
+            touched = true;
             self.set_move_cost_time_scale(scale);
         }
         if let Some(mode) = update.pitch_apply_mode {
+            touched = true;
             self.set_pitch_apply_mode(mode);
         }
         if let Some(tau) = update.pitch_glide_tau_sec {
+            touched = true;
             self.set_pitch_glide_tau_sec_clamped(tau);
         }
+        touched
     }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct AppliedControls {
+    pub(crate) body: bool,
+    pub(crate) pitch: bool,
 }
 
 impl VoiceControl {
     pub fn apply_update(&mut self, update: &ControlUpdate) {
+        self.apply_patch(update);
+    }
+
+    pub(crate) fn apply_patch(&mut self, update: &ControlUpdate) -> AppliedControls {
+        let mut body = false;
         if let Some(amp) = update.amp {
+            body = true;
             self.set_amp_clamped(amp);
         }
         if let Some(brightness) = update.timbre_brightness {
+            body = true;
             self.set_timbre_brightness_clamped(brightness);
         }
         if let Some(inharmonic) = update.timbre_inharmonic {
+            body = true;
             self.set_timbre_inharmonic_clamped(inharmonic);
         }
         if let Some(motion) = update.timbre_motion {
+            body = true;
             self.set_timbre_motion_clamped(motion);
         }
         if let Some(spread) = update.timbre_spread {
+            body = true;
             self.set_timbre_spread_clamped(spread);
         }
         if let Some(unison) = update.timbre_unison {
+            body = true;
             self.set_timbre_unison_clamped(unison);
         }
         if let Some(drive) = update.continuous_drive {
             self.set_continuous_drive_clamped(drive);
         }
-        self.pitch.apply_update(update);
+        AppliedControls {
+            body,
+            pitch: self.pitch.apply_pitch_patch(update),
+        }
     }
 }
 

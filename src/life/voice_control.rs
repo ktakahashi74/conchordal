@@ -2,58 +2,7 @@ use super::*;
 use crate::core::meter::MeterAdvance;
 use crate::scenario::control::ControlUpdate;
 
-#[derive(Clone, Copy, Debug, Default)]
-pub(super) struct Dirty {
-    pub(super) body: bool,
-    pub(super) pitch: bool,
-}
-
-impl Dirty {
-    fn from_update(update: &ControlUpdate) -> Self {
-        let body = update.amp.is_some()
-            || update.timbre_brightness.is_some()
-            || update.timbre_inharmonic.is_some()
-            || update.timbre_motion.is_some()
-            || update.timbre_spread.is_some()
-            || update.timbre_unison.is_some();
-        let pitch = Self::tail_roughness_changed(update)
-            || update.freq.is_some()
-            || update.neighbor_step_cents.is_some()
-            || update.tessitura_gravity.is_some()
-            || update.landscape_weight.is_some()
-            || update.crowding_strength.is_some()
-            || update.crowding_sigma_cents.is_some()
-            || update.leave_self_out.is_some()
-            || update.move_cost_coeff.is_some()
-            || update.move_cost_exp.is_some()
-            || update.proposal_interval_sec.is_some()
-            || update.global_peak_count.is_some()
-            || update.global_peak_min_sep_cents.is_some()
-            || update.use_ratio_candidates.is_some()
-            || update.ratio_candidate_count.is_some()
-            || update.window_cents.is_some()
-            || update.top_k.is_some()
-            || update.temperature.is_some()
-            || update.sigma_cents.is_some()
-            || update.random_candidates.is_some()
-            || update.move_cost_time_scale.is_some()
-            || update.pitch_apply_mode.is_some()
-            || update.pitch_glide_tau_sec.is_some()
-            || update.rearticulate_above_cents.is_some();
-        Self { body, pitch }
-    }
-
-    #[cfg(feature = "research")]
-    fn tail_roughness_changed(update: &ControlUpdate) -> bool {
-        update.tail_roughness_aversion.is_some()
-    }
-
-    #[cfg(not(feature = "research"))]
-    #[inline(always)]
-    fn tail_roughness_changed(_: &ControlUpdate) -> bool {
-        false
-    }
-}
+pub(super) use crate::scenario::control::AppliedControls as Dirty;
 
 #[cfg(feature = "research")]
 impl SequenceField<'_> {
@@ -185,7 +134,7 @@ impl Voice {
             return Ok(());
         }
         let mut control = self.effective_control.clone();
-        control.apply_update(patch);
+        let dirty = control.apply_patch(patch);
         if self.harmonic.member && !control.supports_harmonic_rhythm() {
             control.pitch.pitch_apply_mode = self.effective_control.pitch.pitch_apply_mode;
             control.pitch.rearticulate_above_cents =
@@ -195,7 +144,6 @@ impl Voice {
         }
         self.ensure_fixed_kinds(&control)?;
         control.validate_pitch_application()?;
-        let dirty = Dirty::from_update(patch);
         self.base_control = control.clone();
         self.apply_effective_control(control, dirty, landscape);
         Ok(())

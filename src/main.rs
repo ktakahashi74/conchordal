@@ -67,7 +67,10 @@ fn main() -> eframe::Result<()> {
     }
 
     let native_options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1200.0, 900.0]),
+        // eframe fits the initial size to the screen.
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1200.0, 900.0])
+            .with_min_inner_size([800.0, 480.0]),
         ..Default::default()
     };
 

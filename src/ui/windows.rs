@@ -967,8 +967,8 @@ pub fn main_window(
     });
 
     CentralPanel::default().show(root_ui, |ui| {
-        // Scroll so the lower plots stay reachable at the minimum window height.
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        // Scroll so that everything stays reachable in a window smaller than the page.
+        egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
         if let Some(err) = runtime_error {
             ui.colored_label(egui::Color32::RED, err);
         }
@@ -1275,14 +1275,15 @@ mod layout_tests {
         (frame, salience)
     }
 
-    /// Every painted text and its rectangle at the minimum window size. Right-to-left
-    /// rows such as Exit settle on the second frame, so the second one is returned.
     fn texts(frame: &UiFrame, salience: &Salience) -> Vec<(String, egui::Rect)> {
+        texts_at(Vec2::new(1200.0, 900.0), frame, salience)
+    }
+
+    /// Every painted text and its rectangle in a window of `size`. Right-to-left
+    /// rows such as Exit settle on the second frame, so the second one is returned.
+    fn texts_at(size: Vec2, frame: &UiFrame, salience: &Salience) -> Vec<(String, egui::Rect)> {
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                Vec2::new(1200.0, 900.0),
-            )),
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
             ..Default::default()
         };
         let flag = Arc::new(AtomicBool::new(false));
@@ -1325,11 +1326,11 @@ mod layout_tests {
             .map(|(_, rect)| rect)
     }
 
-    /// The author asked for the Roughness/Harmonicity plot to fit the minimum window.
+    /// The author asked for the Roughness/Harmonicity plot to fit the initial window.
     /// Inside the page ScrollArea a row that claims the available height would grow
     /// the dashboard to the whole viewport and push the lower plots off screen.
     #[test]
-    fn roughness_harmonicity_fits_the_minimum_window() {
+    fn roughness_harmonicity_fits_the_initial_window() {
         let (frame, salience) = running();
         let texts = texts(&frame, &salience);
         // 102 is the R/H plot height passed by `main_window`.
@@ -1350,6 +1351,23 @@ mod layout_tests {
             (stability.top() - harmony.top()).abs() < 1.0 && stability.left() > harmony.right(),
             "stability {stability:?}, harmony title {harmony:?}"
         );
+    }
+
+    /// A 1366x768 laptop at 150 % shows 911x512 points.
+    #[test]
+    fn a_small_window_shows_the_whole_width() {
+        let (mut frame, salience) = running();
+        frame.meta.end = Some(120.0);
+        let texts = texts_at(Vec2::new(900.0, 512.0), &frame, &salience);
+        for (text, rect) in &texts {
+            assert!(
+                rect.left() >= 0.0 && rect.right() <= 900.0,
+                "{text:?} at {rect:?}"
+            );
+        }
+        let exit = find(&texts, "Exit").expect("Exit button on screen");
+        assert!(exit.right() > 850.0 && exit.bottom() < 60.0, "{exit:?}");
+        assert!(find(&texts, "End").is_some());
     }
 
     #[test]

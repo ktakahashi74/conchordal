@@ -71,6 +71,8 @@ pub(crate) enum Terminal {
 #[derive(Debug)]
 pub(crate) struct ScoreOutbox {
     pub warnings: BTreeMap<(&'static str, rhai::Position), ScriptWarning>,
+    /// First occurrence of each warning until a host prints it.
+    pub unprinted: Vec<ScriptWarning>,
     #[cfg(test)]
     pub script_sizes: (usize, usize, usize),
     pub header: Option<Scenario>,
@@ -87,6 +89,17 @@ pub(crate) struct ScoreOutbox {
 }
 
 impl ScoreOutbox {
+    pub(super) fn warn(&mut self, warning: ScriptWarning) {
+        use std::collections::btree_map::Entry;
+        match self.warnings.entry((warning.kind, warning.position)) {
+            Entry::Occupied(mut entry) => entry.get_mut().count += 1,
+            Entry::Vacant(entry) => {
+                self.unprinted.push(warning.clone());
+                entry.insert(warning);
+            }
+        }
+    }
+
     pub(super) fn overflow(&self) -> bool {
         self.worker_waiting
             && self.unreturned == Credit::default()
@@ -120,6 +133,7 @@ impl ScoreStream {
         Arc::new_cyclic(|weak| Self {
             state: Mutex::new(ScoreOutbox {
                 warnings: BTreeMap::new(),
+                unprinted: Vec::new(),
                 #[cfg(test)]
                 script_sizes: (0, 0, 0),
                 header: None,
@@ -242,8 +256,8 @@ impl ScoreStream {
                                         .into_iter()
                                         .flatten()
                                     {
-                                        warnings.push((label, ScriptWarning { kind: label, count: 1,
-                                            message: format!("harmonic_rhythm: {label} would remove birth-time participation; previous value retained"), position: rhai::Position::NONE }));
+                                        warnings.push(ScriptWarning { kind: label, count: 1,
+                                            message: format!("harmonic_rhythm: {label} would remove birth-time participation; previous value retained"), position: rhai::Position::NONE });
                                     }
                                 }
                                 _ => {}
@@ -251,12 +265,8 @@ impl ScoreStream {
                         }
                     }
                 }
-                for (kind, warning) in warnings {
-                    state
-                        .warnings
-                        .entry((kind, warning.position))
-                        .and_modify(|w| w.count += 1)
-                        .or_insert(warning);
+                for warning in warnings {
+                    state.warn(warning);
                 }
             }
             state.header = Some(header);
@@ -397,6 +407,15 @@ impl ScoreStream {
         self.changed.notify_all();
         if state.script_parked_full {
             self.wake();
+        }
+    }
+
+    /// Print the warnings that appeared since the last call.
+    pub fn print_warnings(&self) {
+        let new = std::mem::take(&mut self.state.lock().unwrap().unprinted);
+        let path = self.path.get().map_or("script", String::as_str);
+        for warning in new {
+            eprintln!("{}", warning.describe(path));
         }
     }
 

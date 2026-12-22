@@ -391,8 +391,14 @@ pub(super) fn load_scenario(
     if score.is_none() {
         validate_scenario(&scenario)?;
     }
-    for warning in warnings {
-        eprintln!("{}", warning.describe(&path.to_string_lossy()));
+    match &score {
+        // The worker prints the warnings that follow.
+        Some(session) => session.stream.print_warnings(),
+        None => {
+            for warning in warnings {
+                eprintln!("{}", warning.describe(&path.to_string_lossy()));
+            }
+        }
     }
     info!(
         "scenario seed: {} (replay with --seed {})",

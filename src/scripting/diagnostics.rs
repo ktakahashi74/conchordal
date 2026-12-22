@@ -37,14 +37,7 @@ impl WarningStore {
     pub fn push(&mut self, warning: ScriptWarning) {
         #[cfg(feature = "native")]
         if let Some(stream) = self.outbox.as_ref().and_then(Weak::upgrade) {
-            stream
-                .state
-                .lock()
-                .unwrap()
-                .warnings
-                .entry((warning.kind, warning.position))
-                .and_modify(|entry| entry.count += 1)
-                .or_insert(warning);
+            stream.state.lock().unwrap().warn(warning);
             stream.changed.notify_all();
             return;
         }

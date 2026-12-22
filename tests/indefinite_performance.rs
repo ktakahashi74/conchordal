@@ -403,6 +403,8 @@ fn render_of_a_failing_script_keeps_the_previous_wav() {
     let source = "endless();
 fn change(v) { v.ampp(0.2); }
 let v = place(sine().sustain().amp(0.1), at(220)); wait(0.05);
+let w = place(sine().sustain().amp(0.1), at(330)); release(w); wait(0.01);
+for i in 0..3 { w.amp(0.2); }
 change(v);";
     fs::write(dir.join("input.rhai"), source).unwrap();
     fs::write(dir.join("saved.wav"), b"previous WAV").unwrap();
@@ -414,6 +416,9 @@ change(v);";
         stderr.contains("input.rhai:2:18: Function not found: ampp"),
         "{stderr}"
     );
+    // A warning raised after the start is printed once.
+    let warning = "input.rhai:5:19: warning: amp ignored for inactive population 2";
+    assert_eq!(stderr.matches(warning).count(), 1, "{stderr}");
     assert_eq!(fs::read(dir.join("saved.wav")).unwrap(), b"previous WAV");
     let partial = stderr.split_once("(partial WAV ").unwrap().1;
     let partial = hound::WavReader::open(partial.split_once(')').unwrap().0).unwrap();

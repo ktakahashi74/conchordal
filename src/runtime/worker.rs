@@ -232,17 +232,18 @@ impl WorkerState {
         self.lifecycle.playback_state = PlaybackState::Ending;
     }
 
-    /// Keep the script's error; stopping the performance replaces it in the stream.
-    /// Returns whether it is new.
+    /// Print the script's new warnings and keep its error, which stopping the
+    /// performance replaces in the stream. Returns whether the error is new.
     #[cfg(feature = "native")]
-    fn note_script_failure(&mut self) -> bool {
+    fn relay_script_diagnostics(&mut self) -> bool {
+        let Some(session) = &self.conductor.score else {
+            return false;
+        };
+        session.stream.print_warnings();
         if self.lifecycle.script_error.is_some() {
             return false;
         }
-        let score = self.conductor.score.as_ref();
-        self.lifecycle.script_error = score
-            .and_then(|session| session.stream.failure())
-            .map(|error| error.to_string());
+        self.lifecycle.script_error = session.stream.failure().map(|error| error.to_string());
         self.lifecycle.script_error.is_some()
     }
 
@@ -563,7 +564,7 @@ pub(super) fn worker_loop(
             produced_any = true;
         }
 
-        if state.note_script_failure()
+        if state.relay_script_diagnostics()
             && !rendering
             && let Some(error) = &state.lifecycle.script_error
         {
@@ -730,7 +731,7 @@ pub(super) fn finish_run(
         "listener confidence summary",
         |writer| writer.write_listener_confidence_summary(),
     );
-    state.note_script_failure();
+    state.relay_script_diagnostics();
     let score_end = state
         .lifecycle
         .end_sequence

@@ -219,22 +219,37 @@ fn assert_outputs_equal(a: &Path, b: &Path) {
     );
 }
 
-#[test]
-fn articulation_persistence_fixed_base_one_full_audio_and_release_report_match() {
-    let directory = output_directory("fixed-one");
+/// A decision that differs shows at the first boundary it touches, and the scenes pass
+/// dozens of boundaries in this time. The 96 s fixtures serve the audition materials.
+const MATCH_SEC: f32 = 24.;
+
+/// The untouched scene must match the fixed articulation base, an explicit zero tie and a
+/// zero tie with forced attacks, in complete PCM and report rows.
+fn assert_neutral_controls_match(label: &str, script: &str) {
+    let script = script.replace("wait(96.0)", &format!("wait({MATCH_SEC:.1})"));
+    let directory = output_directory(label);
     let _output = TestOutputDirectory::new(directory.clone());
-    render_case(&directory.join("direct"), ONE, false, false, 96., None);
-    render_case(&directory.join("fixed"), ONE, false, true, 96., None);
-    assert_outputs_equal(&directory.join("direct"), &directory.join("fixed"));
+    let base = directory.join("base");
+    render_case(&base, &script, false, false, MATCH_SEC, None);
+    for (name, fixed_base, tie) in [
+        ("fixed-base", true, None),
+        ("tie-zero", false, Some((0., false))),
+        ("tie-forced", false, Some((0., true))),
+    ] {
+        let case = directory.join(name);
+        render_case(&case, &script, false, fixed_base, MATCH_SEC, tie);
+        assert_outputs_equal(&base, &case);
+    }
 }
 
 #[test]
-fn articulation_persistence_fixed_base_peer_full_audio_and_release_report_match() {
-    let directory = output_directory("fixed-peer");
-    let _output = TestOutputDirectory::new(directory.clone());
-    render_case(&directory.join("direct"), PEER, false, false, 96., None);
-    render_case(&directory.join("fixed"), PEER, false, true, 96., None);
-    assert_outputs_equal(&directory.join("direct"), &directory.join("fixed"));
+fn neutral_articulation_and_tie_controls_match_one_voice() {
+    assert_neutral_controls_match("neutral-one", ONE);
+}
+
+#[test]
+fn neutral_articulation_and_tie_controls_match_peer_voices() {
+    assert_neutral_controls_match("neutral-peer", PEER);
 }
 
 #[test]
@@ -305,22 +320,6 @@ fn articulation_persistence_audition_materials() {
         render_case(&directory.join(name), &script, native, false, 96., None);
     }
     println!("articulation audition directory: {}", directory.display());
-}
-
-#[test]
-fn tie_forced_attack_and_explicit_zero_match_one_and_peer_complete_output() {
-    let directory = output_directory("tie-fixed");
-    let _output = TestOutputDirectory::new(directory.clone());
-    for (label, script) in [("one", ONE), ("peer", PEER)] {
-        let base = directory.join(format!("{label}-base"));
-        let zero = directory.join(format!("{label}-zero"));
-        let forced = directory.join(format!("{label}-forced"));
-        render_case(&base, script, false, false, 96., None);
-        render_case(&zero, script, false, false, 96., Some((0., false)));
-        render_case(&forced, script, false, false, 96., Some((0., true)));
-        assert_outputs_equal(&base, &zero);
-        assert_outputs_equal(&base, &forced);
-    }
 }
 
 #[test]

@@ -1538,6 +1538,24 @@ fn flow_next_ioi_keeps_stationary_local_variation() {
     assert!(iois.iter().any(|ioi| *ioi > 0.50));
 }
 
+#[test]
+fn flow_next_ioi_spreads_in_proportion_to_the_requested_interval() {
+    let spread = |rate: f32| {
+        let mut cluster_remaining = 0;
+        let mut rng = SmallRng::seed_from_u64(11);
+        (0..96)
+            .map(|_| rate * OnsetRule::flow_next_ioi(rate, 0.9, &mut cluster_remaining, &mut rng))
+            .collect::<Vec<_>>()
+    };
+    let reference = spread(2.5);
+    for rate in [0.05, 0.1, 50.0] {
+        for (relative, expected) in spread(rate).iter().zip(&reference) {
+            assert!((relative - expected).abs() < 1e-5, "rate {rate}");
+        }
+    }
+    assert!(spread(MAX_ONSET_RATE_HZ).iter().all(|ioi| *ioi >= 1.0));
+}
+
 // --- onset_allowed gating (Item A regression + phonation gate) ---
 
 #[test]

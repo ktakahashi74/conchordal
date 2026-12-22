@@ -106,7 +106,7 @@ wait(20.0);
 - `respawn_random()` — 親の系譜を持たず、元の Placement から引いた候補を現在の場の評価値で重み付けして選ぶ（一様乱数ではない）。
 - `respawn_hereditary(sigma_oct)` — エネルギーに応じた確率で生存中の親を選び、その近傍（オクターブ単位のガウス幅）から最も場の水準が高い候補を採る。
 - `respawn_consonance()` — 生存中の親の周囲へ偏らせながら、現在の Consonance Field の高い山から選ぶ。`respawn_spacing(cents)` を加えると解析バスに送る生存中の Voice から離れた音高を優先する。近くに空きがないときは元の候補で生まれる。このとき `respawn` の `spacing_met` は `false` になる。
-- `respawn_capacity(n)` は同時生存の上限（初代数以上）、`respawn_settle(placement)` は再生成の探索範囲、`respawn_min_consonance(level)` は受入の下限水準、`respawn_background_death_rate(rate)` は背景の世代交代率を定める。
+- `respawn_capacity(n)` は同時生存の上限（初代数以上）、`respawn_settle(placement)` は再生成の探索範囲、`respawn_min_consonance(level)` は受入の下限水準（届かなければ空席のまま約 2 秒ごとに候補を引き直す）、`respawn_background_death_rate(rate)` は背景の世代交代率を定める。
 
 世代交代が起きても `Population` と `population_id` は維持され、個々の `voice_id` と `generation` だけが進む。
 

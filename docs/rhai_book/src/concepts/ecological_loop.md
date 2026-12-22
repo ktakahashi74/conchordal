@@ -151,7 +151,8 @@ Choose the respawn policy that matches the musical lineage you want:
 - `respawn_capacity(n)` sets the maximum living membership (at least the
   founder count); `respawn_settle(placement)` overrides the region from which
   replacements are drawn; `respawn_min_consonance(level)` sets a minimum
-  acceptance level; `respawn_background_death_rate(rate)` adds steady turnover.
+  acceptance level (a refused seat stays open and tries again about every two
+  seconds); `respawn_background_death_rate(rate)` adds steady turnover.
 
 Respawn preserves the `Population` and its `population_id` while individual
 `voice_id` and `generation` values advance.

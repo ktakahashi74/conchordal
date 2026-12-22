@@ -60,11 +60,19 @@ impl PredGateAccum {
     }
 }
 
+/// A vacant seat whose replacement has not entered yet.
+struct PendingEntry {
+    population_id: u64,
+    /// First frame at which the seat may be filled.
+    from_frame: u64,
+}
+
 pub struct Community {
     pub(crate) harmonic_rhythm: bool,
     pub(crate) harmonic_ticks: Vec<u64>,
-    /// Replacements waiting for a shared opportunity (population ids) and the last one used.
-    pending_entries: std::collections::VecDeque<u64>,
+    /// Replacements waiting for a shared opportunity or for another try after a refusal.
+    pending_entries: std::collections::VecDeque<PendingEntry>,
+    /// Last shared opportunity used by an entry.
     shared_entry_tick: Option<u64>,
     pub(crate) research: ResearchCommunity,
     pub(crate) rest_enabled: bool,

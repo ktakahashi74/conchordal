@@ -1229,11 +1229,11 @@ fn respawn_hereditary(population_spec: PopulationSpec, sigma_oct: f64) -> Popula
 fn respawn_hereditary(population_spec: PopulationSpec, sigma_oct: i64) -> PopulationSpec;
 
 /// Minimum consonance level for respawn acceptance.
-/// Minimum Consonance Field level in [0,1]; omitted means no level threshold. A level is a bounded sigmoid view of a score.
+/// Minimum Consonance Field level in [0,1]; omitted means no level threshold. A level is a bounded sigmoid view of a score. When the best candidate falls below it, the seat stays open and draws new candidates about every two seconds, or at a later shared opportunity under `harmonic_rhythm()`.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn respawn_min_consonance(population_spec: PopulationSpec, level: f64) -> PopulationSpec;
 /// Minimum consonance level for respawn acceptance.
-/// Minimum Consonance Field level in [0,1]; omitted means no level threshold. A level is a bounded sigmoid view of a score.
+/// Minimum Consonance Field level in [0,1]; omitted means no level threshold. A level is a bounded sigmoid view of a score. When the best candidate falls below it, the seat stays open and draws new candidates about every two seconds, or at a later shared opportunity under `harmonic_rhythm()`.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn respawn_min_consonance(population_spec: PopulationSpec, level: i64) -> PopulationSpec;
 

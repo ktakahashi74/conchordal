@@ -194,6 +194,45 @@ fn live_amp_controls_update_quiet_held_notes_including_mute_and_resume() {
     }
 }
 
+#[test]
+fn held_note_follows_a_gate_dip_and_returns_to_its_steady_amp() {
+    for amp in [0.3, 0.03, 0.004] {
+        let mut control = VoiceControl::default();
+        control.body.amp = amp;
+        let mut voice = drone_voice_with_control(control);
+        let timebase = Timebase {
+            fs: 48_000.0,
+            hop: 512,
+        };
+        let rhythms = MeterState::default();
+        let mut batch = PhonationBatch::default();
+        voice.planned_gate = 1.0;
+        voice.tick_phonation_into(&timebase, 0, &rhythms, 0.5, &mut batch);
+        let mut heard = batch.tones.first().expect("held tone").amp;
+        assert_eq!(heard, amp);
+
+        let gates = [0.6, 0.3, 0.09, 0.4, 0.7, 0.995, 1.0, 1.0, 1.0, 1.0];
+        let mut lowest = heard;
+        let mut updates = 0;
+        for (index, gate) in gates.into_iter().enumerate() {
+            voice.planned_gate = gate;
+            let now = (index as Tick + 1) * 512;
+            voice.tick_phonation_into(&timebase, now, &rhythms, 0.5, &mut batch);
+            updates = 0;
+            for cmd in &batch.cmds {
+                if let ToneCmd::Update { update, .. } = cmd {
+                    heard = update.target_amp.unwrap_or(heard);
+                    updates += 1;
+                }
+            }
+            lowest = lowest.min(heard);
+        }
+        assert!(lowest < 0.1 * amp, "amp {amp} must dip, lowest {lowest}");
+        assert_eq!(heard, amp, "the steady amplitude must arrive");
+        assert_eq!(updates, 0, "a settled note needs no updates");
+    }
+}
+
 /// A viability threshold can gate phonation without a basal drain.
 fn voice_with_viability_low(control: VoiceControl, low: f32) -> Voice {
     let lifecycle = LifecycleConfig {

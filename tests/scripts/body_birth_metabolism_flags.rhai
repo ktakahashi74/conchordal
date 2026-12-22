@@ -19,4 +19,3 @@ release(later);
 release(colony);
 release(ground);
 wait(0.12);
-print("TEST_OK: body_birth_metabolism_flags");

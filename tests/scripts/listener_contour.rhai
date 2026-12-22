@@ -15,4 +15,3 @@ for cycle in 0..7 {
 }
 release(hidden);
 wait(1.2);
-print("TEST_OK: listener_contour");

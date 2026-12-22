@@ -13,5 +13,3 @@ let seeker = harmonic().amp(0.04).send(habitat_bus).sustain()
     .seek_consonance().glide(0.1).temperature(0.0).proposal_interval(0.05);
 place(seeker, random(200.0, 500.0));
 wait(8.0);
-
-print("TEST_OK: dcc_pitch_feedback");

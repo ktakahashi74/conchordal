@@ -9,9 +9,9 @@ interface Props { locale: Locale }
 const { locale } = Astro.props;
 const ja = locale === 'ja';
 const theme = compile('sass/main.scss', { style: 'compressed' }).css;
-const { build, base, pieces } = demo()!;
+const { build, base, loadBytes, pieces } = demo()!;
 const source = `https://github.com/ktakahashi74/conchordal/blob/${build.tag ?? build.commit}/samples/demo/`;
-const loadMb = Math.round(build.wasmBytes / 1e6);
+const loadMb = Math.round(loadBytes / 1e6);
 const releaseTag = build.tag ?? `v${build.version}-dev`;
 const release = `${releaseTag} alpha`;
 const length = (sec: number) => {

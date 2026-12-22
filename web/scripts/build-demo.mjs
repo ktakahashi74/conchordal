@@ -118,7 +118,6 @@ await mkdir(join(out, 'pieces'), { recursive: true });
 for (const name of ['player.js', 'engine-worker.js', 'audio-worklet.js']) {
   await copyFile(join(host, name), join(out, name));
 }
-let wasmBytes = 0;
 for (const directory of ['pkg', 'gui-pkg']) {
   await mkdir(join(out, directory));
   for (const name of await readdir(join(host, directory))) {
@@ -126,7 +125,6 @@ for (const directory of ['pkg', 'gui-pkg']) {
     if (name.endsWith('.wasm')) {
       const bytes = withoutNames(await readFile(join(host, directory, name)));
       await writeFile(join(out, directory, name), bytes);
-      wasmBytes += bytes.length;
       console.log(`${directory}/${name}: ${bytes.length} bytes`);
     }
   }
@@ -151,5 +149,5 @@ if (dirty) {
   await rename(out, join(destination, dir));
 }
 await writeFile(join(destination, 'build.json'),
-  `${JSON.stringify({ dir, tag, version, commit, dirty, wasmBytes }, null, 2)}\n`);
+  `${JSON.stringify({ dir, tag, version, commit, dirty }, null, 2)}\n`);
 console.log(`Demo assets ${dir}: ${manifest.length} pieces`);

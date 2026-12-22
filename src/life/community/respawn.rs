@@ -1,5 +1,7 @@
 use super::frequency::SpawnCondition;
-use super::{Community, ParentCandidate, RuntimePopulationState, SpawnParams, SpawnReason};
+use super::{
+    Community, ParentCandidate, PendingEntry, RuntimePopulationState, SpawnParams, SpawnReason,
+};
 use crate::core::float::unit_gaussian;
 use crate::core::landscape::Landscape;
 use crate::core::peak_extraction::{PeakExtractConfig, extract_peaks_density};
@@ -13,6 +15,9 @@ use rand::{
 use std::collections::BTreeMap;
 
 const RESPAWN_CANDIDATE_COUNT: usize = 16;
+/// Wait before a refused seat draws new candidates: the window over which a Voice
+/// hears the field before it proposes a pitch.
+const RESPAWN_RETRY_SEC: f32 = 2.0;
 
 #[cfg(test)]
 impl Community {
@@ -731,6 +736,12 @@ impl Community {
         Some((chosen_freq, parent_id, parent_gen))
     }
 
+    fn next_pending_entry(&self) -> Option<usize> {
+        self.pending_entries
+            .iter()
+            .position(|entry| entry.from_frame <= self.current_frame)
+    }
+
     pub(super) fn respawn_on_new_deaths(&mut self, scenario_finished: bool, landscape: &Landscape) {
         if scenario_finished || self.abort_requested {
             return;
@@ -752,7 +763,10 @@ impl Community {
         if entry_due {
             self.shared_entry_tick = shared_tick;
         }
-        if !new_death && !(entry_due && !self.pending_entries.is_empty()) {
+        // Without harmonic_rhythm, deaths are replaced at once and one refused seat may
+        // try again per hop.
+        let admits_waiting = entry_due || !self.harmonic_rhythm;
+        if !new_death && !(admits_waiting && self.next_pending_entry().is_some()) {
             return;
         }
 
@@ -793,24 +807,24 @@ impl Community {
             .map(|(population_id, members)| (*population_id, members.len()))
             .collect();
 
-        let entering: Vec<u64> = if self.harmonic_rhythm {
-            self.pending_entries.extend(
-                dead_candidates
-                    .iter()
-                    .map(|&(_, population_id)| population_id),
+        let mut entering: Vec<u64> = dead_candidates
+            .iter()
+            .map(|&(_, population_id)| population_id)
+            .collect();
+        if self.harmonic_rhythm {
+            self.pending_entries
+                .extend(entering.drain(..).map(|population_id| PendingEntry {
+                    population_id,
+                    from_frame: 0,
+                }));
+        }
+        if admits_waiting && let Some(index) = self.next_pending_entry() {
+            entering.extend(
+                self.pending_entries
+                    .remove(index)
+                    .map(|entry| entry.population_id),
             );
-            let due = if entry_due {
-                self.pending_entries.pop_front()
-            } else {
-                None
-            };
-            due.into_iter().collect()
-        } else {
-            dead_candidates
-                .iter()
-                .map(|&(_, population_id)| population_id)
-                .collect()
-        };
+        }
         for population_id in entering {
             let Some(population) = self.populations.get(&population_id).cloned() else {
                 continue;
@@ -837,6 +851,14 @@ impl Community {
                 &mut rng,
                 member_idx,
             ) else {
+                // The field offered no acceptable position. The seat stays open.
+                if !matches!(population.respawn_policy, RespawnPolicy::None) {
+                    let wait = (RESPAWN_RETRY_SEC * self.time.fs / self.time.hop as f32).ceil();
+                    self.pending_entries.push_back(PendingEntry {
+                        population_id,
+                        from_frame: self.current_frame.saturating_add(wait as u64),
+                    });
+                }
                 continue;
             };
 
@@ -1732,6 +1754,60 @@ mod tests {
         assert_eq!(step(&mut pop, 22, &[]), 1);
         assert_eq!(step(&mut pop, 23, &[2]), 2);
         assert!(pop.pending_entries.is_empty());
+    }
+
+    #[test]
+    fn refused_replacement_keeps_its_seat_and_tries_again() {
+        for harmonic_rhythm in [false, true] {
+            let mut pop = test_pop();
+            pop.set_seed(11);
+            pop.harmonic_rhythm = harmonic_rhythm;
+            let landscape = runtime_landscape();
+            pop.apply_action(
+                Action::Spawn {
+                    origin: None,
+                    population_id: 8,
+                    ids: vec![10, 11].into(),
+                    spec: spawn_spec_with_freq(220.0),
+                    strategy: None,
+                },
+                &landscape,
+            );
+            pop.apply_action(
+                Action::SetRespawnPolicy {
+                    population_id: 8,
+                    policy: RespawnPolicy::Random,
+                    settle_strategy: None,
+                    capacity: 2,
+                    min_c_level: Some(1.0),
+                    background_death_rate_per_sec: 0.0,
+                },
+                &landscape,
+            );
+            force_dead(&mut pop, 10);
+            force_dead(&mut pop, 11);
+            let per_sec = pop.time.fs as u64 / pop.time.hop as u64;
+            let mut frame = 0;
+            let mut run = |pop: &mut Community, seconds: u64| {
+                for _ in 0..seconds * per_sec {
+                    pop.harmonic_ticks.clear();
+                    pop.harmonic_ticks.push(frame);
+                    step_population(pop, frame, 0.01, &landscape);
+                    frame += 1;
+                }
+                pop.voices.iter().filter(|voice| voice.is_alive()).count()
+            };
+            let before = pop.spawn_counter;
+            assert_eq!(run(&mut pop, 9), 0, "no position reaches the level");
+            assert_eq!(pop.pending_entries.len(), 2, "both seats stay open");
+            let attempts = pop.spawn_counter - before;
+            assert!((4..=10).contains(&attempts), "attempts {attempts}");
+
+            // The field becomes acceptable: both seats fill, and no more than both.
+            pop.populations.get_mut(&8).unwrap().respawn_min_c_level = None;
+            assert_eq!(run(&mut pop, 5), 2);
+            assert!(pop.pending_entries.is_empty());
+        }
     }
 
     #[test]

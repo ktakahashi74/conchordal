@@ -714,7 +714,7 @@ original Placement's. Requires a strategy-bearing placement: `consonance()`, \
         patch: Patch::Initial,
         usage: &["respawn_min_consonance(level)"],
         summary: "Minimum consonance level for respawn acceptance.",
-        details: "Minimum Consonance Field level in [0,1]; omitted means no level threshold. A level is a bounded sigmoid view of a score.",
+        details: "Minimum Consonance Field level in [0,1]; omitted means no level threshold. A level is a bounded sigmoid view of a score. When the best candidate falls below it, the seat stays open and draws new candidates about every two seconds, or at a later shared opportunity under `harmonic_rhythm()`.",
     },
     FnDoc {
         name: "respawn_spacing",

@@ -16,7 +16,7 @@
 - Choose founder and replacement pitches of a `site()` Population in the field
   heard at that site.
 - Keep Rain at its rate when `follow_meter()` has a very large focus. Rounding
-  changes the course of `Rain` after its first half minute.
+  changes the later course of `Rain`.
 - Keep the declared length of `endurance()` for lives of an hour or more.
 
 ### Scores and rendering

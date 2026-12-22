@@ -421,6 +421,107 @@ fn trial_keeps_failed_runs_out_of_statistics() {
 
 #[cfg(unix)]
 #[test]
+fn an_interrupted_trial_keeps_its_finished_runs_and_resumes() {
+    use std::os::unix::fs::PermissionsExt;
+    let ws = Workspace::new();
+    ws.write("a.rhai", VOICE);
+    fs::create_dir(ws.0.join("tmp")).unwrap();
+    ws.write(
+        "renderer",
+        &format!(
+            "#!/bin/sh\ncase \"$*\" in *'--seed 2 '*) [ -e go ] || {{ echo partial > out/a_s2.wav; exec sleep 60; }};; esac\nexec '{RENDERER}' \"$@\"\n"
+        ),
+    );
+    fs::set_permissions(ws.0.join("renderer"), fs::Permissions::from_mode(0o700)).unwrap();
+    let args = [
+        "trial",
+        "--out",
+        "out",
+        "--seeds",
+        "1..3",
+        "--jobs",
+        "1",
+        "--renderer",
+        "renderer",
+        "a=a.rhai",
+    ];
+    let started = std::time::Instant::now();
+    let trial = Command::new(env!("CARGO_BIN_EXE_conchordal-atelier"))
+        .current_dir(&ws.0)
+        .env("TMPDIR", ws.0.join("tmp"))
+        .args(args)
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    while !ws.0.join("out/a_s2.wav").exists() {
+        assert!(started.elapsed().as_secs() < 30);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let busy = ws.cli(&args);
+    assert!(String::from_utf8_lossy(&busy.stderr).contains("another trial is writing to"));
+    assert!(
+        Command::new("kill")
+            .args(["-INT", &trial.id().to_string()])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let output = trial.wait_with_output().unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("[1/3] a seed 1: "), "{stderr}");
+    assert!(
+        stderr.contains("interrupted; 1 of 3 runs are finished"),
+        "{stderr}"
+    );
+    assert_eq!(fs::read_dir(ws.0.join("tmp")).unwrap().count(), 0);
+    let statuses = || {
+        ws.json("out/manifest.json")["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|run| run["status"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(statuses(), ["ok", "pending", "pending"]);
+    assert!(!ws.0.join("out/a_s2.wav").exists());
+    // The finished runs can be heard before the rest is rendered.
+    assert!(ok(ws.cli(&["audition", "out", "--dry-run"])).contains("a_s1.wav"));
+
+    let first = fs::metadata(ws.0.join("out/a_s1.wav")).unwrap();
+    ws.write("a.rhai", &VOICE.replace("220.0", "330.0"));
+    let changed = ws.cli(&args);
+    assert_eq!(changed.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&changed.stderr);
+    assert!(
+        stderr.contains("a.rhai changed since the interrupted trial"),
+        "{stderr}"
+    );
+    ws.write("a.rhai", VOICE);
+    ws.write("go", "");
+    let resumed = ws.cli(&args);
+    let stderr = String::from_utf8_lossy(&resumed.stderr).into_owned();
+    ok(resumed);
+    assert!(
+        stderr.contains("resuming: 1 of 3 runs are already finished"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("[3/3] a seed 3: "), "{stderr}");
+    assert_eq!(statuses(), ["ok", "ok", "ok"]);
+    assert_eq!(
+        fs::metadata(ws.0.join("out/a_s1.wav"))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        first.modified().unwrap()
+    );
+    assert_eq!(ws.json("out/summary.json")["variants"][0]["ok_runs"], 3);
+    let again = ws.cli(&args);
+    assert!(String::from_utf8_lossy(&again.stderr).contains("trial output already exists"));
+}
+
+#[cfg(unix)]
+#[test]
 fn renderer_precedence_config_validation_and_partial_output() {
     use std::os::unix::fs::PermissionsExt;
 

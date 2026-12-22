@@ -36,7 +36,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
-    /// Render and summarize variants across requested seeds.
+    /// Render and summarize variants across requested seeds. Repeat the command to finish an interrupted trial.
     Trial {
         #[arg(long)]
         out: PathBuf,
@@ -114,11 +114,13 @@ struct Variant {
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Status {
+    /// Not rendered yet; an interrupted trial resumes with these runs.
+    Pending,
     Ok,
     Failed,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Run {
     variant: String,
     requested_seed: u64,

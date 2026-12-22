@@ -6,7 +6,7 @@ import '../styles/accessibility.css';
 interface Props { locale: Locale; slug: string; title?: string; description?: string; top?: boolean; notFound?: boolean }
 const { locale, slug, title, description, top = false, notFound = false } = Astro.props;
 const strings = ui[locale];
-const pageTitle = top ? `${site.title} · ${site.tagline}` : `${title} | ${site.title}`;
+const pageTitle = top ? `${site.title} · ${strings.description}` : `${title} | ${site.title}`;
 const canonical = new URL(notFound ? '/' : Astro.url.pathname, Astro.site);
 const english = getAbsoluteLocaleUrl('en', slug);
 const japanese = getAbsoluteLocaleUrl('ja', slug);
@@ -26,7 +26,7 @@ const structuredData = [
     <meta charset="UTF-8" />
     <meta name="viewport" content={top ? 'width=device-width, initial-scale=1, shrink-to-fit=no' : 'width=device-width, initial-scale=1.0'} />
     <title>{pageTitle}</title>
-    <meta name="description" content={top ? site.tagline : description ?? strings.description} />
+    <meta name="description" content={description ?? strings.description} />
     {top && <meta name="author" content={site.author} />}
     <meta name="keywords" content={strings.keywords} />
     <meta name="author" content={site.authorName} />

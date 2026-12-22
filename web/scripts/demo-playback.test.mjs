@@ -13,7 +13,7 @@ export class BrowserPlayer extends Player {
     starts.push(script);
     this.session = {
       context: { currentTime: 0, close: async () => {} },
-      gain: { gain: { setValueAtTime() {}, linearRampToValueAtTime() {} } },
+      gain: { gain: { setValueAtTime() {}, linearRampToValueAtTime() {} }, disconnect() {} },
     };
     this.result = { state: 'playing' };
     this.update({});

@@ -12,6 +12,7 @@ const labels = {
   idle: text('Ready. Mind your volume.', '準備完了。音量にご注意ください。'),
   initializing: text('Preparing…', '準備中…'),
   playing: text('Playing', '演奏中'),
+  interrupted: text('Interrupted. Press Start to continue.', '中断しています。「開始」を押すと続きから演奏します。'),
   ended: text('Ended. Start again for a new performance.', '演奏終了。もう一度「開始」すると新しい演奏が始まります。'),
   stopped: text('Ready. Mind your volume.', '準備完了。音量にご注意ください。'),
 };
@@ -96,6 +97,7 @@ function record(result) {
       minMs: round(result.minBufferedMs, 1) },
     frames: { generated: w.generatedFrames ?? null, played: result.playedFrames ?? null, missing: result.missingFrames ?? 0 },
     underruns: result.underruns ?? 0, underrunAtSec: run.underrunAtSec.slice(0, 100),
+    interruptions: result.interruptions ?? null,
     hop: { count: w.hops ?? 0, meanMs: round(w.meanMs), p50Ms: round(w.p50Ms), p95Ms: round(w.p95Ms), p99Ms: round(w.p99Ms),
       maxMs: round(w.maxMs), overBudget: w.overBudget ?? 0 },
     snapshot: summary(w.snapshot),
@@ -178,7 +180,9 @@ function controls() {
   const startButton = byId('start');
   const stopButton = byId('stop');
   const active = document.activeElement;
-  startButton.disabled = displayLost || busy || !player || !!player.session;
+  // While the browser holds the sound back, Start is the gesture that brings it back.
+  const interrupted = player?.result.state === 'interrupted';
+  startButton.disabled = displayLost || !player || (!interrupted && (busy || !!player.session));
   stopButton.disabled = displayLost || !player || (!busy && !player.session && player.result.state === 'idle');
   if (active === startButton && startButton.disabled && !stopButton.disabled) {
     stopButton.focus({ preventScroll: true });
@@ -231,6 +235,10 @@ function select(id) {
 function stopCurrent(end) {
   if (run && player.session) void finishRun(structuredClone(player.result), end);
   return player.stop(STOP_FADE_SEC);
+}
+function begin() {
+  if (player.result.state === 'interrupted') player.resume();
+  else if (!busy && !player.session) start();
 }
 function start(id = selected) {
   if (displayLost) return;
@@ -362,7 +370,7 @@ if (missing.length) {
     player = new BrowserPlayer(update, (bytes) => {
       try { gui.push_snapshot(bytes); } catch (error) { throw new Error(`display: ${error?.stack || error}`); }
     });
-    byId('start').onclick = () => start();
+    byId('start').onclick = begin;
     byId('stop').onclick = stop;
     // While a piece plays or is being prepared, choosing another switches to it;
     // otherwise choosing only selects, and Start plays the selection.
@@ -374,7 +382,7 @@ if (missing.length) {
     function commands() {
       if (displayLost) return;
       for (const command of JSON.parse(gui.take_commands())) {
-        if (command === 'start' && !busy && !player.session) start();
+        if (command === 'start') begin();
         if (command === 'exit') stop();
       }
       requestAnimationFrame(commands);

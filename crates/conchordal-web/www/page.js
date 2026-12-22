@@ -60,12 +60,13 @@ const player = new BrowserPlayer((result) => {
   byId("state").textContent = result.error ?? result.state;
   byId("metrics").textContent = JSON.stringify(result, null, 2);
   const active = !!player.session;
-  byId("start").disabled = active || !script;
+  byId("start").disabled = (active && result.state !== "interrupted") || !script;
   byId("stop").disabled = !active;
   byId("end").disabled = result.state !== "playing";
 }, (bytes) => gui.push_snapshot(bytes));
 window.conchordalPlayer = player;
 byId("start").onclick = () => {
+  if (player.session) { player.resume(); return; }
   const seed = byId("seed").value === "" ? undefined : Number(byId("seed").value);
   if (seed !== undefined && (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)) {
     byId("state").textContent = "Seed は 0–4294967295 の整数を指定してください";

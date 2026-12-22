@@ -202,13 +202,17 @@ function clock(result) {
   const s = Math.floor(result.playedFrames / result.sampleRate);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
+// Updates arrive about 50 times a second; a live region must change only when its text does.
+function show(element, value) {
+  if (element.textContent !== value) element.textContent = value;
+}
 function update(result) {
   if (displayLost) return;
   gui.set_playback_state(result.state);
   state.dataset.state = result.state;
-  state.textContent = labels[result.state] ?? result.state;
   if (result.error) failure(result.error);
-  byId('time').textContent = clock(result);
+  else show(state, labels[result.state] ?? result.state);
+  show(byId('time'), clock(result));
   observe(result);
   // The live record is rebuilt only while its panel is open: GUI timing arrays are large.
   if (run && byId('metrics').closest('details').open && performance.now() - lastShown > 1000) {

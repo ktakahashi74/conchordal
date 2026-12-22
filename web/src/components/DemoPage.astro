@@ -223,7 +223,8 @@ const csp = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-
   button:hover:not(:disabled) { border-color:var(--accent); }
   button:focus-visible, input:focus-visible { outline:2px solid #60a5fa; outline-offset:2px; }
   button:disabled { opacity:.45; cursor:default; }
-  #demo-start { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; min-width:96px; }
+  /* One step darker than the accent: white on it needs 4.5:1. */
+  #demo-start { background:#2563eb; border-color:#2563eb; color:#fff; font-weight:600; min-width:96px; }
   #demo-start:hover:not(:disabled) { background:var(--accent2); border-color:var(--accent2); }
   #demo-view[aria-pressed="false"] { color:var(--muted); }
   /* The programme: one row per piece, the selected one marked. It grows as pieces are added. */

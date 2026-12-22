@@ -603,7 +603,7 @@ the separate per-attack economy.",
         patch: Patch::Live,
         usage: &["sustain_drive(value)"],
         summary: "Nonnegative dimensionless continuous drive for sustained voices, default 0.",
-        details: "",
+        details: "Values above 1e12 become 1e12, which keeps the arithmetic finite and is not a musical recommendation.",
     },
     FnDoc {
         name: "consonance_viability",

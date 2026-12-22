@@ -256,7 +256,8 @@ impl ModePattern {
                     }
                 }
                 for ratio in &mut ratios {
-                    let detune = rng.random_range(-cents..=cents);
+                    // Drawing the unit range keeps the span finite for any finite cents.
+                    let detune = cents * rng.random_range(-1.0f32..=1.0);
                     let mul = 2.0f32.powf(detune / 1200.0);
                     *ratio *= mul;
                 }
@@ -645,6 +646,18 @@ mod tests {
             let mut rng = SmallRng::seed_from_u64(77);
             let ratios = pattern.eval(220.0, &space, None, &mut rng);
             assert_eq!(ratios.len(), 6);
+        }
+    }
+
+    #[test]
+    fn any_finite_jitter_yields_usable_ratios() {
+        let space = Log2Space::new(55.0, 8800.0, 48);
+        for cents in [1e6, 1.8e38, f32::MAX] {
+            let pattern = ModePattern::harmonic_modes().with_jitter_cents(cents);
+            let mut rng = SmallRng::seed_from_u64(9);
+            let ratios = pattern.eval(220.0, &space, None, &mut rng);
+            assert!(!ratios.is_empty());
+            assert!(ratios.iter().all(|r| r.is_finite() && *r > 0.0));
         }
     }
 

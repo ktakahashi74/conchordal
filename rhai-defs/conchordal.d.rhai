@@ -1566,18 +1566,23 @@ fn stiff_string_modes(stiffness: i64) -> ModePattern;
 fn sustain(population_spec: PopulationSpec) -> PopulationSpec;
 
 /// Nonnegative dimensionless continuous drive for sustained voices, default 0.
+/// Values above 1e12 become 1e12, which keeps the arithmetic finite and is not a musical recommendation.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn sustain_drive(population: Population, value: Ramp) -> Population;
 /// Nonnegative dimensionless continuous drive for sustained voices, default 0.
+/// Values above 1e12 become 1e12, which keeps the arithmetic finite and is not a musical recommendation.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn sustain_drive(population: Population, value: f64) -> Population;
 /// Nonnegative dimensionless continuous drive for sustained voices, default 0.
+/// Values above 1e12 become 1e12, which keeps the arithmetic finite and is not a musical recommendation.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn sustain_drive(population: Population, value: i64) -> Population;
 /// Nonnegative dimensionless continuous drive for sustained voices, default 0.
+/// Values above 1e12 become 1e12, which keeps the arithmetic finite and is not a musical recommendation.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn sustain_drive(population_spec: PopulationSpec, value: f64) -> PopulationSpec;
 /// Nonnegative dimensionless continuous drive for sustained voices, default 0.
+/// Values above 1e12 become 1e12, which keeps the arithmetic finite and is not a musical recommendation.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn sustain_drive(population_spec: PopulationSpec, value: i64) -> PopulationSpec;
 

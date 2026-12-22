@@ -102,7 +102,7 @@ conchordal.org の `/demo/` と `/ja/demo/` に置き、各言語の home と na
 - **N4 音切れが出た後の手当て。**
   - underrun の後は先行の目標を倍にし、worker は目標まで作り足す。worklet は欠けた所を無音で埋めて続ける今の作りのままで、再生は止めない。WP-0 で決めた「自動の対策」に当たる。
   - 上限は 8 秒とする（§12）。「止める」は出力の段で音を絞るので、先行の遅れを待たない。
-  - 平均が予算を越え続ける機械では、追いつけないことを一度だけ知らせる。
+  - 平均が予算を越え続ける機械では、追いつけないことを演奏ごとに一度だけ知らせる。条件は、続く二つの 5 秒の窓で、音切れがあり、hop の時間の平均が予算を越えることである。
 - **N5 背景の tab でも続く。** worker は worklet の消費の知らせで動き、timer に頼らない（今の作り）。Chrome は音を出している tab を timer の強い throttling から外す。GUI は見えない間は描かない（requestAnimationFrame が止まる）。Safari と Firefox の振る舞いは受入の時に確かめる。
 - **N6 読み込み。** engine と GUI の wasm は合計約 11.3 MB、gzip で約 3.5 MB（WP-5）。圧縮して配り、streaming で compile する。版ごとの path に置くので、中身は変わらず、cache の再検証（GitHub Pages の max-age 600 秒と ETag）で足りる。GUI の wasm は engine と並行に取る。
 - **N7 Air-Gap と privacy。**
@@ -193,6 +193,8 @@ WP-5／WP-5R の `web/src/pages/demo.astro`、`web/src/components/DemoPage.astro
 - worklet から underrun の知らせを受けたら、worker の `targetFrames` を倍にする（N4）。worker の pump は目標まで作り足す作りなので、ほかの変更は要らない。
 - 状態（とくに `ending`）を page へ知らせる。
 
+AudioContext は最初の操作で一つだけ作り、くり返しと曲の切り替えでも使い続ける。Safari は、操作を伴わずに作った AudioContext を鳴らさないためである。`suspended` か `interrupted` になった時は、演奏を止めたまま再開を試み、鳴り出したら同じ frame から続ける（2026-12-22）。
+
 性能の数値は、今の player が集める値（`result` と worker の metrics）から、§5.6.1 の項目だけを page が組み立てて送る。計測ページ（`crates/conchordal-web/www/`）の `page.js` は演奏の場に載せない（WP-5 と同じ）。
 
 ### 5.5 GUI
@@ -227,7 +229,7 @@ WP-5／WP-5R の `web/src/pages/demo.astro`、`web/src/components/DemoPage.astro
   - 問い 1〜3 に答えるのは、その機械で実際に測った時間の列と、基準機との比である。ハードの情報は、問題を機械の種類に結び付けて手元で再現する時と、必要な機械の条件を公に書く時に要る。そこで既定では送らず、音切れが起きた時だけ本人に尋ねる（下の「ハードの情報の追加」）。
 - **送る項目**（allowlist。計測ページ `www/page.js` の項目から選ぶ）：
   - 演奏：曲の id、engine の版と commit、状態の遷移（終わり方：自然、止める、曲の切り替え、tab を閉じた、error）、演奏の長さ。error で終わった時は、その文面を先頭から 1,000 字まで送る。表示（GUI）の失敗には `display:` を前に付ける。
-  - 音の経路：sample rate（予算は sample rate で変わる）、AudioContext の `baseLatency` と `outputLatency`、先行の目標と最小の残量、生成・消費・欠けた frame 数、underrun の回数と、演奏の始めからの時刻。
+  - 音の経路：sample rate（予算は sample rate で変わる）、AudioContext の `baseLatency` と `outputLatency`、先行の目標と最小の残量、生成・消費・欠けた frame 数、underrun の回数と、演奏の始めからの時刻、browser が音の出力を中断した回数。
   - 計算の全体：hop の時間の分布（平均と最大は演奏開始から、p50・p95・p99 は直近1024 hop）、snapshot と GUI の時間の分布、GUI の表示の有無、tab が裏にあった時間。
   - **5 秒の窓ごとの列**：hop の時間の平均と最大、先行の最小の残量、underrun の数、tab の表裏、GUI の表示。問い 2 を分けるのはこの列である。OP-1 も、計測ページの 5 秒ごとの記録の列から一時の遅れを読んだ。6 分の曲で約 70 窓、数 KB になる。
   - **段ごとの時間**：一 hop の中の worker、生態の解析、聴き手の解析の時間の平均と p99（問い 3）。`StepEngine` に段の時刻を足す。web の build だけの計測で、出力は変えない。
@@ -243,10 +245,10 @@ WP-5／WP-5R の `web/src/pages/demo.astro`、`web/src/components/DemoPage.astro
 - **止め方**：Start の下の切り替えで止める。止めた設定は local storage の一つの key に置き、次に開いた時も止まったままにする。browser が Global Privacy Control（`navigator.globalPrivacyControl`）を示す時は、既定で送らない。
 - **見せ方**：「送る中身」を開くと、いまの演奏の項目と値が、送るものと同じ形で並ぶ（F13）。
 - **受け口**：`https://www.conchordal.org/demo/metrics` に Cloudflare の Worker を route で置く（ほかの path は GitHub Pages）。同じ origin なので、CSP の `connect-src 'self'` のままでよい。
-  - Worker は allowlist の外の項目と大きすぎる body を捨てる。IP は保存しない。
+  - Worker は allowlist の外の項目と大きすぎる body を捨てる。別の origin からの記録、形の合わない曲の id、負の数は断る。IP は保存しない。
   - 保存先は、保持の期間に上限があり、統括が読み出せるもの（Workers Analytics Engine または D1。実装の段で無料の範囲を確かめて選ぶ）。
 - **計測ページとの違い**：計測ページ（`www/page.js`）は手元の測定のための道具なので、今の項目と 5 秒ごとの送信をそのまま残す。
-- org の home（TopLayout）は Google Fonts を読み込む。演奏の場の page は BaseLayout なので、この読み込みは無い。home の扱いはこの設計の範囲外とする。
+- org の home（TopLayout）も、font と style を自分のサイトから配る（2026-12-22。それまでは Google Fonts を読み込んでいた）。
 
 ### 5.7 build と配信
 
@@ -259,12 +261,12 @@ WP-5／WP-5R の `web/src/pages/demo.astro`、`web/src/components/DemoPage.astro
 
 **Release への添付（新しい workflow `.github/workflows/demo_assets.yml`）。**
 - 起動：release の公開（`release: published`）と手動（`workflow_dispatch`、tag を指定）。
-- 手順：tag の checkout、Rust（WP-5 の 1.99.0）、`wasm32-unknown-unknown`、wasm-bindgen-cli 0.2.130、Node、asset の組み立てと smoke、`conchordal-demo-<tag>.tar.gz` を Release に添付、`web_deploy.yml` を起動。
+- 手順：tag の checkout、Rust（WP-5 の 1.99.0）、`wasm32-unknown-unknown`、wasm-bindgen-cli 0.2.130、Node、asset の組み立てと smoke、`conchordal-demo-<tag>.tar.gz` を Release に添付。main の `demo-release.json` がその tag を指す時だけ、`web_deploy.yml` を起動する。
 - 秘密は要らない（`GITHUB_TOKEN` の `contents: write` と `actions: write`）。
 
 **org の配備での取り込み（`web_deploy.yml` を改める）。**
 - 演奏の場の版は main の `web/src/data/demo-release.json`（`{"tag": "v…"}`）で固定する。版を替えるのはこの一行の commit で、何が配られているかが履歴に残る。
-- Astro の build の前に、その tag の Release から `conchordal-demo-<tag>.tar.gz` を `gh release download` で取り、`web/static/demo-assets/` に展開する。
+- Astro の build の前に、その tag の Release から `conchordal-demo-<tag>.tar.gz` を `gh release download` で取り、`web/static/demo-assets/` に展開する。一つ前の release の asset も並べて置き、配備の前に開いた page が次の配備の後も演奏を始められるようにする。
 - `tag: null` の時だけ、演奏の場の page と navigation の link を作らずに配備する。非 `null` の固定した tag の asset を取得できない時は配備を止め、前回公開した site を保つ。
 - 曲の題と説明は、展開した目録から build の時に読む（静的な HTML になる）。
 - WP-5 が `web_deploy.yml` に入れた wasm の build は採らない。

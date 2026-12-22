@@ -226,6 +226,8 @@ impl Community {
         let mut rng = SmallRng::seed_from_u64(seed);
         let mut reserved = Vec::with_capacity(ids.len());
         let total = ids.len().max(1);
+        // A Voice chooses its place in the field heard where it stands.
+        let local = landscape.at_site(spec.control.body.site_id);
         for member_idx in 0..ids.len() {
             let id = match &ids {
                 crate::scenario::SpawnIds::Assigned(ids) => ids[member_idx],
@@ -236,7 +238,7 @@ impl Community {
                 .map(|strat| {
                     self.resolve_strategy_frequency(
                         strat,
-                        landscape,
+                        local,
                         &mut rng,
                         &reserved,
                         (member_idx, total),

@@ -46,7 +46,7 @@ fn acquire() {
     let stop = Arc::new(AtomicBool::new(false));
     let end = Arc::new(AtomicBool::new(false));
     let (label, scenario, score) = load_scenario(&script, Some(seed), None, &stop, &end).unwrap();
-    resolve_effective_room(&mut config, &scenario, &script.to_string_lossy()).unwrap();
+    resolve_effective_room(&mut config, &scenario).unwrap();
     let paired = std::env::var_os("ROOM_RESCORE").is_some();
     let report = if paired || oracle::active() {
         PathBuf::from("/dev/null")
@@ -262,7 +262,7 @@ fn render_reservation() {
     if default_site {
         crate::scenario::Site::register(&mut scenario.sites, Some(crate::scenario::Site::DEFAULT));
     }
-    let resolved = resolve_effective_room(&mut config, &scenario, &label).unwrap();
+    let resolved = resolve_effective_room(&mut config, &scenario).unwrap();
     eprintln!(
         "output channels={} gain={}",
         config.output_channels(),

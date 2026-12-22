@@ -370,7 +370,7 @@ fn looping_endless_render_reports_repeat_at_duration_bound() {
 }
 
 #[test]
-fn oversized_item_after_header_is_reported_and_ecology_continues() {
+fn oversized_item_after_header_is_reported_and_the_instrument_continues() {
     let (dir, _cleanup) = fixture();
     // 128 MiB exceeds the calibrated 77,594,624-byte payload capacity.
     fs::write(
@@ -387,16 +387,105 @@ fn oversized_item_after_header_is_reported_and_ecology_continues() {
     assert!(
         String::from_utf8_lossy(&compiled.stderr).contains("score item exceeds the ring capacity")
     );
-    let rendered = render(&dir, "failed-script.wav", &["--duration", "0.04"]);
+    let played = instrument(&dir, &["--duration", "0.04"]);
+    assert!(!played.status.success());
+    let stderr = String::from_utf8_lossy(&played.stderr);
     assert!(
-        rendered.status.success(),
-        "{}",
-        String::from_utf8_lossy(&rendered.stderr)
+        stderr.contains("input.rhai:4:9: score item exceeds the ring capacity")
+            && stderr.contains("continues without the script"),
+        "{stderr}"
     );
+}
+
+#[test]
+fn render_of_a_failing_script_keeps_the_previous_wav() {
+    let (dir, _cleanup) = fixture();
+    let source = "endless();
+fn change(v) { v.ampp(0.2); }
+let v = place(sine().sustain().amp(0.1), at(220)); wait(0.05);
+change(v);";
+    fs::write(dir.join("input.rhai"), source).unwrap();
+    fs::write(dir.join("saved.wav"), b"previous WAV").unwrap();
+    let failed = render(&dir, "saved.wav", &["--duration", "600"]);
+    assert!(!failed.status.success());
+    let stderr = String::from_utf8_lossy(&failed.stderr);
+    // The statement that failed, not the call that led to it.
     assert!(
-        String::from_utf8_lossy(&rendered.stderr).contains("score item exceeds the ring capacity")
+        stderr.contains("input.rhai:2:18: Function not found: ampp"),
+        "{stderr}"
     );
-    assert!(fs::metadata(dir.join("failed-script.wav")).unwrap().len() > 44);
+    assert_eq!(fs::read(dir.join("saved.wav")).unwrap(), b"previous WAV");
+    let partial = stderr.split_once("(partial WAV ").unwrap().1;
+    let partial = hound::WavReader::open(partial.split_once(')').unwrap().0).unwrap();
+    let seconds = f64::from(partial.duration()) / f64::from(partial.spec().sample_rate);
+    assert!((0.05..0.2).contains(&seconds), "{seconds}");
+}
+
+#[cfg(unix)]
+#[test]
+fn interrupted_render_ends_early_once_and_aborts_twice() {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+
+    let interrupt = |id: u32| {
+        let status = Command::new("kill")
+            .args(["-INT", &id.to_string()])
+            .status();
+        assert!(status.unwrap().success());
+    };
+    for abort in [false, true] {
+        let (dir, _cleanup) = fixture();
+        let release = if abort { 3600.0 } else { 0.05 };
+        fs::write(
+            dir.join("input.rhai"),
+            format!("endless(); place(sine().sustain().adsr(0,0,1,{release}), at(220));"),
+        )
+        .unwrap();
+        fs::write(dir.join("saved.wav"), b"previous WAV").unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_conchordal-render"))
+            .env("RUST_LOG", "info")
+            .arg(dir.join("input.rhai"))
+            .args(["--duration", "3600", "--config"])
+            .arg(dir.join("config.toml"))
+            .arg("--output")
+            .arg(dir.join("saved.wav"))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // The log goes on during the run; read it so that the pipe cannot fill.
+        let (started, start) = std::sync::mpsc::channel();
+        let stdout = BufReader::new(child.stdout.take().unwrap());
+        let log = std::thread::spawn(move || {
+            for line in stdout.lines().map_while(Result::ok) {
+                if line.contains("Event: Spawn") {
+                    let _ = started.send(());
+                }
+            }
+        });
+        start.recv().unwrap();
+        interrupt(child.id());
+        let mut stderr = BufReader::new(child.stderr.take().unwrap());
+        let mut text = String::new();
+        while !text.contains("press Ctrl-C again") {
+            assert!(stderr.read_line(&mut text).unwrap() > 0, "{text}");
+        }
+        if abort {
+            interrupt(child.id());
+        }
+        std::io::Read::read_to_string(&mut stderr, &mut text).unwrap();
+        let status = child.wait().unwrap();
+        log.join().unwrap();
+        assert_eq!(status.success(), !abort, "{text}");
+        let saved = fs::read(dir.join("saved.wav")).unwrap();
+        assert_eq!(saved == b"previous WAV", abort, "{text}");
+        let expected = if abort {
+            "render interrupted at"
+        } else {
+            "render ended early at score time"
+        };
+        assert!(text.contains(expected), "{text}");
+    }
 }
 
 #[test]

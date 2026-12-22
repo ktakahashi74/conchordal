@@ -110,6 +110,22 @@ pub struct ScriptWarning {
     pub position: Position,
 }
 
+impl ScriptWarning {
+    pub(crate) fn describe(&self, path: &str) -> String {
+        let count = if self.count > 1 {
+            format!(" ({} occurrences)", self.count)
+        } else {
+            String::new()
+        };
+        super::locate(
+            Some(path),
+            self.position.line(),
+            self.position.position(),
+            &format!("warning: {}{count}", self.message),
+        )
+    }
+}
+
 pub(super) type ScriptWarnings = Arc<Mutex<super::diagnostics::WarningStore>>;
 
 #[derive(Debug, Clone)]

@@ -2116,7 +2116,7 @@ mod research {
             &AtomicBool::new(false),
         )
         .unwrap();
-        let gain = resolve_effective_room(&mut config, &scenario, &path)
+        let gain = resolve_effective_room(&mut config, &scenario)
             .unwrap()
             .output_gain;
         let mut reporter =

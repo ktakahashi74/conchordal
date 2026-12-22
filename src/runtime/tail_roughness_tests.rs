@@ -35,7 +35,7 @@ fn render(directory: &Path, script: &str, config: AppConfig, native: bool) {
         &end_request,
     )
     .unwrap();
-    let output_gain = resolve_effective_room(&mut config, &scenario, &label)
+    let output_gain = resolve_effective_room(&mut config, &scenario)
         .unwrap()
         .output_gain;
     let mut trace = BufWriter::new(std::fs::File::create(directory.join("rng.jsonl")).unwrap());

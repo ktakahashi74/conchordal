@@ -119,7 +119,7 @@ pub(super) struct PlaybackLifecycle {
     /// Actual Finish dispatch, when only the final audio tail can remain.
     pub(super) tail_started_at: Option<Tick>,
     #[cfg(feature = "native")]
-    pub(super) script_error_reported: bool,
+    pub(super) script_error: Option<String>,
     pub(super) failures: Vec<String>,
 }
 
@@ -230,6 +230,30 @@ impl WorkerState {
             finish_tick,
         });
         self.lifecycle.playback_state = PlaybackState::Ending;
+    }
+
+    /// Keep the script's error; stopping the performance replaces it in the stream.
+    /// Returns whether it is new.
+    #[cfg(feature = "native")]
+    fn note_script_failure(&mut self) -> bool {
+        if self.lifecycle.script_error.is_some() {
+            return false;
+        }
+        let score = self.conductor.score.as_ref();
+        self.lifecycle.script_error = score
+            .and_then(|session| session.stream.failure())
+            .map(|error| error.to_string());
+        self.lifecycle.script_error.is_some()
+    }
+
+    /// Whether everything a stopped script had written has been performed.
+    #[cfg(feature = "native")]
+    fn score_exhausted(&self) -> bool {
+        let now = self.timebase.frame_start_tick(self.frame_idx);
+        self.conductor.score.as_ref().is_none_or(|session| {
+            let score = session.stream.state.lock().unwrap();
+            score.ring.is_empty() && self.timebase.sec_to_tick(score.watermark_sec) <= now
+        })
     }
 
     #[cfg(feature = "native")]
@@ -361,7 +385,7 @@ impl WorkerState {
                 end_sequence: None,
                 tail_started_at: None,
                 #[cfg(feature = "native")]
-                script_error_reported: false,
+                script_error: None,
                 failures: Vec::new(),
             },
             ui: UiDelivery {
@@ -413,6 +437,7 @@ pub(super) fn worker_loop(
         state.lifecycle.playback_state = PlaybackState::Playing;
     }
     let samples_per_hop = cfg.hop * (1 + usize::from(state.schedule_renderer.room.is_some()));
+    let rendering = matches!(channels.pcm_output, PcmOutput::Render(_));
     let mut finalized = false;
     let idle_silence = vec![0.0f32; samples_per_hop];
     #[cfg(test)]
@@ -538,6 +563,17 @@ pub(super) fn worker_loop(
             produced_any = true;
         }
 
+        if state.note_script_failure()
+            && !rendering
+            && let Some(error) = &state.lifecycle.script_error
+        {
+            eprintln!("{error}\nThe performance continues without the script.");
+        }
+        // An instrument plays on, but a file must not pass for the whole piece.
+        if rendering && state.lifecycle.script_error.is_some() && state.score_exhausted() {
+            cfg.exiting.store(true, Ordering::SeqCst);
+        }
+
         if !produced_any {
             thread::sleep(Duration::from_millis(1));
         }
@@ -552,11 +588,37 @@ pub(super) fn worker_loop(
             .failures
             .push("audio stream configuration unsupported during recovery".into());
     }
-    if state.lifecycle.failures.is_empty() {
-        Ok(())
-    } else {
-        Err(state.lifecycle.failures.join("; "))
+    let ended = state.lifecycle.finished();
+    let PlaybackLifecycle {
+        mut failures,
+        script_error,
+        end_sequence,
+        ..
+    } = state.lifecycle;
+    failures.extend(script_error);
+    if !failures.is_empty() {
+        return Err(failures.join("; "));
     }
+    if rendering && !ended {
+        let at = state.timebase.frame_start_tick(state.frame_idx);
+        return Err(format!(
+            "render interrupted at {:.3} s",
+            state.timebase.tick_to_sec(at)
+        ));
+    }
+    if rendering
+        && cfg.end_request.load(Ordering::SeqCst)
+        && let Some(end) = end_sequence
+        && cfg
+            .duration_tick
+            .is_none_or(|tick| end.score_end_tick < tick)
+    {
+        eprintln!(
+            "render ended early at score time {:.3} s",
+            state.timebase.tick_to_sec(end.score_end_tick)
+        );
+    }
+    Ok(())
 }
 
 #[cfg(feature = "native")]
@@ -668,6 +730,7 @@ pub(super) fn finish_run(
         "listener confidence summary",
         |writer| writer.write_listener_confidence_summary(),
     );
+    state.note_script_failure();
     let score_end = state
         .lifecycle
         .end_sequence
@@ -680,14 +743,10 @@ pub(super) fn finish_run(
         .score_end_tick
         .map_or(score_end, |end| score_end.min(end));
     report_try(&mut state.reporter, "performance end", |writer| {
-        let failed = state.lifecycle.script_error_reported
-            || state.conductor.score.as_ref().is_some_and(|session| {
-                matches!(
-                    session.stream.state.lock().unwrap().terminal,
-                    Some(crate::scripting::score::Terminal::Failed(_))
-                )
-            });
-        writer.write_performance_end(state.timebase.tick_to_sec(score_end), failed)
+        writer.write_performance_end(
+            state.timebase.tick_to_sec(score_end),
+            state.lifecycle.script_error.is_some(),
+        )
     });
     report_try(&mut state.reporter, "flush", |writer| writer.flush());
     let mut failure = state

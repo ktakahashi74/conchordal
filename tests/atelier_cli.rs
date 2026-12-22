@@ -880,14 +880,8 @@ fn script_outcome_is_independent_of_printed_diagnostics() {
     let m = ws.json("out/manifest.json");
     let runs = &m["runs"];
     assert_eq!(runs[0]["status"], "ok");
-    assert_eq!(runs[1]["exit_code"], 0);
+    assert_eq!(runs[1]["exit_code"], 1);
     assert_eq!(runs[1]["status"], "failed");
-    assert!(
-        runs[1]["error"]
-            .as_str()
-            .unwrap()
-            .contains("script failure")
-    );
     for (name, expected) in [("printed.rhai", true), ("failed.rhai", false)] {
         let result = ws.cli(&[
             "identity",

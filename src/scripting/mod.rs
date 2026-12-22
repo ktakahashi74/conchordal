@@ -109,6 +109,7 @@ pub struct ScriptHost;
 #[derive(Debug, Clone)]
 pub struct ScriptError {
     pub message: String,
+    pub path: Option<String>,
     pub position: Option<Position>,
 }
 
@@ -116,30 +117,60 @@ impl ScriptError {
     pub fn new(message: impl Into<String>, position: Option<Position>) -> Self {
         Self {
             message: message.into(),
+            path: None,
             position,
         }
     }
 
-    pub fn with_context(mut self, context: impl AsRef<str>) -> Self {
-        let ctx = context.as_ref();
-        self.message = format!("{ctx}: {}", self.message);
+    pub(crate) fn at_path(mut self, path: Option<&str>) -> Self {
+        self.path = path.map(Into::into);
         self
     }
 
-    pub fn from_eval(err: Box<EvalAltResult>, context: Option<&str>) -> Self {
-        let pos = err.position();
-        let position = (pos != Position::NONE).then_some(pos);
-        let mut err = ScriptError::new(err.to_string(), position);
-        if let Some(ctx) = context {
-            err = err.with_context(ctx);
+    /// Point at the statement that failed. Rhai keeps the outer calls in its message.
+    pub fn from_eval(mut err: Box<EvalAltResult>, path: Option<&str>) -> Self {
+        fn innermost(err: &mut EvalAltResult) -> Position {
+            let inner = match err {
+                EvalAltResult::ErrorInFunctionCall(_, _, inner, _)
+                | EvalAltResult::ErrorInModule(_, inner, _) => innermost(inner),
+                _ => Position::NONE,
+            };
+            if inner.is_none() {
+                err.take_position()
+            } else {
+                inner
+            }
         }
-        err
+        let position = innermost(&mut err);
+        ScriptError::new(err.to_string(), (!position.is_none()).then_some(position)).at_path(path)
     }
+}
+
+/// `path:line:col: message`, without the parts that are unknown.
+pub(crate) fn locate(
+    path: Option<&str>,
+    line: Option<usize>,
+    column: Option<usize>,
+    message: &str,
+) -> String {
+    let mut at = path.map_or_else(String::new, |path| format!("{path}:"));
+    for number in [line, line.and(column)].into_iter().flatten() {
+        at.push_str(&format!("{number}:"));
+    }
+    if !at.is_empty() {
+        at.push(' ');
+    }
+    at + message
 }
 
 impl std::fmt::Display for ScriptError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.message)
+        f.write_str(&locate(
+            self.path.as_deref(),
+            self.position.and_then(|p| p.line()),
+            self.position.and_then(|p| p.position()),
+            &self.message,
+        ))
     }
 }
 

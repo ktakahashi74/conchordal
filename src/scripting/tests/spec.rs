@@ -1828,7 +1828,6 @@ fn attack_noise_sets_initial_harmonic_strike_level() {
         create(harmonic().attack_noise(-20), 1);
         create(harmonic().attack_noise(3), 1);
         create(harmonic().attack_noise(-80), 1);
-        create(harmonic().attack_noise(0.0 / 0.0), 1);
         create(sine().attack_noise(0), 1);
         create(harmonic(), 1);
         flush();
@@ -1843,7 +1842,7 @@ fn attack_noise_sets_initial_harmonic_strike_level() {
             _ => None,
         })
         .collect();
-    assert_eq!(levels, [0.1, 1., 0., 0., 0., 0.]);
+    assert_eq!(levels, [0.1, 1., 0., 0., 0.]);
     assert!(
         warnings
             .lock()
@@ -2351,7 +2350,7 @@ fn deferred_participation_respawn_inherits_initial_and_live_population_template(
 }
 
 #[test]
-fn rest_numeric_overloads_and_sanitize_match_existing_vocabulary() {
+fn rest_numeric_overloads_match_existing_vocabulary() {
     for (call, value) in [
         ("rest()", 1.),
         ("rest(0)", 0.),
@@ -2363,11 +2362,6 @@ fn rest_numeric_overloads_and_sanitize_match_existing_vocabulary() {
             "create(sine().sustain().entrained().cycles(1).{call},1);"
         ));
         assert_eq!(spec.control.phonation.rest_periods, Some(value));
-    }
-    for x in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1., f32::MAX] {
-        let mut p = PopulationSpec::preset(BodyMethod::Harmonic);
-        p.set_rest(x);
-        assert_eq!(p.rest, Some(if x.is_finite() { x.max(0.) } else { 0. }));
     }
 }
 
@@ -2425,33 +2419,12 @@ fn rest_respawn_inherits_template_and_starts_with_empty_performance_state() {
 }
 
 #[test]
-fn articulation_persistence_values_follow_existing_sanitize01() {
-    for (value, expected) in [
-        (0., 0.),
-        (1., 1.),
-        (-1., 0.),
-        (2., 1.),
-        (f32::NAN, 0.),
-        (f32::INFINITY, 1.),
-        (f32::NEG_INFINITY, 0.),
-    ] {
-        let ctx = Arc::new(Mutex::new(ScriptContext::with_seed(21)));
-        let mut engine = ScriptHost::create_engine(ctx.clone());
-        engine.register_fn("test_value", move || value as rhai::FLOAT);
-        let _ = engine.eval::<Dynamic>("create(sine().sustain().entrained().reattack_above(50).articulation_persistence(test_value()),1);").unwrap();
-        let state = ctx.lock().unwrap();
-        assert_eq!(
-            state
-                .populations
-                .values()
-                .next()
-                .unwrap()
-                .spec
-                .control
-                .phonation
-                .articulation_persistence,
-            expected
-        );
+fn articulation_persistence_accepts_unit_interval_values() {
+    for (value, expected) in [(-1., 0.), (2., 1.)] {
+        let spec = first_spawn_spec_for_script(&format!(
+            "create(sine().sustain().entrained().reattack_above(50).articulation_persistence({value:?}),1);"
+        ));
+        assert_eq!(spec.control.phonation.articulation_persistence, expected);
     }
     for value in ["0", "1", "0.0", "1.0"] {
         let spec = first_spawn_spec_for_script(&format!(
@@ -3098,53 +3071,98 @@ fn population_sway_is_stored_and_clamped() {
     assert!(
         warnings
             .iter()
-            .any(|warning| warning.message.contains("sway() expects octaves"))
+            .any(|warning| warning.message == "sway() got 9; using 4")
     );
 }
 
 #[test]
-fn nan_unit_interval_controls_do_not_reach_the_engine() {
-    let (scenario, warnings) = run_script(
-        r#"
-        meter_stability(0.0 / 0.0);
-        let nan = 0.0 / 0.0;
-        let p = place(
-            sine()
-                .amp(nan)
-                .brightness(nan)
-                .entrainment(nan)
-                .adsr(0.01, 0.1, nan, 0.2)
-                .respawn_random()
-                .respawn_min_consonance(nan),
-            at(220)
-        );
-        wait(0.5);
-        p.amp(nan);
-        wait(0.5);
-        "#,
-    );
-    assert_eq!(scenario.meter_shaping.stability, 0.0);
-    assert!(
-        warnings
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|w| w.kind == "meter_stability")
-    );
-    let mut control = crate::scenario::control::VoiceControl::default();
-    for action in scenario.events.iter().flat_map(|event| &event.actions) {
-        match action {
-            Action::Spawn { spec, .. } => {
-                let text = format!("{spec:?}");
-                assert!(!text.contains("NaN"), "{text}");
-            }
-            Action::UpdatePopulation { patch, .. } => {
-                control.apply_update(patch);
-                assert_eq!(control.body.amp, 0.0);
-            }
-            _ => {}
+fn unusable_numbers_stop_the_script_or_name_the_value_used() {
+    // `1e300` is finite as a script number but not as the f32 the engine uses.
+    for call in [
+        "meter_stability(X)",
+        "temporal_basin(1, X)",
+        "set_global_coupling(X)",
+        "set_roughness_aversion(X)",
+        "set_harmonicity_preference(X)",
+        "place(sine(), at(X))",
+        "place(sine(), line(200, X))",
+        "place(sine(), consonance(200).tension(X))",
+        "place(sine().amp(X), at(220))",
+        "place(sine().adsr(0.01, 0.1, X, 0.2), at(220))",
+        "place(sine().avoid_neighbors(1, X), at(220))",
+        "place(sine().endurance(X), at(220))",
+        "place(sine().global_peaks(3, X), at(220))",
+        "place(sine().glide(X), at(220))",
+        "place(sine().reattack_above(X), at(220))",
+        "place(sine().consonance_viability(0, X), at(220))",
+        "place(modal().modes(power_modes(X)), at(220))",
+        "let p = place(sine(), at(220)); p.freq(X)",
+        "let p = place(sine(), at(220)); p.glide(X)",
+        "let p = place(sine(), at(220)); p.avoid_neighbors(X)",
+        "let p = place(sine(), at(220)); p.global_peaks(3, X)",
+    ] {
+        for value in ["(0.0 / 0.0)", "(1.0 / 0.0)", "1e300"] {
+            let script = call.replace('X', value);
+            let err = run_script_err(&script);
+            assert!(
+                err.message.contains("expects a finite number; got"),
+                "{script}: {}",
+                err.message
+            );
+            assert!(err.position.is_some(), "{script}");
         }
     }
+    for (call, warning) in [
+        ("meter_stability(2)", "meter_stability() got 2; using 1"),
+        ("temporal_basin(1, 9)", "temporal_basin() got 9; using 4"),
+        (
+            "set_global_coupling(-1)",
+            "set_global_coupling() got -1; using 0",
+        ),
+        ("place(sine(), at(-5))", "at() got -5; using 1"),
+        ("place(sine().amp(1.5), at(220))", "amp() got 1.5; using 1"),
+        (
+            "place(sine().adsr(-1, 0.1, 0.5, 0.2), at(220))",
+            "adsr() got -1; using 0",
+        ),
+        (
+            "place(sine().unison(20), at(220))",
+            "unison() got 20; using 9",
+        ),
+        (
+            "place(sine().proposal_interval(0), at(220))",
+            "proposal_interval() expects seconds greater than zero; using the default interval",
+        ),
+        (
+            "place(sine().metric().cycles(0), at(220))",
+            "cycles() got 0; using 1",
+        ),
+        (
+            "let p = place(sine(), at(220)); p.freq(1e9)",
+            "freq() got 1000000000; using 20000",
+        ),
+        (
+            "let p = place(sine(), at(220)); p.ratio_candidates(-1)",
+            "ratio_candidates() got -1; using 0",
+        ),
+        (
+            "let p = place(sine(), at(220)); p.amp(ramp(0, 1.5, 2)); wait(3)",
+            "amp() got 1.5; using 1",
+        ),
+    ] {
+        let (_, warnings) = run_script(&format!("{call};"));
+        let warnings = warnings.lock().unwrap();
+        let named: Vec<_> = warnings
+            .iter()
+            .filter(|entry| entry.message == warning)
+            .collect();
+        assert_eq!(named.len(), 1, "{call}: {warnings:?}");
+        assert!(!named[0].position.is_none(), "{call}");
+    }
+}
+
+#[test]
+fn coupled_timing_replaces_nan_before_use() {
     let timing = crate::scenario::CoupledTimingSpec {
         coupling: f32::NAN,
         flow_depth: f32::NAN,

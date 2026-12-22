@@ -1,14 +1,22 @@
 use super::{
-    Arc, Array, Engine, EvalAltResult, FLOAT, FieldSampling, INT, ModePattern, Mutex,
-    NativeCallContext, Placement, ScenarioEnd, ScriptContext, ScriptWarning, parse_enum,
-    rhai_array_to_f32,
+    Arc, Array, DEFAULT_MAX_MUL, DEFAULT_MIN_MUL, Engine, EvalAltResult, FLOAT, FieldSampling, INT,
+    MAX_FREQ_HZ, MIN_FREQ_HZ, ModePattern, Mutex, NativeCallContext, NumberCheck, Placement,
+    ScenarioEnd, ScriptContext, ScriptWarning, parse_enum, rhai_array_to_f32,
 };
 
 pub(super) fn register_modes(engine: &mut Engine, ctx: &Arc<Mutex<ScriptContext>>) {
     engine.register_fn("harmonic_modes", ModePattern::harmonic_modes);
     engine.register_fn("odd_modes", ModePattern::odd_modes);
-    numeric_overloads!(engine, "power_modes", |_call; beta| { ModePattern::power_modes(beta) });
-    numeric_overloads!(engine, "stiff_string_modes", |_call; stiffness| { ModePattern::stiff_string_modes(stiffness) });
+    let warnings = ctx.lock().unwrap().warnings.clone();
+    numeric_overloads!(engine, "power_modes", |call; beta| {
+        let number = NumberCheck { word: "power_modes", diagnostics: &warnings, position: call.call_position() };
+        Ok::<_, Box<EvalAltResult>>(ModePattern::power_modes(number.positive_or(beta, 1.0)?))
+    });
+    let warnings = ctx.lock().unwrap().warnings.clone();
+    numeric_overloads!(engine, "stiff_string_modes", |call; stiffness| {
+        let number = NumberCheck { word: "stiff_string_modes", diagnostics: &warnings, position: call.call_position() };
+        Ok::<_, Box<EvalAltResult>>(ModePattern::stiff_string_modes(number.within(stiffness, 0.0, f32::MAX)?))
+    });
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
     engine.register_fn(
         "custom_modes",
@@ -62,12 +70,58 @@ pub(super) fn register_modes(engine: &mut Engine, ctx: &Arc<Mutex<ScriptContext>
         },
     );
     let warnings = ctx.lock().unwrap().warnings.clone();
-    numeric_overloads!(engine, "range", |call, pattern: ModePattern; min_mul, max_mul| { if pattern.supports_range() {pattern.with_range(min_mul, max_mul)} else {warnings.lock().unwrap().push(ScriptWarning { kind: "mode_range_ignored", count: 1, message: "range() is only supported for landscape_*_modes(); ignored".into(), position: call.call_position()}); pattern} });
+    numeric_overloads!(engine, "range", |call, pattern: ModePattern; min_mul, max_mul| {
+        let position = call.call_position();
+        if !pattern.supports_range() {
+            warnings.lock().unwrap().push(ScriptWarning {
+                kind: "mode_range_ignored",
+                count: 1,
+                message: "range() is only supported for landscape_*_modes(); ignored".into(),
+                position,
+            });
+            return Ok(pattern);
+        }
+        let number = NumberCheck { word: "range", diagnostics: &warnings, position };
+        Ok::<_, Box<EvalAltResult>>(pattern.with_range(
+            number.positive_or(min_mul, DEFAULT_MIN_MUL)?,
+            number.positive_or(max_mul, DEFAULT_MAX_MUL)?,
+        ))
+    });
     let warnings = ctx.lock().unwrap().warnings.clone();
-    numeric_overloads!(engine, "spacing", |call, pattern: ModePattern; min_dist| { if pattern.supports_min_dist_erb() {pattern.with_min_dist_erb(min_dist)} else {warnings.lock().unwrap().push(ScriptWarning { kind: "mode_spacing_ignored", count: 1, message: "spacing() is only supported for landscape_*_modes(); ignored".into(), position: call.call_position()}); pattern} });
+    numeric_overloads!(engine, "spacing", |call, pattern: ModePattern; min_dist| {
+        let position = call.call_position();
+        if !pattern.supports_min_dist_erb() {
+            warnings.lock().unwrap().push(ScriptWarning {
+                kind: "mode_spacing_ignored",
+                count: 1,
+                message: "spacing() is only supported for landscape_*_modes(); ignored".into(),
+                position,
+            });
+            return Ok(pattern);
+        }
+        let number = NumberCheck { word: "spacing", diagnostics: &warnings, position };
+        Ok::<_, Box<EvalAltResult>>(pattern.with_min_dist_erb(number.within(min_dist, 0.0, f32::MAX)?))
+    });
     let warnings = ctx.lock().unwrap().warnings.clone();
-    numeric_overloads!(engine, "gamma", |call, pattern: ModePattern; gamma| { if pattern.supports_gamma() {pattern.with_gamma(gamma)} else {warnings.lock().unwrap().push(ScriptWarning { kind: "mode_gamma_ignored", count: 1, message: "gamma() is only supported for landscape_density_modes(); ignored".into(), position: call.call_position()}); pattern} });
-    numeric_overloads!(engine, "jitter", |_call, pattern: ModePattern; cents| { pattern.with_jitter_cents(cents) });
+    numeric_overloads!(engine, "gamma", |call, pattern: ModePattern; gamma| {
+        let position = call.call_position();
+        if !pattern.supports_gamma() {
+            warnings.lock().unwrap().push(ScriptWarning {
+                kind: "mode_gamma_ignored",
+                count: 1,
+                message: "gamma() is only supported for landscape_density_modes(); ignored".into(),
+                position,
+            });
+            return Ok(pattern);
+        }
+        let number = NumberCheck { word: "gamma", diagnostics: &warnings, position };
+        Ok::<_, Box<EvalAltResult>>(pattern.with_gamma(number.positive_or(gamma, 1.0)?))
+    });
+    let warnings = ctx.lock().unwrap().warnings.clone();
+    numeric_overloads!(engine, "jitter", |call, pattern: ModePattern; cents| {
+        let number = NumberCheck { word: "jitter", diagnostics: &warnings, position: call.call_position() };
+        Ok::<_, Box<EvalAltResult>>(pattern.with_jitter_cents(number.within(cents, 0.0, f32::MAX)?))
+    });
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
     engine.register_fn(
         "seed",
@@ -130,7 +184,19 @@ pub(super) fn register_placements(engine: &mut Engine, ctx: &Arc<Mutex<ScriptCon
             },
         );
     }
-    numeric_overloads!(engine, "at", |_call; freq| {Placement::at(freq)});
+    let warnings = ctx.lock().unwrap().warnings.clone();
+    numeric_overloads!(engine, "at", |call; freq| {
+        let number = NumberCheck { word: "at", diagnostics: &warnings, position: call.call_position() };
+        Ok::<_, Box<EvalAltResult>>(Placement::at(number.within(freq, MIN_FREQ_HZ, MAX_FREQ_HZ)?))
+    });
+    let warnings = ctx.lock().unwrap().warnings.clone();
+    numeric_overloads!(engine, "line", |call; start, end| {
+        let number = NumberCheck { word: "line", diagnostics: &warnings, position: call.call_position() };
+        Ok::<_, Box<EvalAltResult>>(Placement::line(
+            number.within(start, MIN_FREQ_HZ, MAX_FREQ_HZ)?,
+            number.within(end, MIN_FREQ_HZ, MAX_FREQ_HZ)?,
+        ))
+    });
     numeric_overloads!(engine, "consonance", |_call; root| {Placement::consonance_root(root)});
     for (name, constructor) in [
         (
@@ -141,7 +207,6 @@ pub(super) fn register_placements(engine: &mut Engine, ctx: &Arc<Mutex<ScriptCon
         ("edge", Placement::edge),
         ("gap", Placement::gap),
         ("random", Placement::random),
-        ("line", Placement::line),
     ] {
         numeric_overloads!(engine, name, |_call; lo, hi| {constructor(lo, hi)});
     }
@@ -159,19 +224,21 @@ pub(super) fn register_placements(engine: &mut Engine, ctx: &Arc<Mutex<ScriptCon
             },
         );
     }
-    for (name, setter) in [
+    for (name, max, setter) in [
         (
             "tension",
+            1.0,
             Placement::with_tension as fn(Placement, f32) -> Placement,
         ),
-        ("spacing", Placement::with_spacing),
+        ("spacing", f32::MAX, Placement::with_spacing),
     ] {
         let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
         numeric_overloads!(engine, name, |call, placement: Placement; value| {
             let mut placement = placement;
             placement.diagnostics = diagnostics.clone();
             placement.position = call.call_position();
-            setter(placement, value)
+            let number = NumberCheck { word: name, diagnostics: &diagnostics, position: call.call_position() };
+            Ok::<_, Box<EvalAltResult>>(setter(placement, number.within(value, 0.0, max)?))
         });
     }
     engine.register_fn("count", |placement: Placement, count: INT| {

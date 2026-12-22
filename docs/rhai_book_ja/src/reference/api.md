@@ -771,7 +771,7 @@ rest(periods)
 
 適用対象：`PopulationSpec`のみ。 初期設定専用：`place()`より前に`PopulationSpec`へ設定する。
 
-Release each finite participation note, then leave a rest after all its tails finish. Requires `sustain()` and `cycles()`, in any builder order. Defaults to `entrained()` if no timing is selected or implied. After release, wait until all tails finish, then wait the requested number of intrinsic body periods. Default 1 period; finite nonnegative values have no upper cap, invalid values become zero. Without a known period it keeps waiting. The next legal opportunity may sound; expiry never forces an onset. Released tails keep their pitch.
+Release each finite participation note, then leave a rest after all its tails finish. Requires `sustain()` and `cycles()`, in any builder order. Defaults to `entrained()` if no timing is selected or implied. After release, wait until all tails finish, then wait the requested number of intrinsic body periods. Default 1 period; nonnegative values have no upper cap, negative values warn and become zero. Without a known period it keeps waiting. The next legal opportunity may sound; expiry never forces an onset. Released tails keep their pitch.
 
 **根拠:** 作者規則：発声、参加、持続、再発音の方策（§9.3.57）。既存の基本動作の既定値は維持。
 
@@ -1198,7 +1198,7 @@ respawn_spacing(cents)
 
 適用対象：`PopulationSpec`のみ。 初期設定専用：`place()`より前に`PopulationSpec`へ設定する。
 
-Prefer this minimum distance in cents from living habitat Voices. Applies to `respawn_consonance()`; default 0 disables it. Extracted consonance peaks at least this far from every living habitat Voice are chosen first; only when no clear peak exists does a replacement move to the nearest free frequency on a 0.05-semitone grid within 1.5 semitones, preferring the side with the higher Consonance Field score. If no position is clear, the original candidate is kept. The respawn report marks this with `spacing_met: false`. This optional author rule reads base pitches directly, including silent habitat Voices and excluding presentation-only Voices. Negative or non-finite values become 0.
+Prefer this minimum distance in cents from living habitat Voices. Applies to `respawn_consonance()`; default 0 disables it. Extracted consonance peaks at least this far from every living habitat Voice are chosen first; only when no clear peak exists does a replacement move to the nearest free frequency on a 0.05-semitone grid within 1.5 semitones, preferring the side with the higher Consonance Field score. If no position is clear, the original candidate is kept. The respawn report marks this with `spacing_met: false`. This optional author rule reads base pitches directly, including silent habitat Voices and excluding presentation-only Voices. Negative values warn and become 0.
 
 **根拠:** 作者規則：代謝、生存可能性、近傍個体との相互作用、生存過程・再生成。感覚入力を使っても、生態則が聴覚モデルになるわけではない（§9.3.57）。
 
@@ -1436,7 +1436,7 @@ How strongly the modeled listener penalizes roughness (default 1.0). Cursor even
 set_harmonicity_preference(weight)
 ```
 
-How strongly the modeled listener values harmonic support (default 1.0). Cursor event taking effect from the current script time. Finite value clamped to [0, 100]; 0 removes the harmonicity term from valuation without altering raw harmonicity sensation.
+How strongly the modeled listener values harmonic support (default 1.0). Cursor event taking effect from the current script time. A value outside [0, 100] warns and is clamped; 0 removes the harmonicity term from valuation without altering raw harmonicity sensation.
 
 **根拠:** 作者規則：重みを場の係数aに掛け、密度ではH01の指数に用いる。H/Rの感覚は変更しない（§9.3.56）。<br>原理：西洋の聴き手の協和の好みは調和性の好みに従い、音楽経験とともに強まる（McDermott, Lehr & Oxenham 2010）。Tsimaneの聴き手には協和の好みが見られない（McDermott et al. 2016）。第3層に評価の重みを置く根拠であり、重みの式を導く根拠ではない。
 

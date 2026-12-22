@@ -1248,11 +1248,11 @@ fn respawn_random(population_spec: PopulationSpec) -> PopulationSpec;
 fn respawn_settle(population_spec: PopulationSpec, placement: Placement) -> PopulationSpec;
 
 /// Prefer this minimum distance in cents from living habitat Voices.
-/// Applies to `respawn_consonance()`; default 0 disables it. Extracted consonance peaks at least this far from every living habitat Voice are chosen first; only when no clear peak exists does a replacement move to the nearest free frequency on a 0.05-semitone grid within 1.5 semitones, preferring the side with the higher Consonance Field score. If no position is clear, the original candidate is kept. The respawn report marks this with `spacing_met: false`. This optional author rule reads base pitches directly, including silent habitat Voices and excluding presentation-only Voices. Negative or non-finite values become 0.
+/// Applies to `respawn_consonance()`; default 0 disables it. Extracted consonance peaks at least this far from every living habitat Voice are chosen first; only when no clear peak exists does a replacement move to the nearest free frequency on a 0.05-semitone grid within 1.5 semitones, preferring the side with the higher Consonance Field score. If no position is clear, the original candidate is kept. The respawn report marks this with `spacing_met: false`. This optional author rule reads base pitches directly, including silent habitat Voices and excluding presentation-only Voices. Negative values warn and become 0.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn respawn_spacing(population_spec: PopulationSpec, cents: f64) -> PopulationSpec;
 /// Prefer this minimum distance in cents from living habitat Voices.
-/// Applies to `respawn_consonance()`; default 0 disables it. Extracted consonance peaks at least this far from every living habitat Voice are chosen first; only when no clear peak exists does a replacement move to the nearest free frequency on a 0.05-semitone grid within 1.5 semitones, preferring the side with the higher Consonance Field score. If no position is clear, the original candidate is kept. The respawn report marks this with `spacing_met: false`. This optional author rule reads base pitches directly, including silent habitat Voices and excluding presentation-only Voices. Negative or non-finite values become 0.
+/// Applies to `respawn_consonance()`; default 0 disables it. Extracted consonance peaks at least this far from every living habitat Voice are chosen first; only when no clear peak exists does a replacement move to the nearest free frequency on a 0.05-semitone grid within 1.5 semitones, preferring the side with the higher Consonance Field score. If no position is clear, the original candidate is kept. The respawn report marks this with `spacing_met: false`. This optional author rule reads base pitches directly, including silent habitat Voices and excluding presentation-only Voices. Negative values warn and become 0.
 /// Evidence: Author rule: metabolism, viability, neighbor interaction or lifecycle/respawn; sensory input does not establish an auditory model for this ecology (§9.3.57).
 fn respawn_spacing(population_spec: PopulationSpec, cents: i64) -> PopulationSpec;
 
@@ -1283,15 +1283,15 @@ fn respond_to_onsets(flora_spec: FloraSpec, w: f64) -> FloraSpec;
 fn respond_to_onsets(flora_spec: FloraSpec, w: i64) -> FloraSpec;
 
 /// Release each finite participation note, then leave a rest after all its tails finish.
-/// Requires `sustain()` and `cycles()`, in any builder order. Defaults to `entrained()` if no timing is selected or implied. After release, wait until all tails finish, then wait the requested number of intrinsic body periods. Default 1 period; finite nonnegative values have no upper cap, invalid values become zero. Without a known period it keeps waiting. The next legal opportunity may sound; expiry never forces an onset. Released tails keep their pitch.
+/// Requires `sustain()` and `cycles()`, in any builder order. Defaults to `entrained()` if no timing is selected or implied. After release, wait until all tails finish, then wait the requested number of intrinsic body periods. Default 1 period; nonnegative values have no upper cap, negative values warn and become zero. Without a known period it keeps waiting. The next legal opportunity may sound; expiry never forces an onset. Released tails keep their pitch.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn rest(population_spec: PopulationSpec) -> PopulationSpec;
 /// Release each finite participation note, then leave a rest after all its tails finish.
-/// Requires `sustain()` and `cycles()`, in any builder order. Defaults to `entrained()` if no timing is selected or implied. After release, wait until all tails finish, then wait the requested number of intrinsic body periods. Default 1 period; finite nonnegative values have no upper cap, invalid values become zero. Without a known period it keeps waiting. The next legal opportunity may sound; expiry never forces an onset. Released tails keep their pitch.
+/// Requires `sustain()` and `cycles()`, in any builder order. Defaults to `entrained()` if no timing is selected or implied. After release, wait until all tails finish, then wait the requested number of intrinsic body periods. Default 1 period; nonnegative values have no upper cap, negative values warn and become zero. Without a known period it keeps waiting. The next legal opportunity may sound; expiry never forces an onset. Released tails keep their pitch.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn rest(population_spec: PopulationSpec, periods: f64) -> PopulationSpec;
 /// Release each finite participation note, then leave a rest after all its tails finish.
-/// Requires `sustain()` and `cycles()`, in any builder order. Defaults to `entrained()` if no timing is selected or implied. After release, wait until all tails finish, then wait the requested number of intrinsic body periods. Default 1 period; finite nonnegative values have no upper cap, invalid values become zero. Without a known period it keeps waiting. The next legal opportunity may sound; expiry never forces an onset. Released tails keep their pitch.
+/// Requires `sustain()` and `cycles()`, in any builder order. Defaults to `entrained()` if no timing is selected or implied. After release, wait until all tails finish, then wait the requested number of intrinsic body periods. Default 1 period; nonnegative values have no upper cap, negative values warn and become zero. Without a known period it keeps waiting. The next legal opportunity may sound; expiry never forces an onset. Released tails keep their pitch.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn rest(population_spec: PopulationSpec, periods: i64) -> PopulationSpec;
 
@@ -1444,12 +1444,12 @@ fn set_global_coupling(value: f64);
 fn set_global_coupling(value: i64);
 
 /// How strongly the modeled listener values harmonic support (default 1.0).
-/// Cursor event taking effect from the current script time. Finite value clamped to [0, 100]; 0 removes the harmonicity term from valuation without altering raw harmonicity sensation.
+/// Cursor event taking effect from the current script time. A value outside [0, 100] warns and is clamped; 0 removes the harmonicity term from valuation without altering raw harmonicity sensation.
 /// Evidence: Author rule: multiply the field's a coefficient by the weight and use it as the exponent of density H01. H/R sensation is unchanged (§9.3.56).
 /// Evidence: Principle: Western consonance preference tracks harmonicity and grows with musical experience (McDermott, Lehr & Oxenham 2010); Tsimane listeners show no consonance preference (McDermott et al. 2016). This motivates a layer-3 valuation weight, not its mathematical form.
 fn set_harmonicity_preference(weight: f64);
 /// How strongly the modeled listener values harmonic support (default 1.0).
-/// Cursor event taking effect from the current script time. Finite value clamped to [0, 100]; 0 removes the harmonicity term from valuation without altering raw harmonicity sensation.
+/// Cursor event taking effect from the current script time. A value outside [0, 100] warns and is clamped; 0 removes the harmonicity term from valuation without altering raw harmonicity sensation.
 /// Evidence: Author rule: multiply the field's a coefficient by the weight and use it as the exponent of density H01. H/R sensation is unchanged (§9.3.56).
 /// Evidence: Principle: Western consonance preference tracks harmonicity and grows with musical experience (McDermott, Lehr & Oxenham 2010); Tsimane listeners show no consonance preference (McDermott et al. 2016). This motivates a layer-3 valuation weight, not its mathematical form.
 fn set_harmonicity_preference(weight: i64);

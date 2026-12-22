@@ -1,8 +1,9 @@
 use super::population::PopulationSpecNumericSetter;
 use super::{
-    Arc, ControlUpdate, Engine, EvalAltResult, FLOAT, INT, Mutex, NativeCallContext,
-    PitchApplyMode, PopulationHandle, PopulationSpec, PopulationSpecHandle, PopulationStatus,
-    Position, Ramp, RampPatch, RampResident, ScenarioEnd, ScriptContext, ScriptWarning,
+    Arc, ControlUpdate, Engine, EvalAltResult, FLOAT, INT, MAX_TIMBRE_UNISON,
+    MIN_CROWDING_SIGMA_CENTS, Mutex, NativeCallContext, NumberCheck, PitchApplyMode,
+    PopulationHandle, PopulationSpec, PopulationSpecHandle, PopulationStatus, Position, Ramp,
+    RampPatch, RampResident, ScenarioEnd, ScriptContext, ScriptWarning, ScriptWarnings,
 };
 
 pub(super) fn register_live_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptContext>>) {
@@ -69,136 +70,19 @@ pub(super) fn register_live_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
             ),
         ],
     );
-    let ctx_for_population_global_peaks = ctx.clone();
-    let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
+    let ctx_for_global_peaks = ctx.clone();
     engine.register_fn(
         "global_peaks",
-        move |call_ctx: NativeCallContext,
-              handle: PopulationHandle,
-              count: INT|
-              -> Result<PopulationHandle, Box<EvalAltResult>> {
-            let mut ctx = ctx_for_population_global_peaks
-                .lock()
-                .expect("lock script context");
-            let Some(population) = ctx.populations.get_mut(&handle.id) else {
-                diagnostics
-                    .lock()
-                    .expect("lock script warnings")
-                    .push(ScriptWarning {
-                        kind: "global_peaks_absent",
-                        count: 1,
-                        message: format!(
-                            "global_peaks ignored for {} population {}",
-                            ctx.population_absence(handle.id),
-                            handle.id
-                        ),
-                        position: call_ctx.call_position(),
-                    });
-                return Ok(handle);
-            };
-            match population.status {
-                PopulationStatus::Live => {
-                    population.spec.set_global_peaks(count, 0.0);
-                    population.pending_patch.global_peak_count = Some(count);
-                    population.pending_patch.global_peak_min_sep_cents = Some(0.0);
-                }
-                _ => ctx.warn_population_inactive(
-                    handle.id,
-                    "global_peaks",
-                    call_ctx.call_position(),
-                ),
-            }
-            Ok(handle)
+        move |call: NativeCallContext, handle: PopulationHandle, count: INT| {
+            let mut ctx = ctx_for_global_peaks.lock().expect("lock script context");
+            apply_population_global_peaks(&mut ctx, handle, count, 0.0, call.call_position())
         },
     );
-    let ctx_for_population_global_peaks_sep = ctx.clone();
-    let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "global_peaks",
-        move |call_ctx: NativeCallContext,
-              handle: PopulationHandle,
-              count: INT,
-              min_sep_cents: FLOAT|
-              -> Result<PopulationHandle, Box<EvalAltResult>> {
-            let mut ctx = ctx_for_population_global_peaks_sep
-                .lock()
-                .expect("lock script context");
-            let Some(population) = ctx.populations.get_mut(&handle.id) else {
-                diagnostics
-                    .lock()
-                    .expect("lock script warnings")
-                    .push(ScriptWarning {
-                        kind: "global_peaks_absent",
-                        count: 1,
-                        message: format!(
-                            "global_peaks ignored for {} population {}",
-                            ctx.population_absence(handle.id),
-                            handle.id
-                        ),
-                        position: call_ctx.call_position(),
-                    });
-                return Ok(handle);
-            };
-            let min_sep = min_sep_cents as f32;
-            match population.status {
-                PopulationStatus::Live => {
-                    population.spec.set_global_peaks(count, min_sep);
-                    population.pending_patch.global_peak_count = Some(count);
-                    population.pending_patch.global_peak_min_sep_cents = Some(min_sep);
-                }
-                _ => ctx.warn_population_inactive(
-                    handle.id,
-                    "global_peaks",
-                    call_ctx.call_position(),
-                ),
-            }
-            Ok(handle)
-        },
-    );
-    let ctx_for_population_global_peaks_sep_int = ctx.clone();
-    let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "global_peaks",
-        move |call_ctx: NativeCallContext,
-              handle: PopulationHandle,
-              count: INT,
-              min_sep_cents: INT|
-              -> Result<PopulationHandle, Box<EvalAltResult>> {
-            let mut ctx = ctx_for_population_global_peaks_sep_int
-                .lock()
-                .expect("lock script context");
-            let Some(population) = ctx.populations.get_mut(&handle.id) else {
-                diagnostics
-                    .lock()
-                    .expect("lock script warnings")
-                    .push(ScriptWarning {
-                        kind: "global_peaks_absent",
-                        count: 1,
-                        message: format!(
-                            "global_peaks ignored for {} population {}",
-                            ctx.population_absence(handle.id),
-                            handle.id
-                        ),
-                        position: call_ctx.call_position(),
-                    });
-                return Ok(handle);
-            };
-            let min_sep = min_sep_cents as f32;
-            match population.status {
-                PopulationStatus::Live => {
-                    population.spec.set_global_peaks(count, min_sep);
-                    population.pending_patch.global_peak_count = Some(count);
-                    population.pending_patch.global_peak_min_sep_cents = Some(min_sep);
-                }
-                _ => ctx.warn_population_inactive(
-                    handle.id,
-                    "global_peaks",
-                    call_ctx.call_position(),
-                ),
-            }
-            Ok(handle)
-        },
-    );
+    let ctx_for_global_peaks = ctx.clone();
+    numeric_overloads!(engine, "global_peaks", |call, handle: PopulationHandle, count: INT; min_sep_cents| {
+        let mut ctx = ctx_for_global_peaks.lock().expect("lock script context");
+        apply_population_global_peaks(&mut ctx, handle, count, min_sep_cents, call.call_position())
+    });
     let ctx_for_population_ratio_candidates = ctx.clone();
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
     engine.register_fn(
@@ -226,6 +110,12 @@ pub(super) fn register_live_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
                     });
                 return Ok(handle);
             };
+            let count = NumberCheck {
+                word: "ratio_candidates",
+                diagnostics: &diagnostics,
+                position: call_ctx.call_position(),
+            }
+            .replace(count, count.max(0));
             match population.status {
                 PopulationStatus::Live => {
                     population.spec.set_ratio_candidates(count);
@@ -317,6 +207,7 @@ pub(super) fn register_live_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
     let ctx_for_glide = ctx.clone();
     numeric_overloads!(engine, "glide", |call, handle: PopulationHandle; value| {
         let mut ctx = ctx_for_glide.lock().expect("lock script context");
+        let value = ctx.number_check("glide", call.call_position()).population(value)?;
         update_population_pitch(&mut ctx, &handle, "glide", PitchApplyMode::Glide, Some(value), call.call_position())?;
         ctx.cancel_ramp(RampResident::Population, handle.id, "reattack_above");
         Ok::<_, Box<EvalAltResult>>(handle)
@@ -327,7 +218,8 @@ pub(super) fn register_live_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
         move |call: NativeCallContext, mut spec: PopulationSpecHandle, value: INT| {
             spec.spec
                 .record_call("unison", call.call_position(), &diagnostics);
-            spec.spec.set_unison(value);
+            spec.spec
+                .set_unison(unison_in_range(value, &diagnostics, call.call_position()));
             spec
         },
     );
@@ -342,6 +234,7 @@ pub(super) fn register_live_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
                     population
                         .spec
                         .record_call("unison", call.call_position(), &diagnostics);
+                    let value = unison_in_range(value, &diagnostics, call.call_position());
                     population.spec.set_unison(value);
                     population.pending_patch.timbre_unison = Some(value);
                 }
@@ -356,7 +249,13 @@ pub(super) fn register_live_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
         move |call: NativeCallContext, mut spec: PopulationSpecHandle, value: INT| {
             spec.spec
                 .record_call("respawn_capacity", call.call_position(), &diagnostics);
-            spec.spec.set_respawn_capacity(value);
+            let capacity = NumberCheck {
+                word: "respawn_capacity",
+                diagnostics: &diagnostics,
+                position: call.call_position(),
+            }
+            .replace(value, value.max(1));
+            spec.spec.set_respawn_capacity(capacity);
             spec
         },
     );
@@ -364,6 +263,7 @@ pub(super) fn register_live_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
     let ctx_for_boundary = ctx.clone();
     numeric_overloads!(engine, "reattack_above", |call, handle: PopulationHandle; value| {
         let mut ctx = ctx_for_boundary.lock().expect("lock script context");
+        let value = ctx.number_check("reattack_above", call.call_position()).population(value)?;
         let handle = apply_population_reattack_above(&mut ctx, handle, value, call.call_position())?;
         ctx.cancel_ramp(RampResident::Population, handle.id, "reattack_above");
         Ok::<_, Box<EvalAltResult>>(handle)
@@ -407,6 +307,48 @@ pub(super) fn register_live_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
             ("spread", PopulationSpec::set_spread, patch_timbre_spread),
         ],
     );
+}
+
+fn unison_in_range(value: INT, diagnostics: &ScriptWarnings, position: Position) -> INT {
+    let number = NumberCheck {
+        word: "unison",
+        diagnostics,
+        position,
+    };
+    number.replace(value, value.clamp(1, MAX_TIMBRE_UNISON as INT))
+}
+
+fn apply_population_global_peaks(
+    ctx: &mut ScriptContext,
+    handle: PopulationHandle,
+    count: INT,
+    min_sep_cents: f32,
+    position: Position,
+) -> Result<PopulationHandle, Box<EvalAltResult>> {
+    let number = ctx.number_check("global_peaks", position);
+    let count = number.replace(count, count.max(0));
+    let min_sep_cents = number.within(min_sep_cents, 0.0, f32::MAX)?;
+    let Some(population) = ctx.populations.get_mut(&handle.id) else {
+        ctx.warn(
+            "global_peaks_absent",
+            format!(
+                "global_peaks ignored for {} population {}",
+                ctx.population_absence(handle.id),
+                handle.id
+            ),
+            position,
+        );
+        return Ok(handle);
+    };
+    match population.status {
+        PopulationStatus::Live => {
+            population.spec.set_global_peaks(count, min_sep_cents);
+            population.pending_patch.global_peak_count = Some(count);
+            population.pending_patch.global_peak_min_sep_cents = Some(min_sep_cents);
+        }
+        _ => ctx.warn_population_inactive(handle.id, "global_peaks", position),
+    }
+    Ok(handle)
 }
 
 type PopulationPatchNumericSetter = fn(&mut ControlUpdate, f32);
@@ -466,6 +408,7 @@ fn register_population_numeric_overloads(
     let ctx_num = ctx.clone();
     numeric_overloads!(engine, name, |call, handle: PopulationHandle; value| {
         let mut ctx = ctx_num.lock().expect("lock script context");
+        let value = ctx.number_check(name, call.call_position()).population(value)?;
         ctx.cancel_ramp(RampResident::Population, handle.id, name);
         apply_population_numeric_patch(&mut ctx, handle, name, value, spec_setter, patch_setter, call.call_position())
     });
@@ -652,12 +595,16 @@ fn register_population_crowding_overloads(
     let ctx_pair = ctx.clone();
     numeric_overloads!(engine, name, |call, handle: PopulationHandle; strength, sigma_cents| {
         let mut ctx = ctx_pair.lock().expect("lock script context");
+        let number = ctx.number_check(name, call.call_position());
+        let strength = number.population(strength)?;
+        let sigma_cents = number.within(sigma_cents, MIN_CROWDING_SIGMA_CENTS, f32::MAX)?;
         ctx.cancel_ramp(RampResident::Population, handle.id, name);
         apply_population_crowding(&mut ctx, handle, name, strength, Some(sigma_cents), call.call_position())
     });
     let ctx_single = ctx.clone();
     numeric_overloads!(engine, name, |call, handle: PopulationHandle; strength| {
         let mut ctx = ctx_single.lock().expect("lock script context");
+        let strength = ctx.number_check(name, call.call_position()).population(strength)?;
         ctx.cancel_ramp(RampResident::Population, handle.id, name);
         apply_population_crowding(&mut ctx, handle, name, strength, None, call.call_position())
     });

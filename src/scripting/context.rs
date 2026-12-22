@@ -276,6 +276,14 @@ impl ScriptContext {
             });
     }
 
+    pub(super) fn number_check(&self, word: &'static str, position: Position) -> NumberCheck<'_> {
+        NumberCheck {
+            word,
+            diagnostics: &self.warnings,
+            position,
+        }
+    }
+
     /// A fresh context seeded with `seed`. Scripts still override this via a
     /// `seed()` call, which wins because it runs during evaluation.
     fn empty_scenario(seed: u64) -> Scenario {
@@ -1806,6 +1814,11 @@ impl ScriptContext {
         patch: RampPatch,
         position: Position,
     ) -> Result<PopulationHandle, Box<EvalAltResult>> {
+        // Steps are clamped as the ramp advances; report its endpoints once, here.
+        for endpoint in [ramp.from, ramp.to] {
+            self.number_check(name, position)
+                .population(endpoint as f32)?;
+        }
         self.record_harmonic_site(handle.id, name, position);
         let Some(population) = self.populations.get(&handle.id) else {
             self.warn(

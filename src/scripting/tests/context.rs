@@ -23,10 +23,6 @@ fn harmonicity_preference_is_a_cursor_event_with_integer_and_float_overloads() {
 fn harmonicity_preference_script_weights_are_validated_at_dispatch() {
     use crate::core::landscape::HARMONICITY_PREFERENCE_MAX;
     for (value, expected) in [
-        (f64::NAN, 1.0),
-        (f64::INFINITY, 1.0),
-        (f64::NEG_INFINITY, 1.0),
-        (f64::MAX, 1.0),
         (-3.0, 0.0),
         (0.0, 0.0),
         (2.5, 2.5),
@@ -1217,36 +1213,11 @@ fn tie_builder_order_values_scope_and_no_live_setter() {
             }
         }
     }
-    for (value, expected) in [
-        (0., 0.),
-        (1., 1.),
-        (-1., 0.),
-        (2., 1.),
-        (f32::NAN, 0.),
-        (f32::INFINITY, 1.),
-        (f32::NEG_INFINITY, 0.),
-    ] {
-        let ctx = Arc::new(Mutex::new(ScriptContext::with_seed(21)));
-        let mut engine = ScriptHost::create_engine(ctx.clone());
-        engine.register_fn("test_value", move || value as rhai::FLOAT);
-        let _ = engine
-            .eval::<Dynamic>(
-                "create(sine().sustain().entrained().gate_snap().tie(test_value()),1);",
-            )
-            .unwrap();
-        assert_eq!(
-            ctx.lock()
-                .unwrap()
-                .populations
-                .values()
-                .next()
-                .unwrap()
-                .spec
-                .control
-                .phonation
-                .tie,
-            expected
-        );
+    for (value, expected) in [(0., 0.), (1., 1.), (-1., 0.), (2., 1.)] {
+        let spec = first_spawn_spec_for_script(&format!(
+            "create(sine().sustain().entrained().gate_snap().tie({value:?}),1);"
+        ));
+        assert_eq!(spec.control.phonation.tie, expected);
     }
     for chain in [
         "sustain()",

@@ -15,6 +15,7 @@ use context::{
     update_flora_numeric, update_rain_numeric,
 };
 pub use context::{ScriptContext, ScriptWarning};
+use diagnostics::NumberCheck;
 pub use placement::{Bus, BusSet, Placement};
 use spec::{
     FloraHandle, FloraPitchChange, FloraSpecHandle, PitchChange, PopulationSpec, RainHandle,
@@ -31,15 +32,15 @@ use std::sync::{Arc, Mutex};
 use rand::random;
 use rhai::{Array, Dynamic, Engine, EvalAltResult, FLOAT, FnPtr, INT, NativeCallContext, Position};
 
-use crate::core::float::sanitize01;
 use crate::core::landscape::PitchObjectiveMode;
-use crate::core::mode_pattern::ModePattern;
+use crate::core::mode_pattern::{DEFAULT_MAX_MUL, DEFAULT_MIN_MUL, ModePattern};
 
 use crate::core::meter::{MeterShaping, sane_basin};
 use crate::scenario::PhonationTiming;
 use crate::scenario::control::{
-    BodyMethod, ControlUpdate, MAX_FREQ_HZ, MIN_FREQ_HZ, MoveCostTimeScale, PhonationGate,
-    PitchApplyMode, PitchCoreKind, PitchMode, Routing, VoiceControl,
+    BodyMethod, ControlUpdate, MAX_FREQ_HZ, MAX_TIMBRE_UNISON, MIN_CROWDING_SIGMA_CENTS,
+    MIN_FREQ_HZ, MoveCostTimeScale, PhonationGate, PitchApplyMode, PitchCoreKind, PitchMode,
+    Routing, VoiceControl,
 };
 use crate::scenario::lifecycle::LifecycleConfig;
 use crate::scenario::{

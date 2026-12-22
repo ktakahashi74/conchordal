@@ -197,17 +197,12 @@ impl Placement {
     }
 
     pub(super) fn with_tension(mut self, tension: f32) -> Self {
-        let t = if tension.is_finite() {
-            tension.clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
         match self.strategy {
             Some(SpawnStrategy::Field {
                 target: FieldTarget::Consonance,
                 tension: ref mut tn,
                 ..
-            }) => *tn = t,
+            }) => *tn = tension,
             _ => {
                 self.warn("tension() only applies to consonance() placements; ignored".to_string())
             }

@@ -220,7 +220,7 @@ pub(super) const CONTROLS: &[FnDoc] = &[
         patch: Patch::Initial,
         usage: &["rest()", "rest(periods)"],
         summary: "Release each finite participation note, then leave a rest after all its tails finish.",
-        details: "Requires `sustain()` and `cycles()`, in any builder order. Defaults to `entrained()` if no timing is selected or implied. After release, wait until all tails finish, then wait the requested number of intrinsic body periods. Default 1 period; finite nonnegative values have no upper cap, invalid values become zero. Without a known period it keeps waiting. The next legal opportunity may sound; expiry never forces an onset. Released tails keep their pitch.",
+        details: "Requires `sustain()` and `cycles()`, in any builder order. Defaults to `entrained()` if no timing is selected or implied. After release, wait until all tails finish, then wait the requested number of intrinsic body periods. Default 1 period; nonnegative values have no upper cap, negative values warn and become zero. Without a known period it keeps waiting. The next legal opportunity may sound; expiry never forces an onset. Released tails keep their pitch.",
     },
     FnDoc {
         name: "metric",
@@ -725,7 +725,7 @@ original Placement's. Requires a strategy-bearing placement: `consonance()`, \
         patch: Patch::Initial,
         usage: &["respawn_spacing(cents)"],
         summary: "Prefer this minimum distance in cents from living habitat Voices.",
-        details: "Applies to `respawn_consonance()`; default 0 disables it. Extracted consonance peaks at least this far from every living habitat Voice are chosen first; only when no clear peak exists does a replacement move to the nearest free frequency on a 0.05-semitone grid within 1.5 semitones, preferring the side with the higher Consonance Field score. If no position is clear, the original candidate is kept. The respawn report marks this with `spacing_met: false`. This optional author rule reads base pitches directly, including silent habitat Voices and excluding presentation-only Voices. Negative or non-finite values become 0.",
+        details: "Applies to `respawn_consonance()`; default 0 disables it. Extracted consonance peaks at least this far from every living habitat Voice are chosen first; only when no clear peak exists does a replacement move to the nearest free frequency on a 0.05-semitone grid within 1.5 semitones, preferring the side with the higher Consonance Field score. If no position is clear, the original candidate is kept. The respawn report marks this with `spacing_met: false`. This optional author rule reads base pitches directly, including silent habitat Voices and excluding presentation-only Voices. Negative values warn and become 0.",
     },
     FnDoc {
         name: "respawn_background_death_rate",

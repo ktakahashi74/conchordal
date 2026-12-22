@@ -1961,7 +1961,6 @@ mod tests {
             &landscape,
         );
         for voice in pop.voices.iter_mut() {
-            voice.set_theta_phase_state_for_test(0.9, true);
             voice.set_accumulated_time_for_test(voice.integration_window());
         }
         if order_reversed {
@@ -2035,7 +2034,6 @@ mod tests {
         );
 
         for voice in pop.voices.iter_mut() {
-            voice.set_theta_phase_state_for_test(0.9, true);
             voice.set_accumulated_time_for_test(voice.integration_window());
         }
         pop.advance(64, 0, 1.0, &landscape);

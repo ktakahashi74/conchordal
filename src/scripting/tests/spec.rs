@@ -569,10 +569,7 @@ fn at_seek_can_adopt_a_target_from_its_initial_pitch() {
         let voice = &mut community.voices[0];
         assert_eq!(voice.body.base_freq_hz(), 220.0);
         voice.set_accumulated_time_for_test(5.0);
-        voice.set_theta_phase_state_for_test(6.0, true);
-        let mut rhythms = MeterState::default();
-        rhythms.subdivision.confidence = 1.0;
-        rhythms.subdivision.phase = 0.25;
+        let rhythms = MeterState::default();
         let initial = voice.target_pitch_log2();
         voice.update_pitch_target(&rhythms, 0.01, &landscape, &[], &[]);
         if moves {

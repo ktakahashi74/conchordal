@@ -55,7 +55,8 @@ the pull request check and before Pages deployment.
 
 - Publishing a GitHub release runs `.github/workflows/demo_assets.yml`. It builds
   the assets from the tag, runs both checks, attaches
-  `conchordal-demo-<tag>.tar.gz` to the release and reruns the site deployment.
+  `conchordal-demo-<tag>.tar.gz` to the release and, if main already names the tag,
+  reruns the site deployment.
 - `web/src/data/demo-release.json` names the release the site serves. Changing that
   tag is the act of publishing a new demo version; `null` serves no demo.
 - `web_deploy.yml` builds without the demo when `tag` is `null`. With a pinned tag,

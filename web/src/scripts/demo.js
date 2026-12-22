@@ -197,10 +197,14 @@ function controls() {
     startButton.focus({ preventScroll: true });
   }
 }
-function failure(error) {
+// Before any sound the likely cause is a page older than the deployed assets: reload it.
+function failure(error, played = false) {
   if (displayLost) return;
   state.dataset.state = 'error';
-  state.textContent = text('Unable to play. Try Start again. ', '演奏できませんでした。もう一度「開始」をお試しください。') + String(error);
+  state.textContent = (played
+    ? text('Unable to play. Try Start again. ', '演奏できませんでした。もう一度「開始」をお試しください。')
+    : text('Unable to start. This page may be out of date: reload it, then press Start. ',
+      '演奏を開始できませんでした。このページが古くなっている可能性があります。再読み込みしてから「開始」を押してください。')) + (error ?? '');
   byId('error').hidden = false;
   byId('error').textContent = state.textContent;
 }
@@ -217,7 +221,7 @@ function update(result) {
   if (displayLost) return;
   gui.set_playback_state(result.state);
   state.dataset.state = result.state;
-  if (result.error) failure(result.error);
+  if (result.state === 'error') failure(result.error, result.playedFrames !== undefined);
   else show(state, labels[result.state] ?? result.state);
   show(byId('time'), clock(result));
   observe(result);

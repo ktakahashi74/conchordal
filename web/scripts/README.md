@@ -61,6 +61,9 @@ the pull request check and before Pages deployment.
 - `web_deploy.yml` builds without the demo when `tag` is `null`. With a pinned tag,
   both workflows use `fetch-pinned-demo.sh` to verify the archive's tag and play
   the built site. A failed fetch, tag mismatch or failed smoke check stops deployment.
+  The script also unpacks the previous release's assets beside the pinned ones, so that
+  a page left open across a deployment still finds its own files; if that release has no
+  archive it only warns, and such a page asks the visitor to reload.
 
 ## Counter endpoint
 

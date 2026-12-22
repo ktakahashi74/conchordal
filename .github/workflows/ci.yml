@@ -97,7 +97,7 @@ jobs:
 
       - name: Research feature
         run: |
-          cargo clippy --all-targets --features research -- -D warnings
+          cargo clippy --all-targets --features research,loo-diagnostic -- -D warnings
           cargo test --features research
 
   profile-and-scripts:

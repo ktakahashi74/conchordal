@@ -111,7 +111,9 @@ impl NumberCheck<'_> {
 
     /// Check the argument of a one-number Population word.
     pub fn population(&self, value: f32) -> Result<f32, Box<EvalAltResult>> {
-        use crate::scenario::control::{MAX_FREQ_HZ, MAX_TIMBRE_MOTION_CENTS, MIN_FREQ_HZ};
+        use crate::scenario::control::{
+            MAX_CONTINUOUS_DRIVE, MAX_FREQ_HZ, MAX_TIMBRE_MOTION_CENTS, MIN_FREQ_HZ,
+        };
         let (min, max) = match self.word {
             // The setters of these weights warn and use 0 or saturate, as decided
             // when the words were adopted.
@@ -124,8 +126,7 @@ impl NumberCheck<'_> {
             | "entrainment"
             | "measure_accent"
             | "respawn_min_consonance" => (0.0, 1.0),
-            "sustain_drive"
-            | "avoid_neighbors"
+            "avoid_neighbors"
             | "move_cost"
             | "temperature"
             | "glide"
@@ -134,6 +135,7 @@ impl NumberCheck<'_> {
             | "respawn_hereditary"
             | "respawn_background_death_rate"
             | "respawn_spacing" => (0.0, f32::MAX),
+            "sustain_drive" => (0.0, MAX_CONTINUOUS_DRIVE),
             "freq" => (MIN_FREQ_HZ, MAX_FREQ_HZ),
             "microtiming" => (-0.5, 0.5),
             "sway" => (0.0, 4.0),

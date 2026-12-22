@@ -23,6 +23,8 @@ pub(crate) fn normalized_vitality(energy: f32, vitality_exponent: f32) -> f32 {
 pub(crate) struct VoiceLife {
     pub(crate) metabolism: Option<MetabolismPolicy>,
     pub(crate) energy: f32,
+    /// Part of the continuous steps not yet representable in `energy`.
+    energy_carry: f32,
     pub(crate) endurance_sec: Option<f32>,
     #[cfg(test)]
     pub(crate) recovery_sec: Option<f32>,
@@ -49,6 +51,7 @@ impl VoiceLife {
         Self {
             metabolism: active.then(|| MetabolismPolicy::from_lifecycle(config)),
             energy: 1.0,
+            energy_carry: 0.0,
             endurance_sec: config.endurance_sec,
             #[cfg(test)]
             recovery_sec: config.recovery_sec,
@@ -61,15 +64,21 @@ impl VoiceLife {
         }
     }
 
-    /// Integrate basal drain and continuous recharge until energy is spent.
+    /// Integrate basal drain and continuous recharge until energy is spent. A control step
+    /// of a long life is close to the rounding of `energy`, so the remainder is carried.
     pub(crate) fn step_continuous(&mut self, dt: f32, consonance_level: f32, selection_score: f32) {
         let Some(policy) = self.metabolism else {
             return;
         };
         if self.energy > 0.0 {
             let delta = policy.basal_delta(dt, consonance_level)
-                + policy.continuous_recharge_delta(dt, consonance_level, selection_score);
-            self.energy = (self.energy + delta).clamp(0.0, 1.0);
+                + policy.continuous_recharge_delta(dt, consonance_level, selection_score)
+                + self.energy_carry;
+            let next = self.energy + delta;
+            let carry = delta - (next - self.energy);
+            // A full Voice does not store surplus.
+            self.energy_carry = if next < 1.0 { carry } else { carry.min(0.0) };
+            self.energy = next.clamp(0.0, 1.0);
         }
     }
 
@@ -162,5 +171,30 @@ impl VoiceLife {
     #[inline]
     pub(crate) fn assay_energy(&self) -> Option<f32> {
         self.metabolism.as_ref().map(|_| self.energy)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_lives_last_their_declared_endurance() {
+        let dt = 64.0 / 48_000.0;
+        for endurance in [30.0f32, 3_600.0, 36_000.0, 50_000.0] {
+            let mut life = VoiceLife::from_config(&LifecycleConfig {
+                endurance_sec: Some(endurance),
+                ..Default::default()
+            });
+            let limit = (1.01 * endurance / dt) as u64;
+            let mut steps = 0u64;
+            while life.energy > 0.0 && steps < limit {
+                life.step_continuous(dt, 0.0, 0.0);
+                steps += 1;
+            }
+            let lived = steps as f64 * f64::from(dt);
+            let error = lived / f64::from(endurance) - 1.0;
+            assert!(error.abs() < 1e-3, "{endurance} s lived {lived} s");
+        }
     }
 }

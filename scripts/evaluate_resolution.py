@@ -212,7 +212,7 @@ def aggregate(output, variants, seeds):
 def main(argv=None):
     root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path, default=root / "config.toml")
+    parser.add_argument("--config", type=Path, help="existing TOML; see evaluate_beta.py for the default")
     parser.add_argument("--seeds", nargs="+", type=int, default=[1, 21, 42])
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--binary", type=Path)
@@ -237,9 +237,11 @@ def main(argv=None):
                 path.write_text(variant_source(source, factors), encoding="utf-8")
                 variants[label] = {"sample": path.stem, "factors": factors, "sha256": beta.sha256(path)}
                 paths.append(str(path))
-            command = ["--samples", *paths, "--seeds", *map(str, args.seeds), "--config", str(args.config),
+            command = ["--samples", *paths, "--seeds", *map(str, args.seeds),
                        "--output", str(output), "--timeout", str(args.timeout),
                        "--reserve-runtime-ids-through", str(RESERVE_RUNTIME_IDS_THROUGH)]
+            if args.config:
+                command.extend(["--config", str(args.config)])
             if args.skip_build:
                 command.append("--skip-build")
             if args.binary:

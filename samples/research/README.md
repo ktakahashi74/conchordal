@@ -23,7 +23,9 @@ every comparison point.
   (`tests/lifecycle_time_domain_assay.rs`,
   `docs/design-notes/lifecycle-time-domain.md`).
 - `dcc_closed_loop_probe.rhai` — one moving Voice changes the sound the
-  listener observes (`scripts/evaluate_stage2.py`).
+  listener observes. Its September 2026 campaign is recorded in
+  `docs/roadmap/stage2-evidence-2026-09-05.md`; the campaign script
+  `scripts/evaluate_stage2.py` was removed on 2026-12-22 and remains in Git history.
 
 Headless report runs are recorded in
 `docs/roadmap/v0.4.0-rhythm-report-runs.md`.

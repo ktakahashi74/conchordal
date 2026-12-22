@@ -2,14 +2,17 @@
 
 from _bootstrap import SCRIPTS
 
+import contextlib
 import copy
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
 import struct
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 import wave
@@ -363,6 +366,19 @@ class ArtifactTests(unittest.TestCase):
             self.assertEqual(beta.main([*args, "--output", str(failed)]), 1)
             execute.assert_not_called()
         self.assertEqual(json.loads((failed / "manifest.json").read_text())["status"], "failed")
+
+    def test_default_config_is_dry_and_a_failed_render_reports_its_reason(self):
+        source = self.directory / "one.rhai"
+        source.write_text("")
+        output = self.directory / "default"
+        stderr = io.StringIO()
+        with patch.object(beta, "snapshot", return_value={"source_files": {}}), \
+                patch.object(beta, "execute", return_value={"status": "error", "returncode": 1}), \
+                contextlib.redirect_stderr(stderr):
+            self.assertEqual(beta.main(["--samples", str(source), "--seeds", "1", "--skip-build",
+                                        "--binary", sys.executable, "--output", str(output)]), 1)
+        self.assertEqual(tomllib.loads((output / "config.toml").read_text()), {"room": {"mode": "off"}})
+        self.assertIn("failed 00_one/seed-1: renderer error (exit=1)", stderr.getvalue())
 
 
 if __name__ == "__main__":

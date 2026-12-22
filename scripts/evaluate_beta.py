@@ -24,6 +24,8 @@ import wave
 import sample_emergence
 
 
+# Audio metrics compare the dry mono render; the default presentation room is stereo.
+DRY_CONFIG = '[room]\nmode = "off"\n'
 DEFAULT_SAMPLES = ["07_heartbeat", "08_murmuration", "09_flow", "11_emergence_and_resolution"]
 RHYTHM_FIELDS = ["time_sec"]
 RHYTHM_OPTIONAL = ("window_start_sec window_end_sec observation_start_sec observation_end_sec "
@@ -524,7 +526,7 @@ def write_tables(output, cases, status):
         "rhythm_summary は全報告onsetを含み、habitatのみのVoiceも対象です。IOIはhop時刻に量子化され、"
         "global値は同時発音の影響を受けます。観測区間と最初から最後の発音までの区間を別に示します。"
         "発音区間の長さが正のときだけ密度を求めます。Rain の滴と Flora の観測回数は発音に含めず、別に数えます。"
-        "listenerのlate meanは全尺の最後25%なのでrelease尾部を含みます。12の窓はscript操作時刻であり、知覚的な相とは未確認です。\n\n"
+        "listenerのlate meanは全尺の最後25%なのでrelease尾部を含みます。sample 11の窓はscript操作時刻であり、知覚的な相とは未確認です。\n\n"
         "`manifest.json` にHEAD、source/config/binaryのSHA256、版、実行コマンドを保存しています。"
         "`source/` と差分patchは src/Cargo/samples/scripts/tests/AGENTS の許可対象のみ。"
         "`.env`、`.claude`、`.codex` 等は保存しません。明示指定した外部Rhaiは単体で保存します。"
@@ -537,7 +539,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--samples", nargs="+", default=DEFAULT_SAMPLES, help="sample stems or .rhai paths")
     parser.add_argument("--seeds", nargs="+", type=int, default=[1, 21, 42])
-    parser.add_argument("--config", type=Path, default=root / "config.toml")
+    parser.add_argument("--config", type=Path,
+                        help="existing TOML; the default is the built-in settings with the room off")
     parser.add_argument("--output", type=Path, help="new campaign directory; existing paths are rejected")
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--binary", type=Path, help="existing release renderer path; requires --skip-build")
@@ -561,9 +564,13 @@ def main(argv=None):
     cases, manifest = [], {"created_utc": stamp, "status": "running", "metric_policy": POLICY, "commands": []}
     try:
         manifest.update(snapshot(root, output))
-        config = args.config.resolve(strict=True)
-        shutil.copy2(config, output / "config.toml")
-        manifest["config"] = {"original_path": str(config), "sha256": sha256(output / "config.toml")}
+        config = args.config and args.config.resolve(strict=True)
+        if config:
+            shutil.copy2(config, output / "config.toml")
+        else:
+            (output / "config.toml").write_text(DRY_CONFIG, encoding="utf-8")
+        manifest["config"] = {"original_path": str(config) if config else None,
+                              "sha256": sha256(output / "config.toml")}
         manifest["platform"] = {"platform": platform.platform(), "machine": platform.machine(),
                                 "python": sys.version, "rustc": subprocess.check_output(
                                     ["rustc", "--version", "--verbose"], timeout=30, text=True).strip(),
@@ -668,6 +675,7 @@ def main(argv=None):
                     case["status"] = "ok"
                 except (ValueError, OSError, EOFError, wave.Error) as error:
                     case["error"] = str(error)
+                    print(f"failed {case['case']}: {error}", file=sys.stderr, flush=True)
                 dump_json(directory / "metrics.json", case)
                 cases.append(case)
                 dump_json(output / "manifest.json", manifest)

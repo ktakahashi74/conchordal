@@ -104,7 +104,7 @@ def main(argv=None):
     root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--config", type=Path, default=root / "config.toml")
+    parser.add_argument("--config", type=Path, help="existing TOML; see evaluate_beta.py for the default")
     parser.add_argument("--timeout", type=float, default=300)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
@@ -127,7 +127,8 @@ def main(argv=None):
                 variants[condition] = {"sample": path.stem, "amp": amp, "sha256": beta.sha256(path)}
                 paths.append(str(path))
             result = beta.main(["--samples", *paths, "--seeds", str(args.seed),
-                                "--config", str(args.config), "--output", str(output),
+                                "--output", str(output),
+                                *(["--config", str(args.config)] if args.config else []),
                                 "--timeout", str(args.timeout), "--reserve-runtime-ids-through",
                                 str(resolution.RESERVE_RUNTIME_IDS_THROUGH)])
         manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
@@ -171,7 +172,7 @@ label { display: block; margin: .7rem 0; } select { max-width: 100%; }
 .muted { color: #b2c4bf; font-size: .9rem; } #playing { min-height: 1.7em; }
 </style>
 <main>
-<p class="muted">CONCHORDAL · SAMPLE 12</p><h1>音量の違いを聴く — A/B</h1>
+<p class="muted">CONCHORDAL · SAMPLE 11</p><h1>音量の違いを聴く — A/B</h1>
 <p>専用の拍打ちを除いた構成です。AとBでは、途中からflowの音量だけが異なります。
 glideや基準音の帰還などは共通です。条件名は伏せてあります。</p>
 <section aria-labelledby="listen"><h2 id="listen">1. 同じ音量で聴き比べる</h2>

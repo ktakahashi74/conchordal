@@ -26,8 +26,7 @@ seedは1、warmupは5秒、測定は10秒、release後の待機は2秒とする�
 
 ### 参加方策の負荷
 
-`dense/recovery`のpulse時計と、entrained/flowの参加方策は異なる経路である。
-参加方策の性能を測る場合は、対応するworkloadを明示する。
+既定の周期で参加方策の性能を測る場合は、対応するworkloadを明示する。
 
 ```bash
 python3 scripts/evaluate_rt.py --workload entrained --voices 4 16 64 \
@@ -39,9 +38,8 @@ python3 scripts/evaluate_rt.py --workload flow --voices 4 16 64 \
 実際の参加プリセットと`cycles(1)`を使う。entrainedの周期追従、flowの固有周期による
 不規則な更新、両者の音響文脈・重なり予測を通す。flowの保持には既存の3倍係数が掛かる。
 attackによる消費を無効にし、長いenduranceで測定中のVoice数を保つ。
-report有効時は窓内で各Voiceが2回以上発音したことを要求し、4回/秒というpulse用の
+report有効時は窓内で各Voiceが2回以上発音したことを要求し、`dense`の4回/秒という
 密度条件は使わない。report無効時は発音の継続を独立には検証しない。
-共有scaffoldによって負荷を作り替えないよう、`--timing synchronized`との併用は拒否する。
 この負荷の合格を、音楽的な関係の持続や任意の音長・同時Tone数への保証に読み替えない。
 
 2026-09-06、周期追従をentrainedだけに適用した版で、両workloadの各36条件をMOTU M2へ出力した。
@@ -77,41 +75,22 @@ python3 scripts/evaluate_rt.py --workload recovery --voices 16 --bodies harmonic
   --duration-sec 10 --timeout 180
 ```
 
-`--workload`は`sustain`（既定）・`dense`・`recovery`・`entrained`・`flow`。
-`--timing`は`adaptive`（既定）・`synchronized`。後者は同期した同時発音の負荷を測る、
-明示的な同期性能アッセイであり、`dense/recovery --reports 1`でだけ使用できる。
-16 Hzの共有θ scaffold、蓄積率32、既存の2ゲート間隔制限で8回/秒を駆動する。
-蓄積率はgateの重みが掛かっても発音を維持する値で、実発音率ではない。専用の音声Voiceは加えない。
-各Voiceの回数を窓長×8（境界の1発分まで許容）、IOIを125 ms（reportの1 hop分と時刻丸め誤差を許容）と照合し、
-reportが`scaffold_mode=shared`を示すことも要求する。音楽的な創発の合否は判定しない。
-
-```bash
-python3 scripts/evaluate_rt.py --workload dense --timing synchronized --voices 64 \
-  --bodies sine harmonic modal --reports 1 --dcc 0.25 --duration-sec 30
-python3 scripts/evaluate_rt.py --workload dense --timing synchronized --voices 64 \
-  --bodies harmonic --reports 1 --dcc 0.25 --duration-sec 600 --timeout 750
-python3 scripts/evaluate_rt.py --workload recovery --timing synchronized --voices 16 \
-  --bodies harmonic --reports 1 --dcc 0.25 --overload-voices 1024 --duration-sec 10
-```
-
+`--workload`は`sustain`（既定）・`dense`・`recovery`・`entrained`・`flow`と、
+Voiceの交代を加えた`entrained-churn`・`flow-churn`・`endless-entrained-churn`・`endless-flow-churn`。
 `--reports 0 1`と`--dcc 0 0.25`は既定の比較集合であり、上記のように対象を絞れる。
-`dense`と`recovery`は蓄積率8（`adaptive`）または32（`synchronized`）、1周期の保持、attack 3 ms・decay 25 ms・
-sustain level 0.30・release 50 msを指定する。attackによるエネルギー消費とvitalityによる
-rate低下を無効にする。`adaptive`では`pulse`は適応的なθゲート時計に従うため、固定8 Hzの時計ではない。
-指定Hzだけで高密度に発音したとみなさない。report有効時は、各測定窓で全Voiceの発音と
+
+`dense`と`recovery`は`flow().intrinsic_rate(8.0)`、1周期の保持、attack 3 ms・decay 25 ms・
+sustain level 0.30・release 50 msを指定し、attackによるエネルギー消費を無効にする。
+flowの周期は揺らぐので、8 Hzを実発音率とはみなさない。report有効時は、各測定窓で全Voiceの発音と
 Voiceあたり平均4回/秒以上をJSONLから確認し、同じreport hopで同じVoiceが複数回発音する
 異常な集中も拒否する。report無効時の密度は未検証となる。
 専用の拍打ちVoiceを加える試験ではない。
 
-
-初回試験ではθ時計の位相更新漏れによる大量の偽ゲートが平均発音数を押し上げていた。
-修正後はこの密度条件に届かない場合があり、その試行は正常な高密度負荷の合格とは扱わない。
-詳細は[θ時計と終了音追跡の修正](gate-clock-stability-2026-09-05.md)を参照する。
-[同期負荷の実測](synchronized-load-2026-09-05.md)では64 Voice・3音色が8回/秒を満たした。
-回復試験は512 Voiceでは過負荷未成立、1024 Voiceでは負荷超過と16 Voiceへの回復を確認した。
-[同じharmonic条件の600秒試験](synchronized-long-harmonic-2026-09-05.md)も8回/秒を満たし、
-測定窓とrelease中の出力不足ゼロ、hop p99 1.592 msとなった。終了後の最終集計中に増えた
-callback累積値は、生成中のhop記録と分けて保存している。
+2026-12-05にpulseの発音経路を楽器から除いたため、それを使った旧版の`dense/recovery`と
+`--timing synchronized`は再現できない。次の記録は旧版の結果であり、現行のworkloadの値と直接比べない：
+[θ時計と終了音追跡の修正](gate-clock-stability-2026-09-05.md)、
+[同期負荷の実測](synchronized-load-2026-09-05.md)、
+[同じharmonic条件の600秒試験](synchronized-long-harmonic-2026-09-05.md)。
 
 `recovery`ではwarmup後、`--duration-sec`のbaseline、`--stress-sec`の負荷区間、
 追加集団のrelease、2秒の待機、baselineと同じ長さの回復窓の順に実行する。

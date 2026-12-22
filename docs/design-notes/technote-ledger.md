@@ -13138,3 +13138,12 @@ No play had an underrun. In all three versions each play had one hop over the 10
 **Audition.** The author compared 0, 0.5, 1.0 and 2.0 cents RMS on Weave (24–54 s, RMS matched), found 2.0 slightly too unsteady and chose 0.5 (`1187c210`).
 
 **Integration.** The design deferred main until after the 12-25 simplification period. On 2026-12-07 the author put both commits into v0.6.1; they were merged into `work/v061-20261207` as `e0a46eae`. In the browser the full-length Weave run had a mean hop of 3.7 ms and no underrun.
+
+<a id="colony-slow-beating-20261212"></a>
+### 9.3.156 Colony's slow beating and the listener's roughness (2026-12-12, offline research)
+
+Codex specified the reference tones and fixed intervals for the controls. The Colony excerpts are ecology-generated performances of the author's score. [ECMA-418-2 §§7 and 9](https://ecma-international.org/wp-content/uploads/ECMA-418-2_4th_edition_june_2025.pdf#page=49) provides separate measures of slow fluctuation and roughness. The [pinned Python implementation](https://github.com/mlotinga/sottek-hearing-model/tree/fe8378dd03bb138c150f3dfc01bad72b0a75cf15) gave 0.994 vacil_HMS for the 4 Hz reference and 1.000 asper_HMS for the 70 Hz reference at 60 dB SPL.
+
+At 237 Hz, adding a second tone 10 cents higher produced a 1.375 Hz envelope peak. Against a level-matched single tone, fluctuation strength rose from 0 to 0.231 vacil_HMS. The engine's median habitat `roughness01` fell from 0.01077 to 0.00681. Its 90th percentile rose from 0.01077 to 0.01605.
+
+The archived earlier and adopted respawn rules (§9.3.153) were compared at 30–60 s for each of eight seeds, with each stereo excerpt normalized to 60 dB SPL. The adopted rule lowered binaural fluctuation strength in all eight (median 0.235 to 0.105 vacil_HMS). Model roughness rose in four seeds and fell in four (medians 0.600 and 0.599 asper_HMS). The engine's median habitat roughness rose in seven. These measures use different signals: the models analyze the stereo output, and the engine reports its habitat bus. The current demo at seed 1 measured 0.132 vacil_HMS over the same window. Use fluctuation strength as an independent, offline observation of slow modulation. [Reproduction script](../../scripts/measure_slow_beating.py). Data and provenance are in `.orchestration/units/SLOW-BEATING-20261212/`.

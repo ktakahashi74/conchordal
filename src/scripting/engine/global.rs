@@ -9,21 +9,33 @@ use super::{
     PopulationHandle, PopulationSpec, PopulationSpecHandle, RainHandle, Ramp, ScaffoldConfig,
     ScenarioEnd, ScriptContext, parse_enum, sanitize01,
 };
+use super::{ENDLESS_HINT, MAX_FINITE_OPERATIONS};
 
 pub(super) fn register_scenario_builtins(engine: &mut Engine, ctx: &Arc<Mutex<ScriptContext>>) {
+    let context = ctx.lock().unwrap();
+    let endless = context.endless.clone();
     #[cfg(feature = "native")]
-    if let Some(stream) = ctx.lock().unwrap().stream.clone() {
-        engine.on_progress(move |_| {
-            use std::sync::atomic::Ordering;
+    let stream = context.stream.clone();
+    drop(context);
+    engine.on_progress(move |operations| {
+        use std::sync::atomic::Ordering;
+        #[cfg(feature = "native")]
+        if let Some(stream) = &stream {
             if stream.script_stop.load(Ordering::Acquire) {
-                Some("stopped".into())
-            } else if stream.bound_reached.load(Ordering::Acquire) {
-                Some("score bound reached".into())
-            } else {
-                None
+                return Some("stopped".into());
             }
-        });
-    }
+            stream.cut_past_bound(operations as f64 / MAX_FINITE_OPERATIONS as f64);
+            if stream.bound_reached.load(Ordering::Acquire) {
+                return Some("score bound reached".into());
+            }
+        }
+        (operations > MAX_FINITE_OPERATIONS && !endless.load(Ordering::Acquire)).then(|| {
+            format!(
+                "the script has not ended after {MAX_FINITE_OPERATIONS} operations; {ENDLESS_HINT}"
+            )
+            .into()
+        })
+    });
     engine.disable_symbol("eval");
     engine.set_module_resolver(rhai::module_resolvers::DummyModuleResolver::new());
     let unavailable = |call: NativeCallContext| -> Result<(), Box<EvalAltResult>> {
@@ -60,6 +72,7 @@ pub(super) fn register_scenario_builtins(engine: &mut Engine, ctx: &Arc<Mutex<Sc
             ).into());
         }
         ctx.scenario.end = ScenarioEnd::Open;
+        ctx.endless.store(true, std::sync::atomic::Ordering::Release);
         #[cfg(feature = "native")]
         if let Some(stream) = ctx.stream.clone() {
             for marker in std::mem::take(&mut ctx.scenario.scene_markers) {

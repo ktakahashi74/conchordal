@@ -11,7 +11,8 @@ mod spec;
 
 use context::ScriptWarnings;
 use context::{
-    PopulationStatus, RampPatch, RampResident, update_flora_numeric, update_rain_numeric,
+    ENDLESS_HINT, MAX_FINITE_OPERATIONS, PopulationStatus, RampPatch, RampResident,
+    update_flora_numeric, update_rain_numeric,
 };
 pub use context::{ScriptContext, ScriptWarning};
 pub use placement::{Bus, BusSet, Placement};
@@ -129,20 +130,28 @@ impl ScriptError {
 
     /// Point at the statement that failed. Rhai keeps the outer calls in its message.
     pub fn from_eval(mut err: Box<EvalAltResult>, path: Option<&str>) -> Self {
-        fn innermost(err: &mut EvalAltResult) -> Position {
-            let inner = match err {
+        fn innermost(err: &mut EvalAltResult) -> (Position, Option<String>) {
+            let (inner, reason) = match err {
                 EvalAltResult::ErrorInFunctionCall(_, _, inner, _)
                 | EvalAltResult::ErrorInModule(_, inner, _) => innermost(inner),
-                _ => Position::NONE,
+                // Rhai displays "Script terminated" and leaves the reason out.
+                EvalAltResult::ErrorTerminated(reason, _) => {
+                    (Position::NONE, Some(reason.to_string()))
+                }
+                _ => (Position::NONE, None),
             };
             if inner.is_none() {
-                err.take_position()
+                (err.take_position(), reason)
             } else {
-                inner
+                (inner, reason)
             }
         }
-        let position = innermost(&mut err);
-        ScriptError::new(err.to_string(), (!position.is_none()).then_some(position)).at_path(path)
+        let (position, reason) = innermost(&mut err);
+        ScriptError::new(
+            reason.unwrap_or_else(|| err.to_string()),
+            (!position.is_none()).then_some(position),
+        )
+        .at_path(path)
     }
 }
 

@@ -146,6 +146,32 @@ fn finite_script_may_end_with_an_expression() {
 }
 
 #[test]
+fn finite_script_that_never_ends_is_diagnosed_or_cut_at_the_duration() {
+    let (dir, _cleanup) = fixture();
+    fs::write(dir.join("input.rhai"), "wait(1);\nloop {}").unwrap();
+    let output = instrument(&dir, &["--compile-only"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        stderr.contains("input.rhai:2:")
+            && stderr.contains("the script has not ended")
+            && stderr.contains("call endless()"),
+        "{stderr}"
+    );
+    fs::write(
+        dir.join("input.rhai"),
+        "loop { let v = place(sine().sustain(), at(220)); wait(1); release(v); }",
+    )
+    .unwrap();
+    let output = render(&dir, "cut.wav", &["--duration", "0.05"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(stderr.contains("warning: the score went on"), "{stderr}");
+    let reader = hound::WavReader::open(dir.join("cut.wav")).unwrap();
+    assert!(reader.duration() < reader.spec().sample_rate);
+}
+
+#[test]
 fn duration_keeps_the_release_tail_and_is_deterministic() {
     let (dir, _cleanup) = fixture();
     let body = "place(sine().anchor().sustain().amp(0.1).adsr(0,0,1,0.1), at(220));";

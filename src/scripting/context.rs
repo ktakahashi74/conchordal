@@ -5,6 +5,15 @@ use super::*;
 const DEFAULT_LISTENER_PROFILE: &str = "sensory";
 const MAX_RAMP_STEPS: usize = 65_536;
 
+// A finite score is evaluated in full before it sounds, so one that never ends
+// would fill the memory in silence. Both limits lie far above any real score:
+// the largest bundled one has 49 actions. Two million make 23 a second for a
+// whole day and take about 3 GB. A billion operations take 2 to 50 s.
+pub(super) const MAX_FINITE_ACTIONS: usize = 2_000_000;
+pub(super) const MAX_FINITE_OPERATIONS: u64 = 1_000_000_000;
+pub(super) const ENDLESS_HINT: &str =
+    "for a performance without a fixed end, call endless() at the top of the script";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum RampResident {
     Population,
@@ -110,6 +119,7 @@ pub struct ScriptWarning {
     pub position: Position,
 }
 
+#[cfg(feature = "native")]
 impl ScriptWarning {
     pub(crate) fn describe(&self, path: &str) -> String {
         let count = if self.count > 1 {
@@ -206,6 +216,9 @@ pub struct ScriptContext {
     #[cfg(feature = "native")]
     pub(super) stream: Option<Arc<score::ScoreStream>>,
     pub(super) emission_error: Option<ScriptError>,
+    /// Set by endless(), for a progress callback that cannot lock the context.
+    pub(super) endless: Arc<std::sync::atomic::AtomicBool>,
+    finite_actions: usize,
     pub(super) emitted_any_event: bool,
     pub(super) harmonic_position: Position,
     pub(super) harmonic_sites: Vec<(u64, f64, &'static str, Position)>,
@@ -314,6 +327,8 @@ impl ScriptContext {
             #[cfg(feature = "native")]
             stream: None,
             emission_error: None,
+            endless: Arc::default(),
+            finite_actions: 0,
             emitted_any_event: false,
             cursor: 0.0,
 
@@ -622,6 +637,25 @@ impl ScriptContext {
         }
     }
 
+    /// Bound the score that a finite script accumulates.
+    fn count_finite(&mut self, actions: usize, position: Position) {
+        self.finite_actions += actions;
+        #[cfg(feature = "native")]
+        if let Some(stream) = &self.stream
+            && stream.cut_past_bound(self.finite_actions as f64 / MAX_FINITE_ACTIONS as f64)
+        {
+            return;
+        }
+        if self.finite_actions > MAX_FINITE_ACTIONS {
+            self.fail_emission(ScriptError::new(
+                format!(
+                    "the score has not ended after {MAX_FINITE_ACTIONS} actions; {ENDLESS_HINT}"
+                ),
+                Some(position),
+            ));
+        }
+    }
+
     fn fail_emission(&mut self, error: ScriptError) {
         if self.emission_error.is_none() {
             self.emission_error = Some(error.clone());
@@ -700,6 +734,7 @@ impl ScriptContext {
             return;
         }
         {
+            self.count_finite(actions.len(), position);
             self.scenario.events.push(TimedEvent {
                 time: time_sec,
                 order,
@@ -708,7 +743,7 @@ impl ScriptContext {
         }
     }
 
-    pub(super) fn push_scene_marker(&mut self, name: &str, _position: Position) {
+    pub(super) fn push_scene_marker(&mut self, name: &str, position: Position) {
         let order = self.next_event_order;
         self.next_event_order += 1;
         #[cfg(feature = "native")]
@@ -718,7 +753,7 @@ impl ScriptContext {
             if name.len() > stream.capacity.bytes {
                 self.fail_emission(ScriptError::new(
                     "score item exceeds the ring capacity",
-                    Some(_position),
+                    Some(position),
                 ));
                 return;
             }
@@ -727,12 +762,13 @@ impl ScriptContext {
                 time: self.cursor,
                 order,
             })) {
-                error.position = Some(_position);
+                error.position = Some(position);
                 self.fail_emission(error);
             }
             return;
         }
         {
+            self.count_finite(1, position);
             self.scenario.scene_markers.push(SceneMarker {
                 name: name.to_string(),
                 time: self.cursor,
@@ -1864,6 +1900,12 @@ impl ScriptContext {
                 );
             }
             return Ok(());
+        }
+        #[cfg(feature = "native")]
+        if let Some(stream) = &self.stream
+            && stream.bound.is_some_and(|bound| next > bound)
+        {
+            stream.past_bound.store(true, Ordering::Release);
         }
         self.cursor = next;
         Ok(())

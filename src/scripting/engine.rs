@@ -103,10 +103,19 @@ impl ScriptHost {
                     .bound_reached
                     .load(std::sync::atomic::Ordering::Acquire);
                 // The value of the last statement, such as place(...), is unused.
-                let error = match result {
-                    Err(error) if !bound => Some(ScriptError::from_eval(error, None)),
-                    _ => None,
-                };
+                let error = result
+                    .err()
+                    .map(|error| ScriptError::from_eval(error, None))
+                    .filter(|error| {
+                        if bound && ctx.scenario.end != ScenarioEnd::Open {
+                            ctx.warn(
+                                "unended_score",
+                                format!("the score went on past --duration without ending; {ENDLESS_HINT}"),
+                                error.position.unwrap_or(Position::NONE),
+                            );
+                        }
+                        !bound
+                    });
                 if error.is_none() {
                     ctx.finish();
                 }
@@ -273,10 +282,12 @@ impl ScriptHost {
             .map_err(|err| ScriptError::from_eval(err.into(), path))?;
         ctx.lock().expect("lock script context").placement_names = placement_names(&ast);
         // The value of the last statement is unused.
-        let _ = engine
-            .eval_ast::<Dynamic>(&ast)
-            .map_err(|err| ScriptError::from_eval(err, path))?;
+        let result = engine.eval_ast::<Dynamic>(&ast).map(drop);
         let mut ctx = ctx.lock().expect("lock script context");
+        if let Some(error) = ctx.emission_error.take() {
+            return Err(error.at_path(path));
+        }
+        result.map_err(|err| ScriptError::from_eval(err, path))?;
         ctx.finish();
         let warnings = ctx
             .warnings

@@ -116,6 +116,7 @@ pub(crate) struct ScoreStream {
     pub pace_limit_sec: AtomicU64,
     pub script_stop: AtomicBool,
     pub bound_reached: AtomicBool,
+    pub past_bound: AtomicBool,
     pub bound: Option<f64>,
     pub capacity: Credit,
     /// Source file named in diagnostics; unset for a script held in memory.
@@ -152,6 +153,7 @@ impl ScoreStream {
             pace_limit_sec: AtomicU64::new(0.0f64.to_bits()),
             script_stop: AtomicBool::new(false),
             bound_reached: AtomicBool::new(false),
+            past_bound: AtomicBool::new(false),
             bound,
             capacity,
             path: OnceLock::new(),
@@ -408,6 +410,18 @@ impl ScoreStream {
         if state.script_parked_full {
             self.wake();
         }
+    }
+
+    /// Whether a finite score has passed `bound`, after which nothing sounds any
+    /// more. The rest is still read, because runtime Voice ids, and so the sound,
+    /// follow from the ids it assigns. A fortieth of the limits on a score that
+    /// never ends suffices for that, and reaching it is not an error.
+    pub(super) fn cut_past_bound(&self, share_of_limit: f64) -> bool {
+        let past = self.past_bound.load(Ordering::Acquire);
+        if past && share_of_limit > 1.0 / 40.0 {
+            self.bound_reached.store(true, Ordering::Release);
+        }
+        past
     }
 
     /// Print the warnings that appeared since the last call.

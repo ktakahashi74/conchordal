@@ -30,7 +30,7 @@ export default {
     let record;
     try { record = sanitize(JSON.parse(text)); } catch { record = null; }
     if (!record) return new Response(null, { status: 400 });
-    const { browser, os } = client(request.headers.get('User-Agent') ?? '');
+    const { browser, os } = client(request.headers.get('User-Agent') ?? '', record.ipad);
     const json = JSON.stringify(record);
     if (new TextEncoder().encode(json).byteLength > MAX_BODY) return new Response(null, { status: 413 });
     env.METRICS.writeDataPoint({

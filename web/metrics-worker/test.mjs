@@ -36,6 +36,8 @@ assert.deepEqual(client('Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) 
   { browser: 'Firefox 136', os: 'iOS' });
 assert.deepEqual(client('Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 EdgiOS/135.0.3179.54 Mobile/15E148 Safari/605.1.15'),
   { browser: 'Edge 135', os: 'iOS' });
+assert.equal(client('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.1 Safari/605.1.15',
+  sanitize({ ...sample, ipad: true }).ipad).os, 'iOS');
 
 const points = [];
 const env = { METRICS: { writeDataPoint: (p) => points.push(p) } };

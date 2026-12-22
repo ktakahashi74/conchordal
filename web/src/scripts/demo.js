@@ -24,6 +24,7 @@ const METRICS_URL = '/demo/metrics';
 const STORE = 'conchordal-demo-metrics';
 // Keeps the message and its first stack frames; the Worker applies the same limit.
 const ERROR_CHARS = 1000;
+const IPAD = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
 let stored = null;
 try {
   stored = localStorage.getItem(STORE);
@@ -111,6 +112,7 @@ function record(result) {
     stages: w.stages ? { worker: summary(w.stages.worker), ecology: summary(w.stages.ecology), listener: summary(w.stages.listener) } : null,
     gui: { shownSec: round((run.guiShownMs + (run.guiSince === null ? 0 : now - run.guiSince)) / 1000, 1),
       decode: distribution(g.decode_ms ?? []), ui: distribution(g.ui_ms ?? []), cpu: distribution(g.cpu_ms ?? []) },
+    ipad: IPAD,
     hiddenSec: round((run.hiddenMs + (run.hiddenSince === null ? 0 : now - run.hiddenSince)) / 1000, 1),
     windows: { sec: WINDOW_SEC,
       hopMeanMs: run.windows.map((x) => round(x.mean)), hopMaxMs: run.windows.map((x) => round(x.max)),

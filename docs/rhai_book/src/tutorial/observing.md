@@ -199,6 +199,13 @@ Only a variant with a successful run can be chosen. Use
 choice use `decide DIR --audition ID --pick A --note TEXT` with the ID
 printed by that audition. An earlier blind key cannot override a name.
 
+`trial` prints one line as each run finishes and records it in the manifest.
+Ctrl-C keeps the finished runs, which can already be auditioned. Repeat the
+same command to render the rest and write the summary. It refuses to continue
+if a score, the configuration, the renderer or the list of runs has changed.
+An audition made before that must be repeated before a blind choice, because
+the manifest has changed.
+
 Trial format 2 records SHA-256 digests for the WAV and report. Both files
 are checked when preparing an audition and recording a decision. Blind
 auditions use independent copies, which are also checked. A decision also

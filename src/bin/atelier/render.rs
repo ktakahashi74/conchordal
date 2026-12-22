@@ -1,6 +1,7 @@
 use super::{
-    Manifest, Provenance, RenderOptions, Result, Run, SCHEMA_VERSION, Status, Variant, hex_digest,
-    safe_name, sha256, summary, telemetry, timestamp, write_json,
+    Manifest, Provenance, RenderOptions, Result, Run, SCHEMA_VERSION, Status, Variant,
+    check_version, hex_digest, read_json, safe_name, sha256, summary, telemetry, timestamp,
+    write_json,
 };
 use conchordal::config::AppConfig;
 use hound::{SampleFormat, WavReader, WavSpec};
@@ -12,9 +13,13 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
-    process::{Command, ExitStatus},
-    sync::Mutex,
+    process::{Command, ExitStatus, Stdio},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
+    time::{Duration, Instant},
 };
 
 fn private_workspace() -> Result<tempfile::TempDir> {
@@ -33,6 +38,7 @@ struct Renderer {
     _snapshot: tempfile::TempDir,
     config: PathBuf,
     duration: Option<f64>,
+    stop: Arc<AtomicBool>,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -91,15 +97,17 @@ fn renderer_path(explicit: Option<PathBuf>) -> Result<PathBuf> {
 }
 
 impl Renderer {
-    fn new(options: RenderOptions, directory: &Path) -> Result<Self> {
+    /// Pin the renderer and read the configuration. The caller stores the
+    /// returned text at `config`, where every render reads it.
+    fn new(options: RenderOptions, config: PathBuf) -> Result<(Self, String)> {
         let path = renderer_path(options.renderer)?;
-        let config = match options.config {
+        let source = match options.config {
             Some(path) => Some(path),
             None => Path::new("config.toml")
                 .try_exists()?
                 .then(|| "config.toml".into()),
         };
-        let config = match config {
+        let effective = match source {
             Some(path) => {
                 let source = fs::read_to_string(&path)
                     .map_err(|err| format!("read config {}: {err}", path.display()))?;
@@ -108,30 +116,32 @@ impl Renderer {
             }
             None => AppConfig::from_toml("")?,
         };
-        let config_text = toml::to_string_pretty(&config)?;
-        fs::create_dir_all(directory)?;
-        let config = directory.join("effective-config.toml");
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&config)
-            .map_err(|err| format!("create {}: {err}", config.display()))?;
-        file.write_all(config_text.as_bytes())?;
+        // Returning normally after Ctrl-C lets the temporary directories go.
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_on_interrupt = Arc::clone(&stop);
+        ctrlc::set_handler(move || stop_on_interrupt.store(true, Ordering::SeqCst))?;
         // Pin the bytes used by every seed, even across a concurrent rebuild.
         let snapshot = private_workspace()?;
         let executable = snapshot
             .path()
             .join(path.file_name().ok_or("renderer has no file name")?);
         fs::copy(&path, &executable)?;
-        Ok(Self {
+        let renderer = Self {
             path,
             executable,
             _snapshot: snapshot,
             config,
             duration: options.duration,
-        })
+            stop,
+        };
+        Ok((renderer, toml::to_string_pretty(&effective)?))
     }
 
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::SeqCst)
+    }
+
+    /// Render once. `None` means that the trial stopped first and the render was killed.
     fn run(
         &self,
         score: &Path,
@@ -139,7 +149,7 @@ impl Renderer {
         wav: &Path,
         report: Option<&Path>,
         log: &Path,
-    ) -> Result<ExitStatus> {
+    ) -> Result<Option<ExitStatus>> {
         let log_file = OpenOptions::new().write(true).create_new(true).open(log)?;
         let mut command = Command::new(&self.executable);
         command
@@ -151,22 +161,38 @@ impl Renderer {
             .arg("--seed")
             .arg(seed.to_string())
             .env("NO_COLOR", "1")
+            .stdin(Stdio::null())
             .stdout(log_file.try_clone()?)
             .stderr(log_file);
+        // A terminal sends Ctrl-C to its whole foreground group. The renderer would
+        // take it as a request to end early and leave a shortened, valid file.
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
         if let Some(path) = report {
             command.arg("--report").arg(path);
         }
         if let Some(sec) = self.duration {
             command.arg("--duration").arg(sec.to_string());
         }
-        command.status().map_err(|err| {
+        let failed = |err: std::io::Error| {
             format!(
                 "execute renderer {} for {}: {err}",
                 self.path.display(),
                 score.display()
             )
-            .into()
-        })
+        };
+        let mut child = command.spawn().map_err(failed)?;
+        loop {
+            if self.stopped() {
+                let _ = child.kill();
+                child.wait().map_err(failed)?;
+                return Ok(None);
+            }
+            if let Some(status) = child.try_wait().map_err(failed)? {
+                return Ok(Some(status));
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
     }
 }
 
@@ -179,7 +205,7 @@ pub(super) fn trial(
 ) -> Result<()> {
     let directory = std::path::absolute(directory)?;
     let mut names = HashSet::new();
-    let mut variants: Vec<_> = inputs
+    let variants: Vec<_> = inputs
         .iter()
         .map(|input| {
             let Some((name, script)) = input.split_once('=') else {
@@ -206,21 +232,16 @@ pub(super) fn trial(
         })
         .collect::<Result<_>>()?;
 
-    let snapshots = directory.join("scores");
-    if snapshots.try_exists()? {
-        return Err(format!("trial output already exists: {}", snapshots.display()).into());
-    }
-    let mut runs = Vec::new();
-    for (index, variant) in variants.iter().enumerate() {
-        for &seed in seeds {
-            let prefix = format!("{}_s{seed}", variant.name);
-            runs.push((
-                index,
+    let runs: Vec<_> = variants
+        .iter()
+        .flat_map(|variant| {
+            seeds.iter().map(|&seed| {
+                let prefix = format!("{}_s{seed}", variant.name);
                 Run {
                     variant: variant.name.clone(),
                     requested_seed: seed,
                     effective_seed: None,
-                    status: Status::Failed,
+                    status: Status::Pending,
                     exit_code: None,
                     partial_output: false,
                     error: None,
@@ -231,11 +252,144 @@ pub(super) fn trial(
                     log_metrics: None,
                     wav_sha256: None,
                     report_sha256: None,
-                },
-            ));
-        }
+                }
+            })
+        })
+        .collect();
+    // The manifest records every run as it finishes, and the summary comes last.
+    let resuming = directory.join("manifest.json").try_exists()?
+        && !directory.join("summary.md").try_exists()?;
+    if !resuming {
+        refuse_existing_outputs(&directory, &runs)?;
     }
+
+    let (renderer, config) = Renderer::new(options, directory.join("effective-config.toml"))?;
+    fs::create_dir_all(&directory)?;
+    let lock_path = directory.join(".lock");
+    let lock = File::create(&lock_path)?;
+    lock.try_lock()
+        .map_err(|err| format!("another trial is writing to {}: {err}", directory.display()))?;
+    let mut manifest = Manifest {
+        schema_version: SCHEMA_VERSION,
+        timestamp: timestamp(),
+        renderer: Provenance {
+            path: renderer.path.clone(),
+            sha256: sha256(&renderer.executable)?,
+        },
+        effective_config: Provenance {
+            path: "effective-config.toml".into(),
+            sha256: hex_digest(&Sha256::digest(&config)),
+        },
+        duration_limit_sec: renderer.duration,
+        variants,
+        runs,
+    };
+    let mut analyses = Vec::new();
+    if resuming {
+        manifest = unfinished_manifest(&directory, manifest)?;
+        for run in &manifest.runs {
+            analyses.push(match run.status {
+                Status::Ok => Some(finished_run(&directory, run)?),
+                Status::Pending | Status::Failed => None,
+            });
+        }
+    } else {
+        File::create_new(&renderer.config)
+            .map_err(|err| format!("create {}: {err}", renderer.config.display()))?
+            .write_all(config.as_bytes())?;
+        // All seeds consume the same bytes even if the composer edits the original mid-trial.
+        fs::create_dir(directory.join("scores"))?;
+        for variant in &mut manifest.variants {
+            variant.script.sha256 = snapshot_score(
+                &variant.script.path,
+                &directory.join(&variant.snapshot_path),
+            )?;
+        }
+        analyses.resize_with(manifest.runs.len(), || None);
+        write_manifest(&directory, &manifest)?;
+    }
+
+    let total = manifest.runs.len();
+    let pending: Vec<_> = (0..total)
+        .filter(|&index| manifest.runs[index].status == Status::Pending)
+        .collect();
+    let finished = total - pending.len();
+    if resuming {
+        eprintln!("resuming: {finished} of {total} runs are already finished");
+    }
+    let jobs = jobs
+        .unwrap_or_else(|| thread::available_parallelism().map_or(1, |n| n.get().min(4)))
+        .min(pending.len());
+    let queue = Mutex::new(pending.into_iter());
+    let results = Mutex::new((manifest, analyses, finished));
+    let work = || -> Result<()> {
+        while !renderer.stopped()
+            && let Some(index) = queue.lock().expect("trial queue").next()
+        {
+            let (run, script) = {
+                let (manifest, ..) = &*results.lock().expect("trial results");
+                let run = manifest.runs[index].clone();
+                let script = directory
+                    .join("scores")
+                    .join(format!("{}.rhai", run.variant));
+                (run, script)
+            };
+            let started = Instant::now();
+            let Some((run, analysis)) = trial_run(&renderer, &directory, &script, run)? else {
+                break;
+            };
+            let (manifest, analyses, finished) = &mut *results.lock().expect("trial results");
+            *finished += 1;
+            eprintln!(
+                "[{finished}/{total}] {} seed {}: {}",
+                run.variant,
+                run.requested_seed,
+                match (&run.wav_metrics, &run.error) {
+                    (_, Some(error)) => format!("failed: {error}"),
+                    (Some(wav), None) => format!(
+                        "{:.1} s of audio in {:.1} s",
+                        wav.duration_sec,
+                        started.elapsed().as_secs_f64()
+                    ),
+                    (None, None) => "finished".into(),
+                }
+            );
+            manifest.runs[index] = run;
+            analyses[index] = analysis;
+            write_manifest(&directory, manifest)?;
+        }
+        Ok(())
+    };
+    let interrupted = thread::scope(|scope| -> Result<bool> {
+        let workers = (0..jobs)
+            .map(|_| {
+                thread::Builder::new().spawn_scoped(scope, || {
+                    // One failure to record a run ends the others too.
+                    work().inspect_err(|_| renderer.stop.store(true, Ordering::SeqCst))
+                })
+            })
+            .collect::<std::io::Result<Vec<_>>>()?;
+        for worker in workers {
+            worker.join().map_err(|_| "trial worker panicked")??;
+        }
+        Ok(renderer.stopped())
+    })?;
+    let (manifest, analyses, finished) = results.into_inner().expect("trial results");
+    if interrupted && finished < total {
+        return Err(format!(
+            "interrupted; {finished} of {total} runs are finished. Repeat the command to render the rest"
+        )
+        .into());
+    }
+    summary::write(&directory, &manifest, analyses)?;
+    drop(lock);
+    fs::remove_file(lock_path)?;
+    Ok(())
+}
+
+fn refuse_existing_outputs(directory: &Path, runs: &[Run]) -> Result<()> {
     let outputs = [
+        "scores",
         "manifest.json",
         "summary.json",
         "summary.md",
@@ -243,7 +397,7 @@ pub(super) fn trial(
     ];
     for path in outputs.iter().map(Path::new).chain(
         runs.iter()
-            .flat_map(|(_, run)| [&*run.wav_path, &*run.report_path, &*run.log_path]),
+            .flat_map(|run| [&*run.wav_path, &*run.report_path, &*run.log_path]),
     ) {
         let path = directory.join(path);
         match fs::symlink_metadata(&path) {
@@ -252,117 +406,161 @@ pub(super) fn trial(
             Err(err) => return Err(format!("inspect {}: {err}", path.display()).into()),
         }
     }
-
-    let renderer = Renderer::new(options, &directory)?;
-    // All seeds consume the same bytes even if the composer edits the original mid-trial.
-    fs::create_dir(&snapshots)?;
-    for variant in &mut variants {
-        variant.script.sha256 = snapshot_score(
-            &variant.script.path,
-            &directory.join(&variant.snapshot_path),
-        )?;
-    }
-    let renderer_hash = sha256(&renderer.executable)?;
-    let config_hash = sha256(&renderer.config)?;
-    let timestamp = timestamp();
-    let jobs = jobs
-        .unwrap_or_else(|| thread::available_parallelism().map_or(1, |n| n.get().min(4)))
-        .min(runs.len());
-    let work = Mutex::new(runs.into_iter().enumerate());
-    let mut completed = thread::scope(|scope| -> Result<_> {
-        let mut workers = Vec::new();
-        for _ in 0..jobs {
-            workers.push(thread::Builder::new().spawn_scoped(scope, || {
-                let mut completed = Vec::new();
-                loop {
-                    let next = work.lock().expect("trial queue").next();
-                    let Some((index, (variant, run))) = next else {
-                        break;
-                    };
-                    let (run, analysis) = trial_run(
-                        &renderer,
-                        &directory,
-                        &directory.join(&variants[variant].snapshot_path),
-                        run,
-                    );
-                    completed.push((index, run, analysis));
-                }
-                completed
-            })?);
-        }
-        let mut completed = Vec::new();
-        for worker in workers {
-            completed.extend(worker.join().map_err(|_| "trial worker panicked")?);
-        }
-        Ok(completed)
-    })?;
-    completed.sort_unstable_by_key(|&(index, ..)| index);
-    let (runs, analyses) = completed
-        .into_iter()
-        .map(|(_, run, analysis)| (run, analysis))
-        .unzip();
-    let manifest = Manifest {
-        schema_version: SCHEMA_VERSION,
-        timestamp,
-        renderer: Provenance {
-            path: renderer.path,
-            sha256: renderer_hash,
-        },
-        effective_config: Provenance {
-            path: "effective-config.toml".into(),
-            sha256: config_hash,
-        },
-        duration_limit_sec: renderer.duration,
-        variants,
-        runs,
-    };
-    write_json(&directory.join("manifest.json"), &manifest)?;
-    summary::write(&directory, &manifest, analyses)
+    Ok(())
 }
 
+/// Read the manifest of an interrupted trial and check that `planned` asks for the
+/// same renders, so that one trial never mixes two scores, renderers or settings.
+fn unfinished_manifest(directory: &Path, planned: Manifest) -> Result<Manifest> {
+    let saved: Manifest = read_json(&directory.join("manifest.json"))?;
+    check_version(saved.schema_version, "manifest")?;
+    let differs = |what: &str| -> Result<Manifest> {
+        Err(format!(
+            "{what} changed since the interrupted trial in {}; restore it or use another --out",
+            directory.display()
+        )
+        .into())
+    };
+    let requests = |manifest: &Manifest| -> Vec<_> {
+        manifest
+            .runs
+            .iter()
+            .map(|run| (run.variant.clone(), run.requested_seed))
+            .collect()
+    };
+    if requests(&saved) != requests(&planned) {
+        return differs("the list of variants or seeds");
+    }
+    if saved.duration_limit_sec != planned.duration_limit_sec {
+        return differs("--duration");
+    }
+    if saved.renderer.sha256 != planned.renderer.sha256 {
+        return differs("the renderer");
+    }
+    if saved.effective_config.sha256 != planned.effective_config.sha256 {
+        return differs("the configuration");
+    }
+    for (saved, planned) in saved.variants.iter().zip(&planned.variants) {
+        let snapshot = directory.join(&saved.snapshot_path);
+        if saved.script.sha256 != sha256(&planned.script.path)? {
+            return Err(format!(
+                "{} changed since the interrupted trial; use another --out, or finish this one with {}={}",
+                planned.script.path.display(),
+                saved.name,
+                snapshot.display()
+            )
+            .into());
+        }
+        if saved.script.sha256 != sha256(&snapshot)? {
+            return differs(&snapshot.display().to_string());
+        }
+    }
+    if saved.effective_config.sha256 != sha256(&directory.join(&saved.effective_config.path))? {
+        return differs("effective-config.toml");
+    }
+    for run in &saved.runs {
+        if run.status == Status::Pending {
+            remove_outputs(directory, run)?;
+        }
+    }
+    remove_if_present(&directory.join("summary.json"))?;
+    Ok(saved)
+}
+
+fn remove_if_present(path: &Path) -> Result<()> {
+    match fs::remove_file(path) {
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+            Err(format!("remove {}: {err}", path.display()).into())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Drop what a killed render left behind.
+fn remove_outputs(directory: &Path, run: &Run) -> Result<()> {
+    for path in [&run.wav_path, &run.report_path, &run.log_path] {
+        remove_if_present(&directory.join(path))?;
+    }
+    Ok(())
+}
+
+/// Replace the manifest in one step, so that readers never see half of it.
+fn write_manifest(directory: &Path, manifest: &Manifest) -> Result<()> {
+    let path = directory.join("manifest.json");
+    let next = directory.join(".manifest.json");
+    remove_if_present(&next)?;
+    write_json(&next, manifest)?;
+    fs::rename(&next, &path).map_err(|err| format!("write {}: {err}", path.display()).into())
+}
+
+/// Read a recorded run again for the summary.
+fn finished_run(directory: &Path, run: &Run) -> Result<Analysis> {
+    for (path, recorded) in [
+        (&run.wav_path, &run.wav_sha256),
+        (&run.report_path, &run.report_sha256),
+    ] {
+        let path = directory.join(path);
+        if Some(sha256(&path)?) != *recorded {
+            return Err(format!("{} changed since it was rendered", path.display()).into());
+        }
+    }
+    analyze(directory, run)
+}
+
+fn analyze(directory: &Path, run: &Run) -> Result<Analysis> {
+    let log = log_metrics(&directory.join(&run.log_path))?;
+    let wav = wav_metrics(&directory.join(&run.wav_path))?;
+    let report = telemetry::analyze(&directory.join(&run.report_path), wav.duration_sec)?;
+    Ok(Analysis { wav, log, report })
+}
+
+/// Render and analyze one run. `None` means that the trial stopped first.
 fn trial_run(
     renderer: &Renderer,
     directory: &Path,
     script: &Path,
     mut run: Run,
-) -> (Run, Option<Analysis>) {
+) -> Result<Option<(Run, Option<Analysis>)>> {
     let wav_path = directory.join(&run.wav_path);
     let report_path = directory.join(&run.report_path);
-    let log_path = directory.join(&run.log_path);
+    let status = renderer.run(
+        script,
+        run.requested_seed,
+        &wav_path,
+        Some(&report_path),
+        &directory.join(&run.log_path),
+    );
+    if let Ok(None) = status {
+        remove_outputs(directory, &run)?;
+        return Ok(None);
+    }
     let result = (|| -> Result<_> {
-        let status = renderer.run(
-            script,
-            run.requested_seed,
-            &wav_path,
-            Some(&report_path),
-            &log_path,
-        )?;
+        let status = status?.expect("stopped runs return above");
         run.exit_code = status.code();
         if !status.success() {
             return Err(format!("renderer {status}; see {}", run.log_path.display()).into());
         }
-        let log = log_metrics(&log_path)?;
-        run.log_metrics = Some(log);
-        let wav = wav_metrics(&wav_path)?;
-        run.wav_metrics = Some(wav);
-        let report = telemetry::analyze(&report_path, wav.duration_sec)?;
-        run.effective_seed = Some(report.effective_seed);
+        let analysis = analyze(directory, &run)?;
         run.wav_sha256 = Some(sha256(&wav_path)?);
         run.report_sha256 = Some(sha256(&report_path)?);
-        Ok(Analysis { wav, log, report })
+        Ok(analysis)
     })();
-    match result {
+    Ok(Some(match result {
         Ok(analysis) => {
             run.status = Status::Ok;
+            run.log_metrics = Some(analysis.log);
+            run.wav_metrics = Some(analysis.wav);
+            run.effective_seed = Some(analysis.report.effective_seed);
             (run, Some(analysis))
         }
         Err(err) => {
+            run.status = Status::Failed;
             run.effective_seed = telemetry::read_seed(&report_path).ok();
             run.partial_output = wav_path.exists() || report_path.exists();
             run.error = Some(err.to_string());
             (run, None)
         }
-    }
+    }))
 }
 
 fn log_metrics(path: &Path) -> Result<LogMetrics> {
@@ -422,7 +620,8 @@ fn wav_metrics(path: &Path) -> Result<WavMetrics> {
 pub(super) fn identity(seeds: &[u64], options: RenderOptions, scores: [&Path; 2]) -> Result<bool> {
     let scores = [file_path(scores[0])?, file_path(scores[1])?];
     let temp = private_workspace()?;
-    let renderer = Renderer::new(options, temp.path())?;
+    let (renderer, config) = Renderer::new(options, temp.path().join("effective-config.toml"))?;
+    fs::write(&renderer.config, config)?;
     let mut scores = scores;
     for (side, score) in ["a", "b"].into_iter().zip(&mut scores) {
         let dir = temp.path().join(side);
@@ -442,7 +641,9 @@ pub(super) fn identity(seeds: &[u64], options: RenderOptions, scores: [&Path; 2]
         for (index, (score, wav)) in scores.iter().zip(&wavs).enumerate() {
             let log = wav.with_extension("log");
             let report = wav.with_extension("jsonl");
-            let status = renderer.run(score, seed, wav, Some(&report), &log)?;
+            let status = renderer
+                .run(score, seed, wav, Some(&report), &log)?
+                .ok_or("interrupted")?;
             if !status.success() {
                 let output = fs::read_to_string(log)?;
                 return Err(format!(

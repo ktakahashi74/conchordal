@@ -4,18 +4,9 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
-use tracing_subscriber::EnvFilter;
 
 fn main() -> eframe::Result<()> {
-    // Initialize tracing/logging (honors RUST_LOG).
-    // Use an info default when RUST_LOG is unset; no wall-clock timestamps (we log sim time instead).
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_target(false)
-        .with_level(true)
-        .without_time()
-        .try_init();
+    conchordal::cli::init_logging();
 
     let args = Args::parse();
     let stop_flag = Arc::new(AtomicBool::new(false));

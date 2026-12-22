@@ -24,6 +24,14 @@ fn books_do_not_restore_known_stale_claims() {
             "the DCC key is max_temperature_bonus",
         ),
         (
+            "resolvability_level",
+            "the listener_state key is nearby_improvement_level",
+        ),
+        (
+            "tension_level",
+            "the listener_state key is static_pull_level",
+        ),
+        (
             "Respawn at random locations",
             "respawn_random is scene-weighted",
         ),
@@ -225,6 +233,65 @@ fn performance_chapter_teaches_execution_and_replay_before_reports() {
     assert!(silent.nogui);
     assert!(!silent.play);
     assert_eq!(silent.report.as_deref(), Some("run.jsonl"));
+}
+
+#[test]
+fn performance_chapters_document_every_record_of_a_report() {
+    use std::process::Command;
+    let dir = std::env::temp_dir().join(format!("conchordal-book-report-{}", std::process::id()));
+    let _output = test_output_directory::TestOutputDirectory::new(dir.clone());
+    fs::write(dir.join("config.toml"), "").unwrap();
+    let script = dir.join("records.rhai");
+    fs::write(
+        &script,
+        r#"harmonic_rhythm(1);
+section("all inhabitants", || {
+    place(sine().sustain().seek_consonance().reattack_above(0), at(220));
+    place(harmonic().flow().endurance(0.4).respawn_random(), at(330).count(2));
+    place(flora().respond_to_onsets(4), random(200, 800));
+    place(rain().rate(20), random(300, 2000));
+    wait(2);
+});
+"#,
+    )
+    .unwrap();
+    let report = dir.join("records.jsonl");
+    let output = Command::new(env!("CARGO_BIN_EXE_conchordal"))
+        .args(["--nogui", "--play=false", "--config"])
+        .arg(dir.join("config.toml"))
+        .arg("--report")
+        .arg(&report)
+        .arg(&script)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let types: std::collections::BTreeSet<String> = fs::read_to_string(&report)
+        .unwrap()
+        .lines()
+        .map(|line| {
+            let record: serde_json::Value = serde_json::from_str(line).unwrap();
+            record["type"].as_str().unwrap().to_owned()
+        })
+        .collect();
+    assert!(types.contains("rain_impact") && types.contains("participation_outcome"));
+    for path in [
+        "docs/rhai_book/src/tutorial/observing.md",
+        "docs/rhai_book_ja/src/tutorial/observing.md",
+    ] {
+        let source = fs::read_to_string(path).unwrap();
+        let missing: Vec<_> = types
+            .iter()
+            .filter(|name| !source.contains(&format!("`{name}`")))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "{path} omits report records {missing:?}"
+        );
+    }
 }
 
 // Both books also document words registered only by research builds.

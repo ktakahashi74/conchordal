@@ -125,4 +125,4 @@ cargo run --release -- samples/01_a_single_voice.rhai --compile-only
 - [音楽記憶と形式](../concepts/memory_and_form.md) — 旋律記憶、調的文脈、和声リズム、終結の表情、聴き手プロファイル。
 - [出力経路とListenerTwin](../concepts/routing.md) — 解析バスと提示バス、DCC フィードバック。
 - [時間進行と構成](../concepts/timeline.md) — 区間、ランプ、部屋、空間配置、終わりを定めない演奏。
-- [サンプル集](../reference/samples.md) — 18本の段階的な聴取ガイド。
+- [サンプル集](../reference/samples.md) — 章の順に並べたサンプルの案内。

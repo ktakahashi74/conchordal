@@ -42,7 +42,7 @@ terms rather than hidden behind conventional DAW vocabulary.
   [Timeline and Structure](concepts/timeline.md), and
   [Mechanism Evidence and Choices](concepts/evidence.md).
 - **Reference** contains the generated
-  [API Reference](reference/api.md) and the 18-sample
+  [API Reference](reference/api.md) and the
   [Curated Samples](reference/samples.md) listening path. The API is organized
   into four tiers — **Core API**, **Experimental**, **Mechanism Tuning**, and
   **Research Controls**. Start with Core and Experimental; reach for the lower

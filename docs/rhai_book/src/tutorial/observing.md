@@ -135,7 +135,7 @@ families are:
   awaiting replacement), mean frequency, Consonance Field score and level, and
   frequency entropy over time.
 - `listener_state` — the `ListenerTwin`'s four perceptual levels
-  (`stability_level`, `resolvability_level`, `tension_level`, and
+  (`stability_level`, `nearby_improvement_level`, `static_pull_level`, and
   `attention_level`), beat/subdivision/measure tracking, and analysis lag.
 - `rhythm_observation` — instantaneous global Kuramoto and environment rhythm
   state. `rhythm_summary` reports onset density, inter-onset-interval
@@ -150,9 +150,39 @@ families are:
   bonus applied by DCC.
 - `phonation_gate_open` — when a voice's phonation gate opens, and the
   consonance value it opened at.
+- `flora` — a Flora's biomass and resource across its extent, latent peaks,
+  births, and retirements.
+- `rain_impact` — one Rain impact: its position in samples, frequency, level,
+  and the object it strikes, if any. `rain_field` records, once a second, the
+  field each Rain reads over its extent and the tuning of its objects.
+
+The remaining records follow the models inside the instrument. Most scores
+never need them:
+
+- `habitat_sensation` — harmonicity and roughness of the mixed habitat sound,
+  averaged over its sounding components (`null` when nothing is audible).
+- `habituation` — mean and peak habituation, and how far it lowers the
+  Consonance Field score. `habituation_scan` holds the full scans once a
+  second. `onset_habituation_scan` is added when an inhabitant uses
+  `rest_on_habituation()` or `respond_to_onsets()`.
+- `respond` — pitch proposals that `respond_to_onsets()` brings forward for a
+  Voice. `span_gap` records the rests and returns of `rest_on_habituation()`.
+- `harmonic_rhythm` and `harmonic_voice` — the shared opportunities declared by
+  `harmonic_rhythm(N)`, and what each participating Voice does with them.
+- `participation_context` and `participation_outcome` — for `entrained()` and
+  `flow()` Voices, the band energy expected around an onset and the energy then
+  observed. `local_prediction_match` and `local_prediction_error` score the
+  underlying forecasts, and `estimator_status` counts the predictors stopped
+  by a numerical failure.
+- `listener_contour` — pitch episodes and gaps heard in the presented sound,
+  with how expected each step was.
+- `spectral_history` — the recent spectrum of each bus at eight ages.
+- `hop_timing` — processing time of each hop against its time budget.
+
+Research builds add further records for the controls they enable.
 
 Reading the raw JSONL answers narrow questions well: "when did Population 3's
-membership actually turn over?" or "what did `tension_level` do right after
+membership actually turn over?" or "what did `static_pull_level` do right after
 that anchor entered?"
 
 ## Reading a report

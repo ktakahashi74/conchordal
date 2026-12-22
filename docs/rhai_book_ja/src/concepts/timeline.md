@@ -44,7 +44,7 @@ section("two gestures", || {
 
 ## 段階的な数値変化（ランプ）
 
-`ramp(from, to, over)` は `over` 秒かけて `from` から `to` へ段階的に変化する `Ramp` を作る（既定は線形補間・`1.0` 秒刻み。`.exp()`、`.linear()`、`.step(seconds)` を連結できる）。配置済みの `Population`、`Flora`、`Rain` が受け付ける連続的な数値更新メソッドへ渡せる。
+`ramp(from, to, over)` は `over` 秒かけて `from` から `to` へ段階的に変化する `Ramp` を作る（既定は線形補間・`1.0` 秒刻み。`.exp()`、`.linear()`、`.step(seconds)` を連結できる）。配置済みの `Population`、`Flora`、`Rain` の実行中数値メソッドへ渡せる。ただし Population の `glide()` の時間と、`unison()` などの個数は単独の数値だけを受け付ける。
 
 ```rhai
 let field = place(

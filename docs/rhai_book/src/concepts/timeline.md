@@ -56,8 +56,9 @@ section("two gestures", || {
 
 `ramp(from, to, over)` creates a stepped curve from `from` to `to` over `over`
 seconds (linear and `1.0`-second steps by default; chain `.exp()`, `.linear()`,
-or `.step(seconds)`). Pass it to any live numeric method on a placed
-`Population`, `Flora`, or `Rain`:
+or `.step(seconds)`). Pass it to a live numeric method on a placed
+`Population`, `Flora`, or `Rain`. A Population's `glide()` time and counts such
+as `unison()` take plain numbers only:
 
 ```rhai
 let field = place(

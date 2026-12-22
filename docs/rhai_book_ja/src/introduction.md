@@ -26,6 +26,6 @@ Conchordal 0.6.0 は、このモデルを直接試すためのアルファ版で
   [出力経路とListenerTwin](concepts/routing.md)、
   [時間進行と構成](concepts/timeline.md)、
   [機構の根拠と作曲者の選択](concepts/evidence.md)。
-- **リファレンス** — 自動生成される [APIリファレンス](reference/api.md) と、18本の [サンプル集](reference/samples.md) を収める。API は **Core API**、**Experimental**、**Mechanism Tuning**、**Research Controls** の四層に分かれている。まずは基本語彙と試聴中候補だけを使い、下位の層は作品が特定の調整を求めるときだけ参照すればよい。
+- **リファレンス** — 自動生成される [APIリファレンス](reference/api.md) と [サンプル集](reference/samples.md) を収める。API は **Core API**、**Experimental**、**Mechanism Tuning**、**Research Controls** の四層に分かれている。まずは基本語彙と試聴中候補だけを使い、下位の層は作品が特定の調整を求めるときだけ参照すればよい。
 
 本書に載せたすべての `rhai` コード例は、テストスイートで実際のスクリプトエンジンに対してコンパイル検証されており、現行の API と常に一致する。

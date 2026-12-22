@@ -1,5 +1,70 @@
 # Changelog
 
+## Unreleased
+
+### Sound
+
+- Propose pitches on the heard subdivision, or on the beat when no
+  subdivision is heard. Proposals used to fall half a cycle away. Samples 05
+  to 09 and 11 sound different.
+- Return a quiet held Voice to its full level after a pitch move. Samples 05,
+  07, 08, 09 and 11 sound different.
+- Scale `flow()` intervals with `intrinsic_rate()` over its whole range. They
+  were limited to 0.035–4 s.
+- Keep the seat open when `respawn_min_consonance()` refuses a replacement, and
+  try again after about two seconds.
+- Choose founder and replacement pitches of a `site()` Population in the field
+  heard at that site.
+- Keep Rain at its rate when `follow_meter()` has a very large focus. Rounding
+  changes the course of `Rain` after its first half minute.
+- Keep the declared length of `endurance()` for lives of an hour or more.
+
+### Scores and rendering
+
+- Fail `conchordal-render` after a script error or an interruption. It keeps the
+  previous WAV and names the partial file. One Ctrl-C still ends the render with
+  its release fades.
+- Exit the instrument with an error status after a script error. The performance
+  still plays on.
+- Stop evaluating a finite score that never ends, and point at the loop. The
+  limit is 2 million actions or a billion operations. Use `endless()` for an open
+  performance.
+- Report errors and warnings as `path:line:col: message`, at the statement that
+  failed. Print the warnings that arise after an endless performance starts.
+- Accept a finite script that ends with an expression.
+- Reject numbers that are not finite. Warn when a value is outside its range and
+  name the value used. `sustain_drive()` now stops at 1e12.
+- Warn about Population words that have no effect.
+- Write `spectral_history` records only with `--report-spectral-history`. They
+  made up most of a report.
+- Keep the finished runs of an interrupted Atelier trial and resume it.
+- Fit the window to small screens. Run a GUI without audio at the pace of the
+  score. Colour the log only on a terminal and honour `NO_COLOR`.
+
+### Live demo and site
+
+- Reuse one audio device for every performance, so that Repeat no longer hangs in
+  Safari. Hold a performance that the browser interrupts, and continue it from
+  the same place.
+- Say once when the device cannot compute the performance in real time.
+- Let swipes and Tab leave the embedded display. Do not take the keyboard focus
+  on load.
+- Keep the files of the previous release for a page left open across a
+  deployment. Ask for a reload when a file is missing.
+- Count audio interruptions in the performance counters. Accept only well-formed
+  records from the site itself.
+- Load the Home page from the site alone, at about 0.4 MB instead of 1.6 MB. Give
+  the Japanese Home page a Japanese title and description.
+
+### Evaluation and maintenance
+
+- Run the beta evaluation without a configuration file and print why a case
+  failed. Remove `--timing synchronized` from `evaluate_rt.py`, and the finished
+  `evaluate_stage2.py` campaign.
+- List every report record in the guides. Mark the settings that need a research
+  build and give the default output gain of each room.
+- Remove finished acquisition tests and their hooks from the source.
+
 ## 0.6.4 — 2026-12-19
 
 - **Atelier compatibility.** New trials use schema 2. Use v0.6.3 to read

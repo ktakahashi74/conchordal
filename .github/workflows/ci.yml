@@ -124,24 +124,24 @@ jobs:
           cache: pip
           cache-dependency-path: scripts/requirements.txt
 
-      - name: Python tests
-        run: |
-          python -m pip install -r scripts/requirements.txt
-          python -m unittest discover -s scripts/tests -p 'test_*.py'
-
       - name: Runtime allocation profile tests
         run: |
           # The build job runs the whole suite; these names measure allocations.
           cargo test --features profile-alloc --lib -- alloc reuse runtime_profile monitor instrument_ring force_stop
           cargo test --features profile-alloc --test runtime_profile_binary
 
+      - name: Python tests
+        env:
+          CONCHORDAL_BINARY: ${{ github.workspace }}/target/debug/conchordal
+        run: |
+          python -m pip install -r scripts/requirements.txt
+          python -m unittest discover -s scripts/tests -p 'test_*.py'
+
       - name: Evaluate a report from the current renderer
         run: |
-          printf "[room]\nmode='off'\n" > "$RUNNER_TEMP/dry.toml"
           printf '%s\n' 'harmonic_rhythm(1); section("intro", || { place(sine().sustain(), at(220)); wait(0.5); });' > "$RUNNER_TEMP/intro.rhai"
           python scripts/evaluate_beta.py --skip-build --binary target/debug/conchordal-render \
-            --config "$RUNNER_TEMP/dry.toml" --samples "$RUNNER_TEMP/intro.rhai" \
-            --seeds 1 --warmup-sec 0 --output "$RUNNER_TEMP/beta-smoke"
+            --samples "$RUNNER_TEMP/intro.rhai" --seeds 1 --warmup-sec 0 --output "$RUNNER_TEMP/beta-smoke"
 
       - name: Release recovery tests
         env:

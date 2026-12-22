@@ -1466,6 +1466,9 @@ impl Community {
         let removed_count = before_count - self.voices.len();
         self.deaths = self.deaths.saturating_add(removed_count as u64);
         self.loo_population_count = 0;
+        // Natural death does not release a Population: its handle and settings stay valid
+        // until the score or its scope releases it (ledger, "Every placement in an unbounded
+        // loop must be released").
         self.populations.retain(|id, population| {
             let keep = !population.released
                 || self

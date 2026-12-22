@@ -146,7 +146,7 @@ loop {
 `endless()` を使うときは次の四点を守る。
 
 1. 場面全体の初期設定（`seed`、`output_gain`、`room`、`meter_stability`、`temporal_basin`、`harmonic_rhythm`、`listener_profile` など）は、時刻を進める最初の `wait()` より前に宣言する。
-2. 無限ループ内では必ず `wait()` で時刻を進め、繰り返し配置する対象は明示的に `release()` するか `section()` / `play()` で囲んで解放する。
+2. 無限ループ内では必ず `wait()` で時刻を進め、繰り返し配置する対象は明示的に `release()` するか `section()` / `play()` で囲んで解放する。Voice がすべて死亡した Population も、解放するまでは残る。
 3. `parallel()` は使えない。また実行中に自己除外を使う可能性がある Population は、配置前の `PopulationSpec` で `leave_self_out(true)` を有効にしておく。
 4. 長期観測器を使う場合は、最初の `wait()` より前に予約宣言（`observe_tonal_context()`、`observe_harmonic_relations(max_sources)`、研究用の `observe_felt_beat()`）を置く。
 

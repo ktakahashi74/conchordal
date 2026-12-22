@@ -253,6 +253,8 @@ const csp = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-
   .canvas-wrap { height:clamp(320px,calc(100svh - 300px),760px); background:#000; border-radius:4px; overflow:hidden; }
   .canvas-wrap[hidden] { display:none; }
   canvas { display:block; width:100%; height:100%; }
+  /* The GUI removes the outline inline. */
+  canvas:focus-visible { outline:2px solid #60a5fa !important; outline-offset:-2px; }
   .panel-foot { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:4px 24px; padding:10px 0; font-size:.8125rem; color:var(--muted); }
   .panel-foot p { margin:0; }
   .consent { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; }

@@ -322,6 +322,20 @@ byId('gui').addEventListener('wheel', (event) => {
   const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1;
   window.scrollBy({ top: event.deltaY * factor, left: event.deltaX * factor, behavior: 'instant' });
 }, { capture: true, passive: false });
+// Nor may it keep touches or the Tab key: the GUI cancels both. Taps still reach it as pointer
+// events, and a pan that the browser takes over must not leave its pointer pressed.
+const wrap = document.querySelector('.canvas-wrap');
+for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+  wrap.addEventListener(type, (event) => {
+    if (!document.fullscreenElement) event.stopImmediatePropagation();
+  }, { capture: true, passive: true });
+}
+wrap.addEventListener('pointercancel', () => {
+  document.dispatchEvent(new PointerEvent('pointerup', { clientX: -1, clientY: -1 }));
+});
+wrap.addEventListener('keydown', (event) => {
+  if (event.key === 'Tab') event.stopImmediatePropagation();
+}, { capture: true });
 // (module (func (result v128) i32.const 0 i8x16.splat i8x16.popcnt))
 const simd = WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));
 const canvas = byId('gui');
@@ -363,14 +377,19 @@ if (missing.length) {
     ]);
     await guiModule.default();
     gui = new guiModule.WebGui();
+    // The GUI focuses itself as it starts; the visitor's focus stays where it is.
+    wrap.inert = true;
     await gui.start(canvas);
+    wrap.inert = false;
+    // Its hidden text input is not a stop of its own.
+    if (canvas.nextElementSibling) canvas.nextElementSibling.tabIndex = -1;
     const fit = () => gui.set_viewport_scale(Math.min(1, canvas.clientWidth / 1200, canvas.clientHeight / 900));
     new ResizeObserver(fit).observe(canvas);
     fit();
     byId('view').onclick = () => {
       const shown = byId('view').getAttribute('aria-pressed') !== 'true';
       byId('view').setAttribute('aria-pressed', String(shown));
-      document.querySelector('.canvas-wrap').hidden = !shown;
+      wrap.hidden = !shown;
       gui.set_paused(!shown);
       if (run) {
         if (shown) run.guiSince = performance.now();

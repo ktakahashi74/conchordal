@@ -2,6 +2,7 @@ const RANGE_OCT_MAX: f32 = 6.0;
 pub const MIN_FREQ_HZ: f32 = 1.0;
 pub const MAX_FREQ_HZ: f32 = 20_000.0;
 const DEFAULT_CROWDING_SIGMA_CENTS: f32 = 60.0;
+pub(crate) const MIN_CROWDING_SIGMA_CENTS: f32 = 1e-3;
 const DEFAULT_MOVE_COST_COEFF: f32 = 0.5;
 const DEFAULT_GLOBAL_PEAK_MIN_SEP_CENTS: f32 = 0.0;
 const DEFAULT_PITCH_GLIDE_TAU_SEC: f32 = 0.0;
@@ -525,7 +526,7 @@ impl PitchControl {
     #[inline]
     pub fn set_crowding_sigma_cents_clamped(&mut self, value: f32) {
         self.crowding_sigma_cents = if value.is_finite() {
-            value.max(1e-3)
+            value.max(MIN_CROWDING_SIGMA_CENTS)
         } else {
             DEFAULT_CROWDING_SIGMA_CENTS
         };

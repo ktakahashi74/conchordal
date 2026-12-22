@@ -165,6 +165,13 @@ impl Placement {
             self.warn("peak()/density() only apply to field placements; ignored".into());
             return self;
         }
+        if let Some(SpawnStrategy::Field {
+            target: FieldTarget::Uniform,
+            ..
+        }) = self.strategy
+        {
+            self.warn("peak()/density() has no effect on random()".into());
+        }
         self.strategy = self.strategy.take().map(|strategy| match strategy {
             SpawnStrategy::Field {
                 target,
@@ -190,17 +197,12 @@ impl Placement {
     }
 
     pub(super) fn with_tension(mut self, tension: f32) -> Self {
-        let t = if tension.is_finite() {
-            tension.clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
         match self.strategy {
             Some(SpawnStrategy::Field {
                 target: FieldTarget::Consonance,
                 tension: ref mut tn,
                 ..
-            }) => *tn = t,
+            }) => *tn = tension,
             _ => {
                 self.warn("tension() only applies to consonance() placements; ignored".to_string())
             }

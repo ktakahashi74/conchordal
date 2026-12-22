@@ -483,7 +483,7 @@ pub(super) const DIRECTOR: &[FnDoc] = &[
         patch: Patch::Na,
         usage: &["set_harmonicity_preference(weight)"],
         summary: "How strongly the modeled listener values harmonic support (default 1.0).",
-        details: "Cursor event taking effect from the current script time. Finite value clamped to [0, 100]; 0 removes the harmonicity term from valuation without altering raw harmonicity sensation.",
+        details: "Cursor event taking effect from the current script time. A value outside [0, 100] warns and is clamped; 0 removes the harmonicity term from valuation without altering raw harmonicity sensation.",
     },
     FnDoc {
         name: "set_global_coupling",

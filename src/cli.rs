@@ -1,4 +1,20 @@
 use clap::Parser;
+use std::io::IsTerminal;
+
+/// Log to stdout, filtered by `RUST_LOG` (default `info`). Lines carry score
+/// time, not wall-clock time, and colour only on a terminal without `NO_COLOR`.
+pub fn init_logging() {
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    let no_color = std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty());
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_ansi(std::io::stdout().is_terminal() && !no_color)
+        .with_target(false)
+        .with_level(true)
+        .without_time()
+        .try_init();
+}
 
 #[derive(Parser, Debug, Clone)]
 #[command(author, version, about)]

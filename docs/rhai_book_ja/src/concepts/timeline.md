@@ -143,6 +143,8 @@ loop {
 }
 ```
 
+`endless()` のないスクリプトは、末尾まで評価してから鳴り始める。終わらないループがあると、その位置を示すエラーになる。`--duration` を付けた場合はその時刻までを演奏し、ループは警告として示す。
+
 `endless()` を使うときは次の四点を守る。
 
 1. 場面全体の初期設定（`seed`、`output_gain`、`room`、`meter_stability`、`temporal_basin`、`harmonic_rhythm`、`listener_profile` など）は、時刻を進める最初の `wait()` より前に宣言する。

@@ -46,7 +46,7 @@ fn run_render_binary(
     let wav_path_str = wav_path.to_string_lossy().to_string();
 
     Command::new(exe)
-        .env("RUST_LOG", "warn")
+        .env("RUST_LOG", "info")
         .arg(scenario)
         .args(["-o", &wav_path_str])
         .output()
@@ -66,6 +66,9 @@ fn conchordal_render_generates_valid_wav() {
             output.status
         );
     }
+
+    let log = String::from_utf8_lossy(&output.stdout);
+    assert!(log.contains("INFO") && !log.contains('\x1b'), "{log}");
 
     let meta = fs::metadata(&wav_path)
         .unwrap_or_else(|e| panic!("expected output wav at {}: {e}", wav_path.display()));

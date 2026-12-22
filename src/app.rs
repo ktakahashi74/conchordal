@@ -155,17 +155,6 @@ impl App {
             );
         });
 
-        cc.egui_ctx
-            .send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::Vec2 {
-                x: 1200.0,
-                y: 900.0,
-            }));
-        cc.egui_ctx
-            .send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::Vec2 {
-                x: 1200.0,
-                y: 900.0,
-            }));
-
         Self {
             ui_frame_rx: rt.ui_frame_rx.expect("GUI frame receiver"),
             last_frame: UiFrame::default(),

@@ -282,9 +282,14 @@ fn strobe_playhead(
 /// One-line key for the strobe: what a row is and the three patterns to look for.
 pub(crate) fn beat_strobe_legend(ui: &mut egui::Ui) {
     let small = |text: &str| egui::RichText::new(text).size(10.0).color(Color32::GRAY);
-    ui.horizontal(|ui| {
+    let explanation = "1 row = 1 beat, newest below";
+    let row = ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        ui.label(small("1 row = 1 beat, newest below"));
+        // The whole row is 356 points wide; a wider row than its column would
+        // stretch the page. The hover text keeps the sentence in a small window.
+        if ui.available_width() >= 356.0 {
+            ui.label(small(explanation));
+        }
         // Cell columns per icon row: aligned, drifting, scattered.
         for (name, cells) in [
             ("in time", [0, 0, 0]),
@@ -314,6 +319,7 @@ pub(crate) fn beat_strobe_legend(ui: &mut egui::Ui) {
             .rect_filled(swatch, 0.0, Color32::from_gray(70));
         ui.label(small("beat lost"));
     });
+    row.response.on_hover_text(explanation);
 }
 
 pub(crate) fn beat_strobe_plot(

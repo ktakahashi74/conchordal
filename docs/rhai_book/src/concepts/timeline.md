@@ -193,6 +193,10 @@ loop {
 }
 ```
 
+A script without `endless()` is read to its end before it sounds. A loop that
+never ends there is reported as an error with its position; with `--duration`,
+the part before that time plays and the loop is reported as a warning.
+
 Four rules apply to `endless()` scripts:
 
 1. Declare scene headers (`seed`, `output_gain`, `room`, `meter_stability`,

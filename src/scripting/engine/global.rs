@@ -7,23 +7,37 @@ use super::{
     Action, Arc, Array, BodyMethod, Bus, BusSet, ControlUpdateMode, Dynamic, Engine, EvalAltResult,
     FLOAT, FloraHandle, FnPtr, INT, Mutex, NativeCallContext, PitchObjectiveMode, Placement,
     PopulationHandle, PopulationSpec, PopulationSpecHandle, RainHandle, Ramp, ScaffoldConfig,
-    ScenarioEnd, ScriptContext, parse_enum, sanitize01,
+    ScenarioEnd, ScriptContext, parse_enum,
 };
+use super::{ENDLESS_HINT, MAX_FINITE_OPERATIONS};
+use crate::core::landscape::{HARMONICITY_PREFERENCE_MAX, ROUGHNESS_AVERSION_MAX};
+use crate::core::meter::{F_BEAT_MAX, F_BEAT_MIN};
 
 pub(super) fn register_scenario_builtins(engine: &mut Engine, ctx: &Arc<Mutex<ScriptContext>>) {
+    let context = ctx.lock().unwrap();
+    let endless = context.endless.clone();
     #[cfg(feature = "native")]
-    if let Some(stream) = ctx.lock().unwrap().stream.clone() {
-        engine.on_progress(move |_| {
-            use std::sync::atomic::Ordering;
+    let stream = context.stream.clone();
+    drop(context);
+    engine.on_progress(move |operations| {
+        use std::sync::atomic::Ordering;
+        #[cfg(feature = "native")]
+        if let Some(stream) = &stream {
             if stream.script_stop.load(Ordering::Acquire) {
-                Some("stopped".into())
-            } else if stream.bound_reached.load(Ordering::Acquire) {
-                Some("score bound reached".into())
-            } else {
-                None
+                return Some("stopped".into());
             }
-        });
-    }
+            stream.cut_past_bound(operations as f64 / MAX_FINITE_OPERATIONS as f64);
+            if stream.bound_reached.load(Ordering::Acquire) {
+                return Some("score bound reached".into());
+            }
+        }
+        (operations > MAX_FINITE_OPERATIONS && !endless.load(Ordering::Acquire)).then(|| {
+            format!(
+                "the script has not ended after {MAX_FINITE_OPERATIONS} operations; {ENDLESS_HINT}"
+            )
+            .into()
+        })
+    });
     engine.disable_symbol("eval");
     engine.set_module_resolver(rhai::module_resolvers::DummyModuleResolver::new());
     let unavailable = |call: NativeCallContext| -> Result<(), Box<EvalAltResult>> {
@@ -60,6 +74,7 @@ pub(super) fn register_scenario_builtins(engine: &mut Engine, ctx: &Arc<Mutex<Sc
             ).into());
         }
         ctx.scenario.end = ScenarioEnd::Open;
+        ctx.endless.store(true, std::sync::atomic::Ordering::Release);
         #[cfg(feature = "native")]
         if let Some(stream) = ctx.stream.clone() {
             for marker in std::mem::take(&mut ctx.scenario.scene_markers) {
@@ -552,62 +567,26 @@ pub(super) fn register_director(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
             Ok(())
         },
     );
-    let ctx_for_meter_stability_f = ctx.clone();
-    engine.register_fn(
-        "meter_stability",
-        move |call: NativeCallContext, value: FLOAT| -> Result<(), Box<EvalAltResult>> {
-            let mut ctx = ctx_for_meter_stability_f
-                .lock()
-                .expect("lock script context");
-            ctx.check_header("meter_stability", call.call_position())?;
-            let value = value as f32;
-            if !value.is_finite() {
-                ctx.warn(
-                    "meter_stability",
-                    format!(
-                        "meter_stability() expects a finite value in [0, 1]; using {}",
-                        sanitize01(value)
-                    ),
-                    call.call_position(),
-                );
-            }
-            ctx.scenario.meter_shaping.stability = sanitize01(value);
-            Ok(())
-        },
-    );
-    let ctx_for_meter_stability_i = ctx.clone();
-    engine.register_fn(
-        "meter_stability",
-        move |call: NativeCallContext, value: INT| -> Result<(), Box<EvalAltResult>> {
-            let mut ctx = ctx_for_meter_stability_i
-                .lock()
-                .expect("lock script context");
-            ctx.check_header("meter_stability", call.call_position())?;
-            ctx.scenario.meter_shaping.stability = sanitize01(value as f32);
-            Ok(())
-        },
-    );
-    macro_rules! register_temporal_basin {
-        ($min_ty:ty, $max_ty:ty) => {{
-            let ctx_clone = ctx.clone();
-            engine.register_fn(
-                "temporal_basin",
-                move |call: NativeCallContext,
-                      min: $min_ty,
-                      max: $max_ty|
-                      -> Result<(), Box<EvalAltResult>> {
-                    let mut ctx = ctx_clone.lock().expect("lock script context");
-                    ctx.check_header("temporal_basin", call.call_position())?;
-                    ctx.scenario.meter_shaping.basin_hz = Some((min as f32, max as f32));
-                    Ok(())
-                },
-            );
-        }};
-    }
-    register_temporal_basin!(FLOAT, FLOAT);
-    register_temporal_basin!(INT, INT);
-    register_temporal_basin!(FLOAT, INT);
-    register_temporal_basin!(INT, FLOAT);
+    let ctx_for_meter_stability = ctx.clone();
+    numeric_overloads!(engine, "meter_stability", |call; value| {
+        let mut ctx = ctx_for_meter_stability.lock().expect("lock script context");
+        ctx.check_header("meter_stability", call.call_position())?;
+        let value = ctx.number_check("meter_stability", call.call_position()).within(value, 0.0, 1.0)?;
+        ctx.scenario.meter_shaping.stability = value;
+        Ok::<_, Box<EvalAltResult>>(())
+    });
+    let ctx_for_temporal_basin = ctx.clone();
+    numeric_overloads!(engine, "temporal_basin", |call; min, max| {
+        let mut ctx = ctx_for_temporal_basin.lock().expect("lock script context");
+        ctx.check_header("temporal_basin", call.call_position())?;
+        let number = ctx.number_check("temporal_basin", call.call_position());
+        let basin = (
+            number.within(min, F_BEAT_MIN, F_BEAT_MAX)?,
+            number.within(max, F_BEAT_MIN, F_BEAT_MAX)?,
+        );
+        ctx.scenario.meter_shaping.basin_hz = Some(basin);
+        Ok::<_, Box<EvalAltResult>>(())
+    });
     let ctx_for_set_pitch_objective = ctx.clone();
     engine.register_fn(
         "set_pitch_objective",
@@ -639,20 +618,14 @@ pub(super) fn register_director(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
     );
 
     let ctx_for_set_global_coupling = ctx.clone();
-    numeric_overloads!(engine, "set_global_coupling", |_call_ctx; value| {
-            let mut ctx = ctx_for_set_global_coupling
-                .lock()
-                .expect("lock script context");
-            let cursor = ctx.cursor;
-            ctx.push_event(
-                cursor,
-                vec![Action::SetGlobalCoupling {
-                    value: value as f32,
-                }],
-                _call_ctx.call_position(),
-            );
-        },
-    );
+    numeric_overloads!(engine, "set_global_coupling", |call; value| {
+        let mut ctx = ctx_for_set_global_coupling.lock().expect("lock script context");
+        let position = call.call_position();
+        let value = ctx.number_check("set_global_coupling", position).within(value, 0.0, f32::MAX)?;
+        let cursor = ctx.cursor;
+        ctx.push_event(cursor, vec![Action::SetGlobalCoupling { value }], position);
+        Ok::<_, Box<EvalAltResult>>(())
+    });
 
     let ctx_for_set_control_update_mode = ctx.clone();
     engine.register_fn(
@@ -689,98 +662,57 @@ pub(super) fn register_director(engine: &mut Engine, ctx: &Arc<Mutex<ScriptConte
         },
     );
     let ctx_for_set_scaffold_shared = ctx.clone();
-    engine.register_fn(
-        "scaffold_shared",
-        move |call: NativeCallContext, freq_hz: FLOAT| -> Result<(), Box<EvalAltResult>> {
-            let mut ctx = ctx_for_set_scaffold_shared
-                .lock()
-                .expect("lock script context");
-            ctx.check_header("scaffold_shared", call.call_position())?;
-            ctx.scenario.scaffold = ScaffoldConfig::Shared {
-                freq_hz: (freq_hz as f32).max(0.0),
-            };
-            Ok(())
-        },
-    );
-    let ctx_for_set_scaffold_shared_int = ctx.clone();
-    engine.register_fn(
-        "scaffold_shared",
-        move |call: NativeCallContext, freq_hz: INT| -> Result<(), Box<EvalAltResult>> {
-            let mut ctx = ctx_for_set_scaffold_shared_int
-                .lock()
-                .expect("lock script context");
-            ctx.check_header("scaffold_shared", call.call_position())?;
-            ctx.scenario.scaffold = ScaffoldConfig::Shared {
-                freq_hz: (freq_hz as f32).max(0.0),
-            };
-            Ok(())
-        },
-    );
-    let ctx_for_set_scaffold_scrambled = ctx.clone();
-    engine.register_fn(
-        "scaffold_scrambled",
-        move |call: NativeCallContext,
-              freq_hz: FLOAT,
-              seed: INT|
-              -> Result<(), Box<EvalAltResult>> {
-            let mut ctx = ctx_for_set_scaffold_scrambled
-                .lock()
-                .expect("lock script context");
-            ctx.check_header("scaffold_scrambled", call.call_position())?;
-            ctx.scenario.scaffold = ScaffoldConfig::Scrambled {
-                freq_hz: (freq_hz as f32).max(0.0),
-                seed: seed.max(0) as u64,
-            };
-            Ok(())
-        },
-    );
-    let ctx_for_set_scaffold_scrambled_int = ctx.clone();
-    engine.register_fn(
-        "scaffold_scrambled",
-        move |call: NativeCallContext, freq_hz: INT, seed: INT| -> Result<(), Box<EvalAltResult>> {
-            let mut ctx = ctx_for_set_scaffold_scrambled_int
-                .lock()
-                .expect("lock script context");
-            ctx.check_header("scaffold_scrambled", call.call_position())?;
-            ctx.scenario.scaffold = ScaffoldConfig::Scrambled {
-                freq_hz: (freq_hz as f32).max(0.0),
-                seed: seed.max(0) as u64,
-            };
-            Ok(())
-        },
-    );
+    numeric_overloads!(engine, "scaffold_shared", |call; freq_hz| {
+        let mut ctx = ctx_for_set_scaffold_shared.lock().expect("lock script context");
+        ctx.check_header("scaffold_shared", call.call_position())?;
+        let freq_hz = ctx.number_check("scaffold_shared", call.call_position()).within(freq_hz, 0.0, f32::MAX)?;
+        ctx.scenario.scaffold = ScaffoldConfig::Shared { freq_hz };
+        Ok::<_, Box<EvalAltResult>>(())
+    });
+    macro_rules! register_scaffold_scrambled {
+        ($number:ty) => {{
+            let ctx = ctx.clone();
+            engine.register_fn(
+                "scaffold_scrambled",
+                move |call: NativeCallContext,
+                      freq_hz: $number,
+                      seed: INT|
+                      -> Result<(), Box<EvalAltResult>> {
+                    let mut ctx = ctx.lock().expect("lock script context");
+                    ctx.check_header("scaffold_scrambled", call.call_position())?;
+                    let number = ctx.number_check("scaffold_scrambled", call.call_position());
+                    let scaffold = ScaffoldConfig::Scrambled {
+                        freq_hz: number.within(freq_hz as f32, 0.0, f32::MAX)?,
+                        seed: number.replace(seed, seed.max(0)) as u64,
+                    };
+                    ctx.scenario.scaffold = scaffold;
+                    Ok(())
+                },
+            );
+        }};
+    }
+    register_scaffold_scrambled!(FLOAT);
+    register_scaffold_scrambled!(INT);
 
     let ctx_for_set_roughness_aversion = ctx.clone();
-    numeric_overloads!(engine, "set_roughness_aversion", |_call_ctx; value| {
-            let mut ctx = ctx_for_set_roughness_aversion
-                .lock()
-                .expect("lock script context");
-            let cursor = ctx.cursor;
-            ctx.push_event(
-                cursor,
-                vec![Action::SetRoughnessAversion {
-                    value: value as f32,
-                }],
-                _call_ctx.call_position(),
-            );
-        },
-    );
+    numeric_overloads!(engine, "set_roughness_aversion", |call; value| {
+        let mut ctx = ctx_for_set_roughness_aversion.lock().expect("lock script context");
+        let position = call.call_position();
+        let value = ctx.number_check("set_roughness_aversion", position).within(value, 0.0, ROUGHNESS_AVERSION_MAX)?;
+        let cursor = ctx.cursor;
+        ctx.push_event(cursor, vec![Action::SetRoughnessAversion { value }], position);
+        Ok::<_, Box<EvalAltResult>>(())
+    });
 
     let ctx_for_set_harmonicity_preference = ctx.clone();
-    numeric_overloads!(engine, "set_harmonicity_preference", |_call_ctx; value| {
-            let mut ctx = ctx_for_set_harmonicity_preference
-                .lock()
-                .expect("lock script context");
-            let cursor = ctx.cursor;
-            ctx.push_event(
-                cursor,
-                vec![Action::SetHarmonicityPreference {
-                    value: value as f32,
-                }],
-                _call_ctx.call_position(),
-            );
-        },
-    );
+    numeric_overloads!(engine, "set_harmonicity_preference", |call; value| {
+        let mut ctx = ctx_for_set_harmonicity_preference.lock().expect("lock script context");
+        let position = call.call_position();
+        let value = ctx.number_check("set_harmonicity_preference", position).within(value, 0.0, HARMONICITY_PREFERENCE_MAX)?;
+        let cursor = ctx.cursor;
+        ctx.push_event(cursor, vec![Action::SetHarmonicityPreference { value }], position);
+        Ok::<_, Box<EvalAltResult>>(())
+    });
 
     #[cfg(feature = "research")]
     research::register_director(engine, ctx);

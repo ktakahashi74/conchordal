@@ -1,7 +1,7 @@
 use super::{
-    Arc, Bus, BusSet, Engine, EvalAltResult, FLOAT, INT, ModePattern, Mutex, NativeCallContext,
-    PitchChange, Placement, PopulationSpec, PopulationSpecHandle, ScriptContext, ScriptWarning,
-    TimingAxis,
+    Arc, Bus, BusSet, Engine, EvalAltResult, FLOAT, INT, MIN_CROWDING_SIGMA_CENTS, ModePattern,
+    Mutex, NativeCallContext, NumberCheck, PitchChange, Placement, PopulationSpec,
+    PopulationSpecHandle, ScriptContext, ScriptWarning, TimingAxis,
 };
 
 pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptContext>>) {
@@ -44,39 +44,13 @@ pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
         ctx.clone(),
         &[("avoid_neighbors", PopulationSpec::set_crowding)],
     );
-    let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "avoid_neighbors",
-        move |call_ctx: NativeCallContext,
-              mut population_spec: PopulationSpecHandle,
-              strength: FLOAT| {
-            population_spec.spec.record_call(
-                "avoid_neighbors",
-                call_ctx.call_position(),
-                &diagnostics,
-            );
-            population_spec
-                .spec
-                .set_crowding_strength_only(strength as f32);
-            population_spec
-        },
-    );
-    let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "avoid_neighbors",
-        move |call_ctx: NativeCallContext,
-              mut population_spec: PopulationSpecHandle,
-              strength: INT| {
-            population_spec.spec.record_call(
-                "avoid_neighbors",
-                call_ctx.call_position(),
-                &diagnostics,
-            );
-            population_spec
-                .spec
-                .set_crowding_strength_only(strength as f32);
-            population_spec
-        },
+    register_population_spec_numeric_methods(
+        engine,
+        ctx.clone(),
+        &[(
+            "avoid_neighbors",
+            PopulationSpec::set_crowding_strength_only,
+        )],
     );
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
     engine.register_fn(
@@ -120,67 +94,49 @@ pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
     engine.register_fn(
         "global_peaks",
-        move |call_ctx: NativeCallContext,
-              mut population_spec: PopulationSpecHandle,
-              count: INT| {
-            population_spec.spec.record_call(
-                "global_peaks",
-                call_ctx.call_position(),
-                &diagnostics,
-            );
-            population_spec.spec.set_global_peaks(count, 0.0);
-            population_spec
+        move |call: NativeCallContext, mut handle: PopulationSpecHandle, count: INT| {
+            let position = call.call_position();
+            handle
+                .spec
+                .record_call("global_peaks", position, &diagnostics);
+            let number = NumberCheck {
+                word: "global_peaks",
+                diagnostics: &diagnostics,
+                position,
+            };
+            handle
+                .spec
+                .set_global_peaks(number.replace(count, count.max(0)), 0.0);
+            handle
         },
     );
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "global_peaks",
-        move |call_ctx: NativeCallContext,
-              mut population_spec: PopulationSpecHandle,
-              count: INT,
-              min_sep_cents: FLOAT| {
-            population_spec.spec.record_call(
-                "global_peaks",
-                call_ctx.call_position(),
-                &diagnostics,
-            );
-            population_spec
-                .spec
-                .set_global_peaks(count, min_sep_cents as f32);
-            population_spec
-        },
-    );
-    let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "global_peaks",
-        move |call_ctx: NativeCallContext,
-              mut population_spec: PopulationSpecHandle,
-              count: INT,
-              min_sep_cents: INT| {
-            population_spec.spec.record_call(
-                "global_peaks",
-                call_ctx.call_position(),
-                &diagnostics,
-            );
-            population_spec
-                .spec
-                .set_global_peaks(count, min_sep_cents as f32);
-            population_spec
-        },
-    );
+    numeric_overloads!(engine, "global_peaks", |call, handle: PopulationSpecHandle, count: INT; min_sep_cents| {
+        let mut handle = handle;
+        let position = call.call_position();
+        handle.spec.record_call("global_peaks", position, &diagnostics);
+        let number = NumberCheck { word: "global_peaks", diagnostics: &diagnostics, position };
+        let count = number.replace(count, count.max(0));
+        handle.spec.set_global_peaks(count, number.within(min_sep_cents, 0.0, f32::MAX)?);
+        Ok::<_, Box<EvalAltResult>>(handle)
+    });
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
     engine.register_fn(
         "ratio_candidates",
-        move |call_ctx: NativeCallContext,
-              mut population_spec: PopulationSpecHandle,
-              count: INT| {
-            population_spec.spec.record_call(
-                "ratio_candidates",
-                call_ctx.call_position(),
-                &diagnostics,
-            );
-            population_spec.spec.set_ratio_candidates(count);
-            population_spec
+        move |call: NativeCallContext, mut handle: PopulationSpecHandle, count: INT| {
+            let position = call.call_position();
+            handle
+                .spec
+                .record_call("ratio_candidates", position, &diagnostics);
+            let number = NumberCheck {
+                word: "ratio_candidates",
+                diagnostics: &diagnostics,
+                position,
+            };
+            handle
+                .spec
+                .set_ratio_candidates(number.replace(count, count.max(0)));
+            handle
         },
     );
     register_population_spec_numeric_methods(
@@ -220,13 +176,17 @@ pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
             },
         );
     }
+    let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
     numeric_overloads!(engine, "reattack_above", |call, handle: PopulationSpecHandle; value| {
         let mut handle = handle;
+        let value = NumberCheck { word: "reattack_above", diagnostics: &diagnostics, position: call.call_position() }
+            .population(value)?;
         handle.spec = handle.spec.with_pitch_change(
             PitchChange::ReattackAbove(value), call.call_position()
         )?;
         Ok::<_, Box<EvalAltResult>>(handle)
     });
+    let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
     numeric_overloads!(engine, "glide", |call, handle: PopulationSpecHandle; value| {
         let mut handle = handle;
         if matches!(handle.spec.pitch_change, Some(PitchChange::GateSnap)) {
@@ -235,6 +195,8 @@ pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
                 call.call_position(),
             ).into());
         }
+        let value = NumberCheck { word: "glide", diagnostics: &diagnostics, position: call.call_position() }
+            .population(value)?;
         handle.spec.glide_tau = Some(value);
         Ok::<_, Box<EvalAltResult>>(handle)
     });
@@ -430,7 +392,13 @@ pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
             population_spec
                 .spec
                 .record_call("cycles", call_ctx.call_position(), &diagnostics);
-            population_spec.spec.cycles = Some(n.clamp(1, i64::from(u32::MAX)) as u32);
+            let cycles = NumberCheck {
+                word: "cycles",
+                diagnostics: &diagnostics,
+                position: call_ctx.call_position(),
+            }
+            .replace(n, n.clamp(1, INT::from(u32::MAX)));
+            population_spec.spec.cycles = Some(cycles as u32);
             population_spec
         },
     );
@@ -586,8 +554,14 @@ pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
     numeric_overloads!(engine, "adsr", |call_ctx, population_spec: PopulationSpecHandle; a, d, level, r| {
         let mut population_spec = population_spec;
         population_spec.spec.record_call("adsr", call_ctx.call_position(), &diagnostics);
-        population_spec.spec.set_adsr(a, d, level, r);
-        population_spec
+        let number = NumberCheck { word: "adsr", diagnostics: &diagnostics, position: call_ctx.call_position() };
+        population_spec.spec.set_adsr(
+            number.within(a, 0.0, f32::MAX)?,
+            number.within(d, 0.0, f32::MAX)?,
+            number.within(level, 0.0, 1.0)?,
+            number.within(r, 0.0, f32::MAX)?,
+        );
+        Ok::<_, Box<EvalAltResult>>(population_spec)
     });
     let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
     engine.register_fn(
@@ -599,40 +573,6 @@ pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
                 &diagnostics,
             );
             population_spec.spec.set_respawn_random();
-            population_spec
-        },
-    );
-    let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "respawn_hereditary",
-        move |call_ctx: NativeCallContext,
-              mut population_spec: PopulationSpecHandle,
-              sigma_oct: FLOAT| {
-            population_spec.spec.record_call(
-                "respawn_hereditary",
-                call_ctx.call_position(),
-                &diagnostics,
-            );
-            population_spec
-                .spec
-                .set_respawn_hereditary(sigma_oct as f32);
-            population_spec
-        },
-    );
-    let diagnostics = ctx.lock().expect("lock script context").warnings.clone();
-    engine.register_fn(
-        "respawn_hereditary",
-        move |call_ctx: NativeCallContext,
-              mut population_spec: PopulationSpecHandle,
-              sigma_oct: INT| {
-            population_spec.spec.record_call(
-                "respawn_hereditary",
-                call_ctx.call_position(),
-                &diagnostics,
-            );
-            population_spec
-                .spec
-                .set_respawn_hereditary(sigma_oct as f32);
             population_spec
         },
     );
@@ -653,6 +593,7 @@ pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
         engine,
         ctx.clone(),
         &[
+            ("respawn_hereditary", PopulationSpec::set_respawn_hereditary),
             (
                 "respawn_min_consonance",
                 PopulationSpec::set_respawn_min_c_level,
@@ -694,15 +635,17 @@ fn register_population_spec_numeric_overloads(
     numeric_overloads!(engine, name, |call, population_spec: PopulationSpecHandle; value| {
         let mut population_spec = population_spec;
         population_spec.spec.record_call(name, call.call_position(), &diagnostics);
+        let value = NumberCheck { word: name, diagnostics: &diagnostics, position: call.call_position() }
+            .population(value)?;
         if name == "rest_on_habituation" && (!value.is_finite() || value < 0.0) {
             diagnostics.lock().expect("lock diagnostics").push(ScriptWarning {
-                kind: "rest_on_habituation_invalid", count: 1, message: "rest_on_habituation() expects a finite nonnegative f32 weight; ignored".into(), position: call.call_position(),
+                kind: "rest_on_habituation_invalid", count: 1, message: "rest_on_habituation() expects a finite nonnegative f32 weight; using 0".into(), position: call.call_position(),
             });
             setter(&mut population_spec.spec, 0.0);
         } else {
             setter(&mut population_spec.spec, value);
         }
-        population_spec
+        Ok::<_, Box<EvalAltResult>>(population_spec)
     });
 }
 
@@ -716,8 +659,15 @@ fn register_population_spec_pair_numeric_overloads(
     numeric_overloads!(engine, name, |call, population_spec: PopulationSpecHandle; first, second| {
         let mut population_spec = population_spec;
         population_spec.spec.record_call(name, call.call_position(), &diagnostics);
+        let number = NumberCheck { word: name, diagnostics: &diagnostics, position: call.call_position() };
+        let first = number.population(first)?;
+        let second = if name == "avoid_neighbors" {
+            number.within(second, MIN_CROWDING_SIGMA_CENTS, f32::MAX)?
+        } else {
+            number.finite(second)?
+        };
         setter(&mut population_spec.spec, first, second);
-        population_spec
+        Ok::<_, Box<EvalAltResult>>(population_spec)
     });
 }
 

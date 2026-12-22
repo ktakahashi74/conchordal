@@ -102,6 +102,21 @@ fn preheader_errors_and_closure_unblock_load_and_producer() {
 }
 
 #[test]
+fn finite_score_is_read_past_the_duration() {
+    // Runtime Voice ids start after the ones that the whole score assigns.
+    let source = "place(sine(), at(220)); wait(9); place(sine(), at(330)); wait(1);";
+    let [cut, whole] = [Some(1.0), None].map(|bound| {
+        let session = ScriptHost::start_source(source.into(), Some(1), bound, 32);
+        session
+            .drain(timebase(), &AtomicBool::new(false), |_| {})
+            .unwrap();
+        let mut state = session.stream.state.lock().unwrap();
+        state.header.take().unwrap().events.len()
+    });
+    assert_eq!(cut, whole);
+}
+
+#[test]
 fn emission_and_preheader_capacity_errors_are_distinct() {
     let (_, _, result) = evaluate("endless(); place(sine(), at(220));", 1.0, 1);
     assert!(result.unwrap_err().contains("score item exceeds"));

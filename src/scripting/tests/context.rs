@@ -23,10 +23,6 @@ fn harmonicity_preference_is_a_cursor_event_with_integer_and_float_overloads() {
 fn harmonicity_preference_script_weights_are_validated_at_dispatch() {
     use crate::core::landscape::HARMONICITY_PREFERENCE_MAX;
     for (value, expected) in [
-        (f64::NAN, 1.0),
-        (f64::INFINITY, 1.0),
-        (f64::NEG_INFINITY, 1.0),
-        (f64::MAX, 1.0),
         (-3.0, 0.0),
         (0.0, 0.0),
         (2.5, 2.5),
@@ -1253,36 +1249,11 @@ fn tie_builder_order_values_scope_and_no_live_setter() {
             }
         }
     }
-    for (value, expected) in [
-        (0., 0.),
-        (1., 1.),
-        (-1., 0.),
-        (2., 1.),
-        (f32::NAN, 0.),
-        (f32::INFINITY, 1.),
-        (f32::NEG_INFINITY, 0.),
-    ] {
-        let ctx = Arc::new(Mutex::new(ScriptContext::with_seed(21)));
-        let mut engine = ScriptHost::create_engine(ctx.clone());
-        engine.register_fn("test_value", move || value as rhai::FLOAT);
-        let _ = engine
-            .eval::<Dynamic>(
-                "create(sine().sustain().entrained().gate_snap().tie(test_value()),1);",
-            )
-            .unwrap();
-        assert_eq!(
-            ctx.lock()
-                .unwrap()
-                .populations
-                .values()
-                .next()
-                .unwrap()
-                .spec
-                .control
-                .phonation
-                .tie,
-            expected
-        );
+    for (value, expected) in [(0., 0.), (1., 1.), (-1., 0.), (2., 1.)] {
+        let spec = first_spawn_spec_for_script(&format!(
+            "create(sine().sustain().entrained().gate_snap().tie({value:?}),1);"
+        ));
+        assert_eq!(spec.control.phonation.tie, expected);
     }
     for chain in [
         "sustain()",
@@ -1321,6 +1292,30 @@ fn ignored_controls_are_collected_with_their_input_positions() {
             "articulation_persistence()",
         ),
         ("sine().intrinsic_rate(2)", "intrinsic_rate()"),
+        ("sine().sustain().entrainment(1)", "entrainment()"),
+        ("sine().sustain().rhythm_role(\"beat\")", "rhythm_role()"),
+        ("sine().sustain().microtiming(0.1)", "microtiming()"),
+        ("sine().sustain().measure_accent(1)", "measure_accent()"),
+        ("sine().respawn_capacity(2)", "respawn_capacity()"),
+        (
+            "sine().respawn_min_consonance(0.2)",
+            "respawn_min_consonance()",
+        ),
+        (
+            "sine().respawn_background_death_rate(1)",
+            "respawn_background_death_rate()",
+        ),
+        (
+            "sine().respawn_settle(random(100, 200))",
+            "respawn_settle()",
+        ),
+        (
+            "sine().respawn_random().respawn_spacing(50)",
+            "respawn_spacing()",
+        ),
+        ("sine().phonate_when_viable()", "phonate_when_viable()"),
+        ("sine().temperature(0.5)", "temperature()"),
+        ("sine().modes(odd_modes())", "modes()"),
     ] {
         let (_, warnings) = run_script(&format!(
             "\nlet spec = {expression};\nplace(spec, at(220));"
@@ -1332,7 +1327,19 @@ fn ignored_controls_are_collected_with_their_input_positions() {
             .unwrap_or_else(|| panic!("missing {label}: {warnings:?}"));
         assert_eq!(warning.position.line(), Some(2), "{expression}");
     }
+    for effective in [
+        "sine().entrainment(1).microtiming(0.1)",
+        "sine().sustain().flow().entrainment(1)",
+        "sine().respawn_consonance().respawn_spacing(50).respawn_capacity(2)",
+        "sine().seek_consonance().temperature(0.5)",
+        "harmonic().modes(odd_modes())",
+    ] {
+        let (_, warnings) = run_script(&format!("place({effective}, at(220));"));
+        let warnings = warnings.lock().unwrap();
+        assert!(warnings.is_empty(), "{effective}: {warnings:?}");
+    }
     for expression in [
+        "random(110, 220).peak()",
         "at(220).peak()",
         "at(220).tension(0.5)",
         "dissonance(220, 330).tension(0.5)",

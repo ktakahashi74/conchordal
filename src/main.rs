@@ -4,18 +4,9 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
-use tracing_subscriber::EnvFilter;
 
 fn main() -> eframe::Result<()> {
-    // Initialize tracing/logging (honors RUST_LOG).
-    // Use an info default when RUST_LOG is unset; no wall-clock timestamps (we log sim time instead).
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_target(false)
-        .with_level(true)
-        .without_time()
-        .try_init();
+    conchordal::cli::init_logging();
 
     let args = Args::parse();
     let stop_flag = Arc::new(AtomicBool::new(false));
@@ -76,7 +67,10 @@ fn main() -> eframe::Result<()> {
     }
 
     let native_options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1200.0, 900.0]),
+        // eframe fits the initial size to the screen.
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1200.0, 900.0])
+            .with_min_inner_size([800.0, 480.0]),
         ..Default::default()
     };
 

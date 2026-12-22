@@ -10,8 +10,8 @@ pub(crate) const DEFAULT_MODE_COUNT: usize = 16;
 /// capacity: the widest per-mode element (`ModeParams`, or a `(usize, f32)`
 /// candidate on 64-bit targets) is 16 bytes.
 pub(crate) const MAX_MODE_COUNT: usize = isize::MAX as usize / 16;
-const DEFAULT_MIN_MUL: f32 = 1.0;
-const DEFAULT_MAX_MUL: f32 = 4.0;
+pub(crate) const DEFAULT_MIN_MUL: f32 = 1.0;
+pub(crate) const DEFAULT_MAX_MUL: f32 = 4.0;
 const DEFAULT_MIN_DIST_ERB: f32 = 1.0;
 
 const MODAL_TABLE_UNIFORM_ALUMINUM_BAR: &[f32] = &[1.0, 2.756, 5.404, 8.933, 13.34, 18.64];

@@ -11,9 +11,11 @@ mod spec;
 
 use context::ScriptWarnings;
 use context::{
-    PopulationStatus, RampPatch, RampResident, update_flora_numeric, update_rain_numeric,
+    ENDLESS_HINT, MAX_FINITE_OPERATIONS, PopulationStatus, RampPatch, RampResident,
+    update_flora_numeric, update_rain_numeric,
 };
 pub use context::{ScriptContext, ScriptWarning};
+use diagnostics::NumberCheck;
 pub use placement::{Bus, BusSet, Placement};
 use spec::{
     FloraHandle, FloraPitchChange, FloraSpecHandle, PitchChange, PopulationSpec, RainHandle,
@@ -30,15 +32,15 @@ use std::sync::{Arc, Mutex};
 use rand::random;
 use rhai::{Array, Dynamic, Engine, EvalAltResult, FLOAT, FnPtr, INT, NativeCallContext, Position};
 
-use crate::core::float::sanitize01;
 use crate::core::landscape::PitchObjectiveMode;
-use crate::core::mode_pattern::ModePattern;
+use crate::core::mode_pattern::{DEFAULT_MAX_MUL, DEFAULT_MIN_MUL, ModePattern};
 
 use crate::core::meter::{MeterShaping, sane_basin};
 use crate::scenario::PhonationTiming;
 use crate::scenario::control::{
-    BodyMethod, ControlUpdate, MAX_FREQ_HZ, MIN_FREQ_HZ, MoveCostTimeScale, PhonationGate,
-    PitchApplyMode, PitchCoreKind, PitchMode, Routing, VoiceControl,
+    BodyMethod, ControlUpdate, MAX_FREQ_HZ, MAX_TIMBRE_UNISON, MIN_CROWDING_SIGMA_CENTS,
+    MIN_FREQ_HZ, MoveCostTimeScale, PhonationGate, PitchApplyMode, PitchCoreKind, PitchMode,
+    Routing, VoiceControl,
 };
 use crate::scenario::lifecycle::LifecycleConfig;
 use crate::scenario::{
@@ -129,20 +131,28 @@ impl ScriptError {
 
     /// Point at the statement that failed. Rhai keeps the outer calls in its message.
     pub fn from_eval(mut err: Box<EvalAltResult>, path: Option<&str>) -> Self {
-        fn innermost(err: &mut EvalAltResult) -> Position {
-            let inner = match err {
+        fn innermost(err: &mut EvalAltResult) -> (Position, Option<String>) {
+            let (inner, reason) = match err {
                 EvalAltResult::ErrorInFunctionCall(_, _, inner, _)
                 | EvalAltResult::ErrorInModule(_, inner, _) => innermost(inner),
-                _ => Position::NONE,
+                // Rhai displays "Script terminated" and leaves the reason out.
+                EvalAltResult::ErrorTerminated(reason, _) => {
+                    (Position::NONE, Some(reason.to_string()))
+                }
+                _ => (Position::NONE, None),
             };
             if inner.is_none() {
-                err.take_position()
+                (err.take_position(), reason)
             } else {
-                inner
+                (inner, reason)
             }
         }
-        let position = innermost(&mut err);
-        ScriptError::new(err.to_string(), (!position.is_none()).then_some(position)).at_path(path)
+        let (position, reason) = innermost(&mut err);
+        ScriptError::new(
+            reason.unwrap_or_else(|| err.to_string()),
+            (!position.is_none()).then_some(position),
+        )
+        .at_path(path)
     }
 }
 

@@ -332,6 +332,12 @@ impl PopulationSpec {
     }
 
     pub(super) fn set_proposal_interval_sec(&mut self, value: f32) {
+        if value <= 0.0 {
+            self.warn(
+                "proposal_interval() expects seconds greater than zero; using the default interval"
+                    .into(),
+            );
+        }
         self.control.pitch.set_proposal_interval_sec_clamped(value);
     }
 
@@ -402,11 +408,11 @@ impl PopulationSpec {
     }
 
     pub(super) fn set_tie(&mut self, value: f32) {
-        self.control.phonation.tie = crate::core::float::sanitize01(value);
+        self.control.phonation.tie = value;
     }
 
     pub(super) fn set_articulation_persistence(&mut self, value: f32) {
-        self.control.phonation.articulation_persistence = crate::core::float::sanitize01(value);
+        self.control.phonation.articulation_persistence = value;
     }
 
     pub(super) fn set_consonance_movement(&mut self) {
@@ -454,15 +460,7 @@ impl PopulationSpec {
             self.warn("attack_noise() applies to harmonic bodies".into());
             return;
         }
-        if !(-80. ..=0.).contains(&db) {
-            self.warn("attack_noise() clamps to -80..0 dB; -80 dB and NaN switch it off".into());
-        }
-        let gain = if db.is_nan() || db <= -80. {
-            0.
-        } else {
-            10f32.powf(db.min(0.) / 20.)
-        };
-        self.control.body.timbre.attack_noise = gain;
+        self.control.body.timbre.attack_noise = if db <= -80. { 0. } else { 10f32.powf(db / 20.) };
     }
 
     pub(super) fn set_spread(&mut self, spread: f32) {
@@ -475,11 +473,6 @@ impl PopulationSpec {
             self.warn("motion() applies to harmonic bodies".into());
             return;
         }
-        if !(0.0..=crate::scenario::control::MAX_TIMBRE_MOTION_CENTS).contains(&cents) {
-            self.warn(
-                "motion() clamps to 0..200 cents RMS; negative or NaN values switch it off".into(),
-            );
-        }
         self.control.set_timbre_motion_clamped(cents);
     }
 
@@ -490,10 +483,11 @@ impl PopulationSpec {
 
     pub(super) fn set_modes(&mut self, pattern: ModePattern) {
         self.control.body.modes = Some(pattern);
+        self.warn_timbre_noop_if_needed("modes");
     }
 
     pub(super) fn set_entrainment(&mut self, strength: f32) {
-        self.entrainment = Some(sanitize01(strength));
+        self.entrainment = Some(strength);
     }
 
     pub(super) fn set_rhythm_role(
@@ -517,16 +511,11 @@ impl PopulationSpec {
     }
 
     pub(super) fn set_microtiming(&mut self, amount: f32) {
-        let amount = if amount.is_finite() {
-            amount.clamp(-0.5, 0.5)
-        } else {
-            0.0
-        };
         self.microtiming = Some(amount);
     }
 
     pub(super) fn set_measure_accent(&mut self, amount: f32) {
-        self.measure_accent = Some(sanitize01(amount));
+        self.measure_accent = Some(amount);
     }
 
     /// Withhold the voice's first onset until perceived consonance reaches the
@@ -542,58 +531,48 @@ impl PopulationSpec {
     }
 
     pub(super) fn set_sway(&mut self, value: f32) {
-        let clamped = if value.is_finite() {
-            value.clamp(0.0, 4.0)
-        } else {
-            0.0
-        };
-        if clamped != value {
-            self.warn("sway() expects octaves in [0, 4]; clamped (non-finite becomes 0)".into());
-        }
-        self.control.phonation.sway = clamped;
+        self.control.phonation.sway = value;
     }
 
     pub(super) fn set_rest(&mut self, periods: f32) {
-        self.rest = Some(crate::core::float::sanitize_nonnegative_finite(periods));
+        self.rest = Some(periods);
     }
 
     pub(super) fn set_endurance(&mut self, sec: f32) {
-        if sec.is_finite() && sec > 0.0 {
+        if sec > 0.0 {
             self.endurance_sec = Some(sec);
         } else {
-            self.warn("endurance() expects finite seconds greater than zero".to_string());
+            self.warn("endurance() expects seconds greater than zero; ignored".to_string());
         }
     }
 
     pub(super) fn set_recovery(&mut self, sec: f32) {
-        if sec.is_finite() && sec > 0.0 {
+        if sec > 0.0 {
             self.recovery_sec = Some(sec);
         } else {
-            self.warn("recovery() expects finite seconds greater than zero".to_string());
+            self.warn("recovery() expects seconds greater than zero; ignored".to_string());
         }
     }
 
     pub(super) fn set_attack_cost_fraction(&mut self, value: f32) {
-        if value.is_finite() && value >= 0.0 {
+        if value >= 0.0 {
             self.attack_cost_fraction = Some(value);
         } else {
-            self.warn("attack_cost_fraction() expects a finite non-negative value".to_string());
+            self.warn("attack_cost_fraction() expects a non-negative value; ignored".to_string());
         }
     }
 
     pub(super) fn set_attack_recharge_fraction(&mut self, value: f32) {
-        if value.is_finite() && value >= 0.0 {
+        if value >= 0.0 {
             self.attack_recharge_fraction = Some(value);
         } else {
-            self.warn("attack_recharge_fraction() expects a finite non-negative value".to_string());
+            self.warn(
+                "attack_recharge_fraction() expects a non-negative value; ignored".to_string(),
+            );
         }
     }
 
     pub(super) fn set_consonance_viability(&mut self, low: f32, high: f32) {
-        if !low.is_finite() || !high.is_finite() {
-            self.warn("consonance_viability() expects finite thresholds".to_string());
-            return;
-        }
         self.continuous_recharge_score_low = Some(low);
         self.continuous_recharge_score_high = Some(high);
     }
@@ -615,19 +594,19 @@ impl PopulationSpec {
     }
 
     pub(super) fn set_dissonance_penalty(&mut self, value: f32) {
-        if value.is_finite() && value >= 0.0 {
+        if value >= 0.0 {
             self.dissonance_penalty = Some(value);
         } else {
-            self.warn("dissonance_penalty() expects a finite non-negative value".to_string());
+            self.warn("dissonance_penalty() expects a non-negative value; ignored".to_string());
         }
     }
 
     pub(super) fn set_adsr(&mut self, a: f32, d: f32, s: f32, r: f32) {
         self.control.body.envelope = EnvelopeConfig {
-            attack_sec: a.max(0.0),
-            decay_sec: d.max(0.0),
-            sustain_level: sanitize01(s),
-            release_sec: r.max(0.0),
+            attack_sec: a,
+            decay_sec: d,
+            sustain_level: s,
+            release_sec: r,
         };
     }
 
@@ -636,11 +615,6 @@ impl PopulationSpec {
     }
 
     pub(super) fn set_respawn_hereditary(&mut self, sigma_oct: f32) {
-        let sigma_oct = if sigma_oct.is_finite() {
-            sigma_oct.max(0.0)
-        } else {
-            0.0
-        };
         self.respawn_policy = RespawnPolicy::Hereditary { sigma_oct };
     }
 
@@ -654,11 +628,7 @@ impl PopulationSpec {
     }
 
     pub(super) fn set_respawn_spacing(&mut self, cents: f32) {
-        self.respawn_spacing_cents = if cents.is_finite() {
-            cents.max(0.0)
-        } else {
-            0.0
-        };
+        self.respawn_spacing_cents = cents;
         if let RespawnPolicy::PeakBiased { config } = &mut self.respawn_policy {
             config.min_separation_cents = self.respawn_spacing_cents;
         }
@@ -673,11 +643,11 @@ impl PopulationSpec {
     }
 
     pub(super) fn set_respawn_min_c_level(&mut self, value: f32) {
-        self.respawn_min_c_level = Some(sanitize01(value));
+        self.respawn_min_c_level = Some(value);
     }
 
     pub(super) fn set_respawn_background_death_rate(&mut self, value: f32) {
-        self.respawn_background_death_rate_per_sec = value.max(0.0);
+        self.respawn_background_death_rate_per_sec = value;
     }
 }
 

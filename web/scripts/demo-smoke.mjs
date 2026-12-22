@@ -100,7 +100,7 @@ try {
 
   // Fields the page may send; anything else in a POST body fails the check.
   const allowed = ['v', 'piece', 'tag', 'version', 'commit', 'end', 'error', 'durationSec', 'sampleRate', 'latency', 'initializationMs',
-    'buffer', 'frames', 'underruns', 'underrunAtSec', 'hop', 'snapshot', 'stages', 'gui', 'hiddenSec', 'windows', 'hardware'];
+    'buffer', 'frames', 'underruns', 'underrunAtSec', 'interruptions', 'hop', 'snapshot', 'stages', 'gui', 'hiddenSec', 'windows', 'hardware'];
   const failures = [];
   const results = [];
   const live = "JSON.parse(document.getElementById('demo-metrics').textContent || 'null')";

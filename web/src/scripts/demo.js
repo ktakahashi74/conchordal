@@ -12,6 +12,7 @@ const labels = {
   idle: text('Ready. Mind your volume.', '準備完了。音量にご注意ください。'),
   initializing: text('Preparing…', '準備中…'),
   playing: text('Playing', '演奏中'),
+  interrupted: text('Interrupted. Press Start to continue.', '中断しています。「開始」を押すと続きから演奏します。'),
   ended: text('Ended. Start again for a new performance.', '演奏終了。もう一度「開始」すると新しい演奏が始まります。'),
   stopped: text('Ready. Mind your volume.', '準備完了。音量にご注意ください。'),
 };
@@ -71,6 +72,13 @@ function observe(result) {
     run.underrunAtSec.push(round(result.playedFrames / result.sampleRate, 1));
     run.underruns = result.underruns;
   }
+  // A longer lookahead cannot help a device that computes slower than it plays: say so once.
+  const late = (x) => x?.underruns > 0 && x.mean > result.hop / result.sampleRate * 1000;
+  if (late(run.windows[w - 1]) && late(run.windows[w - 2])) {
+    show(byId('slow'), text(
+      'This device cannot compute the performance in real time, so dropouts will continue. Closing other programs or turning Display off may help.',
+      'この端末では計算が演奏に追いつかないため、音切れが続きます。ほかのアプリを閉じるか、「画面表示」をオフにすると改善することがあります。'));
+  }
   if (document.hidden) window.hidden = 1;
   if (byId('view').getAttribute('aria-pressed') === 'true') window.gui = 1;
   if (!run.latency && player.session?.context) {
@@ -96,6 +104,7 @@ function record(result) {
       minMs: round(result.minBufferedMs, 1) },
     frames: { generated: w.generatedFrames ?? null, played: result.playedFrames ?? null, missing: result.missingFrames ?? 0 },
     underruns: result.underruns ?? 0, underrunAtSec: run.underrunAtSec.slice(0, 100),
+    interruptions: result.interruptions ?? null,
     hop: { count: w.hops ?? 0, meanMs: round(w.meanMs), p50Ms: round(w.p50Ms), p95Ms: round(w.p95Ms), p99Ms: round(w.p99Ms),
       maxMs: round(w.maxMs), overBudget: w.overBudget ?? 0 },
     snapshot: summary(w.snapshot),
@@ -178,7 +187,9 @@ function controls() {
   const startButton = byId('start');
   const stopButton = byId('stop');
   const active = document.activeElement;
-  startButton.disabled = displayLost || busy || !player || !!player.session;
+  // While the browser holds the sound back, Start is the gesture that brings it back.
+  const interrupted = player?.result.state === 'interrupted';
+  startButton.disabled = displayLost || !player || (!interrupted && (busy || !!player.session));
   stopButton.disabled = displayLost || !player || (!busy && !player.session && player.result.state === 'idle');
   if (active === startButton && startButton.disabled && !stopButton.disabled) {
     stopButton.focus({ preventScroll: true });
@@ -186,10 +197,14 @@ function controls() {
     startButton.focus({ preventScroll: true });
   }
 }
-function failure(error) {
+// Before any sound the likely cause is a page older than the deployed assets: reload it.
+function failure(error, played = false) {
   if (displayLost) return;
   state.dataset.state = 'error';
-  state.textContent = text('Unable to play. Try Start again. ', '演奏できませんでした。もう一度「開始」をお試しください。') + String(error);
+  state.textContent = (played
+    ? text('Unable to play. Try Start again. ', '演奏できませんでした。もう一度「開始」をお試しください。')
+    : text('Unable to start. This page may be out of date: reload it, then press Start. ',
+      '演奏を開始できませんでした。このページが古くなっている可能性があります。再読み込みしてから「開始」を押してください。')) + (error ?? '');
   byId('error').hidden = false;
   byId('error').textContent = state.textContent;
 }
@@ -198,13 +213,17 @@ function clock(result) {
   const s = Math.floor(result.playedFrames / result.sampleRate);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
+// Updates arrive about 50 times a second; a live region must change only when its text does.
+function show(element, value) {
+  if (element.textContent !== value) element.textContent = value;
+}
 function update(result) {
   if (displayLost) return;
   gui.set_playback_state(result.state);
   state.dataset.state = result.state;
-  state.textContent = labels[result.state] ?? result.state;
-  if (result.error) failure(result.error);
-  byId('time').textContent = clock(result);
+  if (result.state === 'error') failure(result.error, result.playedFrames !== undefined);
+  else show(state, labels[result.state] ?? result.state);
+  show(byId('time'), clock(result));
   observe(result);
   // The live record is rebuilt only while its panel is open: GUI timing arrays are large.
   if (run && byId('metrics').closest('details').open && performance.now() - lastShown > 1000) {
@@ -232,9 +251,14 @@ function stopCurrent(end) {
   if (run && player.session) void finishRun(structuredClone(player.result), end);
   return player.stop(STOP_FADE_SEC);
 }
+function begin() {
+  if (player.result.state === 'interrupted') player.resume();
+  else if (!busy && !player.session) start();
+}
 function start(id = selected) {
   if (displayLost) return;
   byId('error').hidden = true;
+  show(byId('slow'), '');
   const current = ++epoch;
   busy = true;
   controls();
@@ -259,6 +283,7 @@ function start(id = selected) {
 }
 function stop() {
   byId('error').hidden = true;
+  show(byId('slow'), '');
   const returnFocus = document.activeElement === byId('stop');
   ++epoch;
   byId('repeat').checked = false;
@@ -301,6 +326,20 @@ byId('gui').addEventListener('wheel', (event) => {
   const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1;
   window.scrollBy({ top: event.deltaY * factor, left: event.deltaX * factor, behavior: 'instant' });
 }, { capture: true, passive: false });
+// Nor may it keep touches or the Tab key: the GUI cancels both. Taps still reach it as pointer
+// events, and a pan that the browser takes over must not leave its pointer pressed.
+const wrap = document.querySelector('.canvas-wrap');
+for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+  wrap.addEventListener(type, (event) => {
+    if (!document.fullscreenElement) event.stopImmediatePropagation();
+  }, { capture: true, passive: true });
+}
+wrap.addEventListener('pointercancel', () => {
+  document.dispatchEvent(new PointerEvent('pointerup', { clientX: -1, clientY: -1 }));
+});
+wrap.addEventListener('keydown', (event) => {
+  if (event.key === 'Tab') event.stopImmediatePropagation();
+}, { capture: true });
 // (module (func (result v128) i32.const 0 i8x16.splat i8x16.popcnt))
 const simd = WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));
 const canvas = byId('gui');
@@ -342,14 +381,19 @@ if (missing.length) {
     ]);
     await guiModule.default();
     gui = new guiModule.WebGui();
+    // The GUI focuses itself as it starts; the visitor's focus stays where it is.
+    wrap.inert = true;
     await gui.start(canvas);
+    wrap.inert = false;
+    // Its hidden text input is not a stop of its own.
+    if (canvas.nextElementSibling) canvas.nextElementSibling.tabIndex = -1;
     const fit = () => gui.set_viewport_scale(Math.min(1, canvas.clientWidth / 1200, canvas.clientHeight / 900));
     new ResizeObserver(fit).observe(canvas);
     fit();
     byId('view').onclick = () => {
       const shown = byId('view').getAttribute('aria-pressed') !== 'true';
       byId('view').setAttribute('aria-pressed', String(shown));
-      document.querySelector('.canvas-wrap').hidden = !shown;
+      wrap.hidden = !shown;
       gui.set_paused(!shown);
       if (run) {
         if (shown) run.guiSince = performance.now();
@@ -362,7 +406,7 @@ if (missing.length) {
     player = new BrowserPlayer(update, (bytes) => {
       try { gui.push_snapshot(bytes); } catch (error) { throw new Error(`display: ${error?.stack || error}`); }
     });
-    byId('start').onclick = () => start();
+    byId('start').onclick = begin;
     byId('stop').onclick = stop;
     // While a piece plays or is being prepared, choosing another switches to it;
     // otherwise choosing only selects, and Start plays the selection.
@@ -374,7 +418,7 @@ if (missing.length) {
     function commands() {
       if (displayLost) return;
       for (const command of JSON.parse(gui.take_commands())) {
-        if (command === 'start' && !busy && !player.session) start();
+        if (command === 'start') begin();
         if (command === 'exit') stop();
       }
       requestAnimationFrame(commands);

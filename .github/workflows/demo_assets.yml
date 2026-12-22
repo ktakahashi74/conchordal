@@ -1,7 +1,7 @@
 name: Demo assets
 
 # Builds the live demo (engine and GUI wasm, player, pieces) from a release tag,
-# checks it in headless Chrome, attaches it to that release and redeploys the site.
+# checks it in headless Chrome, attaches it to that release and redeploys the site if main names it.
 # The site serves the release named in web/src/data/demo-release.json.
 on:
   release:
@@ -27,7 +27,7 @@ jobs:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
       - name: Checkout the tag
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.release.tag_name || inputs.tag }}
 
@@ -60,7 +60,7 @@ jobs:
           wasm-opt "$RUNNER_TEMP/wasm-opt-simd.wat" --enable-simd -o "$RUNNER_TEMP/wasm-opt-simd.wasm"
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
           cache: npm
@@ -90,7 +90,15 @@ jobs:
           tar czf "$RUNNER_TEMP/conchordal-demo-$TAG.tar.gz" -C web/static demo-assets
           gh release upload "$TAG" "$RUNNER_TEMP/conchordal-demo-$TAG.tar.gz" --clobber
 
+      # Until main names this tag the site would only rebuild the version it already serves;
+      # the commit that names it deploys the site.
       - name: Redeploy the site
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run web_deploy.yml --ref main
+        run: |
+          pinned=$(gh api "repos/$GITHUB_REPOSITORY/contents/web/src/data/demo-release.json?ref=main" --jq '.content | @base64d | fromjson | .tag')
+          if [ "$pinned" = "$TAG" ]; then
+            gh workflow run web_deploy.yml --ref main
+          else
+            echo "Main serves ${pinned:-no demo}, not $TAG; nothing to redeploy."
+          fi

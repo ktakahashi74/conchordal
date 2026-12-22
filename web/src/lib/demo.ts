@@ -1,5 +1,6 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import type { Locale } from '../i18n/ui';
 
 // Assets come from web/scripts/build-demo.mjs or from the pinned release (web_deploy.yml).
@@ -22,8 +23,10 @@ export interface DemoPiece {
 }
 
 export interface Demo {
-  build: { dir: string; tag: string | null; version: string; commit: string; dirty: boolean; wasmBytes: number };
+  build: { dir: string; tag: string | null; version: string; commit: string; dirty: boolean };
   base: string;
+  /** Bytes of the first load. The host sends the scripts and wasm modules compressed. */
+  loadBytes: number;
   pieces: DemoPiece[];
 }
 
@@ -38,5 +41,8 @@ export function demo(): Demo | null {
   const pieces = JSON.parse(readFileSync(join(dir, 'pieces.json'), 'utf8')).map((piece: DemoPiece) => ({
     ...piece, scoreText: read(piece.score), configText: piece.config ? read(piece.config) : null,
   }));
-  return (cached = { build, base: `/demo-assets/${build.dir}/`, pieces });
+  const loadBytes = readdirSync(dir, { recursive: true, encoding: 'utf8' })
+    .filter((name) => /\.(js|wasm)$/.test(name))
+    .reduce((sum, name) => sum + gzipSync(readFileSync(join(dir, name))).length, 0);
+  return (cached = { build, base: `/demo-assets/${build.dir}/`, loadBytes, pieces });
 }

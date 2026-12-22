@@ -55,20 +55,26 @@ the pull request check and before Pages deployment.
 
 - Publishing a GitHub release runs `.github/workflows/demo_assets.yml`. It builds
   the assets from the tag, runs both checks, attaches
-  `conchordal-demo-<tag>.tar.gz` to the release and reruns the site deployment.
+  `conchordal-demo-<tag>.tar.gz` to the release and, if main already names the tag,
+  reruns the site deployment.
 - `web/src/data/demo-release.json` names the release the site serves. Changing that
   tag is the act of publishing a new demo version; `null` serves no demo.
 - `web_deploy.yml` builds without the demo when `tag` is `null`. With a pinned tag,
   both workflows use `fetch-pinned-demo.sh` to verify the archive's tag and play
   the built site. A failed fetch, tag mismatch or failed smoke check stops deployment.
+  The script also unpacks the previous release's assets beside the pinned ones, so that
+  a page left open across a deployment still finds its own files; if that release has no
+  archive it only warns, and such a page asks the visitor to reload.
 
 ## Counter endpoint
 
 `web/metrics-worker/` is a Cloudflare Worker routed at
 `www.conchordal.org/demo/metrics`; every other path stays on GitHub Pages. It
-rebuilds each record from the allowlist in `src/record.js`, reduces the
-User-Agent to browser and OS families, keeps no IP address and writes one
-Analytics Engine data point (kept for three months). Deploy it by hand, with the
+accepts only POSTs from its own origin, rebuilds each record from the allowlist in
+`src/record.js`, and refuses one with a malformed piece id or a negative number. It
+reduces the User-Agent to browser and OS families, keeps no IP address and writes one
+Analytics Engine data point (kept for three months). It drops a field it does not
+know, so a new counter needs a new deployment. Deploy it by hand, with the
 author's Cloudflare login and permission:
 
 ```sh

@@ -70,6 +70,19 @@ player は worker の先行の目標を倍にする（上限 8 s）。worklet �
 （約 1.7 倍が約 10 秒）を越えるのに要る約 7 s を超える最小の倍化の段である
 （`docs/design-notes/demo-site.md` N3・N4）。
 
+## AudioContext の扱い
+
+`BrowserPlayer` は AudioContext を一つだけ作り、繰り返しや曲の切り替えでも使い続ける。
+Safari と iOS は、利用者の操作の中でしか新しい context を開始しないためである。
+演奏していない間は context を suspend する。閉じるのは、エラーの時と、フェードなしの
+`stop()`（ページを離れる時）である。
+
+演奏中に context が `suspended` や `interrupted` になると、演奏は失敗にせず、状態を
+`interrupted` にして止めておく。worker は先行量まで作って待つ。player は 0.5 秒ごとに
+`resume()` を試み、context が動けば止まった frame から続ける。操作を求めるブラウザの
+ために、開始ボタンからも `BrowserPlayer.resume()` を呼ぶ。`result.interruptions` は、
+演奏中に context が止まった回数である。
+
 ## 計測と送信の境界
 
 Worker は native の `UI_MIN_INTERVAL` と同じ **33 ms の wall time** を最短間隔とし、

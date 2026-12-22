@@ -9,9 +9,9 @@ interface Props { locale: Locale }
 const { locale } = Astro.props;
 const ja = locale === 'ja';
 const theme = compile('sass/main.scss', { style: 'compressed' }).css;
-const { build, base, pieces } = demo()!;
+const { build, base, loadBytes, pieces } = demo()!;
 const source = `https://github.com/ktakahashi74/conchordal/blob/${build.tag ?? build.commit}/samples/demo/`;
-const loadMb = Math.round(build.wasmBytes / 1e6);
+const loadMb = Math.round(loadBytes / 1e6);
 const releaseTag = build.tag ?? `v${build.version}-dev`;
 const release = `${releaseTag} alpha`;
 const length = (sec: number) => {
@@ -54,7 +54,7 @@ const copy = ja ? {
   countersLead: '開発側で実機検証できない環境での動作改善のため、1回の演奏が終わるごとに動作計測データの記録を1件だけ当サイトへ送信します。',
   countersItems: [
     '曲目、Conchordal のバージョン、演奏の終了の仕方と演奏時間、エラーで止まった場合はそのエラー文',
-    '音切れの回数と発生時刻、先行して準備できた音声バッファ量、音声出力の遅延時間',
+    '音切れの回数と発生時刻、ブラウザが音声出力を中断した回数、先行して準備できた音声バッファ量、音声出力の遅延時間',
     '1ステップあたりの計算時間（全体・処理段階別・5秒区間ごと）、描画時間、バックグラウンドタブにあった時間',
     'ブラウザが通常のリクエストに含めるブラウザ名と OS 名',
   ],
@@ -94,7 +94,7 @@ const copy = ja ? {
   countersLead: 'After each performance, this page sends one record of performance counters to this site, to improve performance on computers we cannot test ourselves.',
   countersItems: [
     'The piece and the Conchordal version; how the performance ended and how long it lasted; the error text if it stopped on an error.',
-    'Dropouts and when they happened; how much sound was prepared ahead; the audio output latency.',
+    'Dropouts and when they happened; how often the browser interrupted the sound; how much sound was prepared ahead; the audio output latency.',
     'Computation time per step, as a whole, per stage and per 5-second window; display times; time spent in a background tab.',
     'The browser and operating system, as named in the request your browser already sends.',
   ],
@@ -139,6 +139,7 @@ const csp = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-
           </div>
         </div>
         <p id="demo-error" role="alert" hidden></p>
+        <p id="demo-slow" role="status"></p>
         <div id="demo-hardware" class="hardware" role="region" aria-label={copy.dropoutAria} hidden>
           <p>{copy.dropoutPrompt}</p>
           <pre id="demo-hardware-values"></pre>
@@ -223,7 +224,8 @@ const csp = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-
   button:hover:not(:disabled) { border-color:var(--accent); }
   button:focus-visible, input:focus-visible { outline:2px solid #60a5fa; outline-offset:2px; }
   button:disabled { opacity:.45; cursor:default; }
-  #demo-start { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; min-width:96px; }
+  /* One step darker than the accent: white on it needs 4.5:1. */
+  #demo-start { background:#2563eb; border-color:#2563eb; color:#fff; font-weight:600; min-width:96px; }
   #demo-start:hover:not(:disabled) { background:var(--accent2); border-color:var(--accent2); }
   #demo-view[aria-pressed="false"] { color:var(--muted); }
   /* The programme: one row per piece, the selected one marked. It grows as pieces are added. */
@@ -242,6 +244,8 @@ const csp = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-
   .options label { padding:0 4px; }
   input { width:16px; height:16px; margin:0; accent-color:var(--accent); }
   #demo-error { margin:0 0 12px; color:#fca5a5; overflow-wrap:anywhere; }
+  #demo-slow { margin:0 0 12px; font-size:.9375rem; color:var(--text2); }
+  #demo-slow:empty { margin:0; }
   .hardware { border:1px solid var(--accent); border-radius:8px; padding:12px; margin-bottom:12px; background:var(--bg3); }
   .hardware p { margin:0 0 8px; }
   .hardware pre { font-size:.8125rem; padding:12px; margin:0 0 8px; background:var(--bg2); border-radius:6px; overflow:auto; }
@@ -249,6 +253,8 @@ const csp = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-
   .canvas-wrap { height:clamp(320px,calc(100svh - 300px),760px); background:#000; border-radius:4px; overflow:hidden; }
   .canvas-wrap[hidden] { display:none; }
   canvas { display:block; width:100%; height:100%; }
+  /* The GUI removes the outline inline. */
+  canvas:focus-visible { outline:2px solid #60a5fa !important; outline-offset:-2px; }
   .panel-foot { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:4px 24px; padding:10px 0; font-size:.8125rem; color:var(--muted); }
   .panel-foot p { margin:0; }
   .consent { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; }

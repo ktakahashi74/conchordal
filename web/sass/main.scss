@@ -2,7 +2,6 @@
 
 // Color palette
 $bg-primary: #0a0a0a;
-$bg-secondary: #111111;
 $bg-tertiary: #1a1a1a;
 $text-primary: #e4e4e7;
 $text-secondary: #d4d4d8;
@@ -28,7 +27,6 @@ $spacing-md: 1rem;
 $spacing-lg: 1.5rem;
 $spacing-xl: 2rem;
 $spacing-2xl: 3rem;
-$spacing-3xl: 4rem;
 
 // Breakpoints
 $breakpoint-sm: 640px;
@@ -253,126 +251,6 @@ $nav-expand: 992px;
     min-height: calc(100vh - 200px);
 }
 
-// Hero section
-.hero {
-    padding: 12rem 0 $spacing-3xl 0;
-    text-align: center;
-    background:
-        linear-gradient(135deg, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0.4)),
-        url('/conc.png') center top / 100% no-repeat;
-    color: $text-primary;
-}
-
-.hero-container {
-    max-width: $container-max-width;
-    margin: 0 auto;
-    padding: 0 $spacing-md;
-
-    @media (min-width: $breakpoint-md) {
-        padding: 0 $spacing-xl;
-    }
-}
-
-.hero-title {
-    font-size: 3rem;
-    margin-bottom: $spacing-lg;
-    background: linear-gradient(135deg, $text-primary, $accent-primary);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-
-    @media (min-width: $breakpoint-md) {
-        font-size: 4rem;
-    }
-}
-
-.hero-subtitle {
-    font-size: 1.25rem;
-    color: $text-secondary;
-    margin-bottom: $spacing-2xl;
-    max-width: 600px;
-    margin-left: auto;
-    margin-right: auto;
-
-    @media (min-width: $breakpoint-md) {
-        font-size: 1.5rem;
-    }
-}
-
-.hero-actions {
-    display: flex;
-    gap: $spacing-lg;
-    justify-content: center;
-    flex-wrap: wrap;
-}
-
-// Buttons
-.btn {
-    display: inline-block;
-    padding: $spacing-md $spacing-xl;
-    border-radius: 8px;
-    font-weight: 600;
-    text-decoration: none;
-    transition: all 0.2s ease;
-    border: 2px solid transparent;
-    cursor: pointer;
-}
-
-.btn-primary {
-    background-color: $accent-primary;
-    color: white;
-
-    &:hover {
-        background-color: $accent-secondary;
-        color: white;
-    }
-}
-
-.btn-secondary {
-    background-color: transparent;
-    color: $accent-primary;
-    border-color: $accent-primary;
-
-    &:hover {
-        background-color: $accent-primary;
-        color: white;
-    }
-}
-
-// Features section
-.features {
-    padding: $spacing-3xl 0;
-    background-color: $bg-secondary;
-}
-
-.features-grid {
-    display: grid;
-    gap: $spacing-2xl;
-    margin-top: $spacing-2xl;
-
-    @media (min-width: $breakpoint-md) {
-        grid-template-columns: repeat(3, 1fr);
-    }
-}
-
-.feature {
-    text-align: center;
-    padding: $spacing-xl;
-    background-color: $bg-tertiary;
-    border-radius: 12px;
-    border: 1px solid $border-color;
-
-    h3 {
-        color: $accent-primary;
-        margin-bottom: $spacing-md;
-    }
-
-    p {
-        color: $text-secondary;
-        margin-bottom: 0;
-    }
-}
-
 // Page content
 .page {
     padding: $spacing-2xl 0;
@@ -502,22 +380,6 @@ $nav-expand: 992px;
     }
 }
 
-.page-list {
-    max-width: 800px;
-    margin: $spacing-xl auto 0;
-    display: grid;
-    gap: $spacing-lg;
-}
-
-.page-list-item h3 {
-    margin-bottom: $spacing-xs;
-}
-
-.page-list-item p {
-    margin: 0;
-    color: $text-secondary;
-}
-
 .page-footer {
     text-align: center;
     margin-top: $spacing-2xl;
@@ -532,50 +394,6 @@ $nav-expand: 992px;
     &:hover {
         color: $accent-primary;
     }
-}
-
-// Recent updates section
-.recent-updates {
-    padding: $spacing-3xl 0;
-    background-color: $bg-secondary;
-}
-
-.updates-list {
-    margin-top: $spacing-2xl;
-}
-
-.update-item {
-    padding: $spacing-xl;
-    background-color: $bg-tertiary;
-    border-radius: 8px;
-    border: 1px solid $border-color;
-    margin-bottom: $spacing-lg;
-
-    &:last-child {
-        margin-bottom: 0;
-    }
-
-    h3 {
-        margin-bottom: $spacing-sm;
-
-        a {
-            color: $text-primary;
-
-            &:hover {
-                color: $accent-primary;
-            }
-        }
-    }
-
-    p {
-        margin-bottom: $spacing-sm;
-    }
-}
-
-.update-date {
-    color: $text-muted;
-    font-size: 0.875rem;
-    margin-bottom: $spacing-md !important;
 }
 
 // Footer
@@ -608,100 +426,6 @@ $nav-expand: 992px;
             color: $accent-primary;
         }
     }
-}
-
-// Responsive adjustments
-@media (max-width: $breakpoint-md) {
-    .hero {
-        padding: 8rem 0 $spacing-2xl 0;
-    }
-
-    .hero-title {
-        font-size: 2.5rem;
-    }
-
-    .hero-subtitle {
-        font-size: 1.125rem;
-    }
-
-    .btn {
-        padding: $spacing-sm $spacing-lg;
-        font-size: 0.875rem;
-    }
-}
-
-// Minimal Styles for Hero Content (Text & Links)
-
-.hero-intro {
-    font-size: 1.125rem;
-    line-height: 1.8;
-    color: $text-secondary;
-    max-width: 600px;
-    margin: 6.4rem auto 3.2rem;
-    font-weight: 300;
-    
-    p {
-        margin-bottom: $spacing-md;
-    }
-}
-
-.hero-media {
-    max-width: 675px;
-    margin: 0 auto $spacing-3xl;
-    padding: 0 $spacing-md;
-    
-    .media-content {
-        width: 100%;
-        height: auto;
-        border-radius: 12px;
-        box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
-        border: 1px solid $border-color;
-        display: block;
-    }
-}
-
-.hero-links {
-    margin-top: $spacing-xl;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: $spacing-md;
-    flex-wrap: wrap;
-    font-family: $font-family-mono;
-    font-size: 0.9rem;
-    letter-spacing: 0.05em;
-}
-
-.minimal-link {
-    color: $text-muted;
-    text-transform: uppercase;
-    position: relative;
-    padding: $spacing-xs 0;
-    text-decoration: none;
-    
-    &::after {
-        content: '';
-        position: absolute;
-        bottom: 0;
-        left: 0;
-        width: 0;
-        height: 1px;
-        background-color: $accent-primary;
-        transition: width 0.3s ease;
-    }
-
-    &:hover {
-        color: $text-primary;
-        
-        &::after {
-            width: 100%;
-        }
-    }
-}
-
-.link-divider {
-    color: $border-light;
-    font-size: 0.8em;
 }
 
 // Keep long documents inside the reading column; only their wide data scrolls.

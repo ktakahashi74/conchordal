@@ -22,8 +22,7 @@ sharing the Landscape.
 ```rhai
 let population_spec = harmonic()
     .amp(0.035)
-    .sustain()
-    .respawn_capacity(6);
+    .sustain();
 
 let population = place(
     population_spec,

@@ -102,13 +102,13 @@ fn book_rhai_examples_execute() {
             .arg(&config)
             .output()
             .expect("compile book example");
+        let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(
-            output.status.success(),
-            "book example failed ({}:{}):\n{}\n\nerror: {}",
+            output.status.success() && stderr.contains("Warnings: 0"),
+            "book example failed or warned ({}:{}):\n{}\n\n{stderr}",
             fence.source.display(),
             fence.start_line,
             fence.code,
-            String::from_utf8_lossy(&output.stderr)
         );
     }
 

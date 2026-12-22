@@ -165,6 +165,13 @@ impl Placement {
             self.warn("peak()/density() only apply to field placements; ignored".into());
             return self;
         }
+        if let Some(SpawnStrategy::Field {
+            target: FieldTarget::Uniform,
+            ..
+        }) = self.strategy
+        {
+            self.warn("peak()/density() has no effect on random()".into());
+        }
         self.strategy = self.strategy.take().map(|strategy| match strategy {
             SpawnStrategy::Field {
                 target,

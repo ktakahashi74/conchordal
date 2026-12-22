@@ -1266,6 +1266,61 @@ impl ScriptContext {
                 "intrinsic_rate() ignored outside entrained()/flow()",
             );
         }
+        for (ineffective, words, unless) in [
+            (
+                control.phonation.spec.timing == PhonationTiming::None,
+                &[
+                    "entrainment",
+                    "rhythm_role",
+                    "microtiming",
+                    "measure_accent",
+                ][..],
+                "without metric(), entrained() or flow()",
+            ),
+            (
+                matches!(population_spec.spec.respawn_policy, RespawnPolicy::None),
+                &[
+                    "respawn_capacity",
+                    "respawn_min_consonance",
+                    "respawn_background_death_rate",
+                    "respawn_settle",
+                ],
+                "without respawn_random(), respawn_hereditary() or respawn_consonance()",
+            ),
+            (
+                !matches!(
+                    population_spec.spec.respawn_policy,
+                    RespawnPolicy::PeakBiased { .. }
+                ),
+                &["respawn_spacing"],
+                "without respawn_consonance()",
+            ),
+            (
+                population_spec.spec.continuous_recharge_score_low.is_none(),
+                &["phonate_when_viable"],
+                "without consonance_viability()",
+            ),
+            (
+                control.pitch.mode == PitchMode::Lock,
+                &[
+                    "temperature",
+                    "move_cost",
+                    "move_cost_time_scale",
+                    "proposal_interval",
+                    "global_peaks",
+                    "ratio_candidates",
+                    "pitch_core",
+                    "avoid_neighbors",
+                ],
+                "on a fixed pitch; use seek_consonance() for a voice that moves",
+            ),
+        ] {
+            for word in words {
+                if ineffective && specified.contains_key(word) {
+                    warn_at(word, &format!("{word}() has no effect {unless}"));
+                }
+            }
+        }
         if specified.contains_key("articulation_persistence")
             && !control.supports_articulation_persistence()
         {

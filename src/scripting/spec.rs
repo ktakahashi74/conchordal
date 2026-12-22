@@ -490,6 +490,7 @@ impl PopulationSpec {
 
     pub(super) fn set_modes(&mut self, pattern: ModePattern) {
         self.control.body.modes = Some(pattern);
+        self.warn_timbre_noop_if_needed("modes");
     }
 
     pub(super) fn set_entrainment(&mut self, strength: f32) {

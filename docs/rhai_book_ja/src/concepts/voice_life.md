@@ -15,8 +15,7 @@ Community = 実行時の地形を共有するすべての Population・Flora・R
 ```rhai
 let population_spec = harmonic()
     .amp(0.035)
-    .sustain()
-    .respawn_capacity(6);
+    .sustain();
 
 let population = place(
     population_spec,

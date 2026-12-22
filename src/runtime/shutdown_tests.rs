@@ -408,6 +408,17 @@ fn no_ui_consumer_builds_no_frames() {
 }
 
 #[test]
+fn a_gui_without_audio_follows_score_time() {
+    let (tx, _rx) = bounded(UI_CHANNEL_CAPACITY);
+    let mut opts = options();
+    opts.ui_tx = Some(tx);
+    let started = Instant::now();
+    let (wiring, _, _, _output) = fixture(opts, "seed(21); wait(0.5);");
+    join(wiring).unwrap();
+    assert!(started.elapsed() >= Duration::from_millis(480));
+}
+
+#[test]
 fn ui_rhythm_batch_retains_actual_hops_across_channel_backpressure() {
     let (tx, rx) = bounded(1);
     let mut opts = options();

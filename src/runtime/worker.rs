@@ -441,6 +441,7 @@ pub(super) fn worker_loop(
     let rendering = matches!(channels.pcm_output, PcmOutput::Render(_));
     let mut finalized = false;
     let idle_silence = vec![0.0f32; samples_per_hop];
+    let mut next_silent_hop = Instant::now();
     #[cfg(test)]
     let mut l1_probe = super::l1_probe::Probe::new("audio");
 
@@ -532,8 +533,10 @@ pub(super) fn worker_loop(
                 process_hop(&cfg, &mut channels, &mut state)?;
                 produced_any = true;
             }
-        } else {
-            // Offline/render-only mode: progress even without audio output.
+        } else if channels.ui_tx.is_none() || Instant::now() >= next_silent_hop {
+            // Without audio, a GUI shows the score at its own pace, and any
+            // other run goes as fast as it can.
+            next_silent_hop = (next_silent_hop + cfg.hop_duration).max(Instant::now());
             #[cfg(test)]
             let l1_begin = l1_probe
                 .as_mut()

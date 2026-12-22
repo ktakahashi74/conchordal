@@ -30,7 +30,8 @@ pub struct CandidatePoint {
 
 /// Renewal inter-onset interval used by free-running and flow clocks: a regular
 /// period when `depth == 0`, and a clustered, gappy non-metric texture as
-/// `depth` rises.
+/// `depth` rises. The spread is bounded relative to the requested interval; the
+/// only absolute bound is the onset-rate cap.
 pub(crate) fn flow_next_ioi(
     mean_rate_hz: f32,
     depth: f32,
@@ -38,7 +39,7 @@ pub(crate) fn flow_next_ioi(
     rng: &mut SmallRng,
 ) -> f32 {
     let mean_rate_hz = if mean_rate_hz.is_finite() {
-        mean_rate_hz.max(0.01)
+        mean_rate_hz.clamp(0.01, MAX_ONSET_RATE_HZ)
     } else {
         1.0
     };
@@ -47,7 +48,7 @@ pub(crate) fn flow_next_ioi(
 
     if depth <= f32::EPSILON {
         *cluster_remaining = 0;
-        return base_ioi.clamp(0.035, 4.0);
+        return base_ioi;
     }
 
     let mult = if *cluster_remaining > 0 {
@@ -67,7 +68,7 @@ pub(crate) fn flow_next_ioi(
             (0.22 * depth * local).exp().clamp(0.58, 1.58)
         }
     };
-    (base_ioi * mult).clamp(0.035, 4.0)
+    (base_ioi * mult).max(1.0 / MAX_ONSET_RATE_HZ)
 }
 
 /// Phase oscillator that entrains integer cycle crossings toward a heard

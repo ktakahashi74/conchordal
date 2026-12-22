@@ -809,7 +809,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "profile-alloc")]
-    fn sustained_participation_capacities_follow_control_hop() {
+    fn sustained_participation_allocates_capacity_for_the_control_hop() {
         for hop in [257, 1024] {
             let (mut v, mut tb, r, mut out) = setup(false);
             tb.hop = hop;

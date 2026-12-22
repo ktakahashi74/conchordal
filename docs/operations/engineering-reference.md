@@ -360,6 +360,7 @@ shares again. Its publication is bit-identical to a self-analyzing observer
 
 Use `--features profile-alloc` when measuring or asserting allocations; without it,
 allocation counts are unavailable. Runtime measurements live in `runtime_profile.rs`.
+CI selects these tests by name (`alloc`, `reuse`), so give a new allocation test one of those words.
 
 ### SIMD Implementation and Native Build Baseline
 

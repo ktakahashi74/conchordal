@@ -410,7 +410,7 @@ fn restart_inside_expiring_hop_matches_fresh_slot() {
 }
 
 #[test]
-fn bounded_noise_drains_and_recycles() {
+fn bounded_noise_drains_and_reuses_storage() {
     let h = york_response();
     let bound = h.iter().map(|x| f64::from(x.abs())).sum::<f64>() + 1e-5;
     for b in [480, 512] {

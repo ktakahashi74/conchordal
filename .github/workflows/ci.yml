@@ -18,6 +18,10 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Backtraces keep their line numbers; full debug info only slows compiling and caching.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
 jobs:
   build:
     strategy:
@@ -127,7 +131,8 @@ jobs:
 
       - name: Runtime allocation profile tests
         run: |
-          cargo test --features profile-alloc --lib
+          # The build job runs the whole suite; these names measure allocations.
+          cargo test --features profile-alloc --lib -- alloc reuse runtime_profile monitor instrument_ring force_stop
           cargo test --features profile-alloc --test runtime_profile_binary
 
       - name: Evaluate a report from the current renderer

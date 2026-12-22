@@ -13147,3 +13147,15 @@ Codex specified the reference tones and fixed intervals for the controls. The Co
 At 237 Hz, adding a second tone 10 cents higher produced a 1.375 Hz envelope peak. Against a level-matched single tone, fluctuation strength rose from 0 to 0.231 vacil_HMS. The engine's median habitat `roughness01` fell from 0.01077 to 0.00681. Its 90th percentile rose from 0.01077 to 0.01605.
 
 The archived earlier and adopted respawn rules (§9.3.153) were compared at 30–60 s for each of eight seeds, with each stereo excerpt normalized to 60 dB SPL. The adopted rule lowered binaural fluctuation strength in all eight (median 0.235 to 0.105 vacil_HMS). Model roughness rose in four seeds and fell in four (medians 0.600 and 0.599 asper_HMS). The engine's median habitat roughness rose in seven. These measures use different signals: the models analyze the stereo output, and the engine reports its habitat bus. The current demo at seed 1 measured 0.132 vacil_HMS over the same window. Use fluctuation strength as an independent, offline observation of slow modulation. [Reproduction script](../../scripts/measure_slow_beating.py). Data and provenance are in `.orchestration/units/SLOW-BEATING-20261212/`.
+
+<a id="timing-repairs-20261222"></a>
+### 9.3.157 2026-12-22: Repairs of proposal timing, held levels, `flow()` bounds and refused seats (PROJECT-REVIEW-20261222)
+
+These are defects found in a review of v0.6.4. No default, preset or score changed, and the author has not auditioned the result.
+
+- **Pitch proposals (`f8e78839`).** `f2033845` placed a proposal at phase zero of the heard subdivision. `f0c79dc5` replaced that test with a wrap test on a phase in `[-π, π)`, which moved proposals half a cycle away. A proposal now waits for the forward zero crossing of the detected subdivision, or of the beat when no subdivision is detected. The latter is the rule Flora already follows.
+- **Held level (`04b46e6e`).** Amplitude updates used an absolute step of 0.01. A Voice with `amp(0.03)` therefore stayed 3.4 dB low after a move. The step is now 1% of the body amplitude, and a target that has settled is always delivered once.
+- **`flow()` (`2202778b`).** The 0.035–4 s bounds noted under the renewal clock are gone. They made `intrinsic_rate(0.1)` periodic at 4 s. The only absolute bound left is the onset-rate cap of 200 Hz.
+- **`respawn_min_consonance()` (`d0201669`).** A refused replacement gave up its seat for good. It now draws again after 2 s, the window over which a Voice hears the field before it proposes, at most one seat per hop.
+
+**Effect on the bundled pieces.** Over 60 s with seeds 1–3, samples 05 to 09 and 11 follow a different course from the first seconds. `Rain` differs from 23–53 s on, because rounding in the `follow_meter()` weight moves an impact by one sample. Samples 01 to 04 and 10, `Colony`, `Line` and `Weave` are bit-identical. The mean RMS over 8 seeds moves by −1.2 ± 0.5 dB in 05 and +0.8 ± 0.6 dB in 09, and by 0.5 dB or less in the others.

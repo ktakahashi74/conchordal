@@ -10,4 +10,3 @@ release(environment);
 wait(1.0);
 release(actor);
 wait(0.25);
-print("TEST_OK: participation_outcome");

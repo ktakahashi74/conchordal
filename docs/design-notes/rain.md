@@ -1,6 +1,6 @@
 # Rain: Impacts Drawn from Distributions, and the Objects They Strike
 
-Status: experimental v1 on `work/rain-20261027`, for the author's audition. Not merged. Sample 4 (*Rain on Glass*) uses it.
+Status: implemented and part of the default build. Sample 4 (*Rain on Glass*) uses it. The v1 design was written on `work/rain-20261027`.
 
 ## Problem
 

@@ -34,7 +34,7 @@ GUI 上では Flora のレーンや Rain の共鳴体も離散的な点として
 
 1. **配置前に設計を組み立てる。** `send()`、`fade()`、発音体の構造、自己除外の有無といった初期設定専用の特性は、`place()` の前に `PopulationSpec`、`FloraSpec`、`RainSpec` へ指定する。
 2. **`place(spec, placement)` で Habitat へ入る。** `consonance(lo, hi)` や `random(lo, hi)` のような範囲配置は、住人の状態の形に応じて読み分けられる。**Population** では範囲内から初代 Voice の音高位置を選び、**Flora** と **Rain** では住人が占める周波数帯域そのものを定める。
-3. **作り直さずに連続的に導く。** 各参照（`Population`、`Flora`、`Rain`）の実行中数値メソッドは単独の数値だけでなく `Ramp`（`ramp(from, to, sec)`）も受け付ける。変更は `wait()`、`flush()`、区間終了の時点で発行され、解放時に残りの変化は取り消される。
+3. **作り直さずに連続的に導く。** 各参照（`Population`、`Flora`、`Rain`）の実行中数値メソッドは単独の数値だけでなく `Ramp`（`ramp(from, to, sec)`）も受け付ける。例外は Population の `glide()` の時間と、`unison()` などの個数である。変更は `wait()`、`flush()`、区間終了の時点で発行され、解放時に残りの変化は取り消される。
 4. **既定で二つのバスへ送る。** `send()` で切り分けない限り、すべての住人が `habitat_bus`（生態系が聴く音）と `presentation_bus`（聴き手と ListenerTwin が聴く音）の双方へ放射する。
 5. **`release()` または区間終了で退く。** `release(handle)`、あるいは複数種の参照を混ぜた `release([a, b, c])` で退出フェードへ入る。`section()` や `play()` を抜けると、その中で配置されたすべての住人が自動で解放される。
 
@@ -88,6 +88,6 @@ section("shared habitat", || {
 
 | 住人 | 同一性を持って持続するもの | 設計ビルダー | Habitat から読む情報 | 自己除外の既定 | 実行中更新 | 層・根拠区分 |
 |---|---|---|---|---|---|---|
-| **Population** | 個別の **Voice**（識別子・音高・エネルギー・世代） | `sine()`、`harmonic()`、`modal()`、`saw()`、`square()`、`noise()` | Consonance Field、共有の拍節、任意の外部アタック・記憶文脈 | 音高探索は `leave_self_out(false)`、生存可能性は既定で環境相対 | `amp`、`glide`、`temperature`、`crowding`、`reattack_above` 等（`Ramp` 対応） | Core API（Author rule / Principle） |
+| **Population** | 個別の **Voice**（識別子・音高・エネルギー・世代） | `sine()`、`harmonic()`、`modal()`、`saw()`、`square()`、`noise()` | Consonance Field、共有の拍節、任意の外部アタック・記憶文脈 | 音高探索は `leave_self_out(false)`、生存可能性は既定で環境相対 | `amp`、`temperature`、`avoid_neighbors`、`reattack_above` 等（`Ramp` 対応）、`glide` | Core API（Author rule / Principle） |
 | **Flora** | 帯域上の連続密度（レーンは個体同一性を持たない） | `flora()` | 環境の調和性、聴覚帯域の資源パワー、共有の拍節、外部アタック | `leave_self_out(true)` | `amp`、`pace`（`Ramp` 対応）、`glide()` / `reattack()` | Experimental / Author rule |
 | **Rain** | 発生率と分布（自発的には鳴らない共鳴体を含む） | `rain()` | 場の密度（`consonance`、`dissonance`、`edge`、`gap`）、`ring` と共鳴体移動用の協和度、共有の拍節 | `leave_drops_out(false)`（有効時も共鳴体は場に残る） | `amp`、`rate`、`sway`、`hit`、`width`、`ring`、`follow_meter`（`Ramp` 対応） | Experimental / Author rule |

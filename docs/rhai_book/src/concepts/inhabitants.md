@@ -68,7 +68,8 @@ Regardless of which inhabitant you place, the scenario contract is uniform:
    the inhabitant occupies.
 3. **Guide continuously without recreating.** Live numeric methods on any
    handle (`Population`, `Flora`, or `Rain`) accept both scalars and `Ramp`
-   curves (`ramp(from, to, sec)`). Updates flush at `wait()`, `flush()`, or
+   curves (`ramp(from, to, sec)`), except a Population's `glide()` time and
+   counts such as `unison()`. Updates flush at `wait()`, `flush()`, or
    scope exit; releasing a handle cancels its remaining ramps.
 4. **Feed both buses by default.** Every inhabitant radiates into both
    `habitat_bus` (sensed by the ecology) and `presentation_bus` (heard by the
@@ -134,6 +135,6 @@ meter, and responds to the acoustic scene the others create.
 
 | Inhabitant | What persists with identity | Specification builder | Reads from the Habitat | Default self-exclusion | Live updates | API tier / Evidence |
 |---|---|---|---|---|---|---|
-| **Population** | Individual **Voices** (ID, pitch, energy, generation) | `sine()`, `harmonic()`, `modal()`, `saw()`, `square()`, `noise()` | Consonance Field, shared meter, optional onset & memory context | `leave_self_out(false)` for pitch; environment-relative viability by default | `amp`, `glide`, `temperature`, `crowding`, `reattack_above`, and more (`Ramp`) | Core API (Author rule & Principle) |
+| **Population** | Individual **Voices** (ID, pitch, energy, generation) | `sine()`, `harmonic()`, `modal()`, `saw()`, `square()`, `noise()` | Consonance Field, shared meter, optional onset & memory context | `leave_self_out(false)` for pitch; environment-relative viability by default | `amp`, `temperature`, `avoid_neighbors`, `reattack_above`, and more (`Ramp`); `glide` | Core API (Author rule & Principle) |
 | **Flora** | Continuous density over a band (lanes carry no identity) | `flora()` | Habitat harmonicity, auditory-band resource power, shared meter, external onsets | `leave_self_out(true)` | `amp`, `pace` (`Ramp`), `glide()` / `reattack()` | Experimental / Author rule |
 | **Rain** | Event rate & distribution (plus silent-unless-struck objects) | `rain()` | Field density (`consonance`, `dissonance`, `edge`, `gap`), consonance for `ring` & object drift, shared meter | `leave_drops_out(false)` (objects stay in field when enabled) | `amp`, `rate`, `sway`, `hit`, `width`, `ring`, `follow_meter` (`Ramp`) | Experimental / Author rule |

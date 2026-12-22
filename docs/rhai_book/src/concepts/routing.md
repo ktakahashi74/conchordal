@@ -49,10 +49,10 @@ anchors cannot manufacture artificial listener tension. Its `listener_state`
 report records four perceptual levels:
 
 - `stability_level` — how consonant and settled the presented sound is now.
-- `resolvability_level` — whether a nearby reachable state offers stronger
-  stability.
-- `tension_level` — `(1 - stability) * resolvability`: unstable now, with a
-  plausible path toward resolution.
+- `nearby_improvement_level` — how much more stable a nearby reachable state
+  would be.
+- `static_pull_level` — `(1 - stability_level) * nearby_improvement_level`:
+  unstable now, with a more stable state within reach.
 - `attention_level` — onset and spectral-flux salience of the presented audio.
 
 It also reports the listener-side meter estimate (`beat_hz`, `beat_phase`,
@@ -77,7 +77,7 @@ configured in `config.toml` (or via `--config`), not in Rhai:
 
 - `coupling_strength` (`0.0`–`1.0`, default `0.0`): at `0.0`, the twin is
   strictly observational. Above `0.0`, it applies
-  `tension_pressure = tension_level * coupling_strength` as a transient
+  `tension_pressure = static_pull_level * coupling_strength` as a transient
   pitch-exploration temperature bonus only — never prescribing target pitches
   or altering rhythm timing.
 - `max_temperature_bonus` (default `0.10`): ceiling on that transient bonus.

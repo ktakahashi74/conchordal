@@ -19,14 +19,8 @@ fn run_headless_scripts() {
             continue;
         }
         count += 1;
-        let stem = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("script");
-        let marker = format!("TEST_OK: {stem}");
-
         let output = Command::new(exe)
-            .env("RUST_LOG", "debug")
+            .env("RUST_LOG", "info")
             .args(["--nogui", "--play=false"])
             .arg(path)
             .output()
@@ -42,14 +36,13 @@ fn run_headless_scripts() {
             );
         }
 
+        // A run that stops early can also exit with status 0.
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
-        let combined = format!("{stdout}\n{stderr}");
         assert!(
-            combined.contains(&marker),
-            "marker not found for {}: expected {:?}",
+            stdout.contains("Scenario finished") || stderr.contains("Scenario finished"),
+            "{} did not play to its end\nstdout={stdout}\nstderr={stderr}",
             path.display(),
-            marker
         );
     }
 

@@ -34,8 +34,8 @@ wait(4.0);
 Conchordal 内部には、**提示バスだけ**を聴く聴き手側モデル **ListenerTwin** が動いている。解析バスは一切読まないため、聴こえない基準音が偽の聴取緊張を生むことはない。`listener_state` レポートには四つの知覚水準が記録される。
 
 - `stability_level` — いま聴こえている音の安定度・協和度。
-- `resolvability_level` — 近傍により安定した到達先が存在する度合い。
-- `tension_level` — `(1 - stability) * resolvability`（いま不安定だが、解決への道筋がある緊張）。
+- `nearby_improvement_level` — 近くの到達できる状態へ移ると、どれだけ安定するか。
+- `static_pull_level` — `(1 - stability_level) * nearby_improvement_level`。いまは不安定で、より安定した状態が近くにあるほど大きい。
 - `attention_level` — 提示音のアタック・スペクトル変化の顕著度。
 
 あわせて聴き手側の拍・細分・小節推定（`beat_hz`、`beat_phase`、`beat_confidence`、`subdivision_ratio`、`subdivision_confidence`、`measure_hz`、`measure_ratio`、`measure_confidence`）と解析遅延フレーム数も出力される。
@@ -53,7 +53,7 @@ ListenerTwin の緊張水準を生成側へ弱く戻す **DCC** は、Rhai で�
 # max_temperature_bonus = 0.10
 ```
 
-- `coupling_strength`（`0.0`〜`1.0`、既定 `0.0`） — `0.0` では観測専用。正の値にすると `tension_pressure = tension_level * coupling_strength` が一時的な探索温度の上乗せとしてだけ加わる。目標音高を直接指定したり、リズム同期を書き換えたりはしない。
+- `coupling_strength`（`0.0`〜`1.0`、既定 `0.0`） — `0.0` では観測専用。正の値にすると `tension_pressure = static_pull_level * coupling_strength` が一時的な探索温度の上乗せとしてだけ加わる。目標音高を直接指定したり、リズム同期を書き換えたりはしない。
 - `max_temperature_bonus`（既定 `0.10`） — その温度上乗せの上限。
 
 まずは `listener_state` の推移が自分の耳の印象と一致するか確かめたうえで、`coupling_strength` を少しずつ上げるとよい。帰還が有効なときは `dcc_pressure` レコードに圧力と温度上乗せが記録される。

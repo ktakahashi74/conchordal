@@ -12,4 +12,3 @@ place(harmonic().amp(0.02).sustain().leave_self_out(true), consonance(220.0, 880
 place(flora().amp(0.02).fade(0).sine(), consonance(220.0, 880.0));
 place(flora().amp(0.02).fade(0).resonant(), consonance(220.0, 880.0));
 wait(4.0);
-print("TEST_OK: harmonic_support_load");

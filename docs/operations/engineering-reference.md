@@ -82,7 +82,7 @@ corresponding subsystem.
     - `analysis_sync.rs`: `wait_for_analysis`, `apply_landscape_updates`,
       `wait_for_listener`, merge, and ecology/listener habituation.
     - `phases.rs`: `advance_population`, `emit_hop_reports`, `render_and_route_audio`,
-      `drive_production_meter`, and body/temporal routing.
+      `drive_habitat_meter`, and body/temporal routing.
     - `ui_frame.rs`: UI frame construction and `send_runtime_ui_frame`. It fills the
       `HabitatFrame`: Voices and placed sources grouped by inhabitant namespace and
       Rhai placement call site (runtime id without an origin), with stable site colours
@@ -220,7 +220,7 @@ the following is a conditional budget, not an exact allocation census.
   copy for delivered frames only.
 - Reporting allocates only when enabled, across `emit_hop_reports`, participation
   context/decision collection in `advance_population`, prediction/body/outcome paths
-  in `render_and_route_audio` and `drive_production_meter` (`src/runtime/phases.rs`),
+  in `render_and_route_audio` and `drive_habitat_meter` (`src/runtime/phases.rs`),
   listener contour/hop timing in `process_hop`, and `finish_run`
   (`src/runtime/worker.rs`). Do not treat `emit_hop_reports` as the whole report cost.
 - `merge_latest_analysis_results` (`src/runtime/analysis_sync.rs`) clones frequency

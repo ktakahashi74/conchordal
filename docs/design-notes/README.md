@@ -4,10 +4,11 @@
 [技術ノート設計台帳の日本語版](technote-ledger.ja.md)と[英語版](technote-ledger.md)は設計判断の歴史アーカイブ、[DCCの認知神経階層](dcc-neurocognitive-hierarchy.md)は階層設計とその根拠の詳細記録である。
 現在の作業範囲は[現行計画](../roadmap/plan-current.md)、文書全体の入口は[docs/README](../README.md)にある。
 過去の記録が指す取得物の制約は[証拠の所在](../operations/evidence-locations.md)を参照する。
-ファイルは移動・改名していない。
 
 ## 中核のノート
 
+- [auditory-system](auditory-system.md)。NSGTに代えて採用した、因果的な聴覚フィルターバンクの前段。
+- [loo-conformance](loo-conformance.md)。自分の音を除いた場（leave-self-out）と、演奏された音との一致。
 - [timbre](timbre.md)。身体の合成とcoreの境界、音色を評価するlistener model。
 - [listener-twin](listener-twin.md)。提示された音を聴くListenerTwinの設計。
 - [DCCの認知神経階層](dcc-neurocognitive-hierarchy.md)。時間階層ごとの役割と設計の根拠。
@@ -17,10 +18,14 @@
 - [lifecycle-time-domain](lifecycle-time-domain.md)。生存・回復の時間領域への再パラメータ化。
 - [voice-movement-redesign](voice-movement-redesign.md)。占有を用いるVoiceの移動。
 - [crowding-unison-avoidance](crowding-unison-avoidance.md)。混雑とユニゾン回避。
+- [harmonic-support](harmonic-support.md)。協和の一つの値を越える調波の評価。生成側は研究ビルドだけに含む。
+- [harmonic-relations](harmonic-relations.md)。調波の関係の時間モデル。研究ビルドだけに含む。
+- [flora](flora.md)。場の形で育つ住人Flora。
+- [rain](rain.md)。衝突の分布と、打たれる物体から作るRain。
 - [placement-vocabulary](placement-vocabulary.md)。配置のfield targetを直交させる語彙。
 - [tension](tension.md)。移動の温度と配置の相対level。
 - [並列継続の作業境界](parallel-continuation-20260927.md)。2026-09-27の隔離作業と取得の履歴。
-- [演奏の場 conchordal.org/demo/](demo-site.md)。browserで作品を生で演奏する場のコンセプト・要件・設計（2026-11-16、未実装）。
+- [演奏の場 conchordal.org/demo/](demo-site.md)。browserで作品を生で演奏する場のコンセプト・要件・設計。v0.6.0（2026-12-07）から公開。
 - [Python DSL (Monty 1.7.0) 試作の知見と再実装レシピ](python-dsl-monty-findings.md)。Monty 1.7.0 試作の設計判断・技術レシピ・破棄と持ち帰りの記録（2026-12-03）。
 - [技術ノート設計台帳・英語](technote-ledger.md)。節番号とanchorを保った設計判断の履歴。
 - [技術ノート設計台帳・日本語](technote-ledger.ja.md)。同じ台帳の日本語版。

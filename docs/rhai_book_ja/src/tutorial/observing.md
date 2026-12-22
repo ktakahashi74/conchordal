@@ -76,11 +76,26 @@ cargo run --release -- samples/05_generations.rhai --report run.jsonl
 - `spawn` / `respawn` / `death` — Voice の出生・再生成・死亡。出現周波数、親 Voice、設定寿命、エネルギー枯渇時刻、余韻を含む観測寿命、初期協和度、死亡時の位相同期度を含む。
 - `onset` — Voice ごとの発音時刻、強度、周波数、位相同期、足場の状態。
 - `population_step` — 再生成待ちの `alive_count: 0` を含む生存数、平均周波数、Consonance Field の評価値と水準、周波数エントロピー。
-- `listener_state` — ListenerTwin の四つの知覚水準（安定性・解決可能性・緊張・注意）、拍・細分・小節の推定、解析遅延。
+- `listener_state` — ListenerTwin の四つの知覚水準（`stability_level`、`nearby_improvement_level`、`static_pull_level`、`attention_level`）、拍・細分・小節の推定、解析遅延。
 - `rhythm_observation` / `rhythm_summary` — 拍位相の秩序度、発音密度、発音間隔の規則性、バースト性。発音数と発音区間は Voice が対象で、区間や密度を定められないときは `null` となる。全体の集計には、観測期間（`observation_start_sec` から `observation_end_sec`）、Rain の打音数（`rain_impact_count`）、Flora の報告数（`flora_samples`）も記録する。
 - `listener_confidence_summary` — 拍確信度の最大値と終盤の集計。
 - `dcc_pressure` — ListenerTwin 由来の緊張圧力と DCC が加えた探索温度の上乗せ。
 - `phonation_gate_open` — `phonate_when_viable()` の発音門が開いた時刻とその時点の協和度。
+- `flora` — Flora の音域全体のバイオマスと資源、潜在的なピーク、レーンの誕生と退場。
+- `rain_impact` — Rain の一滴ごとの標本位置、周波数、強さと、物体に当たった場合はその物体。`rain_field` には、各 Rain が音域内で読む場と物体の音高を1秒ごとに記録する。
+
+以下は楽器内部のモデルを追うための記録で、ふだんの制作で読む必要はほとんどない。
+
+- `habitat_sensation` — 解析バスの混合音の調和性と粗さ。鳴っている成分で平均し、聴こえる音がないときは `null` となる。
+- `habituation` — 慣れの平均と最大値、慣れによる Consonance Field の評価値の低下量。`habituation_scan` には全帯域の値を1秒ごとに記録する。`rest_on_habituation()` か `respond_to_onsets()` を使う住人がいれば、`onset_habituation_scan` も加わる。
+- `respond` — `respond_to_onsets()` が早めた Voice の音高提案。`span_gap` は `rest_on_habituation()` による休みと復帰を示す。
+- `harmonic_rhythm` / `harmonic_voice` — `harmonic_rhythm(N)` が定める共通の機会と、対象の Voice がそこで取った動作。
+- `participation_context` / `participation_outcome` — `entrained()` と `flow()` の Voice が発音前後に予測した帯域エネルギーと、実際の観測値。`local_prediction_match` と `local_prediction_error` はその予測の採点、`estimator_status` は数値計算の失敗で止まった予測器の数を示す。
+- `listener_contour` — 提示音から聴き取った音高のまとまりと途切れ、音高の動きがどれほど予期されていたか。
+- `spectral_history` — 各バスの直近のスペクトルを八つの時間差で示した値。
+- `hop_timing` — 解析の1区切り（`hop_size` 標本）ごとの処理時間と、その制限時間。
+
+研究ビルドでは、有効にした機能の記録がさらに加わる。
 
 ## レポートを読む
 

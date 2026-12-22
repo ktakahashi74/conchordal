@@ -115,9 +115,9 @@ Voice・Flora・Rain のすべてが一つの共有拍節推定器を参照す�
 
 ### 研究用制御
 
-- **`temporal_meter_t2 = true`**（`config.toml` 最上位キー、既定 `false`） — オンセットピークではなく、解析バスの連続フィルタバンク出力から直接反復を推定する。
+- **`temporal_meter_t2 = true`**（研究ビルド専用、`config.toml` 最上位キー、既定 `false`。通常のビルドはこのキーがあると設定を読み込めない） — オンセットピークではなく、解析バスの連続フィルタバンク出力から直接反復を推定する。
 - **`scaffold_off()`、`scaffold_shared(hz)`、`scaffold_scrambled(hz, seed)`** — 比較実験のために外部基準パルスを与える足場であり、通常の作曲では用いない。
-- **`syncopate(w)`**（終わりを定めない演奏では `observe_felt_beat()` を併用） — `metric()` の Voice で拍の確信度に応じた半拍送り・省略を検証するための研究用制御。
+- **`syncopate(w)`**（研究ビルド専用、終わりを定めない演奏では `observe_felt_beat()` を併用） — `metric()` の Voice で拍の確信度に応じた半拍送り・省略を検証するための制御。
 
 旋律記憶、局所フレーズ境界、和声リズム、終結の表情については [音楽記憶と形式](memory_and_form.md) を参照。
 

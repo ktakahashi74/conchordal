@@ -2,6 +2,8 @@
 
 Only conchordal-render writes WAVs. All artifacts and full reports are preserved in
 the output directory. A failing case stops collection instead of being excluded.
+The renderer must be built with `--features research`: the default build rejects
+[temporal_body].
 """
 
 import argparse
@@ -82,7 +84,8 @@ wait(0.6);
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--binary", type=Path, default=Path("target/debug/conchordal-render"))
+    parser.add_argument("--binary", type=Path, default=Path("target/debug/conchordal-render"),
+                        help="conchordal-render built with --features research")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     collect(args.binary.resolve(), args.output.resolve())

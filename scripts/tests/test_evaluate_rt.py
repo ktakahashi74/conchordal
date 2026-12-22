@@ -1,11 +1,14 @@
-"""Profile artifact and campaign failure checks without Rust or an audio device."""
+"""Profile artifact, campaign failure and scenario checks without an audio device."""
 
 from _bootstrap import SCRIPTS
 
 import copy
 import importlib.util
+import itertools
 import json
+import os
 from pathlib import Path
+import subprocess
 import tempfile
 import tomllib
 import unittest
@@ -287,6 +290,16 @@ class ProfileTests(unittest.TestCase):
                 self.parse(data)
 
 
+def instrument_binary():
+    """Return CONCHORDAL_BINARY or the newest cargo build of the instrument."""
+    if "CONCHORDAL_BINARY" in os.environ:
+        return Path(os.environ["CONCHORDAL_BINARY"])
+    target = SCRIPTS.parent / os.environ.get("CARGO_TARGET_DIR", "target")
+    name = "conchordal.exe" if os.name == "nt" else "conchordal"
+    builds = [path for path in (target / "debug" / name, target / "release" / name) if path.is_file()]
+    return max(builds, key=lambda path: path.stat().st_mtime, default=None)
+
+
 class ChurnTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -298,7 +311,6 @@ class ChurnTests(unittest.TestCase):
             script = rt.scenario_text(16, "harmonic", 1, 5, 10, workload=workload + "-churn")
             self.assertIn(f".{workload}().cycles(1)", script)
             self.assertIn(".respawn_random().respawn_capacity(16).respawn_background_death_rate(0.1)", script)
-            self.assertNotIn(".pulse(", script)
             self.assertNotIn("scaffold_", script)
             self.assertNotIn(".respawn_", rt.scenario_text(16, "harmonic", 1, 5, 10, workload=workload))
 
@@ -316,7 +328,6 @@ class ChurnTests(unittest.TestCase):
             self.assertIn("next_patch += 2.0", script)
             self.assertIn("wait(next - elapsed)", script)
             self.assertNotIn("release(population)", script)
-            self.assertNotIn(".pulse(", script)
 
     def test_single_slow_birth_hop_fails_even_when_p99_is_below_budget(self):
         data = profile_fixture()
@@ -375,10 +386,10 @@ class ChurnTests(unittest.TestCase):
         rows += [dict(type="onset", time_sec=t, voice_id=v, population_id=p)
                  for p, v, t in ((1, 10, 1.2), (1, 11, 1.8), (2, 20, 1.3), (2, 21, 2.0))]
         self.path.write_text("\n".join(map(json.dumps, rows)))
-        self.assertEqual(rt.onset_windows(self.path, [(1, 3, 16)], timing="flow-churn")[0]["onset_count"], 4)
+        self.assertEqual(rt.onset_windows(self.path, [(1, 3, 16)], workload="flow-churn")[0]["onset_count"], 4)
         self.path.write_text("\n".join(map(json.dumps, rows[:-2])))
         with self.assertRaisesRegex(ValueError, "two onsets per population"):
-            rt.onset_windows(self.path, [(1, 3, 16)], timing="flow-churn")
+            rt.onset_windows(self.path, [(1, 3, 16)], workload="flow-churn")
 
     def test_telemetry_counts_only_contained_intervals_excluding_initial_births(self):
         self.path.write_text("\n".join(
@@ -603,55 +614,42 @@ class CampaignTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "one report hop"):
             rt.onset_windows(path, [(1, 3, 4)])
 
-    def test_synchronized_assay_requires_shared_scaffold_and_regular_8_hz(self):
-        path = self.directory / "report.jsonl"
-        rows = [dict(type="onset", time_sec=1+i/8, voice_id=v, scaffold_mode="shared")
-                for i in range(16) for v in range(4)]
-        def check(events):
-            path.write_text("\n".join(json.dumps(e) for e in events) + "\n")
-            return rt.onset_windows(path, [(1, 3, 4)], timing="synchronized", hop_sec=512/48000)
-        self.assertEqual(check(rows)[0]["onsets_per_voice_sec"], 8)
-        with self.assertRaisesRegex(ValueError, "shared scaffold"):
-            check([dict(r, scaffold_mode="off") for r in rows])
-        with self.assertRaisesRegex(ValueError, "8 Hz onset count and intervals"):
-            check([r for i,r in enumerate(rows) if i not in (8, 12)])
-        with self.assertRaisesRegex(ValueError, "8 Hz onset count and intervals"):
-            check([dict(r, time_sec=r["time_sec"] + (.02 if i // 4 == 3 else 0))
-                   for i,r in enumerate(rows)])
-
     def test_participation_requires_repeated_activity_without_a_dense_clock(self):
         path = self.directory / "participation.jsonl"
         rows = [dict(type="onset", time_sec=t + v * .02, voice_id=v)
                 for v in range(4) for t in (1.0, 1.7, 2.5)]
         path.write_text("\n".join(map(json.dumps, rows)))
-        for timing in ("entrained", "flow"):
-            result = rt.onset_windows(path, [(1, 3, 4)], timing=timing)[0]
+        for workload in ("entrained", "flow"):
+            result = rt.onset_windows(path, [(1, 3, 4)], workload=workload)[0]
             self.assertEqual(result["onset_count"], 12)
             self.assertLess(result["onsets_per_voice_sec"], 4)
         with self.assertRaisesRegex(ValueError, "dense workload"):
             rt.onset_windows(path, [(1, 3, 4)])
         path.write_text("\n".join(map(json.dumps, rows[:10])))
         with self.assertRaisesRegex(ValueError, "repeated onsets"):
-            rt.onset_windows(path, [(1, 3, 4)], timing="flow")
+            rt.onset_windows(path, [(1, 3, 4)], workload="flow")
 
-    def test_participation_presets_cannot_be_replaced_by_a_synchronized_scaffold(self):
-        for mode in ("entrained", "flow"):
+    def test_repeated_onset_workloads_use_participation_presets(self):
+        for mode, preset in (("entrained", ".entrained()"), ("flow", ".flow()"),
+                             ("dense", ".flow().intrinsic_rate(8.0)"),
+                             ("recovery", ".flow().intrinsic_rate(8.0)")):
             script = rt.scenario_text(4, "modal", 21, 5, 10, workload=mode)
-            self.assertIn(f".{mode}().cycles(1)", script)
-            self.assertNotIn(".pulse(", script)
+            self.assertIn(preset + ".cycles(1)", script)
             self.assertNotIn("scaffold_", script)
-            with self.assertRaises(SystemExit):
-                rt.main(self.args(self.directory / ("invalid-" + mode)) + ["--workload", mode, "--timing", "synchronized"])
 
-    def test_synchronization_is_explicit_and_requires_onset_evidence(self):
-        adaptive = rt.scenario_text(4, "modal", 1, 5, 10, workload="dense")
-        synchronized = rt.scenario_text(4, "modal", 1, 5, 10, workload="dense", timing="synchronized")
-        self.assertNotIn("scaffold_shared", adaptive)
-        self.assertIn("scaffold_shared(16.0)", synchronized)
-        self.assertIn(".pulse(32.0)", synchronized)
-        self.assertIn(".pulse(8.0)", adaptive)
-        with self.assertRaises(SystemExit):
-            rt.main(self.args(self.directory / "invalid-sync") + ["--timing", "synchronized"])
+    def test_generated_scenarios_compile_in_the_instrument(self):
+        binary = instrument_binary()
+        if binary is None:
+            self.skipTest("no conchordal binary; build one or set CONCHORDAL_BINARY")
+        for body, workload in itertools.product(("sine", "harmonic", "modal"), rt.WORKLOADS):
+            script = self.directory / "scenario.rhai"
+            script.write_text(rt.scenario_text(4, body, 1, 1, 2, workload=workload), encoding="utf-8")
+            command = [binary, script, "--compile-only", "--config", self.config]
+            if workload.startswith("endless-"):
+                command += ["--duration", "5"]
+            result = subprocess.run(command, capture_output=True, text=True, timeout=120)
+            with self.subTest(body=body, workload=workload):
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

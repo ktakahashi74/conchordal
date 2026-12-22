@@ -1,6 +1,6 @@
 # beta 比較の実行手順と読み方
 
-更新日: 2026-09-05
+更新日: 2026-12-22
 
 この文書は、[Manifesto整合計画](manifesto-alignment-and-beta.md)の第1段階として、
 現行版の動作と音を同じ条件で比較する手順を定める。個別の実測値と試聴結果は実行後に記録する。
@@ -20,12 +20,12 @@ python3 scripts/evaluate_beta.py
 |---|---|---|
 | [07 Heartbeat](../../samples/07_heartbeat.rhai) | 拍の可聴性、声部追加とoffbeatの影響 | 1: habitatのroot、2: beat、3: voices、4: cross |
 | [08 Murmuration](../../samples/08_murmuration.rhai) | 同期の立ち上がり、集団の生存と交代 | 1: habitatのroot、2: colony a、3: colony b |
-| [09 Rain](../../samples/09_rain.rhai) | 非拍節的なまとまり、間隔のばらつき | 1: habitatのroot、2: low stream、3: high drops |
-| [12 Emergence and Resolution](../../samples/12_emergence_and_resolution.rhai) | 集団自身のリズム、緊張と解放、構成の区切り | 1: habitatのroot、2: colony、3: flow |
+| [09 Flow](../../samples/09_flow.rhai) | 非拍節的なまとまり、間隔のばらつき | 1: habitatのroot、2: low stream、3: high drops |
+| [11 Emergence and Resolution](../../samples/11_emergence_and_resolution.rhai) | 集団自身のリズム、緊張と解放、構成の区切り | 1: habitatのroot、2: colony、3: flow |
 
 Population番号は保存したsampleの配置順に対応する。sampleを変更した場合は対応も確認する。
 複数seedの結果を個別に残し、一つのseedの成功をsample全体の成功へ置き換えない。
-sample 12は専用pulseを除去済みである。pulseあり版のbaseline・試聴記録は当時のsourceと結び付け、
+11 Emergence and Resolution（旧12番）は専用pulseを除去済みである。pulseあり版のbaseline・試聴記録は当時のsourceと結び付け、
 現行版の時刻やPopulation番号へ読み替えない。
 
 ## 実行と成果物
@@ -40,9 +40,8 @@ runnerはrelease版の`conchordal-render`を使い、各条件のWAVと`--report
 
 ```bash
 python3 scripts/evaluate_beta.py \
-  --samples 07_heartbeat 12_emergence_and_resolution \
+  --samples 07_heartbeat 11_emergence_and_resolution \
   --seeds 1 21 \
-  --config config.toml \
   --output target/beta-evaluation/selected-run \
   --timeout 300 \
   --warmup-sec 2
@@ -52,7 +51,7 @@ python3 scripts/evaluate_beta.py \
 |---|---|
 | `--samples` | sampleの拡張子を除いた名前、または`.rhai`ファイルのパス。複数指定は空白区切り。既定は表の4 sample |
 | `--seeds` | seedを空白区切りで指定。既定は`1 21 42` |
-| `--config` | 保存して使用する既存TOML。既定はリポジトリルートの`config.toml` |
+| `--config` | 使用する既存TOML。省略時は`[room] mode = "off"`だけを書いた設定を出力先に作る。音声の集計はmonoを前提とするため、指定する場合も部屋を切る |
 | `--output` | 新規の出力ディレクトリ。省略時は`target/beta-evaluation/<UTC時刻>/`。既存ディレクトリは拒否する |
 | `--skip-build` | releaseビルドを省略して既存binaryを保存・使用。sourceとbinaryの対応は未検証としてmanifestへ記録する |
 | `--binary` | 使用する既存release版rendererのパス。`--skip-build`との併用が必要 |
@@ -101,7 +100,7 @@ onsetのなかったPopulationにはrhythm summaryがないため、生存状態
 | `one_over_f_slope` | 時間binごとのonset数系列の傾きの推定 |
 | `ioi_one_over_f_slope` | `(population_id, voice_id, generation)`別IOI系列から得た傾きの平均 |
 | `population_step` | 生存数、平均周波数、habitat地形上の平均評価、周波数占有のentropy |
-| `listener_state` | presentation音声を入力にしたstability、resolvability、tension、attention、meter |
+| `listener_state` | presentation音声を入力にしたstability、nearby improvement、static pull、attention、meter |
 | `dcc_pressure` | ListenerTwinから生成側へ加える探索圧力とtemperature bonus |
 
 `beat_stability`は`clamp(1 - ioi_cv, 0, 1)`である。同時発音による0秒のIOIが増えると、
@@ -124,7 +123,7 @@ onsetと`population_step`はpresentationだけに絞った記録ではない。
 `mean_c_field_score/level`は生存VoiceをhabitatのLandscape上で評価した平均であり、
 音量による重みづけも行わない。`alive_count=0`に伴う平均0を、低い協和性の観測として数えない。
 
-ListenerTwinの`tension_level`は`(1 - stability_level) * resolvability_level`に基づくモデル値である。
+ListenerTwinの`static_pull_level`（旧`tension_level`）は`(1 - stability_level) * nearby_improvement_level`に基づくモデル値である。
 Scenarioの`temperature`、habitat上の評価、ListenerTwinの値、試聴した緊張感を別の項目にする。
 音声入力の欠落や分析遅延も記録し、観測のない区間を滑らかな有効値で埋めない。
 
@@ -144,12 +143,12 @@ clipping率にはリミッター前の歪みは直接現れない。実際に聞
 `listener_confidence_summary`の`beat_confidence_late_mean`は記録全体の最後25%を使うため、
 releaseと減衰尾部を含みうる。立ち上がり、声部が揃った区間、解放操作、尾部を分けて確認する。
 
-## Sample 12の操作窓
+## Emergence and Resolutionの操作窓
 
 次の時刻は現行scriptの`wait()`から求めた名目時刻である。実行時のhop境界と分析遅延も併記する。
 I〜IVはscriptのコメント上の段階であり、独立した`scene_marker`としては記録されない。
 全体を一つの`section("emergence and resolution", ...)`が囲む。
-比較ツールの窓定義と脚本検査は`scripts/sample12.py`で共有する。標準runnerも保存したsampleの配置・操作順・waitを検査し、
+比較ツールの窓定義と脚本検査は`scripts/sample_emergence.py`で共有する。標準runnerも保存したsampleの配置・操作順・waitを検査し、
 契約から変わっていればrender前に停止する。以下の現行時刻を使う[3seedの測定記録](sample12-three-seed-audition-2026-09-05.md)を保存済みである。
 
 | 開始秒 | 終了秒 | 操作と意図 |
@@ -164,7 +163,7 @@ I〜IVはscriptのコメント上の段階であり、独立した`scene_marker`
 | 30.2 | 32.2 | colonyをrelease |
 | 32.2 | 36.2 | rootをreleaseし、section終端まで待機 |
 
-Tension/Resolutionは操作意図のラベルである。対応する窓でListenerTwinのtensionがどう変化したか、
+Tension/Resolutionは操作意図のラベルである。対応する窓でListenerTwinの`static_pull_level`がどう変化したか、
 試聴でどの時刻に緊張と解放を感じたかをそれぞれ記録する。
 操作直後の値を読むときは`analysis_lag_frames * hop / sample_rate`による遅延を確認する。
 無音とrelease尾部の増加だけを、安定した生きたcolonyへの解決として扱わない。
@@ -173,7 +172,7 @@ Tension/Resolutionは操作意図のラベルである。対応する窓でListe
 
 `index.html`から同じ条件のWAVと記録をたどり、まず音を聴いて、変化を感じた時刻を残す。
 07〜09は拍の可聴性、同期の立ち上がり、非拍節的なまとまりを評価する。
-12は専用の拍打ちを置かず、集団自身のリズム、緊張から解放への変化、曲全体の区切りを別々に評価する。
+11は専用の拍打ちを置かず、集団自身のリズム、緊張から解放への変化、曲全体の区切りを別々に評価する。
 その後に操作時刻と指標を照合し、一致と不一致の両方を残す。
 未試聴の条件は未判定のまま保持する。
 

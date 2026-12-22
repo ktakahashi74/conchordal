@@ -392,6 +392,42 @@ fn spawn_order_is_population_id_order() {
 }
 
 #[test]
+fn handles_in_an_array_patch_their_own_population_in_placement_order() {
+    let (scenario, _warnings) = run_script(
+        r#"
+            let populations = [];
+            for i in 0..3 {
+                populations.push(place(sine(), at(220.0 + i * 30.0)));
+            }
+            wait(0.1);
+            for i in 0..3 {
+                populations[i].amp(0.1 * (i + 1));
+            }
+            wait(0.1);
+        "#,
+    );
+    let mut spawns = Vec::new();
+    let mut patches = Vec::new();
+    for (_, action) in action_times(&scenario) {
+        match action {
+            Action::Spawn {
+                population_id,
+                spec,
+                ..
+            } => spawns.push((*population_id, spec.control.pitch.freq)),
+            Action::UpdatePopulation {
+                population_id,
+                patch,
+                ..
+            } => patches.push((*population_id, patch.amp)),
+            _ => {}
+        }
+    }
+    assert_eq!(spawns, [(1, 220.0), (2, 250.0), (3, 280.0)]);
+    assert_eq!(patches, [(1, Some(0.1)), (2, Some(0.2)), (3, Some(0.3))]);
+}
+
+#[test]
 fn place_spawns_population_and_same_time_patch_is_separate() {
     let (scenario, _warnings) = run_script(
         r#"

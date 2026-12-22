@@ -1,8 +1,9 @@
-"""Replay the registered corpus through the normal prototype-enabled renderer.
+"""Replay the registered corpus through a renderer with the prototypes enabled.
 
 Check model/corpus identity, exact audio preservation, and every published private
 assignment against an independent descriptor-distance calculation. Fractions are
 over unique published records, not generation decisions or held-out accuracy.
+The renderer must be built with `--features research`.
 """
 
 import argparse
@@ -100,7 +101,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("corpus", type=Path)
     parser.add_argument("model", type=Path)
-    parser.add_argument("--binary", type=Path, default=Path("target/debug/conchordal-render"))
+    parser.add_argument("--binary", type=Path, default=Path("target/debug/conchordal-render"),
+                        help="conchordal-render built with --features research")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     verify(args.binary.resolve(), args.corpus.resolve(), args.model.resolve(), args.output.resolve())

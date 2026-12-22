@@ -23,4 +23,4 @@
 
 ## その他
 
-`ppm_decay_reference.json` は PPM v0.1.1 由来の保存済み予測ベクトルであり、上の生成器群の出力ではない。`scripts/tests/test_evaluate_ppm_decay_reference.py` が Python 参照と照合する。`temporal_meter_t2*` と `articulation_persistence/` は Rust の描画・統合検査が読む固定シナリオと設定である。
+`own_sequence_reference.json` は `python scripts/generate_own_sequence_fixture.py` が `ppm_decay_reference.py` から生成し、`src/life/ppm_decay.rs` の test が読む。`ppm_decay_reference.json` は PPM v0.1.1 由来の保存済み予測ベクトルであり、上の生成器群の出力ではない。`scripts/tests/test_evaluate_ppm_decay_reference.py` が Python 参照と照合する。`temporal_meter_t2*` と `articulation_persistence/` は Rust の描画・統合検査が読む固定シナリオと設定である。

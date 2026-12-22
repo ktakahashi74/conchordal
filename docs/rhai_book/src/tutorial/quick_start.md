@@ -163,4 +163,4 @@ the host that can run it.
   presentation buses and optional DCC feedback.
 - [Timeline and Structure](../concepts/timeline.md) — scopes, ramps, rooms,
   spatial sites, and endless performances.
-- [Curated Samples](../reference/samples.md) — the 18-sample listening path.
+- [Curated Samples](../reference/samples.md) — the samples in chapter order.

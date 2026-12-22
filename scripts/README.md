@@ -12,12 +12,13 @@ python3.14 -m venv "$HOME/.cache/conchordal-test-tmp/python-venv"
 
 ## 分類と参照
 
-2026-10-17 の基準版にあった 84 本を、tests、CI、docs、他の scripts からのファイル名・module 名参照で調べた。下表の参照先は各 file を保持する根拠の一例であり、科学的受入の完了を意味しない。評価器には研究用比較器、取得器、運用ツールも含む。モデルはこれらから import される参照実装である。
+下表の参照先は、各 file を使っている tests、CI、docs、他の scripts の一例であり、科学的受入の完了を意味しない。評価器には研究用比較器、取得器、運用ツールも含む。モデルはこれらから import される参照実装である。script を足すときは、この表にも足す（`scripts/tests/test_script_index.py` が照合する）。参照の無くなった script は削除し、履歴は Git に残す。
 
-### fixture の生成器（10 本）
+### fixture の生成器
 
 | File | 用途 | 参照元の例 |
 | --- | --- | --- |
+| [generate_own_sequence_fixture.py](generate_own_sequence_fixture.py) | Own-sequence prediction vectors from the independent PPM reference. | [src/life/ppm_decay.rs](../src/life/ppm_decay.rs) |
 | [generate_temporal_accent_ledger_fixtures.py](generate_temporal_accent_ledger_fixtures.py) | Finite ordered-delivery traces from the accent reference, including cap loss. | [docs/roadmap/temporal-dcc/m0-accent-ledger.json](../docs/roadmap/temporal-dcc/m0-accent-ledger.json) |
 | [generate_temporal_feature_fixtures.py](generate_temporal_feature_fixtures.py) | Replay registered Python references as independent Rust feature fixtures. | [docs/roadmap/temporal-dcc/m0-accent-ledger.json](../docs/roadmap/temporal-dcc/m0-accent-ledger.json) |
 | [generate_temporal_group_fixtures.py](generate_temporal_group_fixtures.py) | Independent Decimal oracle for saved-member maxima and fractional assignment. | [docs/roadmap/temporal-dcc/m0-accent-ledger.json](../docs/roadmap/temporal-dcc/m0-accent-ledger.json) |
@@ -29,7 +30,7 @@ python3.14 -m venv "$HOME/.cache/conchordal-test-tmp/python-venv"
 | [generate_temporal_ridge_fixtures.py](generate_temporal_ridge_fixtures.py) | Decimal oracle for masked ridge residuals and candidate secants. | [docs/roadmap/temporal-dcc/m0-accent-ledger.json](../docs/roadmap/temporal-dcc/m0-accent-ledger.json) |
 | [generate_temporal_trajectory_fixtures.py](generate_temporal_trajectory_fixtures.py) | Independent rational peak/ownership reference for the first acoustic stage. | [docs/roadmap/temporal-dcc/m0-accent-ledger.json](../docs/roadmap/temporal-dcc/m0-accent-ledger.json) |
 
-### 受入の評価器・取得・運用（52 本）
+### 受入の評価器・取得・運用
 
 | File | 用途 | 参照元の例 |
 | --- | --- | --- |
@@ -53,6 +54,7 @@ python3.14 -m venv "$HOME/.cache/conchordal-test-tmp/python-venv"
 | [evaluate_grouping_cues.py](evaluate_grouping_cues.py) | Audit separate within-channel regularity and cross-channel coherence inputs. | [scripts/tests/test_evaluate_grouping_cues.py](../scripts/tests/test_evaluate_grouping_cues.py) |
 | [evaluate_interval_order.py](evaluate_interval_order.py) | Observe and predict interval order from the existing Rust acoustic onset path. | [scripts/evaluate_component_order.py](../scripts/evaluate_component_order.py) |
 | [evaluate_interval_retrieval.py](evaluate_interval_retrieval.py) | Research-only continuous interval retrieval with explicit, unfitted parameters. | [scripts/tests/test_evaluate_interval_retrieval.py](../scripts/tests/test_evaluate_interval_retrieval.py) |
+| [evaluate_listener_prediction.py](evaluate_listener_prediction.py) | Prequential calibration of the listener's forecasts in a native JSONL report. | [scripts/tests/test_evaluate_listener_prediction.py](../scripts/tests/test_evaluate_listener_prediction.py) |
 | [evaluate_local_prediction.py](evaluate_local_prediction.py) | Compare causal local envelope histories without assigning acoustic sources. | [scripts/tests/test_evaluate_local_prediction.py](../scripts/tests/test_evaluate_local_prediction.py) |
 | [evaluate_memory_constraints.py](evaluate_memory_constraints.py) | Reanalyse the published PPM-Decay task without treating it as an interval-memory fit. | [scripts/tests/test_evaluate_memory_constraints.py](../scripts/tests/test_evaluate_memory_constraints.py) |
 | [evaluate_modal_continuation.py](evaluate_modal_continuation.py) | Audio-only modal continuation candidates, for offline research. | [scripts/tests/test_evaluate_modal_continuation.py](../scripts/tests/test_evaluate_modal_continuation.py) |
@@ -66,13 +68,12 @@ python3.14 -m venv "$HOME/.cache/conchordal-test-tmp/python-venv"
 | [evaluate_resolution.py](evaluate_resolution.py) | Compare the three scripted resolution interventions in sample 11, Emergence and Resolution. | [scripts/evaluate_flow_amplitude.py](../scripts/evaluate_flow_amplitude.py) |
 | [evaluate_rhythm_perception.py](evaluate_rhythm_perception.py) | Archive acoustic-only meter observations before changing temporal behavior. | [scripts/evaluate_rhythm_recurrence.py](../scripts/evaluate_rhythm_recurrence.py) |
 | [evaluate_rhythm_recurrence.py](evaluate_rhythm_recurrence.py) | Test causal acoustic-event recurrence prediction without driving production. | [scripts/tests/test_evaluate_rhythm_recurrence.py](../scripts/tests/test_evaluate_rhythm_recurrence.py) |
-| [evaluate_rt.py](evaluate_rt.py) | Profile sustained, dense-onset and overload/recovery workloads. | [scripts/evaluate_stage2.py](../scripts/evaluate_stage2.py) |
+| [evaluate_rt.py](evaluate_rt.py) | Profile sustained, dense-onset and overload/recovery workloads. | [docs/roadmap/runtime-load-evaluation.md](../docs/roadmap/runtime-load-evaluation.md) |
 | [evaluate_selected_revision.py](evaluate_selected_revision.py) | Compare retained states and selected-evidence proposals on common future audio. | [scripts/tests/test_evaluate_selected_revision.py](../scripts/tests/test_evaluate_selected_revision.py) |
 | [evaluate_spectral_change.py](evaluate_spectral_change.py) | Forecast the first spectral change and its direction, using only past audio. | [scripts/evaluate_acoustic_state.py](../scripts/evaluate_acoustic_state.py) |
 | [evaluate_spectral_expectation.py](evaluate_spectral_expectation.py) | Research-only prediction of relative spectral mass in overlapping audio. | [scripts/evaluate_acoustic_state.py](../scripts/evaluate_acoustic_state.py) |
 | [evaluate_spectral_observability.py](evaluate_spectral_observability.py) | Audit information discarded by three-band temporal energy observations. | [scripts/tests/test_evaluate_spectral_observability.py](../scripts/tests/test_evaluate_spectral_observability.py) |
 | [evaluate_spectral_relations.py](evaluate_spectral_relations.py) | Prospective regional NSGT expectations conditioned on native frequency history. | [scripts/tests/test_evaluate_relational_contexts.py](../scripts/tests/test_evaluate_relational_contexts.py) |
-| [evaluate_stage2.py](evaluate_stage2.py) | Archive matched-seed measure, habituation and practical DCC comparisons. | [scripts/tests/test_evaluate_stage2.py](../scripts/tests/test_evaluate_stage2.py) |
 | [evaluate_structural_predictions.py](evaluate_structural_predictions.py) | Compare retained acoustic hypotheses after a chosen action, then score real audio. | [scripts/evaluate_prospective_actions.py](../scripts/evaluate_prospective_actions.py) |
 | [evaluate_temporal_associations.py](evaluate_temporal_associations.py) | Research Hebbian associations from a continuous auditory history. | [scripts/tests/test_evaluate_temporal_associations.py](../scripts/tests/test_evaluate_temporal_associations.py) |
 | [evaluate_temporal_coherence.py](evaluate_temporal_coherence.py) | Research: delayed multirate envelope coherence with explicit finite support. | [scripts/tests/test_evaluate_temporal_coherence.py](../scripts/tests/test_evaluate_temporal_coherence.py) |
@@ -83,10 +84,12 @@ python3.14 -m venv "$HOME/.cache/conchordal-test-tmp/python-venv"
 | [locate_i11_first_divergence.py](locate_i11_first_divergence.py) | I11-1 §5.5(a): where a `body` run and a `proxy` run first choose differently, and why. | [scripts/tests/test_locate_i11_first_divergence.py](../scripts/tests/test_locate_i11_first_divergence.py) |
 | [run_guarded.py](run_guarded.py) | Run a command in a verified, memory-limited systemd user scope. | [scripts/tests/test_run_guarded.py](../scripts/tests/test_run_guarded.py) |
 | [summarize_i11_representative_gap.py](summarize_i11_representative_gap.py) | Distribution report for I11-1 §5.9: representative against actual onset footprints. | [scripts/tests/test_summarize_i11_representative_gap.py](../scripts/tests/test_summarize_i11_representative_gap.py) |
+| [timing_lock.sh](timing_lock.sh) | Exclusive window for timing measurements, shared by every worktree on the machine. | [docs/operations/orchestration.md](../docs/operations/orchestration.md) |
 | [verify_i11_stage1.py](verify_i11_stage1.py) | Independent reference for I11-1 stage 1 (docs/roadmap/temporal-dcc/i11-onset-comparison.md §5.1-5.3). | [scripts/summarize_i11_representative_gap.py](../scripts/summarize_i11_representative_gap.py) |
-| [verify_temporal_body_prototypes.py](verify_temporal_body_prototypes.py) | Replay the registered corpus through the normal prototype-enabled renderer. | [docs/roadmap/temporal-dcc/i10-body-outcome.md](../docs/roadmap/temporal-dcc/i10-body-outcome.md) |
+| [verify_temporal_body_prototypes.py](verify_temporal_body_prototypes.py) | Replay the registered corpus through a `--features research` renderer with the prototypes enabled. | [docs/roadmap/temporal-dcc/i10-body-outcome.md](../docs/roadmap/temporal-dcc/i10-body-outcome.md) |
+| [worker-shell.el](worker-shell.el) | Codex worker shells for the orchestrating session. | [docs/operations/orchestration.md](../docs/operations/orchestration.md) |
 
-### 参照の corpus・モデル（21 本）
+### 参照の corpus・モデル
 
 | File | 用途 | 参照元の例 |
 | --- | --- | --- |
@@ -111,10 +114,6 @@ python3.14 -m venv "$HOME/.cache/conchordal-test-tmp/python-venv"
 | [temporal_feature_reference.py](temporal_feature_reference.py) | Independent causal raw-feature arithmetic; no retained descriptor or search state. | [scripts/generate_temporal_feature_fixtures.py](../scripts/generate_temporal_feature_fixtures.py) |
 | [uncertain_contexts.py](uncertain_contexts.py) | Folded observations with distinct coefficient, sign and context uncertainty. | [scripts/evaluate_relational_contexts.py](../scripts/evaluate_relational_contexts.py) |
 | [uncertain_regression.py](uncertain_regression.py) | Nonnegative observations with explicit Gaussian residual and observation noise. | [scripts/evaluate_context_scores.py](../scripts/evaluate_context_scores.py) |
-
-### 参照の無いもの（削除）
-
-`capture_temporal_dcc_hardware.py` は、自身を除く追跡対象の tests、CI、docs、scripts からファイル名・module 名とも参照が無いため削除した。ほかの 83 本は参照があり保持した。過去の baseline inventory は履歴として変更しない。
 
 ## Fixture の生成
 

@@ -683,7 +683,7 @@ at(220).site(1, 0);"#,
         assert_eq!(out.status.success(), success, "{msg}");
         assert!(msg.contains(expected), "{msg}");
         if !success {
-            assert!(msg.contains("line 2") || msg.contains("2:"), "{msg}");
+            assert!(msg.contains(".rhai:2:"), "{msg}");
         }
     }
 }

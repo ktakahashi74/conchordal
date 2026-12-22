@@ -411,6 +411,10 @@ fn compile_only_prints_positioned_warnings_and_one_error_location() {
         1,
         "{diagnostics}"
     );
-    assert_eq!(diagnostics.matches("line 2").count(), 1, "{diagnostics}");
+    assert!(
+        diagnostics.contains(&format!("{}:2:12: ", script.display()))
+            && !diagnostics.contains("line 2"),
+        "{diagnostics}"
+    );
     assert!(!String::from_utf8_lossy(&output.stdout).contains("Debug script error"));
 }

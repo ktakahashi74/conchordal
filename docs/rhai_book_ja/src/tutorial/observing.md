@@ -68,7 +68,11 @@ cargo run --release -- samples/05_generations.rhai --seed 3821650944810716341
 cargo run --release -- samples/05_generations.rhai --report run.jsonl
 ```
 
-`--report` は `conchordal`（`--nogui` を含む）と `conchordal-render` の両方に対応する。レポートにはスペクトルの履歴などの解析値が入る。楽器は演奏の音声を保存しない。1行が1件の記録であり、`type` 項目で種別を区別する。
+`--report` は `conchordal`（`--nogui` を含む）と `conchordal-render` の両方に対応する。レポートには演奏の解析値が入る。楽器は演奏の音声を保存しない。
+
+`--report-spectral-history` を加えると、解析バスと提示バスの直近のスペクトルを0.1秒ごとに `spectral_history` として記録する。ファイルが数倍の大きさになることがあるため、この記録を読む解析をするときだけ指定する。
+
+ファイルは1行が1件の記録であり、`type` 項目で種別を区別する。
 
 - `meta` — 先頭に実効シード、エンジン版、サンプルレート、1回の解析で進むサンプル数（`hop_size`）、部屋モードと部屋名（無効時は `null`）を記録する。
 - `scene_marker` — 演奏が実際に到達した `section("name", || { ... })` の開始時刻。途中で止めると、それより先の区間は記録に残らない。
@@ -92,7 +96,7 @@ cargo run --release -- samples/05_generations.rhai --report run.jsonl
 - `harmonic_rhythm` / `harmonic_voice` — `harmonic_rhythm(N)` が定める共通の機会と、対象の Voice がそこで取った動作。
 - `participation_context` / `participation_outcome` — `entrained()` と `flow()` の Voice が発音前後に予測した帯域エネルギーと、実際の観測値。`local_prediction_match` と `local_prediction_error` はその予測の採点、`estimator_status` は数値計算の失敗で止まった予測器の数を示す。
 - `listener_contour` — 提示音から聴き取った音高のまとまりと途切れ、音高の動きがどれほど予期されていたか。
-- `spectral_history` — 各バスの直近のスペクトルを八つの時間差で示した値。
+- `spectral_history` — 各バスの直近のスペクトルを八つの時間差で示した値。`--report-spectral-history` を指定したときだけ記録する。
 - `hop_timing` — 解析の1区切り（`hop_size` 標本）ごとの処理時間と、その制限時間。
 
 研究ビルドでは、有効にした機能の記録がさらに加わる。
@@ -124,7 +128,7 @@ cargo run --release --bin conchordal-atelier -- \
 
 `trial` は実行に使う台本を `scores/` に保存する。一部の演奏が失敗しても記録は残る。すべて失敗したときは異常終了する。一度も成功しなかった案は選べない。実名で選ぶには `decide DIR --variant NAME --note TEXT` を使う。匿名で選ぶには、試聴時に表示された識別子を使い、`decide DIR --audition ID --pick A --note TEXT` とする。
 
-`trial` は演奏を一つ書き出すたびに、結果を1行で表示して記録に加える。Ctrl-C で中断しても、書き出し済みの演奏は残り、そのまま試聴できる。同じコマンドをもう一度実行すると、残りを書き出して集計を作る。台本、設定、レンダラー、演奏の一覧のどれかが変わっていれば、続行せずにエラーで終わる。再開すると記録が変わるため、中断中に作った匿名試聴から採択するには、試聴をやり直す。
+`trial` は演奏を一つ書き出すたびに、結果を1行で表示して記録に加える。`Ctrl-C` で中断しても、書き出し済みの演奏は残り、そのまま試聴できる。同じコマンドをもう一度実行すると、残りを書き出して集計を作る。台本、設定、レンダラー、演奏の一覧のどれかが変わっていれば、続行せずにエラーで終わる。再開すると記録が変わるため、中断中に作った匿名試聴から採択するには、試聴をやり直す。
 
 試行記録の第2版では、WAV とレポートの `SHA-256` を保存し、試聴の準備時と採択時に両方を照合する。匿名試聴には独立したコピーを使い、その内容も照合する。採択時には保存した台本と設定も確認する。旧形式の試行を聴き直したり新たに採択したりするには、別のディレクトリで試行をやり直す。
 

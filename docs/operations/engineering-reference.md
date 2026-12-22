@@ -15,7 +15,7 @@ corresponding subsystem.
       physical power scan (`linear_power_scan`) places each channel's hop energy at its
       instantaneous frequency, split linearly between the two nearest bins, and divides
       by the bank's coverage at that frequency, so a sine of amplitude A sums to A²/2.
-      It serves Flora resources, reports, temporal taps and spectral history. The NSGT
+      It serves Flora resources, temporal taps and spectral history. The NSGT
       that used to provide this scan was removed on 2026-12-05.
     - `harmonicity_kernel.rs`: Virtual pitch/root detection via harmonic templates.
     - `roughness_kernel.rs`: Sensory dissonance calculation via interference kernels.
@@ -253,10 +253,11 @@ outside the renderer contract.
 
 ### Analysis and Self-Exclusion
 
-The power scan is enabled once at wiring: on the mixed bus for reports, its
-temporal observation tap or mixed-bus Flora resources; on the presentation bus
-only for reports or its tap. The GUI no longer requests it. Spectral history
-exists only for reports, its sole reader. Without a consumer the projection is
+The power scan is enabled once at wiring: on the mixed bus for spectral history,
+its temporal observation tap or mixed-bus Flora resources; on the presentation
+bus only for spectral history or its tap. The GUI no longer requests it. Spectral
+history exists only for a report run with `--report-spectral-history`, its sole
+reader. Without a consumer the projection is
 skipped; gap publication still waits the same sample-counted window
 (`[analysis].nfft`). Voice observers skip it.
 
@@ -264,7 +265,7 @@ The analysis worker (`src/core/analysis_worker.rs`) is a separate thread. Stream
 and synchronous analysis share front-end/potential scratch; `AnalysisStream::process`
 (`src/core/stream/analysis.rs`) returns a borrowed Landscape. The worker clones only
 at publication (every Ordered frame or the last Latest frame), attaching a spectral
-history snapshot when reports enabled one. This still allocates; the former
+history snapshot when a report asked for one. This still allocates; the former
 per-hop count is obsolete.
 
 A scenario reserves observers for populations with pitch/environment self-exclusion,

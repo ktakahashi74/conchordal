@@ -72,6 +72,13 @@ function observe(result) {
     run.underrunAtSec.push(round(result.playedFrames / result.sampleRate, 1));
     run.underruns = result.underruns;
   }
+  // A longer lookahead cannot help a device that computes slower than it plays: say so once.
+  const late = (x) => x?.underruns > 0 && x.mean > result.hop / result.sampleRate * 1000;
+  if (late(run.windows[w - 1]) && late(run.windows[w - 2])) {
+    show(byId('slow'), text(
+      'This device cannot compute the performance in real time, so dropouts will continue. Closing other programs or turning Display off may help.',
+      'この端末では計算が演奏に追いつかないため、音切れが続きます。ほかのアプリを閉じるか、「画面表示」をオフにすると改善することがあります。'));
+  }
   if (document.hidden) window.hidden = 1;
   if (byId('view').getAttribute('aria-pressed') === 'true') window.gui = 1;
   if (!run.latency && player.session?.context) {
@@ -247,6 +254,7 @@ function begin() {
 function start(id = selected) {
   if (displayLost) return;
   byId('error').hidden = true;
+  show(byId('slow'), '');
   const current = ++epoch;
   busy = true;
   controls();
@@ -271,6 +279,7 @@ function start(id = selected) {
 }
 function stop() {
   byId('error').hidden = true;
+  show(byId('slow'), '');
   const returnFocus = document.activeElement === byId('stop');
   ++epoch;
   byId('repeat').checked = false;

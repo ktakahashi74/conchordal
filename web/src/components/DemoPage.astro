@@ -139,6 +139,7 @@ const csp = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-
           </div>
         </div>
         <p id="demo-error" role="alert" hidden></p>
+        <p id="demo-slow" role="status"></p>
         <div id="demo-hardware" class="hardware" role="region" aria-label={copy.dropoutAria} hidden>
           <p>{copy.dropoutPrompt}</p>
           <pre id="demo-hardware-values"></pre>
@@ -243,6 +244,8 @@ const csp = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-
   .options label { padding:0 4px; }
   input { width:16px; height:16px; margin:0; accent-color:var(--accent); }
   #demo-error { margin:0 0 12px; color:#fca5a5; overflow-wrap:anywhere; }
+  #demo-slow { margin:0 0 12px; font-size:.9375rem; color:var(--text2); }
+  #demo-slow:empty { margin:0; }
   .hardware { border:1px solid var(--accent); border-radius:8px; padding:12px; margin-bottom:12px; background:var(--bg3); }
   .hardware p { margin:0 0 8px; }
   .hardware pre { font-size:.8125rem; padding:12px; margin:0 0 8px; background:var(--bg2); border-radius:6px; overflow:auto; }

@@ -224,7 +224,7 @@ Common operations:
 * Keep the window open after playback: `--wait-user-exit`
 * Exit when the scenario ends: `--wait-user-exit=false`
 
-Meter input configuration is documented in the [rhythm guide](docs/rhai_book/src/concepts/rhythm.md#research-controls).
+Research builds add a meter input setting, described in the [rhythm guide](docs/rhai_book/src/concepts/rhythm.md#research-controls).
 
 `[audio].output_gain_db` sets playback and offline WAV gain. An explicit value
 overrides the room-mode default. The engine adds the scene's `output_gain()` in

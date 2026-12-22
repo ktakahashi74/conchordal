@@ -4,9 +4,9 @@ description = "Conchordal 生態系を駆動する心理音響アルゴリズム
 template = "page.html"
 [extra]
 author = "Koichi Takahashi"
-last_updated = "2026-12-05"
+last_updated = "2026-12-22"
 source_version = "0.6.0"
-revision_scope = "単一音響フラックス拍節推定器、直接 MeterState、VoiceLife・TonePool・VoiceActuator 構成、Rain および音響空間モデル、NSGT に代わるフィルタバンクのパワー、分割畳み込みの部屋への同期と現在形記述への再構成"
+revision_scope = "単一音響フラックス拍節推定器、直接 MeterState、VoiceLife・TonePool・Voice 実行部の構成、Rain および音響空間モデル、NSGT に代わるフィルタバンクのパワー、分割畳み込みの部屋への同期と現在形記述への再構成"
 +++
 
 # 1. 導入：バイオアコースティック・パラダイム
@@ -172,7 +172,7 @@ $$ C_{\mathrm{score}} = a\,H_{01} + b\,R_{01} + c\,H_{01}R_{01} + d $$
 | $C_{\mathrm{level01}}^{\mathrm{eff}}$ | $\sigma(\beta(C_{\mathrm{score}}^{\mathrm{eff}} - \theta))$ | $[0, 1]$ | 代謝と聴取モデルが参照する実効水準 |
 | $C_{\mathrm{density\_mass}}^{\mathrm{eff}}$ | $(1 - h)\,C_{\mathrm{density\_mass}}$ | $[0, +\infty)$ | 局所配置が参照する実効質量 |
 
-ここで $\sigma(x) = 1/(1 + e^{-x})$、$h \in [0, 1]$ は §3.5 の順応状態である。場配置（`SpawnStrategy::Field`）は指定周波数帯域を切り出し、占有済みビンを遮蔽したうえで局所正規化する（全質量ゼロ時は非占有域一様、さらに全占有時は帯域一様へフォールバックする）。設定で `birth_surrogate = true` を選ぶと、対応する `Sine`・`Harmonic` レシピの誕生評価において単一点参照の代わりに単体身体密度モデルの ERB 重み付き積分を用いる。
+ここで $\sigma(x) = 1/(1 + e^{-x})$、$h \in [0, 1]$ は §3.5 の順応状態である。場配置（`SpawnStrategy::Field`）は指定周波数帯域を切り出し、占有済みビンを遮蔽したうえで局所正規化する（全質量ゼロ時は非占有域一様、さらに全占有時は帯域一様へフォールバックする）。研究ビルドでは、設定で `birth_surrogate = true` を選ぶと、対応する `Sine`・`Harmonic` レシピの誕生評価において単一点参照の代わりに単体身体密度モデルの ERB 重み付き積分を用いる。
 
 ### 参照依存の調波支持と時間的調波関係
 
@@ -221,7 +221,7 @@ $$ T^+ = T^-\left(1 + \eta_p\,g\,\frac{\sin\epsilon_{j-1}}{2\pi}\right), \qquad 
 
 初回の確証ではそのオンセットへ $\varphi = 0$ を固定し、それ自身を確信度証拠には数えない。確立済みの拍は 2〜4 拍分の欠落を跨いでも維持される。分割位相は $2\varphi, 3\varphi, 4\varphi$ を追い、小節群（2・3・4 拍）は累積拍数上の強拍反復から検出する。
 
-任意の連続入力経路（`temporal_meter_t2 = true`、既定 false）を有効にすると、AMT 1.6 による $30 \times 4$ 変調帯域（§5.4）の正の立ち上がり重なりがこの同一の `MeterNetwork` へ周期候補を供給する。この場合も位相・強度更新は音響フラックスが担う。
+研究ビルド専用の連続入力経路（`temporal_meter_t2 = true`、既定 false）を有効にすると、AMT 1.6 による $30 \times 4$ 変調帯域（§5.4）の正の立ち上がり重なりがこの同一の `MeterNetwork` へ周期候補を供給する。この場合も位相・強度更新は音響フラックスが担う。
 
 ## 4.2 拍確信度：位相同期とパターン反復
 
@@ -264,7 +264,7 @@ $$ T^+ = T^-\left(1 + \eta_p\,g\,\frac{\sin\epsilon_{j-1}}{2\pi}\right), \qquad 
 
 `AnyBackend` は `Sine`・`Harmonic` を構造体配列型 `OscillatorBank`（音高と 1/f 揺らぎの更新 64 サンプル周期）へ、`Modal` を減衰変形結合型 `ModalEngine` へ振り分ける。
 
-既定レンダラは身体出力へ直接 ADSR を掛ける。設定 `render_prototype = true` で選べる励起レンダラでは ADSR が身体への入力励起のみを整形し、`Sine`・`Harmonic` は実効 Off で直ちに無音になる一方、`Modal` はモード固有の自由減衰を保ち続け、実効 Off と Tone 破棄が分離される。
+既定レンダラは身体出力へ直接 ADSR を掛ける。研究ビルドの設定 `render_prototype = true` で選べる励起レンダラでは ADSR が身体への入力励起のみを整形し、`Sine`・`Harmonic` は実効 Off で直ちに無音になる一方、`Modal` はモード固有の自由減衰を保ち続け、実効 Off と Tone 破棄が分離される。
 
 ### 5.1.2 四つの直交コンポーネント
 
@@ -273,7 +273,7 @@ $$ T^+ = T^-\left(1 + \eta_p\,g\,\frac{\sin\epsilon_{j-1}}{2\pi}\right), \qquad 
 - **`PitchController`**（`life/pitch_core.rs`）：`Log2Space` 上で次の音高目標を提案する。局所勾配・メトロポリス探索の `PitchHillClimbPitchCore` と、極大ソフトマックス抽出の `PitchPeakSamplerCore` の二種を備え、共通の探索温度 `temperature` を持つ。
 - **`PhonationEngine`**（`life/phonation_engine.rs`）：タイミング時計（`CouplingClock` または音響参加）、音長規則、`ShapePolicy`（Base/Connect 発音慣性）、`TiePolicy`（同音高延長）を統括する。
 - **`VoiceLife`**（`life/voice_life.rs`）：正規化エネルギー、基礎消費・連続回復・発音収支、活力スケーリング、生存適格ゲートを保持する。
-- **`VoiceActuator`**（`life/voice_actuator.rs`）：1 ホップ内の連続滑走、遅延・閾値再アタック、`ShapePolicy`、`TiePolicy`、順応スパン、実行順音高記憶を単一の時系列パスで統合実行する。
+- **Voice 実行部**（`life/voice_actuator.rs`、`Voice` に実装）：1 ホップ内の連続滑走、遅延・閾値再アタック、`ShapePolicy`、`TiePolicy`、順応スパン、実行順音高記憶を単一の時系列パスで統合実行する。
 
 生息環境へ送出される Voice には、作者規則の緩やかな呼吸揺らぎ `DroneSway`（$0.05\,\mathrm{Hz}$ LFO と確信度依存の深さ）が掛かり、提示専用 Voice は無変調で鳴る。意図と結果は制御信号 **Planned**（提案目標・跳躍幅・顕著性）と **Error**（現在身体音高と目標の差）に分かれ、`PitchController` は `Error` を読まない。
 
@@ -293,7 +293,7 @@ $$ \Delta E_{\mathrm{recovery}} = \frac{V(C^{\mathrm{eff}})}{T_r}\,\Delta t, \qq
 
 ここで $T_e$ は `endurance_sec`（回復・発音なしで適合度ゼロ時の枯渇時間）、$p_d$ は `dissonance_penalty`（ゼロ適合時の寿命を保ったまま高協和域での延命を与える）、$T_r$ は任意の `recovery_sec`、$V(C^{\mathrm{eff}})$ は協和生存窓信号、$f_c, f_r$ は発音消費比・回復比である。発音収支が有効な個体では活力 $E^{0.5}$ が振幅をスケーリングし、エネルギー枯渇で再発音を止めてフェードアウトする。`phonate_when_viable()` は生存窓が開くまで初回発音を待機させる。
 
-既定の代謝は基音位置の $C_{\mathrm{level01}}^{\mathrm{eff}}$ を読む。`[body_metabolism]` を有効にすると、対応 Voice をラウンドロビン（ホップあたり上限 `updates_per_hop`、既定 2）で選び、自己 PCM を差し引いた環境場に対して代表身体密度の ERB 重み付き平均を評価する。
+既定の代謝は基音位置の $C_{\mathrm{level01}}^{\mathrm{eff}}$ を読む。研究ビルドで `[body_metabolism]` を有効にすると、対応 Voice をラウンドロビン（ホップあたり上限 `updates_per_hop`、既定 2）で選び、自己 PCM を差し引いた環境場に対して代表身体密度の ERB 重み付き平均を評価する。
 
 Population 単位の**再生産**（`respawn_random`, `respawn_hereditary`, `respawn_consonance`）は枯渇個体を `respawn_capacity` まで補充し、適合したニッチが生き残り不協和・順応帯域が入れ替わるダーウィン的閉ループを完成させる。
 
@@ -344,7 +344,7 @@ $$ f_{\mathrm{eff}} = (1 - \ell)\,f_{\mathrm{int}} + \ell\,f_{\mathrm{beat}}, \q
 
 `entrained()` は `intrinsic_rate(hz)`（既定 $2\,\mathrm{Hz}$）周りの半オクターブ・ガウス親和度で重み付けた反復周期へ適応し、根拠が途絶えると固有速度へ戻る。`flow()` は周期適応せず、共通 1/f `Sway` の下で $0.035\text{–}4\,\mathrm{s}$ の不規則更新間隔を保つ。
 
-任意の **T2 前処理経路**は AMT 1.6 聴覚変調連鎖——`erbspacebw(80, 8000, 1, 1000)` 上の 30 帯域ガンマトーンフィルタバンク、半波整流と $1\,\mathrm{kHz}$ 内有毛細胞低域通過、5 段順応ループ（`limit = 10`）、および 4 変調出力（LP $2.5\,\mathrm{Hz}$、符号付き BP $5, 10\,\mathrm{Hz}$、絶対値 BP $50/3\,\mathrm{Hz}$）——を実装する。単一の生成側拍節推定器の連続反復入力（`temporal_meter_t2 = true`）に加え、明示設定 `[temporal_t2]`・`[temporal_onset_comparison]` により群帰属アクセントおよび周期的次回到着コスト $\kappa\,w_{\mathrm{arr}}(1 - P)$ を有効化できる。
+研究ビルド専用の **T2 前処理経路**は AMT 1.6 聴覚変調連鎖——`erbspacebw(80, 8000, 1, 1000)` 上の 30 帯域ガンマトーンフィルタバンク、半波整流と $1\,\mathrm{kHz}$ 内有毛細胞低域通過、5 段順応ループ（`limit = 10`）、および 4 変調出力（LP $2.5\,\mathrm{Hz}$、符号付き BP $5, 10\,\mathrm{Hz}$、絶対値 BP $50/3\,\mathrm{Hz}$）——を実装する。単一の生成側拍節推定器の連続反復入力（`temporal_meter_t2 = true`）に加え、明示設定 `[temporal_t2]`・`[temporal_onset_comparison]` により群帰属アクセントおよび周期的次回到着コスト $\kappa\,w_{\mathrm{arr}}(1 - P)$ を有効化できる。
 
 ### 音長、休止、滞留、およびオンセット応答
 
@@ -406,7 +406,7 @@ Conchordal はリアルタイム音声合成と数値聴覚解析を両立する
 
 実行時は最大六つのスレッド文脈を協調動作させる。
 
-1. **オーディオスレッド（実時間優先）**：`cpal`（`audio/output.rs`）が管理し、ロックとヒープ確保を完全に禁じる。ロックフリー・リングバッファからサンプルを取り出し、`[audio].output_gain_db`（既定 $+4.5\,\mathrm{dB}$）と出力保護（`peak-limiter`, `soft-clip`, `none`）をインプレース適用して出力機器へ渡す。
+1. **オーディオスレッド（実時間優先）**：`cpal`（`audio/output.rs`）が管理し、ロックとヒープ確保を完全に禁じる。ロックフリー・リングバッファからサンプルを取り出し、出力ゲイン（`[audio].output_gain_db` と場面の `output_gain()` の和。前者の既定は部屋ごとに決まり、既定の提示用の部屋で $-5.0\,\mathrm{dB}$、部屋なしで $+4.0\,\mathrm{dB}$）と出力保護（`peak-limiter`, `soft-clip`, `none`）をインプレース適用して出力機器へ渡す。
 2. **解析スレッド**：`AnalysisStream`（`core/analysis_worker.rs`）が生息環境バスを受信し、主観強度・粗さ・調波性・条件付きの物理パワーを計算して生 `Landscape` を有界チャネルで返す。
 3. **聴取解析スレッド**：提示バス上で `ListenerTwin` を実行し、UI 計測・レポート・任意の DCC 還流を供給する。
 4. **ワーカースレッド**：主シミュレーションループ（`runtime/worker.rs`）。解析結果の統合、順応更新、Conductor 指令の適用、Voice・Flora・Rain の前進、単一生息環境 `MeterNetwork` の更新、`ScheduleRenderer` と `RoomBuses` による合成、リングバッファ投入を担う。
@@ -421,7 +421,7 @@ Conchordal はリアルタイム音声合成と数値聴覚解析を両立する
 2. **解析スレッド**が最新の生 `Landscape`（$R_{01}, H_{01}$、主観強度、必要時のパワー・支持場）を返す。
 3. **ワーカースレッド**がスナップショットを取り込み、基底協和表現と `HabituationField` を更新して実効場を公開する。
 4. **ワーカースレッド**が生息環境バスの音響フラックス（`DorsalStream`）のみから単一の `MeterNetwork` を進め、`MeterState` を直接公開する。
-5. `Community` が Voice（音高探索・`VoiceLife`・`PhonationEngine`・`VoiceActuator`・再生産）、Flora（生物量・資源・レーン）、Rain（ポアソン衝突・`Sway`・共鳴物体）を前進させる。
+5. `Community` が Voice（音高探索・`VoiceLife`・`PhonationEngine`・実行部・再生産）、Flora（生物量・資源・レーン）、Rain（ポアソン衝突・`Sway`・共鳴物体）を前進させる。
 6. `[dcc]` 結合が非ゼロのとき、`ListenerTwin` の `static_pull_level * coupling_strength` が有界な探索温度加算として Voice へ還流する。
 7. `ScheduleRenderer` が `PhonationBatch` を `TonePool` へ適用し、生息環境・提示両バスをブロック単位で合成しつつ確定記録を `ExecutionLog` へ蓄える。
 8. 提示サンプルをロックフリー・リングバッファ経由で**オーディオスレッド**へ渡す。
@@ -472,7 +472,7 @@ Conductor は [Rhai](https://rhai.rs/) を組み込み、作曲者がマクロ�
 
 Conchordal は音符や拍格子といった記号的抽象を、連続的な生理モデル——`Log2Space` と ERB 臨界帯域、因果フィルタバンク粗さと兄弟投影調波性、単一音響フラックスによる創発的拍節、そして放射音のみで結ばれた Voice・Flora・Rain の生態系——へ置き換える。論文 *"Conchordal: Emergent Harmony via Direct Cognitive Coupling in a Psychoacoustic Landscape"*（arXiv:2603.25637）の統制実験は、この知覚地形上での自己組織化、淘汰、同期、および遺伝的蓄積を実証した。
 
-現在の v0.6.0 構成は、時間軸を単一音響フラックス `MeterNetwork` と直接 `MeterState` へ統一し、Voice 実行を `VoiceLife`・`VoiceActuator`・再利用 `TonePool`・ブロック合成へ整理したうえで、確率的 `Rain`・実測音響空間・根拠区分を明示した任意認知記憶層を統合している。
+現在の v0.6.0 構成は、時間軸を単一音響フラックス `MeterNetwork` と直接 `MeterState` へ統一し、Voice 実行を `VoiceLife`・Voice 実行部・再利用 `TonePool`・ブロック合成へ整理したうえで、確率的 `Rain`・実測音響空間・根拠区分を明示した任意認知記憶層を統合している。
 
 # 9. Manifesto との対応および未解決課題
 
@@ -484,14 +484,14 @@ Conchordal は音符や拍格子といった記号的抽象を、連続的な生
 | :--- | :--- | :--- | :--- |
 | 記号中間表現を排した生成 | `Log2Space` と Landscape。エンジン内に音名・音階・拍子記号を持たない | §2–4 | 実装済み |
 | 周波数軸の地形（蝸牛・脳幹モデル） | 因果フィルタバンク、粗さ畳み込み、兄弟投影調波性、双線形協和カーネル | §3 | 実装済み |
-| 時間軸の地形（神経振動） | 単一音響フラックス `MeterNetwork`（強制 Hopf ＋ オンセット／T2 反復）と直接 `MeterState`、`metric()`/`entrained()`/`flow()` | §4, §5.4 | 部分的（多様な条件での時間関係持続と小節強拍は継続課題） |
+| 時間軸の地形（神経振動） | 単一音響フラックス `MeterNetwork`（強制 Hopf ＋ オンセット反復、T2 反復は研究ビルド）と直接 `MeterState`、`metric()`/`entrained()`/`flow()` | §4, §5.4 | 部分的（多様な条件での時間関係持続と小節強拍は継続課題） |
 | 地形の可変性（文化・順応） | 協和カーネル、`set_roughness_aversion`、`set_harmonicity_preference`、既定有効の `HabituationField` | §3.4–3.5 | 部分的（文化固有の音律体系は未統合） |
 | 順応と予測 | `AdaptationContext`、`HabituationField`、反復・エネルギー予測、PPM-Decay / AR(1) / IPEM / LBDM / 時間的調波関係 | §3.4–3.5, §5.5 | 部分的（任意認知層は実装済み、統合的長期フレーズ計画は未解決） |
-| 音響的生命：知覚・代謝・自律 | `VoiceLife`, `PitchController`, `PhonationEngine`, `VoiceActuator`, 生存適格と再生産 | §5.1–5.3 | 実装済み |
+| 音響的生命：知覚・代謝・自律 | `VoiceLife`, `PitchController`, `PhonationEngine`, Voice 実行部, 生存適格と再生産 | §5.1–5.3 | 実装済み |
 | Voice 以外の音響住人 | `Flora`（消費者–資源スペクトル生物量）と `Rain`（ポアソン衝突＋共鳴物体） | §5.6–5.7 | 実装済み（作者規則・Experimental API） |
 | 中央指揮者の不在 | 局所知覚のみ。全住人が単一の生息環境拍節推定器を共有 | §4–5 | 実装済み |
 | マクロ演出としてのシナリオ | 軸別排他 IR と全体事前分布を備えた Rhai Conductor | §6.3 | 実装済み |
-| 空間と身体の物理 | 実測有限室応答（`room`/`site`）と任意励起レンダラ（`render_prototype`） | §5.1, §5.1.3 | 実装済み（励起レンダラは任意選択） |
+| 空間と身体の物理 | 実測有限室応答（`room`/`site`）と任意励起レンダラ（`render_prototype`、研究ビルド） | §5.1, §5.1.3 | 実装済み（励起レンダラは任意選択） |
 | DCC 第 2 段階：生体信号閉ループ | `ListenerTwin` 静的引力から音高探索温度への還流（`[dcc]`） | §3.1.3, §6.2 | 模擬ループ実装済み（既定オフ）、実生体信号ループは未解決 |
 | 録音なき生演奏 | バイナリ境界エアギャップ（`conchordal` は書込経路なし、オフライン描画は `conchordal-render`） | §6 | 実装済み |
 | 予定終端のない演奏 | `endless()`、歩調制御アウトボックス、刻み／`f64` 時計、音声復旧、安定化累積数値演算 | §6.4–6.5 | 実装済み（長時間機器復旧・過負荷特性の完全検証は継続課題） |

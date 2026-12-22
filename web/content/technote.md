@@ -4,9 +4,9 @@ description = "A deep dive into the psychoacoustic algorithms, logarithmic signa
 template = "page.html"
 [extra]
 author = "Koichi Takahashi"
-last_updated = "2026-12-05"
+last_updated = "2026-12-22"
 source_version = "0.6.0"
-revision_scope = "Unified acoustic-flux meter, direct MeterState, VoiceLife/TonePool/VoiceActuator architecture, Rain and Room acoustics, filterbank power in place of NSGT, partitioned room convolution, and present-tense mathematical synthesis"
+revision_scope = "Unified acoustic-flux meter, direct MeterState, VoiceLife/TonePool/Voice actuator architecture, Rain and Room acoustics, filterbank power in place of NSGT, partitioned room convolution, and present-tense mathematical synthesis"
 +++
 
 # 1. Introduction: The Bio-Acoustic Paradigm
@@ -172,7 +172,7 @@ Default coefficients are $a = 1.0$, $b = -1.35$, $c = 1.0$, $d = 0.0$. Because $
 | $C_{\mathrm{level01}}^{\mathrm{eff}}$ | $\sigma(\beta(C_{\mathrm{score}}^{\mathrm{eff}} - \theta))$ | $[0, 1]$ | Eroded level for metabolism and listener |
 | $C_{\mathrm{density\_mass}}^{\mathrm{eff}}$ | $(1 - h)\,C_{\mathrm{density\_mass}}$ | $[0, +\infty)$ | Eroded mass for range-local spawn |
 
-where $\sigma(x) = 1/(1 + e^{-x})$ and $h \in [0, 1]$ is the Landscape habituation state (§3.5). Field placement (`SpawnStrategy::Field`) slices the requested frequency extent, masks occupied bins, normalizes locally, and falls back to unoccupied-uniform then full-range uniform if mass is zero. Setting `birth_surrogate = true` in configuration replaces point sampling at birth with an ERB-weighted integral of a direct single-body density model over the terrain for supported `Sine` and `Harmonic` recipes.
+where $\sigma(x) = 1/(1 + e^{-x})$ and $h \in [0, 1]$ is the Landscape habituation state (§3.5). Field placement (`SpawnStrategy::Field`) slices the requested frequency extent, masks occupied bins, normalizes locally, and falls back to unoccupied-uniform then full-range uniform if mass is zero. In research builds, setting `birth_surrogate = true` in configuration replaces point sampling at birth with an ERB-weighted integral of a direct single-body density model over the terrain for supported `Sine` and `Harmonic` recipes.
 
 ### Reference-Dependent Harmonic Support and Temporal Relations
 
@@ -221,7 +221,7 @@ To confirm tempo from acoustic structure rather than chance transients, the mete
 
 First corroboration anchors $\varphi = 0$ to that onset without counting the onset as evidence for itself. Once established, the tactus persists across missing beats (an interval matching $2, 3,$ or $4$ current periods retains the beat). Subdivision phases follow $2\varphi, 3\varphi, 4\varphi$, while measure groupings ($2, 3,$ or $4$ beats per measure) track periodic accent recurrence on the unwrapped beat count.
 
-An optional continuous input path (`temporal_meter_t2 = true`, default false) feeds positive rises of the 30×4 AMT 1.6 modulation bands (§5.4) into lag-overlap recurrence inside this same production meter, while habitat flux continues to supply phase and intensity.
+In research builds, an optional continuous input path (`temporal_meter_t2 = true`, default false) feeds positive rises of the 30×4 AMT 1.6 modulation bands (§5.4) into lag-overlap recurrence inside this same production meter, while habitat flux continues to supply phase and intensity.
 
 ## 4.2 Beat Confidence: Phase Locking and Pattern Recurrence
 
@@ -264,7 +264,7 @@ Each Voice projects a spectral footprint through one of three `BodyMethod` types
 
 `AnyBackend` dispatches `Sine` and `Harmonic` to a cache-friendly struct-of-arrays `OscillatorBank` (64-sample pitch and 1/f motion refresh) and `Modal` to a Damped Modified Coupled Form `ModalEngine`.
 
-The default renderer applies output ADSR directly to body output. Setting `render_prototype = true` selects an excitation renderer that shapes excitation before body radiation: `Sine` and `Harmonic` respond immediately and stop radiating at effective Off, while `Modal` retains mode-specific free decay after Off, separating effective Off from final Tone disposal.
+The default renderer applies output ADSR directly to body output. In research builds, setting `render_prototype = true` selects an excitation renderer that shapes excitation before body radiation: `Sine` and `Harmonic` respond immediately and stop radiating at effective Off, while `Modal` retains mode-specific free decay after Off, separating effective Off from final Tone disposal.
 
 ### 5.1.2 Voice Components
 
@@ -273,7 +273,7 @@ A `Voice` (`life/voice.rs`) coordinates four orthogonal subsystems rather than h
 - **`PitchController`** (`life/pitch_core.rs`): proposes frequency targets on `Log2Space` via either `PitchHillClimbPitchCore` (local gradient/Metropolis exploration with `neighbor_step_log2`, `tessitura_gravity`, `landscape_weight`, `move_cost`, and `temperature`) or `PitchPeakSamplerCore` (softmax peak sampling with `window_cents`, `top_k`, `sigma_cents`, `random_candidates`, and shared `temperature`).
 - **`PhonationEngine`** (`life/phonation_engine.rs`): manages timing clocks (`CouplingClock` or acoustic participation), note duration, `ShapePolicy` (Base/Connect articulation inertia), and `TiePolicy` (same-pitch extension).
 - **`VoiceLife`** (`life/voice_life.rs`): encapsulates normalized energy, metabolic drain/recharge, vitality scaling, and viability gating.
-- **`VoiceActuator`** (`life/voice_actuator.rs`): executes one chronological hop pass unifying continuous glide, deferred or thresholded reattack, `ShapePolicy`, `TiePolicy`, habituation spans, and execution-ordered pitch memory.
+- **Voice actuator** (`life/voice_actuator.rs`, implemented on `Voice`): executes one chronological hop pass unifying continuous glide, deferred or thresholded reattack, `ShapePolicy`, `TiePolicy`, habituation spans, and execution-ordered pitch memory.
 
 Habitat-routed Voices carry a subtle `DroneSway` render modulator (author rule: $0.05\,\mathrm{Hz}$ low-frequency breath sway with confidence-weighted depth); presentation-only Voices run unmodulated. Intention and feedback stay decoupled through control-plane **Planned** (proposed target, jump distance, salience) and **Error** (current body pitch vs. target) signals; `PitchController` never reads `Error`.
 
@@ -293,7 +293,7 @@ $$ \Delta E_{\mathrm{recovery}} = \frac{V(C^{\mathrm{eff}})}{T_r}\,\Delta t, \qq
 
 Here $T_e$ is `endurance_sec` (depletion time at zero consonance with recovery and attacks disabled), $p_d$ is `dissonance_penalty` (extending lifetime in consonant regions while preserving zero-fit endurance), $T_r$ is optional `recovery_sec`, $V(C^{\mathrm{eff}})$ is the consonance-viability window signal, and $f_c, f_r$ are `attack_cost_fraction` and `attack_recharge_fraction`. When onset economy is active, amplitude scales with vitality $E^{0.5}$. Energy depletion halts retriggering and fades the Voice out; `phonate_when_viable()` withholds the initial attack until the viability window opens.
 
-By default, metabolism reads $C_{\mathrm{level01}}^{\mathrm{eff}}$ at the Voice's fundamental. Enabling `[body_metabolism]` instead subtracts each supported Voice's own habitat PCM round-robin (`updates_per_hop`, default budget 2) and integrates the effective consonance score against the Voice's representative body density over ERB cells.
+By default, metabolism reads $C_{\mathrm{level01}}^{\mathrm{eff}}$ at the Voice's fundamental. Enabling `[body_metabolism]` in a research build instead subtracts each supported Voice's own habitat PCM round-robin (`updates_per_hop`, default budget 2) and integrates the effective consonance score against the Voice's representative body density over ERB cells.
 
 Population-level **respawn** (`respawn_random`, `respawn_hereditary`, `respawn_consonance`) replaces depleted Voices up to `respawn_capacity`, closing the Darwinian loop: fit niches persist and reproduce, while dissonant or habituated regions turn over.
 
@@ -344,7 +344,7 @@ Participation separates causal habitat observation from bodily due time. Subtrac
 
 `entrained()` adapts its participation period toward corroborated recurrence weighted by a half-octave Gaussian affinity around `intrinsic_rate(hz)` (default $2\,\mathrm{Hz}$), relaxing back toward `intrinsic_rate` when references fade. `flow()` preserves its intrinsic scale for irregular renewal intervals ($0.035\text{–}4\,\mathrm{s}$ bounds) modulated by 1/f `Sway`.
 
-An optional **T2 preprocessing path** implements an AMT 1.6 auditory modulation chain—30 gammatone bands on `erbspacebw(80, 8000, 1, 1000)`, half-wave rectification and $1\,\mathrm{kHz}$ IHC low-pass filtering, five adaptation loops (`limit = 10`), and four modulation outputs (LP $2.5\,\mathrm{Hz}$, signed BP $5$ and $10\,\mathrm{Hz}$, absolute BP $50/3\,\mathrm{Hz}$). Beyond feeding optional continuous meter recurrence (`temporal_meter_t2 = true`), explicit `[temporal_t2]` and `[temporal_onset_comparison]` configurations can form group-attributed accents and periodic next-arrival costs $\kappa\,w_{\mathrm{arr}}(1 - P)$.
+In research builds, an optional **T2 preprocessing path** implements an AMT 1.6 auditory modulation chain—30 gammatone bands on `erbspacebw(80, 8000, 1, 1000)`, half-wave rectification and $1\,\mathrm{kHz}$ IHC low-pass filtering, five adaptation loops (`limit = 10`), and four modulation outputs (LP $2.5\,\mathrm{Hz}$, signed BP $5$ and $10\,\mathrm{Hz}$, absolute BP $50/3\,\mathrm{Hz}$). Beyond feeding optional continuous meter recurrence (`temporal_meter_t2 = true`), explicit `[temporal_t2]` and `[temporal_onset_comparison]` configurations can form group-attributed accents and periodic next-arrival costs $\kappa\,w_{\mathrm{arr}}(1 - P)$.
 
 ### Duration, Rest, Dwell, and Onset Response
 
@@ -406,7 +406,7 @@ Conchordal is implemented in Rust to pair real-time audio synthesis with numeric
 
 The runtime coordinates up to six thread contexts:
 
-1. **Audio Thread (Real-Time Priority)**: managed by `cpal` (`audio/output.rs`). Lock-free and allocation-free; pops samples from a ring buffer, applies `[audio].output_gain_db` (default $+4.5\,\mathrm{dB}$) and the selected output guard (`peak-limiter`, `soft-clip`, or `none`) in place, and feeds the output device.
+1. **Audio Thread (Real-Time Priority)**: managed by `cpal` (`audio/output.rs`). Lock-free and allocation-free; pops samples from a ring buffer, applies the output gain (`[audio].output_gain_db`, by default set per room: $-5.0\,\mathrm{dB}$ for the default presentation room and $+4.0\,\mathrm{dB}$ without a room, plus the scene's `output_gain()`) and the selected output guard (`peak-limiter`, `soft-clip`, or `none`) in place, and feeds the output device.
 2. **Analysis Thread**: runs `AnalysisStream` (`core/analysis_worker.rs`) on habitat-bus hops, computing subjective intensity, Roughness, Harmonicity, and conditional physical power, returning raw `Landscape` snapshots over a bounded channel.
 3. **Listener-Analysis Thread**: runs the `ListenerTwin` pipeline on presentation-bus hops for UI telemetry, reports, and optional DCC feedback.
 4. **Worker Thread**: runs the main simulation loop (`runtime/worker.rs`): merges analysis snapshots, updates habituation, dispatches Conductor actions, steps Voices, Flora, and Rain, advances the single habitat `MeterNetwork`, renders audio through `ScheduleRenderer` and `RoomBuses`, and feeds the audio ring buffer.
@@ -421,7 +421,7 @@ Every simulation hop executes one deterministic perception–action cycle:
 2. The **Analysis Thread** produces raw `Landscape` fields ($R_{01}, H_{01}$, subjective intensity, and conditional power/support data).
 3. The **Worker Thread** merges the snapshot, computes base Consonance representations, advances `HabituationField`, and publishes effective views.
 4. The **Worker Thread** advances the single habitat `MeterNetwork` strictly from habitat acoustic flux (`DorsalStream`) and publishes `MeterState` directly.
-5. `Community` advances Voices (pitch search, `VoiceLife`, `PhonationEngine`, `VoiceActuator`, respawn), Flora (biomass, resource, lanes), and Rain (Poisson impacts, `Sway`, resonant objects).
+5. `Community` advances Voices (pitch search, `VoiceLife`, `PhonationEngine`, Voice actuator, respawn), Flora (biomass, resource, lanes), and Rain (Poisson impacts, `Sway`, resonant objects).
 6. When `[dcc]` coupling is nonzero, `ListenerTwin` `static_pull_level * coupling_strength` adds a bounded temperature bonus to Voice pitch search.
 7. `ScheduleRenderer` applies `PhonationBatch` commands against `TonePool`, renders block-major into habitat and presentation buses, and records completed receipts in `ExecutionLog`.
 8. Presentation samples enter the lock-free ring buffer for the **Audio Thread**.
@@ -472,7 +472,7 @@ The bundled `samples/` directory demonstrates how simple local rules produce con
 
 Conchordal replaces symbolic musical abstractions with continuous physiological models: `Log2Space` and ERB critical bands, causal filterbank roughness and Sibling Projection harmonicity, a single acoustic-flux emergent meter, and living populations of Voices, Flora, and Rain coupled solely through sound. Controlled experiments reported in *"Conchordal: Emergent Harmony via Direct Cognitive Coupling in a Psychoacoustic Landscape"* (arXiv:2603.25637) established self-organization, selection, synchronization, and hereditary accumulation on this terrain.
 
-The current v0.6.0 architecture unifies the temporal axis onto one acoustic-flux `MeterNetwork` and direct `MeterState`, consolidates voice execution into `VoiceLife`, `VoiceActuator`, recycled `TonePool`, and block-major rendering, adds stochastic `Rain` and measured room acoustics alongside `Flora`, and exposes composer-level cognitive memory and form controls with transparent evidentiary boundaries.
+The current v0.6.0 architecture unifies the temporal axis onto one acoustic-flux `MeterNetwork` and direct `MeterState`, consolidates voice execution into `VoiceLife`, the Voice actuator, recycled `TonePool`, and block-major rendering, adds stochastic `Rain` and measured room acoustics alongside `Flora`, and exposes composer-level cognitive memory and form controls with transparent evidentiary boundaries.
 
 # 9. Manifesto Correspondence and Open Problems
 
@@ -484,14 +484,14 @@ This chapter summarizes which commitments of the Manifesto the running instrumen
 | :--- | :--- | :--- | :--- |
 | Generation without symbolic intermediaries | `Log2Space` + Landscape; no note names, scales, or time signatures in the engine | §2–4 | Implemented |
 | Frequency-axis terrain (cochlea/brainstem) | Causal filterbank, Roughness convolution, Sibling Projection Harmonicity, bilinear Consonance | §3 | Implemented |
-| Temporal-axis terrain (neural resonance) | Single acoustic-flux `MeterNetwork` (forced Hopf + onset/T2 recurrence) + direct `MeterState`; `metric()`, `entrained()`, `flow()` | §4, §5.4 | Partial (cross-condition persistence and opt-in measure accent remain active research) |
+| Temporal-axis terrain (neural resonance) | Single acoustic-flux `MeterNetwork` (forced Hopf + onset recurrence; T2 recurrence in research builds) + direct `MeterState`; `metric()`, `entrained()`, `flow()` | §4, §5.4 | Partial (cross-condition persistence and opt-in measure accent remain active research) |
 | Landscape variability (culture, habituation) | Consonance kernel, `set_roughness_aversion`, `set_harmonicity_preference`, default-on `HabituationField` | §3.4–3.5 | Partial (cultural tuning systems open) |
 | Adaptation and expectation | `AdaptationContext`, `HabituationField`, recurrence/energy forecasts, PPM-Decay / AR(1) / IPEM / LBDM / temporal harmonic relations | §3.4–3.5, §5.5 | Partial (opt-in cognitive layers implemented; unified long-context phrase planning open) |
-| Acoustic life: perception, metabolism, autonomy | `VoiceLife`, `PitchController`, `PhonationEngine`, `VoiceActuator`, viability & respawn | §5.1–5.3 | Implemented |
+| Acoustic life: perception, metabolism, autonomy | `VoiceLife`, `PitchController`, `PhonationEngine`, Voice actuator, viability & respawn | §5.1–5.3 | Implemented |
 | Non-Voice acoustic inhabitants | `Flora` spectral consumer–resource biomass and `Rain` Poisson impacts + resonant objects | §5.6–5.7 | Implemented (author rules, Experimental API) |
 | No central conductor | Local perception only; one shared habitat meter read by all inhabitants | §4–5 | Implemented |
 | Scenario as macro direction | Rhai Conductor with typed per-axis IR and Director terrain priors | §6.3 | Implemented |
-| Room and body physics | Measured finite room impulse responses (`room`/`site`) and optional excitation renderer (`render_prototype`) | §5.1, §5.1.3 | Implemented (excitation renderer opt-in) |
+| Room and body physics | Measured finite room impulse responses (`room`/`site`) and optional excitation renderer (`render_prototype`, research build) | §5.1, §5.1.3 | Implemented (excitation renderer opt-in) |
 | DCC stage two: biosignal closed loop | `ListenerTwin` static-pull feedback to pitch temperature (`[dcc]`) | §3.1.3, §6.2 | Simulated loop implemented (default off); physical biosignal loop open |
 | Living performance without recording | Air-gap binary boundary (`conchordal` has no disk-write path; offline rendering in `conchordal-render`) | §6 | Implemented |
 | Performance without predetermined end | `endless()`, paced incremental outbox, tick/f64 clocks, audio recovery, stabilized cumulative numerics | §6.4–6.5 | Implemented (long-duration hardware recovery & overload characterization open) |

@@ -183,15 +183,16 @@ Two scene-wide initial settings shape that meter without ever scheduling a note:
 
 ### Research controls
 
-- **`temporal_meter_t2 = true`** (top-level `config.toml` key, default
-  `false`): lets the shared meter infer recurrence directly from continuous
-  habitat filterbank output instead of onset flux peaks.
+- **`temporal_meter_t2 = true`** (research build only, top-level
+  `config.toml` key, default `false`; the default build rejects the key): lets
+  the shared meter infer recurrence directly from continuous habitat
+  filterbank output instead of onset flux peaks.
 - **`scaffold_off()`, `scaffold_shared(hz)`, `scaffold_scrambled(hz, seed)`**:
   impose an external reference pulse for comparison assays; omit them in normal
   compositions.
-- **`syncopate(w)`** (with `observe_felt_beat()` in endless scores): research
-  control for testing felt-beat confirmation and half-beat deferral on
-  `metric()` Voices.
+- **`syncopate(w)`** (research build only, with `observe_felt_beat()` in
+  endless scores): control for testing felt-beat confirmation and half-beat
+  deferral on `metric()` Voices.
 
 For melodic sequence memory, local phrase boundaries, harmonic rhythm, and
 expressive endings, see [Musical Memory and Form](memory_and_form.md).

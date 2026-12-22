@@ -648,7 +648,8 @@ fn stalled_audio_ring_pauses_and_resumes_the_worker_and_stop_still_works() {
     }));
     let (wiring, stop, _, _output) = fixture(opts, "seed(21); wait(10.0);");
     let deadline = Instant::now() + Duration::from_secs(10);
-    while consumer.occupied_len() < 512 {
+    // The probe runs after the hop has filled the ring.
+    while consumer.occupied_len() < 512 || hops.load(Ordering::Relaxed) == 0 {
         assert!(Instant::now() < deadline);
         thread::sleep(Duration::from_millis(1));
     }

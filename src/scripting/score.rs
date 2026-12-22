@@ -6,7 +6,7 @@ use crate::core::timebase::{Tick, Timebase};
 use crate::scenario::{Action, Scenario, SceneMarker, TimedEvent};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread::{self, JoinHandle, Thread};
 use std::time::Duration;
 
@@ -71,6 +71,8 @@ pub(crate) enum Terminal {
 #[derive(Debug)]
 pub(crate) struct ScoreOutbox {
     pub warnings: BTreeMap<(&'static str, rhai::Position), ScriptWarning>,
+    /// First occurrence of each warning until a host prints it.
+    pub unprinted: Vec<ScriptWarning>,
     #[cfg(test)]
     pub script_sizes: (usize, usize, usize),
     pub header: Option<Scenario>,
@@ -87,6 +89,17 @@ pub(crate) struct ScoreOutbox {
 }
 
 impl ScoreOutbox {
+    pub(super) fn warn(&mut self, warning: ScriptWarning) {
+        use std::collections::btree_map::Entry;
+        match self.warnings.entry((warning.kind, warning.position)) {
+            Entry::Occupied(mut entry) => entry.get_mut().count += 1,
+            Entry::Vacant(entry) => {
+                self.unprinted.push(warning.clone());
+                entry.insert(warning);
+            }
+        }
+    }
+
     pub(super) fn overflow(&self) -> bool {
         self.worker_waiting
             && self.unreturned == Credit::default()
@@ -105,6 +118,8 @@ pub(crate) struct ScoreStream {
     pub bound_reached: AtomicBool,
     pub bound: Option<f64>,
     pub capacity: Credit,
+    /// Source file named in diagnostics; unset for a script held in memory.
+    pub path: OnceLock<String>,
     pub(super) warnings: Arc<Mutex<WarningStore>>,
     producer: Mutex<Option<Thread>>,
 }
@@ -118,6 +133,7 @@ impl ScoreStream {
         Arc::new_cyclic(|weak| Self {
             state: Mutex::new(ScoreOutbox {
                 warnings: BTreeMap::new(),
+                unprinted: Vec::new(),
                 #[cfg(test)]
                 script_sizes: (0, 0, 0),
                 header: None,
@@ -138,6 +154,7 @@ impl ScoreStream {
             bound_reached: AtomicBool::new(false),
             bound,
             capacity,
+            path: OnceLock::new(),
             warnings: Arc::new(Mutex::new(WarningStore {
                 entries: BTreeMap::new(),
                 outbox: Some(weak.clone()),
@@ -239,8 +256,8 @@ impl ScoreStream {
                                         .into_iter()
                                         .flatten()
                                     {
-                                        warnings.push((label, ScriptWarning { kind: label, count: 1,
-                                            message: format!("harmonic_rhythm: {label} would remove birth-time participation; previous value retained"), position: rhai::Position::NONE }));
+                                        warnings.push(ScriptWarning { kind: label, count: 1,
+                                            message: format!("harmonic_rhythm: {label} would remove birth-time participation; previous value retained"), position: rhai::Position::NONE });
                                     }
                                 }
                                 _ => {}
@@ -248,12 +265,8 @@ impl ScoreStream {
                         }
                     }
                 }
-                for (kind, warning) in warnings {
-                    state
-                        .warnings
-                        .entry((kind, warning.position))
-                        .and_modify(|w| w.count += 1)
-                        .or_insert(warning);
+                for warning in warnings {
+                    state.warn(warning);
                 }
             }
             state.header = Some(header);
@@ -397,13 +410,34 @@ impl ScoreStream {
         }
     }
 
+    /// Print the warnings that appeared since the last call.
+    pub fn print_warnings(&self) {
+        let new = std::mem::take(&mut self.state.lock().unwrap().unprinted);
+        let path = self.path.get().map_or("script", String::as_str);
+        for warning in new {
+            eprintln!("{}", warning.describe(path));
+        }
+    }
+
+    fn located(&self, error: &ScriptError) -> ScriptError {
+        error.clone().at_path(self.path.get().map(String::as_str))
+    }
+
+    /// The error that stopped the script, with its source location.
+    pub fn failure(&self) -> Option<ScriptError> {
+        match &self.state.lock().unwrap().terminal {
+            Some(Terminal::Failed(error)) => Some(self.located(error)),
+            _ => None,
+        }
+    }
+
     pub fn status(&self) -> ScriptStatus {
         let state = self.state.lock().unwrap();
         ScriptStatus {
             evaluated_through: state.watermark_sec,
             done: matches!(state.terminal, Some(Terminal::Finished)),
             error: match &state.terminal {
-                Some(Terminal::Failed(e)) => Some(e.to_string()),
+                Some(Terminal::Failed(e)) => Some(self.located(e).to_string()),
                 Some(Terminal::Closed(reason)) if reason != "stopped" => Some(reason.clone()),
                 _ => None,
             },
@@ -441,7 +475,9 @@ impl ScriptSession {
                 let state = self.stream.state.lock().unwrap();
                 if !state.published {
                     match &state.terminal {
-                        Some(Terminal::Failed(error)) => return Err(error.to_string()),
+                        Some(Terminal::Failed(error)) => {
+                            return Err(self.stream.located(error).to_string());
+                        }
                         Some(Terminal::Closed(reason)) => return Err(reason.clone()),
                         _ => {}
                     }
@@ -457,7 +493,7 @@ impl ScriptSession {
             {
                 return match terminal {
                     Terminal::Finished => Ok(()),
-                    Terminal::Failed(error) => Err(error.to_string()),
+                    Terminal::Failed(error) => Err(self.stream.located(error).to_string()),
                     Terminal::Closed(reason) => Err(reason.clone()),
                 };
             }

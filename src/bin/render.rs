@@ -71,6 +71,7 @@ fn main() {
             stop_flag_ctrlc.store(true, std::sync::atomic::Ordering::SeqCst);
         } else {
             end_ctrlc.store(true, std::sync::atomic::Ordering::SeqCst);
+            eprintln!("ending the render early (fade)…; press Ctrl-C again to abort it");
             interrupted = true;
         }
     })

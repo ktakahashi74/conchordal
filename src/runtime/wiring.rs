@@ -820,17 +820,11 @@ pub(crate) fn init_runtime(
         config.audio.sample_rate = output.supported.sample_rate();
     }
     let runtime_sample_rate = config.audio.sample_rate;
-    let output_gain = resolve_effective_room(&mut config, &scenario, &path.to_string_lossy())
-        .map_err(|e| e.to_string())?
+    let output_gain = resolve_effective_room(&mut config, &scenario)
+        .map_err(|e| e.in_file(&path.to_string_lossy()))?
         .output_gain;
     if let Err(err) = check_site_host(&scenario) {
-        return Err(format!(
-            "{}:{}:{}: {}",
-            path.display(),
-            err.line.unwrap_or(0),
-            err.column.unwrap_or(0),
-            err.message
-        ));
+        return Err(err.in_file(&path.to_string_lossy()));
     }
     crate::life::modal::register_modal();
     let guard_mode = resolve_limiter_mode(&config);
@@ -1043,8 +1037,8 @@ pub fn run_render(
     let path = Path::new(scenario_path);
     let (scenario_label, scenario, score) =
         load_scenario(path, seed, duration_sec, &stop_flag, &end_request)?;
-    let output_gain = resolve_effective_room(&mut config, &scenario, scenario_path)
-        .map_err(|e| e.message)?
+    let output_gain = resolve_effective_room(&mut config, &scenario)
+        .map_err(|e| e.in_file(scenario_path))?
         .output_gain;
     validate_run_bounds(
         &scenario,

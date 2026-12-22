@@ -505,7 +505,7 @@ fn draw_system_diagnostics(ui: &mut egui::Ui, frame: &UiFrame) {
         ui.heading("System");
         if let Some(script) = &frame.meta.script {
             if let Some(error) = &script.error {
-                ui.label(format!("Script error {:?}: {error}", script.error_position));
+                ui.label(format!("Script error: {error}"));
             } else if script.stopped {
                 ui.label("Script stopped");
             } else if script.done {

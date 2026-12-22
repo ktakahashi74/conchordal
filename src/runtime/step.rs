@@ -20,9 +20,21 @@ impl From<ScriptError> for ScriptDiagnostics {
     }
 }
 
+impl ScriptDiagnostics {
+    #[cfg(feature = "native")]
+    pub(super) fn in_file(&self, path: &str) -> String {
+        crate::scripting::locate(Some(path), self.line, self.column, &self.message)
+    }
+}
+
 impl std::fmt::Display for ScriptDiagnostics {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)
+        f.write_str(&crate::scripting::locate(
+            None,
+            self.line,
+            self.column,
+            &self.message,
+        ))
     }
 }
 impl std::error::Error for ScriptDiagnostics {}
@@ -76,7 +88,7 @@ impl StepEngine {
         validate_scenario(&scenario).map_err(error)?;
         // The default room depends on the host rate.
         config.audio.sample_rate = sample_rate;
-        let room = resolve_effective_room(&mut config, &scenario, "step scene")?;
+        let room = resolve_effective_room(&mut config, &scenario)?;
         #[cfg(not(test))]
         check_site_host(&scenario)?;
         super::temporal_ports::TemporalConfig::validate_step(&config, &scenario)
@@ -610,7 +622,7 @@ mod strict_room_readers {
                     position: rhai::Position::new(5, 7),
                 },
             ];
-            let err = resolve_effective_room(&mut cfg, &scene, "site test").unwrap_err();
+            let err = resolve_effective_room(&mut cfg, &scene).unwrap_err();
             assert!(err.message.contains(expected), "{err}");
             let pos = (5, 7);
             assert_eq!((err.line.unwrap(), err.column.unwrap()), pos);
@@ -956,7 +968,7 @@ mod strict_room_readers {
             for (audio, base) in [("", default), ("[audio]\noutput_gain_db=-3", -3.)] {
                 let mut config =
                     AppConfig::from_toml(&format!("[room]\nmode='{mode}'\n{audio}")).unwrap();
-                let resolved = resolve_effective_room(&mut config, &scene, "site").unwrap();
+                let resolved = resolve_effective_room(&mut config, &scene).unwrap();
                 assert_eq!(resolved.output_gain, 10f32.powf((base + 2.) / 20.));
             }
         }

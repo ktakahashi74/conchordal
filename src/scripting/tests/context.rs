@@ -1372,8 +1372,8 @@ fn invalid_enum_names_stop_before_writes_and_show_one_position() {
             "unknown".into(),
         ]) {
             let error = run_script_err(&format!("\nlet spec = harmonic().{function}(\"{bad}\");"));
-            assert_eq!(error.position.unwrap().line(), Some(2), "{error}");
-            assert_eq!(error.to_string().matches("line 2").count(), 1, "{error}");
+            assert!(error.to_string().starts_with("2:"), "{error}");
+            assert!(!error.message.contains("line 2"), "{error}");
             assert!(error.message.contains(function));
         }
     }

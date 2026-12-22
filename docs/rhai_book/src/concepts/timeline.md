@@ -209,6 +209,13 @@ Four rules apply to `endless()` scripts:
    `observe_harmonic_relations(max_sources)`, or `observe_felt_beat()`
    (research).
 
+An error in the script after the performance has started is printed as
+`path:line:column: message` and shown in the GUI. The instrument plays on
+without the script and exits with an error status when you end it.
+`conchordal-render` stops at that point and fails, so an existing WAV stays as
+it was. Ctrl-C during a render ends the piece early with its release fades; a
+second Ctrl-C aborts the render and also keeps the existing WAV.
+
 ## Determinism and sandboxing
 
 All scenarios run without filesystem imports, `eval`, `sleep`, or wall-clock

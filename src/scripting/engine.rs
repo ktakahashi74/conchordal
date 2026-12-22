@@ -102,19 +102,9 @@ impl ScriptHost {
                 let bound = producer
                     .bound_reached
                     .load(std::sync::atomic::Ordering::Acquire);
+                // The value of the last statement, such as place(...), is unused.
                 let error = match result {
                     Err(error) if !bound => Some(ScriptError::from_eval(error, None)),
-                    Ok(value) if ctx.scenario.end != ScenarioEnd::Open && !value.is_unit() => {
-                        Some(ScriptError::from_eval(
-                            EvalAltResult::ErrorMismatchOutputType(
-                                "()".into(),
-                                engine.map_type_name(value.type_name()).into(),
-                                Position::NONE,
-                            )
-                            .into(),
-                            None,
-                        ))
-                    }
                     _ => None,
                 };
                 if error.is_none() {
@@ -145,8 +135,9 @@ impl ScriptHost {
         end_request: &std::sync::atomic::AtomicBool,
     ) -> Result<(Scenario, Option<score::ScriptSession>, Vec<ScriptWarning>), ScriptError> {
         let source = fs::read_to_string(path)
-            .map_err(|err| ScriptError::new(format!("{path}: {err}"), None))?;
+            .map_err(|err| ScriptError::new(err.to_string(), None).at_path(Some(path)))?;
         let session = Self::start_source(source, seed, bound, score::ACTION_CAPACITY);
+        let _ = session.stream.path.set(path.into());
         loop {
             if exiting.load(std::sync::atomic::Ordering::Acquire)
                 || end_request.load(std::sync::atomic::Ordering::Acquire)
@@ -173,7 +164,7 @@ impl ScriptHost {
                     }
                 };
                 drop(state);
-                return Err(error.with_context(path));
+                return Err(error.at_path(Some(path)));
             }
             drop(
                 session
@@ -223,10 +214,7 @@ impl ScriptHost {
     pub fn load_script(path: &str, seed: Option<u64>) -> Result<Scenario, ScriptError> {
         let (scenario, warnings) = Self::load_script_with_warnings(path, seed)?;
         for warning in warnings {
-            eprintln!(
-                "{path}:{:?}: warning: {}",
-                warning.position, warning.message
-            );
+            eprintln!("{}", warning.describe(path));
         }
         Ok(scenario)
     }
@@ -238,7 +226,7 @@ impl ScriptHost {
         seed: Option<u64>,
     ) -> Result<(Scenario, Vec<ScriptWarning>), ScriptError> {
         let src = fs::read_to_string(path)
-            .map_err(|err| ScriptError::new(format!("{path}: {err}"), None))?;
+            .map_err(|err| ScriptError::new(err.to_string(), None).at_path(Some(path)))?;
         Self::evaluate_source(&src, seed, Some(path), false)
     }
 
@@ -284,21 +272,11 @@ impl ScriptHost {
             .compile(source)
             .map_err(|err| ScriptError::from_eval(err.into(), path))?;
         ctx.lock().expect("lock script context").placement_names = placement_names(&ast);
-        let value = engine
+        // The value of the last statement is unused.
+        let _ = engine
             .eval_ast::<Dynamic>(&ast)
             .map_err(|err| ScriptError::from_eval(err, path))?;
         let mut ctx = ctx.lock().expect("lock script context");
-        if ctx.scenario.end != ScenarioEnd::Open && !value.is_unit() {
-            return Err(ScriptError::from_eval(
-                EvalAltResult::ErrorMismatchOutputType(
-                    "()".into(),
-                    engine.map_type_name(value.type_name()).into(),
-                    Position::NONE,
-                )
-                .into(),
-                path,
-            ));
-        }
         ctx.finish();
         let warnings = ctx
             .warnings

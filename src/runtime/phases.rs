@@ -51,16 +51,6 @@ pub(super) fn advance_population(
             tracing::error!("{error}");
             state.lifecycle.failures.push(error);
         }
-        if !state.lifecycle.script_error_reported {
-            let error = match &stream.state.lock().unwrap().terminal {
-                Some(crate::scripting::score::Terminal::Failed(error)) => Some(error.clone()),
-                _ => None,
-            };
-            if let Some(error) = error {
-                eprintln!("script: {:?}: {error}", error.position);
-                state.lifecycle.script_error_reported = true;
-            }
-        }
         while let Some((item, charge)) = stream.pop_due(now_tick, state.timebase) {
             match item {
                 crate::scripting::score::ScoreItem::Event(event) => {

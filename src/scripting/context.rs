@@ -110,6 +110,22 @@ pub struct ScriptWarning {
     pub position: Position,
 }
 
+impl ScriptWarning {
+    pub(crate) fn describe(&self, path: &str) -> String {
+        let count = if self.count > 1 {
+            format!(" ({} occurrences)", self.count)
+        } else {
+            String::new()
+        };
+        super::locate(
+            Some(path),
+            self.position.line(),
+            self.position.position(),
+            &format!("warning: {}{count}", self.message),
+        )
+    }
+}
+
 pub(super) type ScriptWarnings = Arc<Mutex<super::diagnostics::WarningStore>>;
 
 #[derive(Debug, Clone)]
@@ -127,6 +143,58 @@ struct ParallelTimeline {
     first_event: usize,
     ramps: BTreeMap<RampKey, PendingRamp>,
     edits: Vec<(f64, ParallelEdit)>,
+}
+
+/// Placed handles by id. Advancing score time visits only the changed ones, so
+/// a score that keeps placing does not slow down with every Population it made.
+#[derive(Debug, Clone)]
+pub(super) struct Residents<T> {
+    by_id: BTreeMap<u64, T>,
+    changed: std::collections::BTreeSet<u64>,
+}
+
+impl<T> Default for Residents<T> {
+    fn default() -> Self {
+        Self {
+            by_id: BTreeMap::new(),
+            changed: Default::default(),
+        }
+    }
+}
+
+impl<T> std::ops::Deref for Residents<T> {
+    type Target = BTreeMap<u64, T>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.by_id
+    }
+}
+
+impl<T> Residents<T> {
+    pub(super) fn get_mut(&mut self, id: &u64) -> Option<&mut T> {
+        let resident = self.by_id.get_mut(id)?;
+        self.changed.insert(*id);
+        Some(resident)
+    }
+
+    /// Changed residents, or every resident of a scope that ends.
+    fn take_due(&mut self, scope: Option<usize>, depth: impl Fn(&T) -> usize) -> Vec<u64> {
+        match scope {
+            None => std::mem::take(&mut self.changed).into_iter().collect(),
+            Some(scope) => (self.by_id.iter())
+                .filter(|(_, resident)| depth(resident) == scope)
+                .map(|(&id, _)| id)
+                .collect(),
+        }
+    }
+
+    fn remove_if(&mut self, ids: &[u64], remove: impl Fn(&T) -> bool) {
+        for id in ids {
+            if self.by_id.get(id).is_some_and(&remove) {
+                self.by_id.remove(id);
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -147,11 +215,11 @@ pub struct ScriptContext {
     pub next_event_order: u64,
     pub(super) next_population_id: u64,
     next_flora_id: u64,
-    flora: BTreeMap<u64, FloraState>,
+    flora: Residents<FloraState>,
     next_rain_id: u64,
-    rain: BTreeMap<u64, RainState>,
+    rain: Residents<RainState>,
     pub(super) next_voice_id: u64,
-    pub(super) populations: BTreeMap<u64, PopulationState>,
+    pub(super) populations: Residents<PopulationState>,
     ramps: BTreeMap<RampKey, PendingRamp>,
     parallel: Vec<ParallelTimeline>,
     pub(super) scopes: Vec<ScopeFrame>,
@@ -254,11 +322,11 @@ impl ScriptContext {
             next_event_order: 1,
             next_population_id: 1,
             next_flora_id: 1,
-            flora: BTreeMap::new(),
+            flora: Residents::default(),
             next_rain_id: 1,
-            rain: BTreeMap::new(),
+            rain: Residents::default(),
             next_voice_id: 1,
-            populations: BTreeMap::new(),
+            populations: Residents::default(),
             ramps: BTreeMap::new(),
             parallel: Vec::new(),
             scopes: Vec::new(),
@@ -371,7 +439,7 @@ impl ScriptContext {
         }
         let id = self.next_flora_id;
         self.next_flora_id = self.next_flora_id.wrapping_add(1);
-        self.flora.insert(
+        self.flora.by_id.insert(
             id,
             FloraState {
                 depth: self.scopes.len(),
@@ -502,7 +570,7 @@ impl ScriptContext {
                 position,
             );
         }
-        self.rain.insert(
+        self.rain.by_id.insert(
             id,
             RainState {
                 depth: self.scopes.len(),
@@ -768,11 +836,14 @@ impl ScriptContext {
             Ok(())
         };
         let shared_depth = self.parallel.last().map(|scope| scope.depth);
+        let populations = self.populations.take_due(depth, |p| p.depth);
+        let flora = self.flora.take_due(depth, |f| f.depth);
+        let rain_ids = self.rain.take_due(depth, |r| r.depth);
         let result = (|| -> Result<(), ScriptError> {
-            for (&id, p) in &mut self.populations {
-                if depth.is_some_and(|d| p.depth != d) {
+            for &id in &populations {
+                let Some(p) = self.populations.by_id.get_mut(&id) else {
                     continue;
-                }
+                };
                 if p.pending_patch != ControlUpdate::default() && p.spawned {
                     #[cfg(feature = "research")]
                     if !p.tail_roughness_warned
@@ -791,10 +862,10 @@ impl ScriptContext {
                     })?;
                 }
             }
-            for (&id, f) in &mut self.flora {
-                if depth.is_some_and(|d| f.depth != d) {
+            for &id in &flora {
+                let Some(f) = self.flora.by_id.get_mut(&id) else {
                     continue;
-                }
+                };
                 if let Some(patch) = f.pending_patch.take() {
                     append(Action::UpdateFlora {
                         flora_id: id,
@@ -802,18 +873,18 @@ impl ScriptContext {
                     })?;
                 }
             }
-            for (&id, rain) in &mut self.rain {
-                if depth.is_some_and(|d| rain.depth != d) {
+            for &id in &rain_ids {
+                let Some(rain) = self.rain.by_id.get_mut(&id) else {
                     continue;
-                }
+                };
                 if let Some(patch) = rain.pending_patch.take() {
                     append(Action::UpdateRain { rain_id: id, patch })?;
                 }
             }
-            for (&id, p) in &mut self.populations {
-                if depth.is_some_and(|d| p.depth != d) {
+            for &id in &populations {
+                let Some(p) = self.populations.by_id.get_mut(&id) else {
                     continue;
-                }
+                };
                 if (depth.is_some() || p.pending_release) && p.spawned {
                     append(Action::ReleasePopulation {
                         population_id: id,
@@ -828,10 +899,10 @@ impl ScriptContext {
                     };
                 }
             }
-            for (&id, f) in &mut self.flora {
-                if depth.is_some_and(|d| f.depth != d) {
+            for &id in &flora {
+                let Some(f) = self.flora.by_id.get_mut(&id) else {
                     continue;
-                }
+                };
                 if depth.is_some() || f.status == PopulationStatus::ReleasePending {
                     append(Action::ReleaseFlora {
                         flora_id: id,
@@ -845,10 +916,10 @@ impl ScriptContext {
                     };
                 }
             }
-            for (&id, rain) in &mut self.rain {
-                if depth.is_some_and(|d| rain.depth != d) {
+            for &id in &rain_ids {
+                let Some(rain) = self.rain.by_id.get_mut(&id) else {
                     continue;
-                }
+                };
                 if depth.is_some() || rain.status == PopulationStatus::ReleasePending {
                     append(Action::ReleaseRain {
                         rain_id: id,
@@ -870,11 +941,11 @@ impl ScriptContext {
         }
         self.push_event(self.cursor, actions, position);
         self.populations
-            .retain(|_, p| p.status != PopulationStatus::Released);
+            .remove_if(&populations, |p| p.status == PopulationStatus::Released);
         self.flora
-            .retain(|_, f| f.status != PopulationStatus::Released);
+            .remove_if(&flora, |f| f.status == PopulationStatus::Released);
         self.rain
-            .retain(|_, r| r.status != PopulationStatus::Released);
+            .remove_if(&rain_ids, |r| r.status == PopulationStatus::Released);
         self.cancel_inactive_ramps();
     }
 
@@ -1307,7 +1378,7 @@ impl ScriptContext {
             pending_patch: ControlUpdate::default(),
             pending_release: false,
         };
-        self.populations.insert(id, population);
+        self.populations.by_id.insert(id, population);
         if !ids.is_empty() {
             let population = self.populations.get(&id).expect("inserted population");
             let respawn = !matches!(population.respawn_policy, RespawnPolicy::None);
@@ -1508,13 +1579,13 @@ impl ScriptContext {
                     released.insert((kind, id));
                     match kind {
                         RampResident::Population => {
-                            self.populations.remove(&id);
+                            self.populations.by_id.remove(&id);
                         }
                         RampResident::Flora => {
-                            self.flora.remove(&id);
+                            self.flora.by_id.remove(&id);
                         }
                         RampResident::Rain => {
-                            self.rain.remove(&id);
+                            self.rain.by_id.remove(&id);
                         }
                     }
                 }

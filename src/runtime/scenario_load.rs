@@ -143,18 +143,12 @@ pub(super) fn check_site_host(scenario: &Scenario) -> Result<(), step::ScriptDia
 pub(super) fn resolve_effective_room(
     config: &mut AppConfig,
     scenario: &Scenario,
-    label: &str,
 ) -> Result<ResolvedRoom, step::ScriptDiagnostics> {
     use crate::config::{RoomConfig, RoomMode};
-    let diagnostic = |message: &str, position: Option<(usize, usize)>| {
-        let at = position
-            .map(|(l, c)| format!(":{l}:{c}"))
-            .unwrap_or_default();
-        step::ScriptDiagnostics {
-            message: format!("{label}{at}: {message}"),
-            line: position.map(|p| p.0),
-            column: position.map(|p| p.1),
-        }
+    let diagnostic = |message: &str, position: Option<(usize, usize)>| step::ScriptDiagnostics {
+        message: message.into(),
+        line: position.map(|p| p.0),
+        column: position.map(|p| p.1),
     };
     if let Some(first) = scenario.sites.first() {
         for (i, site) in scenario.sites.iter().enumerate() {
@@ -273,8 +267,8 @@ pub fn run_compile_only(args: crate::cli::Args) -> Result<(), String> {
         &args.end_request,
     )
     .map_err(|error| error.to_string())?;
-    resolve_effective_room(&mut config, &scenario, &path.to_string_lossy())
-        .map_err(|e| e.message)?;
+    resolve_effective_room(&mut config, &scenario)
+        .map_err(|e| e.in_file(&path.to_string_lossy()))?;
     config.validate_runtime().map_err(|e| format!("{e:#}"))?;
     if let Some(session) = session {
         if args.duration.is_none() {
@@ -309,13 +303,7 @@ pub fn run_compile_only(args: crate::cli::Args) -> Result<(), String> {
             status.evaluated_through
         );
         for warning in &status.warnings {
-            eprintln!(
-                "{}:{:?}: warning: {} ({} occurrences)",
-                path.display(),
-                warning.position,
-                warning.message,
-                warning.count
-            );
+            eprintln!("{}", warning.describe(&path.to_string_lossy()));
         }
         result?;
         eprintln!("Warnings: {}", status.warnings.len());
@@ -327,13 +315,7 @@ pub fn run_compile_only(args: crate::cli::Args) -> Result<(), String> {
     }
     validate_scenario(&scenario)?;
     if let Err(diagnostic) = check_site_host(&scenario) {
-        eprintln!(
-            "{}:{}:{}: {}",
-            path.display(),
-            diagnostic.line.unwrap_or(0),
-            diagnostic.column.unwrap_or(0),
-            diagnostic.message
-        );
+        eprintln!("{}", diagnostic.in_file(&path.to_string_lossy()));
     }
     match scenario.end {
         crate::scenario::ScenarioEnd::Open => eprintln!("end: open"),
@@ -368,12 +350,7 @@ pub fn run_compile_only(args: crate::cli::Args) -> Result<(), String> {
         .sum();
     let marker_count = scenario.scene_markers.len();
     for warning in &warnings {
-        eprintln!(
-            "{}:{:?}: warning: {}",
-            path.display(),
-            warning.position,
-            warning.message
-        );
+        eprintln!("{}", warning.describe(&path.to_string_lossy()));
     }
     eprintln!("Warnings: {}", warnings.len());
     eprintln!(
@@ -414,14 +391,14 @@ pub(super) fn load_scenario(
     if score.is_none() {
         validate_scenario(&scenario)?;
     }
-    for warning in warnings {
-        eprintln!(
-            "{}:{:?}: warning: {} ({} occurrences)",
-            path.display(),
-            warning.position,
-            warning.message,
-            warning.count
-        );
+    match &score {
+        // The worker prints the warnings that follow.
+        Some(session) => session.stream.print_warnings(),
+        None => {
+            for warning in warnings {
+                eprintln!("{}", warning.describe(&path.to_string_lossy()));
+            }
+        }
     }
     info!(
         "scenario seed: {} (replay with --seed {})",

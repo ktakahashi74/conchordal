@@ -1021,31 +1021,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "release-only estimator cost estimate, not realtime acceptance"]
-    fn estimator_release_cost() {
-        let mut predictor = HistoryEnergyPrediction::new();
-        let history = AuditoryHistory::new(HISTORY_AGES_SEC).snapshot();
-        predictor.issue(1, [0.1; 3], &history);
-        let start = crate::clock::Instant::now();
-        for step in 2..=10001 {
-            let energy = [0.01 * (1.0 + (step as f32 * 0.031).sin()); 3];
-            predictor.observe(step, energy, |_| {});
-            predictor.issue(step + 1, energy, &history);
-            let candidate = predictor.forecast(energy, &history);
-            std::hint::black_box(predictor.issue_comparison(
-                step + 1,
-                [[0.01; 3]; FORECAST_LEN],
-                candidate,
-                None,
-            ));
-        }
-        println!(
-            "estimator cost: {} us/observer issue+observe+forecast+comparison (10000 iterations)",
-            start.elapsed().as_secs_f64() * 100.0
-        );
-    }
-
-    #[test]
     fn sparse_comparisons_match_dense_ring_after_clone_wrap_and_clear() {
         let mut sparse = HistoryEnergyPrediction::new();
         let mut dense = sparse.clone();

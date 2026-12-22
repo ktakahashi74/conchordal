@@ -106,10 +106,6 @@ struct Frame {
     index: u64,
     pp: [f64; W],
     #[cfg(test)]
-    local: [f64; W],
-    #[cfg(test)]
-    glob: [f64; W],
-    #[cfg(test)]
     tc: Option<f64>,
 }
 fn pearson(x: &[f64], y: &[f64]) -> Option<f64> {
@@ -200,10 +196,6 @@ impl Pitch {
         let frame = Frame {
             index: self.frame,
             pp,
-            #[cfg(test)]
-            local: self.local,
-            #[cfg(test)]
-            glob: self.glob,
             #[cfg(test)]
             tc: pearson(&self.local, &self.glob),
         };

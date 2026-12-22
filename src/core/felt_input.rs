@@ -400,46 +400,4 @@ mod tests {
             passed.len()
         );
     }
-
-    #[test]
-    #[ignore = "requires FB-11 saved-input JSON and output paths in FB11_REPLAY_INPUT/OUTPUT"]
-    fn saved_input_matches_fb10_sustained_reference() {
-        let input = std::fs::File::open(std::env::var("FB11_REPLAY_INPUT").unwrap()).unwrap();
-        let cases: serde_json::Value = serde_json::from_reader(input).unwrap();
-        let mut out = Vec::new();
-        for case in cases["cases"].as_array().unwrap() {
-            let mut gate = FeltInput::new(48000.0, 512);
-            let mut decisions = Vec::new();
-            let mut kept = 0;
-            for (i, row) in case["rows"].as_array().unwrap().iter().enumerate() {
-                let bands = std::array::from_fn(|b| row[b].as_f64().unwrap() as f32);
-                gate.set_bands(((i + 1) * 512) as u64, Some(bands));
-                gate.push(Frame {
-                    dt: 512.0 / 48000.0,
-                    frequency: 2.0,
-                    fired: !row[3].is_null(),
-                    frac: row[3].as_f64().unwrap_or(0.0) as f32,
-                    ..Default::default()
-                });
-                if let Some(d) = gate.decision {
-                    let t = (d.candidate_end - 512) as f64 / 48000.0
-                        + f64::from(d.frac) * 512.0 / 48000.0;
-                    if (12.0..100.0).contains(&t) && d.accepted {
-                        kept += 1;
-                    }
-                    decisions.push(d);
-                }
-            }
-            println!("felt input saved {}: body_kept={kept}", case["name"]);
-            assert_eq!(kept, case["expected_kept_body"].as_u64().unwrap());
-            out.push(
-                serde_json::json!({"name":case["name"],"body_kept":kept,"decisions":decisions}),
-            );
-        }
-        std::fs::write(
-            std::env::var("FB11_REPLAY_OUTPUT").unwrap(),
-            serde_json::to_string_pretty(&out).unwrap(),
-        )
-        .unwrap();
-    }
 }

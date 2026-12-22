@@ -138,15 +138,11 @@ fn open_compile_only_and_cli_bounds_are_explicit() {
 }
 
 #[test]
-fn finite_script_return_type_check_is_preserved() {
+fn finite_script_may_end_with_an_expression() {
     let (dir, _cleanup) = fixture();
     fs::write(dir.join("input.rhai"), "seed(21); place(sine(), at(220));").unwrap();
     let output = instrument(&dir, &["--compile-only"]);
-    assert!(!output.status.success());
-    assert!(
-        String::from_utf8_lossy(&output.stderr)
-            .contains("Output type incorrect: Population (expecting ())")
-    );
+    assert!(output.status.success(), "{output:?}");
 }
 
 #[test]

@@ -102,19 +102,9 @@ impl ScriptHost {
                 let bound = producer
                     .bound_reached
                     .load(std::sync::atomic::Ordering::Acquire);
+                // The value of the last statement, such as place(...), is unused.
                 let error = match result {
                     Err(error) if !bound => Some(ScriptError::from_eval(error, None)),
-                    Ok(value) if ctx.scenario.end != ScenarioEnd::Open && !value.is_unit() => {
-                        Some(ScriptError::from_eval(
-                            EvalAltResult::ErrorMismatchOutputType(
-                                "()".into(),
-                                engine.map_type_name(value.type_name()).into(),
-                                Position::NONE,
-                            )
-                            .into(),
-                            None,
-                        ))
-                    }
                     _ => None,
                 };
                 if error.is_none() {
@@ -284,21 +274,11 @@ impl ScriptHost {
             .compile(source)
             .map_err(|err| ScriptError::from_eval(err.into(), path))?;
         ctx.lock().expect("lock script context").placement_names = placement_names(&ast);
-        let value = engine
+        // The value of the last statement is unused.
+        let _ = engine
             .eval_ast::<Dynamic>(&ast)
             .map_err(|err| ScriptError::from_eval(err, path))?;
         let mut ctx = ctx.lock().expect("lock script context");
-        if ctx.scenario.end != ScenarioEnd::Open && !value.is_unit() {
-            return Err(ScriptError::from_eval(
-                EvalAltResult::ErrorMismatchOutputType(
-                    "()".into(),
-                    engine.map_type_name(value.type_name()).into(),
-                    Position::NONE,
-                )
-                .into(),
-                path,
-            ));
-        }
         ctx.finish();
         let warnings = ctx
             .warnings

@@ -3093,6 +3093,7 @@ fn unusable_numbers_stop_the_script_or_name_the_value_used() {
         "place(sine().reattack_above(X), at(220))",
         "place(sine().consonance_viability(0, X), at(220))",
         "place(modal().modes(power_modes(X)), at(220))",
+        "place(modal().modes(custom_modes([1, X])), at(220))",
         "let p = place(sine(), at(220)); p.freq(X)",
         "let p = place(sine(), at(220)); p.glide(X)",
         "let p = place(sine(), at(220)); p.avoid_neighbors(X)",
@@ -3109,7 +3110,20 @@ fn unusable_numbers_stop_the_script_or_name_the_value_used() {
             assert!(err.position.is_some(), "{script}");
         }
     }
+    for value in ["0.0 / 0.0", "1.0 / 0.0"] {
+        let err = run_script_err(&format!("wait({value});"));
+        assert!(err.message.contains("wait() expects a finite number; got"));
+        assert!(err.position.is_some());
+    }
+    // Rounding of a computed duration is not a mistake.
+    let (_, warnings) = run_script("wait(0.3 - (0.1 + 0.2));");
+    assert!(warnings.lock().unwrap().is_empty());
     for (call, warning) in [
+        ("wait(-1)", "wait() got -1; using 0"),
+        (
+            "place(modal().modes(custom_modes([1, 0, 2])), at(220))",
+            "custom_modes() ignored the ratio 0; ratios are greater than zero",
+        ),
         ("meter_stability(2)", "meter_stability() got 2; using 1"),
         ("temporal_basin(1, 9)", "temporal_basin() got 9; using 4"),
         (

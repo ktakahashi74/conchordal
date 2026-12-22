@@ -109,6 +109,17 @@ impl NumberCheck<'_> {
         Ok(self.replace(value, if value > 0.0 { value } else { fallback }))
     }
 
+    /// For the elements of a ratio list, which drops those at or below zero.
+    pub fn positive_ratio(&self, ratio: f32) -> Result<(), Box<EvalAltResult>> {
+        if self.finite(ratio)? <= 0.0 {
+            self.warn(format!(
+                "{}() ignored the ratio {ratio}; ratios are greater than zero",
+                self.word
+            ));
+        }
+        Ok(())
+    }
+
     /// Check the argument of a one-number Population word.
     pub fn population(&self, value: f32) -> Result<f32, Box<EvalAltResult>> {
         use crate::scenario::control::{
@@ -149,16 +160,20 @@ impl NumberCheck<'_> {
 
     pub fn replace<T: PartialEq + Display>(&self, value: T, used: T) -> T {
         if value != used {
-            self.diagnostics
-                .lock()
-                .expect("lock script warnings")
-                .push(ScriptWarning {
-                    kind: "number_replaced",
-                    count: 1,
-                    message: format!("{}() got {value}; using {used}", self.word),
-                    position: self.position,
-                });
+            self.warn(format!("{}() got {value}; using {used}", self.word));
         }
         used
+    }
+
+    fn warn(&self, message: String) {
+        self.diagnostics
+            .lock()
+            .expect("lock script warnings")
+            .push(ScriptWarning {
+                kind: "number_replaced",
+                count: 1,
+                message,
+                position: self.position,
+            });
     }
 }

@@ -773,6 +773,9 @@ sequence (`EndSequence { finish_tick }` in `WorkerState`), never to the closed s
     item is a well-formed action at its time.
   - The ecology continues (an open scenario has no `Finish`).
   - The GUI shows the message and position; headless runs print them.
+  - Since 2026-12-22 this describes the instrument only, which also exits with an error
+    status. `conchordal-render` performs what the script had written, then fails and
+    keeps the previous WAV.
 - Warnings receive a static kind (for example `release_unknown`) at their call sites.
   The outbox keeps one entry per `(kind, position)`: the first full message and a count,
   updated in place. Their number is therefore bounded by the script's call sites, even

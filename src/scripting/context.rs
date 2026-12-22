@@ -2075,6 +2075,21 @@ impl ScriptContext {
     }
 
     pub(super) fn wait(&mut self, sec: f64, position: Position) -> Result<(), Box<EvalAltResult>> {
+        if !sec.is_finite() {
+            return Err(EvalAltResult::ErrorRuntime(
+                format!("wait() expects a finite number; got {sec}").into(),
+                position,
+            )
+            .into());
+        }
+        // A difference of times that rounds to just below zero is an ordinary zero.
+        if sec < -1e-6 {
+            self.warn(
+                "number_replaced",
+                format!("wait() got {sec}; using 0"),
+                position,
+            );
+        }
         self.emit_pending_actions(position);
         self.check_emission()?;
         let target = self.cursor + sec.max(0.0);

@@ -21,12 +21,17 @@ pub(super) fn register_modes(engine: &mut Engine, ctx: &Arc<Mutex<ScriptContext>
     engine.register_fn(
         "custom_modes",
         move |call: NativeCallContext, ratios: Array| {
-            ModePattern::custom_modes(rhai_array_to_f32(
-                ratios,
-                "custom_modes",
-                &diagnostics,
-                call.call_position(),
-            ))
+            let position = call.call_position();
+            let ratios = rhai_array_to_f32(ratios, "custom_modes", &diagnostics, position);
+            let number = NumberCheck {
+                word: "custom_modes",
+                diagnostics: &diagnostics,
+                position,
+            };
+            for &ratio in &ratios {
+                number.positive_ratio(ratio)?;
+            }
+            Ok::<_, Box<EvalAltResult>>(ModePattern::custom_modes(ratios))
         },
     );
     engine.register_fn(

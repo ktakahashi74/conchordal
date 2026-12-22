@@ -1,3 +1,7 @@
+# Review repairs (2026-12-22): modal changes through the relative amplitude threshold and
+# the zero-phase pitch proposals. The other cases kept their hashes in both groups.
+# Previous review fma=1,avx2=1,avx512f=1 modal f8f506ad9bfdffdf
+# Previous review fma=0,avx2=0,avx512f=0 modal f8f506ad9bfdffdf
 # Wave 2 / S6: the acoustic-flux meter changes Voice modulation without Flora.
 # Both feature groups use the original inputs and two matching captures.
 # Previous S5c fma=1,avx2=1,avx512f=1 sine c6b655c99c0f32b5
@@ -89,15 +93,15 @@
 # Native Cargo config: -C target-cpu=native -C target-feature=+avx,+avx2,+fma,+f16c.
 # Each case captured twice below; both WAV hashes must agree.
 # target_features case fnv1a64(complete WAV bytes)
-# Capture fma=0,avx2=0,avx512f=0: rustc 1.99.0 (b940084d7 2026-09-28); RUSTFLAGS=-C target-cpu=x86-64
-fma=0,avx2=0,avx512f=0 sine 194508175d87d956
-fma=0,avx2=0,avx512f=0 harmonic 1157ed2936842f11
-fma=0,avx2=0,avx512f=0 modal f8f506ad9bfdffdf
-fma=0,avx2=0,avx512f=0 habituation a792cb803ad52895
-fma=0,avx2=0,avx512f=0 habituation_root_projection 4926130d7d18ab02
-# Capture fma=1,avx2=1,avx512f=1: rustc 1.99.0 (b940084d7 2026-09-28); RUSTFLAGS=<unset; Cargo config applies>
+# Capture fma=1,avx2=1,avx512f=1: rustc 1.100.1 (20ddd0171 2026-11-25); RUSTFLAGS=<unset; Cargo config applies>
 fma=1,avx2=1,avx512f=1 sine 194508175d87d956
 fma=1,avx2=1,avx512f=1 harmonic 1157ed2936842f11
-fma=1,avx2=1,avx512f=1 modal f8f506ad9bfdffdf
+fma=1,avx2=1,avx512f=1 modal fe0e21de5df51ad2
 fma=1,avx2=1,avx512f=1 habituation a792cb803ad52895
 fma=1,avx2=1,avx512f=1 habituation_root_projection 4926130d7d18ab02
+# Capture fma=0,avx2=0,avx512f=0: rustc 1.100.1 (20ddd0171 2026-11-25); RUSTFLAGS=-C target-cpu=x86-64
+fma=0,avx2=0,avx512f=0 sine 194508175d87d956
+fma=0,avx2=0,avx512f=0 harmonic 1157ed2936842f11
+fma=0,avx2=0,avx512f=0 modal fe0e21de5df51ad2
+fma=0,avx2=0,avx512f=0 habituation a792cb803ad52895
+fma=0,avx2=0,avx512f=0 habituation_root_projection 4926130d7d18ab02

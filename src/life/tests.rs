@@ -902,7 +902,8 @@ fn hold_note_does_not_emit_update_below_amp_threshold() {
     voice.tick_phonation_into(&tb, 0, &rhythms, 1.0, &mut batch);
     let current_amp = voice.compute_target_amp();
     let base_amp = current_amp / voice.life.vitality_level.max(1e-6);
-    voice.life.vitality_level = ((current_amp - 0.005) / base_amp).clamp(0.0, 1.0);
+    let drift = 0.005 * base_amp;
+    voice.life.vitality_level = ((current_amp - drift) / base_amp).clamp(0.0, 1.0);
     let mut update_batch = PhonationBatch::default();
     voice.tick_phonation_into(&tb, tb.hop as Tick, &rhythms, 1.0, &mut update_batch);
 

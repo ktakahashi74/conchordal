@@ -42,7 +42,8 @@ impl BodyRuntime {
 mod footprint;
 
 impl Voice {
-    const PHONATION_AMP_UPDATE_EPS: f32 = 0.01;
+    /// Smallest amplitude change sent while the target moves, relative to the body.
+    const PHONATION_AMP_UPDATE_RATIO: f32 = 0.01;
     pub(super) const PHONATION_UPDATE_SMOOTH_TAU_SEC: f32 = 0.02;
 
     pub(super) fn apply_body_runtime(&mut self) {
@@ -119,10 +120,15 @@ impl Voice {
         continuous_drive: f32,
         out_cmds: &mut Vec<ToneCmd>,
     ) {
+        let amp_step = self.body.amp() * Self::PHONATION_AMP_UPDATE_RATIO;
+        let amp_settled = target_amp == self.previous_target_amp;
+        self.previous_target_amp = target_amp;
         for tracked in &mut self.active_render_notes {
-            // Explicit amplitude controls bypass the threshold for autonomous vitality drift.
+            // Explicit controls and the arrival at a steady value bypass the threshold for
+            // autonomous drift, so a note never holds a level short of its target.
             let amp_changed = self.amp_update_pending
-                || (target_amp - tracked.last_target_amp).abs() >= Self::PHONATION_AMP_UPDATE_EPS;
+                || (target_amp - tracked.last_target_amp).abs() > amp_step
+                || (amp_settled && target_amp != tracked.last_target_amp);
             let freq_changed = !self.harmonic.member
                 && freq_hz.is_finite()
                 && freq_hz > 0.0

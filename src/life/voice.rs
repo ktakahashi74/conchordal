@@ -135,6 +135,8 @@ pub struct Voice {
     active_render_notes: Vec<TrackedRenderNote>,
     pending_motion_amount: Option<f32>,
     amp_update_pending: bool,
+    /// Target amplitude at the previous update, to recognise a settled value.
+    previous_target_amp: f32,
     sustain_participation: bool,
     participation_pitch: ParticipationPitchState,
     pub(crate) release: ReleaseState,
@@ -564,6 +566,7 @@ impl Voice {
             phonation_scratch: Default::default(),
             active_render_notes: Vec::new(),
             amp_update_pending: false,
+            previous_target_amp: 0.0,
             control_tick: None,
             life_accumulator: None,
             voice_adsr,

@@ -1,5 +1,8 @@
 // The demo page's counter record, rebuilt field by field. Anything outside this shape is dropped.
-const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const num = (v) => {
+  if (v < 0) throw new RangeError('negative counter');
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+};
 const str = (max) => (v) => (typeof v === 'string' ? v.slice(0, max) : null);
 const nums = (max) => (v) => (Array.isArray(v) ? v.slice(0, max).map(num) : []);
 const dist = { meanMs: num, p99Ms: num, maxMs: num };
@@ -25,7 +28,9 @@ function pick(value, spec) {
 }
 export function sanitize(body) {
   const record = pick(body, shape);
-  if (!record || record.v !== 1 || !record.piece || !record.hop || !record.buffer) return null;
+  if (!record || record.v !== 1 || !record.hop || !record.buffer) return null;
+  // The id form of samples/demo/pieces.json (web/scripts/build-demo.mjs).
+  if (!/^[a-z0-9-]+$/.test(record.piece ?? '')) return null;
   if (!body.hardware) delete record.hardware;
   return record;
 }

@@ -69,9 +69,11 @@ the pull request check and before Pages deployment.
 
 `web/metrics-worker/` is a Cloudflare Worker routed at
 `www.conchordal.org/demo/metrics`; every other path stays on GitHub Pages. It
-rebuilds each record from the allowlist in `src/record.js`, reduces the
-User-Agent to browser and OS families, keeps no IP address and writes one
-Analytics Engine data point (kept for three months). Deploy it by hand, with the
+accepts only POSTs from its own origin, rebuilds each record from the allowlist in
+`src/record.js`, and refuses one with a malformed piece id or a negative number. It
+reduces the User-Agent to browser and OS families, keeps no IP address and writes one
+Analytics Engine data point (kept for three months). It drops a field it does not
+know, so a new counter needs a new deployment. Deploy it by hand, with the
 author's Cloudflare login and permission:
 
 ```sh

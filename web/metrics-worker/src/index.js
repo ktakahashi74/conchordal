@@ -6,6 +6,8 @@ const MAX_BODY = 16 * 1024;
 export default {
   async fetch(request, env) {
     if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+    // Browsers name the origin of every POST; only the demo page's own site may write records.
+    if (request.headers.get('Origin') !== new URL(request.url).origin) return new Response(null, { status: 403 });
     if (Number(request.headers.get('Content-Length')) > MAX_BODY) return new Response(null, { status: 413 });
     const bytes = new Uint8Array(MAX_BODY);
     let size = 0;

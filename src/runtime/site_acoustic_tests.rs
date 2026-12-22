@@ -35,6 +35,7 @@ fn check_wav(
         Arc::new(AtomicBool::new(false)),
         Some(21),
         None,
+        false,
         0,
         None,
         Arc::new(AtomicBool::new(false)),

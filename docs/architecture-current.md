@@ -11,7 +11,7 @@
 1. **直接認知結合（DCC）**：音名・音階・拍子記号をエンジン内部に持たず、`Log2Space`（対数周波数軸）上の聴覚認知ポテンシャル場（R・H・C・慣れ）を環境として音を生成する。
 2. **音だけで結合する（Only through sound）**：Population（Voice）・Flora・Rain の聴覚による相互作用は、habitat バス上の実音と共通の聴覚モデルを介する。場から初期音高を決める `spacing` は、habitat バスに送る既存の Voice の基音と、同じ配置で確保済みの音高を参照する。演奏中の間隔には既定で無効の作者規則もある。`avoid_neighbors`（Weave）は近接回避に、`respawn_spacing`（Colony）は再出生する音高の選択に、habitat バスに送る生存中の Voice の基音を直接使う。提示専用の Voice は対象外とし、解析側の無音の Voice は含む。
 3. **根拠の3区分（台帳 §9.3.104）**：すべての機構を `Principle`（聴覚原理）／`Candidate`（公刊モデル候補）／`Author rule`（作者・作曲者規則）に分け、原理は既定で働く。候補と作者規則の新規軸は既定で中立とし、既存の基礎動作は維持する。
-4. **Air-Gap**：楽器バイナリ `conchordal` は演奏の音声を保存しない。`--report` を指定したときはスペクトルの履歴などの解析値をローカルに記録する。Web 版は音声と音声由来の値を保存・送信しない。オフラインの音声書き出しは別バイナリ `conchordal-render` が担う。
+4. **Air-Gap**：楽器バイナリ `conchordal` は演奏の音声を保存しない。`--report` を指定したときは解析値をローカルに記録する（スペクトルの履歴は `--report-spectral-history` を加えたときだけ）。Web 版は音声と音声由来の値を保存・送信しない。オフラインの音声書き出しは別バイナリ `conchordal-render` が担う。
 5. **単一コア共有**：`native`（GUI / cpal / WAV）と `web`（`StepEngine`・単一スレッド・ファイル/音声I/Oなし）が同じエンジンコアを共有する。
 
 ---
@@ -42,7 +42,7 @@ Rhai 台本 (finite: 一括評価 / endless: 逐次スレッド)
               └─▶ 次 hop の Community へ還流
 ```
 
-- **解析空間**：既定 48 kHz・hop 512 標本（10.667 ms）・約 20.015 Hz〜12.5 kHz（892 bin / 198 チャンネル）。物理パワーの scan（Flora の資源、report、spectral history、研究の tap）は、聴覚前段のバンクの各チャンネルのエネルギーを瞬時周波数の位置に置き、その位置のバンクの二乗応答の和で割って作る（`AuditoryFrontEnd::linear_power_scan`）。振幅 A の正弦は合計 A²/2 になる。読む者がいる時だけ作る。NSGT は 2026-12-05 に撤去した。
+- **解析空間**：既定 48 kHz・hop 512 標本（10.667 ms）・約 20.015 Hz〜12.5 kHz（892 bin / 198 チャンネル）。物理パワーの scan（Flora の資源、report に求めた spectral history、研究の tap）は、聴覚前段のバンクの各チャンネルのエネルギーを瞬時周波数の位置に置き、その位置のバンクの二乗応答の和で割って作る（`AuditoryFrontEnd::linear_power_scan`）。振幅 A の正弦は合計 A²/2 になる。読む者がいる時だけ作る。NSGT は 2026-12-05 に撤去した。
 - **自己音除外（LOO）**：観測を要求した音源（Voice・Flora・Rain）の実 habitat PCM を捕捉し、混合 habitat PCM から引いて聴覚前段へ通す（`src/core/stream/loo.rs`）。誕生から自分の PCM が無音の間は、混合の stream と同じ入力を聞いているので、混合の stream が要求をすべて計算していれば、自分の解析を持たずに混合の結果を読む。最初に入力が食い違う hop、または間隙・リセットの前に、混合の処理前の状態を複製して独立し、共有には戻らない。音源は不透明な `OwnerKey`（名前空間・id・世代）と `ObservationRequest`（H/R、オンセット履歴、資源パワー、密度質量、水準、調性文脈）を渡す。`core` は住人の種別を知らない。名前空間の値は `src/life/owner.rs` が決める。
 - **部屋（`[room]`）**：`off`（D/D・モノラル）、`presentation`（D/W・ステレオ 2ch、Jeub 2011 両耳コヒーレンス、48 kHz での既定。ほかのレートの既定は off）、`both`（W/W・研究用、個体別 strict 自己除去）。`site` により音源距離（12 m 聴衆基準）を設定可能。部屋の畳み込みは、段ごとに区間の長さを変える分割の FFT 畳み込み（NUPC、`realfft`）である。`both` で地点が無い時は、habitat の乾音が presentation とビットで初めて食い違うまで、habitat の部屋を計算せずに presentation の結果を使う（時計のリセットの後は、また共有から始める）。
 

@@ -68,7 +68,11 @@ cargo run --release -- samples/05_generations.rhai --seed 3821650944810716341
 cargo run --release -- samples/05_generations.rhai --report run.jsonl
 ```
 
-`--report` は `conchordal`（`--nogui` を含む）と `conchordal-render` の両方に対応する。レポートにはスペクトルの履歴などの解析値が入る。楽器は演奏の音声を保存しない。1行が1件の記録であり、`type` 項目で種別を区別する。
+`--report` は `conchordal`（`--nogui` を含む）と `conchordal-render` の両方に対応する。レポートには演奏の解析値が入る。楽器は演奏の音声を保存しない。
+
+`--report-spectral-history` を加えると、解析バスと提示バスの直近のスペクトルを0.1秒ごとに `spectral_history` として記録する。ファイルが数倍の大きさになることがあるため、この記録を読む解析をするときだけ指定する。
+
+ファイルは1行が1件の記録であり、`type` 項目で種別を区別する。
 
 - `meta` — 先頭に実効シード、エンジン版、サンプルレート、1回の解析で進むサンプル数（`hop_size`）、部屋モードと部屋名（無効時は `null`）を記録する。
 - `scene_marker` — 演奏が実際に到達した `section("name", || { ... })` の開始時刻。途中で止めると、それより先の区間は記録に残らない。

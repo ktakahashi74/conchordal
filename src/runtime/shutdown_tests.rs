@@ -476,6 +476,7 @@ fn power_wiring_retains_only_requested_bus_power() {
         "none",
         "gui",
         "report",
+        "history",
         #[cfg(feature = "research")]
         "tap",
         "flora",
@@ -512,10 +513,10 @@ fn power_wiring_retains_only_requested_bus_power() {
         );
         let reference_params = core.lparams.clone();
         let mut previous = vec![0.0; core.landscape.acoustic.space.n_bins()];
-        // The GUI no longer displays power, so it does not request it.
-        let mixed_enabled = !matches!(kind, "none" | "gui");
-        // Only reports read spectral history, on either bus.
-        let history = kind == "report";
+        // Neither the GUI nor a plain report reads power.
+        let mixed_enabled = !matches!(kind, "none" | "gui" | "report");
+        // Only a report that asks for spectral history reads it, on either bus.
+        let history = kind == "history";
         let seen = Arc::new(std::sync::Mutex::new([false; 3]));
         let observed = Arc::clone(&seen);
         let mut opts = options();
@@ -553,9 +554,12 @@ fn power_wiring_retains_only_requested_bus_power() {
         if kind == "gui" {
             opts.ui_tx = Some(ui_tx);
         }
-        if kind == "report" {
+        let report = directory.join("report.jsonl");
+        if matches!(kind, "report" | "history") {
             opts.reporter = Some(
-                JsonlReporter::create(directory.join("report.jsonl").to_str().unwrap()).unwrap(),
+                JsonlReporter::create(report.to_str().unwrap())
+                    .unwrap()
+                    .with_spectral_history(history),
             );
         }
         let wiring = wire_runtime(
@@ -573,6 +577,12 @@ fn power_wiring_retains_only_requested_bus_power() {
             [mixed_enabled, history, history],
             "{kind}"
         );
+        if let Ok(text) = std::fs::read_to_string(&report) {
+            for bus in ["habitat", "presentation"] {
+                let record = format!(r#""type":"spectral_history","bus":"{bus}""#);
+                assert_eq!(text.contains(&record), history, "{kind} {bus}");
+            }
+        }
         if kind == "gui" {
             assert!(ui_rx.try_iter().next().is_some());
         }
@@ -589,6 +599,7 @@ fn render_compile_errors_are_returned_before_opening_output() {
         Arc::new(AtomicBool::new(false)),
         None,
         None,
+        false,
         0,
         None,
         Arc::new(AtomicBool::new(false)),
@@ -1813,6 +1824,7 @@ fn strict_partial_files_end_at_last_completed_hop_and_preparation_preserves_them
             Arc::new(AtomicBool::new(false)),
             Some(21),
             report.to_str(),
+            false,
             0,
             None,
             Arc::new(AtomicBool::new(false)),

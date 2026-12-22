@@ -218,7 +218,7 @@ Common operations:
 * Headless playback: `--nogui`
 * Silent simulation: `--play=false`
 * Evaluate and validate the script without GUI or audio: `--compile-only`
-* Write a JSONL runtime report: `--report run.jsonl`
+* Write a JSONL runtime report: `--report run.jsonl` (add `--report-spectral-history` for the retained spectrum)
 * Replay a logged run: `--seed <SEED>`
 * Start on a performance cue: `--wait-user-start`
 * Keep the window open after playback: `--wait-user-exit`

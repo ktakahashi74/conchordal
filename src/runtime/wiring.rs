@@ -439,9 +439,12 @@ pub(super) fn prepare_runtime(
             .iter()
             .flat_map(|event| &event.actions)
             .any(|action| matches!(action, crate::scenario::Action::PlaceFlora { .. }));
+    let spectral_history = reporter
+        .as_ref()
+        .is_some_and(JsonlReporter::spectral_history);
     let mut analysis_stream = AnalysisStream::new(core.lparams.clone(), core.geometry.clone())
-        .with_power(reporter.is_some() || habitat_tap || resource_power)
-        .with_spectral_history(reporter.is_some());
+        .with_power(spectral_history || habitat_tap || resource_power)
+        .with_spectral_history(spectral_history);
     let mut research_analysis = research_analysis::AnalysisSetup::new(&scenario);
     let display = ui_tx.is_some() || matches!(pcm_output, PcmOutput::Step(_));
     let gui_support = display;
@@ -528,11 +531,11 @@ pub(super) fn prepare_runtime(
         listener_analysis_update_tx,
         listener_analysis_handle,
     ) = if listener_analysis_enabled {
-        // The presentation bus's power feeds its report history and the listener-side
+        // The presentation bus's power feeds its reported history and the listener-side
         // research tap.
         let listener_stream = AnalysisStream::new(core.lparams.clone(), core.geometry.clone())
-            .with_power(reporter.is_some() || presentation_tap)
-            .with_spectral_history(reporter.is_some());
+            .with_power(spectral_history || presentation_tap)
+            .with_spectral_history(spectral_history);
         let listener_stream = research_analysis.with_listener_tonal(listener_stream);
         #[cfg(feature = "native")]
         {
@@ -896,6 +899,7 @@ pub(crate) fn init_runtime(
                     &outputs.writing_path("report", path).to_string_lossy(),
                     file,
                 )
+                .with_spectral_history(args.report_spectral_history)
             })
         })
         .transpose()?;
@@ -1022,6 +1026,7 @@ pub fn run_render(
     stop_flag: Arc<AtomicBool>,
     seed: Option<u64>,
     report_path: Option<&str>,
+    report_spectral_history: bool,
     reserve_runtime_ids_through: u64,
     duration_sec: Option<f64>,
     end_request: Arc<AtomicBool>,
@@ -1059,6 +1064,7 @@ pub fn run_render(
                     &outputs.writing_path("report", path).to_string_lossy(),
                     file,
                 )
+                .with_spectral_history(report_spectral_history)
             })
         })
         .transpose()?;

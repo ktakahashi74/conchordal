@@ -144,7 +144,7 @@ impl AnalysisStream {
         self.analysis.power()
     }
 
-    /// Publish `acoustic.power_scan` for display, reports, taps and Flora resources.
+    /// Publish `acoustic.power_scan` for reported spectral history, taps and Flora resources.
     pub(crate) fn with_power(mut self, enabled: bool) -> Self {
         self.analysis.power_enabled = enabled;
         self
@@ -154,7 +154,7 @@ impl AnalysisStream {
         self.analysis.power_enabled
     }
 
-    /// Reports are the only reader of spectral history; it summarizes the power scan.
+    /// Only a report that asks for spectral history reads it; it summarizes the power scan.
     pub(crate) fn with_spectral_history(mut self, enabled: bool) -> Self {
         self.spectral_history = enabled;
         self

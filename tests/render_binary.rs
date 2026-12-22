@@ -760,6 +760,7 @@ fn conchordal_render_rejects_exhausted_runtime_id_reservation() {
         std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         None,
         None,
+        false,
         u64::MAX,
         None,
         Arc::new(AtomicBool::new(false)),

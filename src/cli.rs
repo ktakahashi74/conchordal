@@ -51,6 +51,10 @@ pub struct Args {
     #[arg(long)]
     pub report: Option<String>,
 
+    /// Add the retained spectrum of both buses to the report, 0.1 s apart (large)
+    #[arg(long, requires = "report")]
+    pub report_spectral_history: bool,
+
     /// Save worker hop timings and device counters as JSON after execution (no audio)
     #[arg(long, requires = "nogui", conflicts_with = "compile_only")]
     pub profile: Option<String>,

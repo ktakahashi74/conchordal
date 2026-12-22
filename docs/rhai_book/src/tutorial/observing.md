@@ -109,9 +109,13 @@ private directory. Replacement creates a new file and may change ownership
 or access control lists in a shared directory.
 
 `--report` works on both `conchordal` (including with `--nogui`) and
-`conchordal-render` (recording JSONL telemetry alongside an offline WAV). Reports include
-measurements of the performance, such as spectral history. The instrument
-never records the audio itself.
+`conchordal-render` (recording JSONL telemetry alongside an offline WAV). Reports hold
+measurements of the performance. The instrument never records the audio itself.
+
+`--report-spectral-history` adds `spectral_history` records: the recent spectrum
+of the habitat and presentation buses, every 0.1 seconds. They can make the
+file several times larger, so request them only for an analysis that reads
+them.
 
 The file is JSON Lines — one record per line, tagged by `type`. The record
 families are:

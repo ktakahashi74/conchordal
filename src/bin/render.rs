@@ -37,6 +37,10 @@ struct Args {
     #[arg(long, value_name = "PATH")]
     report: Option<String>,
 
+    /// Add the retained spectrum of both buses to the report, 0.1 s apart (large)
+    #[arg(long, requires = "report")]
+    report_spectral_history: bool,
+
     /// Keep runtime-generated Voice IDs above this bound for matched scenario comparisons
     #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u64).range(..u64::MAX))]
     reserve_runtime_ids_through: u64,
@@ -77,6 +81,7 @@ fn main() {
         stop_flag,
         args.seed,
         args.report.as_deref(),
+        args.report_spectral_history,
         args.reserve_runtime_ids_through,
         args.duration,
         end_request,

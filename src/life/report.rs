@@ -47,6 +47,7 @@ pub struct JsonlReporter {
     rain_impact_count: u64,
     flora_samples: u64,
     rhythm_summary_written: bool,
+    spectral_history: bool,
     pub(crate) failure: Option<String>,
 }
 
@@ -569,8 +570,20 @@ impl JsonlReporter {
             rain_impact_count: 0,
             flora_samples: 0,
             rhythm_summary_written: false,
+            spectral_history: false,
             failure: None,
         }
+    }
+
+    /// Record the retained spectrum of both buses, which outweighs all other records together.
+    #[cfg(feature = "native")]
+    pub(crate) fn with_spectral_history(mut self, enabled: bool) -> Self {
+        self.spectral_history = enabled;
+        self
+    }
+
+    pub(crate) fn spectral_history(&self) -> bool {
+        self.spectral_history
     }
 
     pub(crate) fn write_estimator_status(&mut self) -> Result<(), String> {

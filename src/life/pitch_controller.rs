@@ -1,7 +1,7 @@
 use super::pitch_core::{AnyPitchCore, PitchCore, fill_occupancy_scan};
 use crate::core::landscape::Landscape;
 use crate::core::log2space::Log2Space;
-use crate::core::meter::MeterState;
+use crate::core::meter::{MeterBand, MeterState};
 use crate::life::adaptation::{AdaptationContext, FeaturesNow};
 use crate::scenario::control::{MAX_FREQ_HZ, MIN_FREQ_HZ, PitchControl, PitchMode};
 use rand::rngs::SmallRng;
@@ -161,13 +161,24 @@ pub struct PitchController {
     pub(crate) respond_trace: Vec<RespondRecord>,
     pub(crate) dwell_trace_enabled: bool,
     pub(crate) control_tick: Option<u64>,
-    last_theta_phase: f32,
-    theta_phase_initialized: bool,
+    /// Ratio and phase of the proposal band at the previous control step.
+    last_band_phase: Option<(u8, f32)>,
     last_target_salience: f32,
     rng: SmallRng,
     adaptation_enabled: bool,
     /// Reusable buffer for the predictive fundamental-occupancy scan (Stage 1.5).
     occupancy_scan: Vec<f32>,
+}
+
+/// Subdivisions per beat and the band whose zero phase admits a proposal: the detected
+/// subdivision, otherwise the beat. `None` without a beat.
+fn proposal_band(rhythms: &MeterState) -> Option<(u8, MeterBand)> {
+    let (ratio, band) = if rhythms.subdivision_ratio > 0 {
+        (rhythms.subdivision_ratio, rhythms.subdivision)
+    } else {
+        (1, rhythms.beat)
+    };
+    (band.confidence > 0.0 && band.phase.is_finite()).then_some((ratio, band))
 }
 
 #[cfg(feature = "research")]
@@ -272,8 +283,8 @@ impl PitchController {
             return None;
         }
         let interval = pitch.proposal_interval_sec.filter(|v| *v > 0.);
-        if interval.is_none() && rhythms.subdivision.confidence > 0. {
-            // Adaptive theta has not published its next proposal sample.
+        if interval.is_none() && proposal_band(rhythms).is_some() {
+            // The meter has not published its next crossing.
             return None;
         }
         let threshold = interval.unwrap_or(self.integration_window);
@@ -328,8 +339,7 @@ impl PitchController {
 
             dwell_trace_enabled: false,
             control_tick: None,
-            last_theta_phase: 0.0,
-            theta_phase_initialized: false,
+            last_band_phase: None,
             last_target_salience: 0.0,
             rng,
             adaptation_enabled: true,
@@ -404,8 +414,7 @@ impl PitchController {
             response.core.pending = 0.0;
             response.cycle_extra = 0.0;
         }
-        self.last_theta_phase = 0.0;
-        self.theta_phase_initialized = false;
+        self.last_band_phase = None;
         self.last_target_salience = 0.0;
     }
 
@@ -591,35 +600,29 @@ impl PitchController {
         };
         self.core.set_proposal_interval_sec(proposal_interval_sec);
 
-        // Detect theta wrap to avoid missing zero-crossings at control rate.
-        let theta_phase = rhythms.subdivision.phase;
-        let theta_cross = if theta_phase.is_finite() && self.last_theta_phase.is_finite() {
-            let wrapped = self.theta_phase_initialized && theta_phase < self.last_theta_phase;
-            wrapped
-                && rhythms.subdivision.confidence.is_finite()
-                && rhythms.subdivision.confidence > 0.0
-        } else {
-            false
-        };
-        self.last_theta_phase = if theta_phase.is_finite() {
-            self.theta_phase_initialized = true;
-            theta_phase
-        } else {
-            self.theta_phase_initialized = false;
-            0.0
-        };
+        // The band falls where its phase, in [-pi, pi), passes zero forward. A step of half
+        // a cycle or more is the wrap or a corrected estimate, not a passage.
+        let band = proposal_band(rhythms);
+        let band_phase = band.map(|(ratio, band)| (ratio, band.phase));
+        let band_cross = self.last_band_phase.zip(band_phase).is_some_and(
+            |((last_ratio, last), (ratio, phase))| {
+                last_ratio == ratio
+                    && last < 0.0
+                    && phase >= 0.0
+                    && phase - last < std::f32::consts::PI
+            },
+        );
+        self.last_band_phase = band_phase;
 
-        // Without a shared opportunity or explicit interval, use subdivision
-        // crossings when confident and elapsed time otherwise.
-        let has_rhythm =
-            rhythms.subdivision.confidence.is_finite() && rhythms.subdivision.confidence > 0.0;
+        // Without a shared opportunity or explicit interval, use the crossings of a heard
+        // beat or its subdivision, and elapsed time otherwise.
         let should_propose = if let Some(opportunity) = self.harmonic_gate {
             opportunity
                 && proposal_clock >= proposal_interval_sec.unwrap_or(self.integration_window)
         } else if let Some(interval_sec) = proposal_interval_sec {
             proposal_clock >= interval_sec
-        } else if has_rhythm {
-            theta_cross && proposal_clock >= self.integration_window
+        } else if band.is_some() {
+            band_cross && proposal_clock >= self.integration_window
         } else {
             proposal_clock >= self.integration_window
         };
@@ -692,12 +695,11 @@ impl PitchController {
                             self.harmonic_next_tick.unwrap_or(sample)
                         } else if phased {
                             sample
-                        } else if has_rhythm && proposal_interval_sec.is_none() {
-                            if rhythms.subdivision.freq_hz.is_finite()
-                                && rhythms.subdivision.freq_hz > 0.
-                            {
-                                relations
-                                    .sample_after(f64::from(rhythms.subdivision.freq_hz.recip()))
+                        } else if let Some((_, band)) = band
+                            && proposal_interval_sec.is_none()
+                        {
+                            if band.freq_hz.is_finite() && band.freq_hz > 0. {
+                                relations.sample_after(f64::from(band.freq_hz.recip()))
                             } else {
                                 sample
                             }
@@ -910,11 +912,6 @@ impl PitchController {
     pub(crate) fn accumulated_time_for_test(&self) -> f32 {
         self.accumulated_time
     }
-
-    pub(crate) fn set_theta_phase_state_for_test(&mut self, last_phase: f32, initialized: bool) {
-        self.last_theta_phase = last_phase;
-        self.theta_phase_initialized = initialized;
-    }
 }
 
 #[cfg(test)]
@@ -996,6 +993,51 @@ mod dwell_tests {
     }
 
     #[test]
+    fn proposals_fall_on_the_heard_subdivision_or_beat_despite_phase_corrections() {
+        use crate::core::phase::wrap_pm_pi;
+        use std::f32::consts::TAU;
+        let pitch = PitchControl::default();
+        let landscape = Landscape::new(Log2Space::new(55.0, 8000.0, 96));
+        let dt = 64.0 / 48_000.0;
+        // A detected triplet, and a beat whose best ratio stays below detection.
+        for detected in [true, false] {
+            let mut ctl = controller(&pitch, &landscape.acoustic.space);
+            let mut rhythms = MeterState::default();
+            rhythms.beat.freq_hz = 2.0;
+            rhythms.subdivision.freq_hz = 6.0;
+            rhythms.beat.confidence = 0.8;
+            rhythms.subdivision.confidence = 0.8;
+            rhythms.subdivision_ratio = if detected { 3 } else { 0 };
+            let mut beat = 0.4;
+            let mut proposals = Vec::new();
+            for step in 0..45_000 {
+                beat += TAU * 2.0 * dt;
+                if step % 8 == 0 {
+                    beat += if step % 16 == 0 { 0.06 } else { -0.06 };
+                }
+                rhythms.beat.phase = wrap_pm_pi(beat);
+                rhythms.subdivision.phase = wrap_pm_pi(3.0 * beat);
+                ctl.update_pitch_target(220.0, &rhythms, dt, &landscape, &pitch, &[], &[], 0.0);
+                if ctl.harmonic_evaluated {
+                    let phase = if detected {
+                        rhythms.subdivision.phase
+                    } else {
+                        rhythms.beat.phase
+                    };
+                    assert!((0.0..0.24).contains(&phase), "phase {phase}");
+                    proposals.push(step as f32 * dt);
+                }
+            }
+            // The window is 2.05 s, so the next beat comes at 2.5 s and the next triplet at 2.17 s.
+            let interval = if detected { 13.0 / 6.0 } else { 2.5 };
+            assert!(proposals.len() >= 20, "{proposals:?}");
+            for pair in proposals.windows(2) {
+                assert!((pair[1] - pair[0] - interval).abs() < 0.02, "{pair:?}");
+            }
+        }
+    }
+
+    #[test]
     fn dwell_clock_integrates_each_control_and_uses_first_legal_crossing() {
         for branch in 0..3 {
             for changing in [false, true] {
@@ -1019,9 +1061,10 @@ mod dwell_tests {
                     let raw = if changing && step >= 70 { -0.7 } else { 0.6 };
                     landscape.acoustic.consonance_field_score_eff.fill(raw);
                     let level = landscape.acoustic.consonance_representation.level(raw);
-                    let theta = (step % 9) as f32 / 9.0;
+                    let theta = std::f32::consts::TAU * ((step % 9) as f32 / 9.0 - 0.5);
                     rhythms.subdivision.phase = theta;
                     rhythms.subdivision.confidence = if branch == 1 { 1.0 } else { 0.0 };
+                    rhythms.subdivision_ratio = if branch == 1 { 2 } else { 0 };
                     let dt = 0.073_f32;
                     phase += f64::from(dt) * (1.0 + 0.75 * (1.0 - 2.0 * f64::from(level)));
                     elapsed += dt;
@@ -1029,7 +1072,7 @@ mod dwell_tests {
                         .proposal_interval_sec
                         .unwrap_or(PitchController::integration_window_for_freq(220.0));
                     let expected = phase >= f64::from(threshold)
-                        && (branch != 1 || (step > 0 && theta < previous_phase));
+                        && (branch != 1 || (previous_phase < 0.0 && theta >= 0.0));
                     let before = ctl.research.dwell_trace.len();
                     ctl.update_pitch_target(220.0, &rhythms, dt, &landscape, &pitch, &[], &[], 0.0);
                     assert_eq!(

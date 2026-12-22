@@ -6,7 +6,9 @@ use crate::life::voice::ArticulationSignal;
 #[cfg_attr(test, derive(serde::Serialize, serde::Deserialize))]
 pub enum RenderModulatorSpec {
     Unmodulated,
-    /// Author rule: a slow LFO with a shared beat-confidence boost.
+    /// Author rule: a slow LFO with a shared beat-confidence boost. `subdivision.confidence`
+    /// in the rhythm view given to Voices and tones holds the beat confidence
+    /// (`drive_habitat_meter`).
     DroneSway {
         phase: f32,
         sway_rate: f32,

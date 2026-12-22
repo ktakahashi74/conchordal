@@ -1464,6 +1464,9 @@ impl Community {
         let removed_count = before_count - self.voices.len();
         self.deaths = self.deaths.saturating_add(removed_count as u64);
         self.loo_population_count = 0;
+        // Natural death does not release a Population: its handle and settings stay valid
+        // until the score or its scope releases it (ledger, "Every placement in an unbounded
+        // loop must be released").
         self.populations.retain(|id, population| {
             let keep = !population.released
                 || self
@@ -1959,7 +1962,6 @@ mod tests {
             &landscape,
         );
         for voice in pop.voices.iter_mut() {
-            voice.set_theta_phase_state_for_test(0.9, true);
             voice.set_accumulated_time_for_test(voice.integration_window());
         }
         if order_reversed {
@@ -2033,7 +2035,6 @@ mod tests {
         );
 
         for voice in pop.voices.iter_mut() {
-            voice.set_theta_phase_state_for_test(0.9, true);
             voice.set_accumulated_time_for_test(voice.integration_window());
         }
         pop.advance(64, 0, 1.0, &landscape);

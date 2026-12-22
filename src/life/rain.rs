@@ -76,13 +76,13 @@ struct MeterLevel {
     w_im: f64,
 }
 
-/// Impact-rate weight `exp(sum kappa (cos phi - 1)) / norm` from the habitat meter.
+/// Impact-rate weight `exp(sum kappa (cos phi - 1) - log_norm)` from the habitat meter.
 /// `count == 0` leaves the rate unweighted.
 #[derive(Clone, Debug, Default)]
 struct MeterWeight {
     levels: [MeterLevel; 3],
     count: usize,
-    inv_norm: f32,
+    log_norm: f32,
     /// Beat phase (radians) at the hop start and its per-sample step, for reports.
     beat_phase: f32,
     beat_step: f32,
@@ -98,7 +98,7 @@ impl MeterWeight {
             let im = level.re * level.w_im + level.im * level.w_re;
             (level.re, level.im) = (re, im);
         }
-        exponent.exp() * self.inv_norm
+        (exponent - self.log_norm).exp()
     }
 }
 
@@ -533,7 +533,10 @@ impl Rain {
             return;
         }
         // Every level is an integer multiple of the slowest, so one of its cycles is a
-        // common period; the midpoint rule is spectrally accurate for it.
+        // common period; the midpoint rule is spectrally accurate for it. Levels whose
+        // peaks do not coincide can keep every exponent far below zero, so the sum is
+        // taken relative to the largest one.
+        let mut largest = f32::NEG_INFINITY;
         let mut sum = 0.0f64;
         for j in 0..METER_GRID {
             let t = (j as f32 + 0.5) / (METER_GRID as f32 * slowest_hz);
@@ -542,9 +545,13 @@ impl Rain {
                 .zip(&phases)
                 .map(|(level, &(phase, hz))| level.kappa * ((phase + TAU * hz * t).cos() - 1.0))
                 .sum();
-            sum += f64::from(exponent.exp());
+            if exponent > largest {
+                sum *= f64::from((largest - exponent).exp());
+                largest = exponent;
+            }
+            sum += f64::from((exponent - largest).exp());
         }
-        self.meter.inv_norm = (METER_GRID as f64 / sum) as f32;
+        self.meter.log_norm = largest + (sum / METER_GRID as f64).ln() as f32;
         self.meter.beat_phase = state.beat.phase;
         self.meter.beat_step = TAU * state.beat.freq_hz / self.fs;
     }
@@ -2305,6 +2312,24 @@ mod tests {
                 (mean - 1.0).abs() < 1e-3,
                 "focus {focus}: mean weight {mean}"
             );
+        }
+    }
+
+    #[test]
+    fn the_meter_weight_keeps_mean_one_when_the_levels_never_peak_together() {
+        for offset in [0.5, 1.0, 2.0, std::f32::consts::PI] {
+            let mut rain = meter_rain(1e6);
+            let hops = 1125;
+            let mut sum = 0.0f64;
+            for n in 0..hops as u64 {
+                let now = n * 512;
+                let mut observation = meter_at(now, 0.7, Some((4, 0.4)), Some((3, 0.5)));
+                observation.state.measure.phase += offset;
+                rain.observe_meter(observation, now);
+                sum += (0..512).map(|_| f64::from(rain.meter.next())).sum::<f64>();
+            }
+            let mean = sum / (hops * 512) as f64;
+            assert!((mean - 1.0).abs() < 1e-2, "offset {offset}: mean {mean}");
         }
     }
 

@@ -1086,7 +1086,7 @@ sustain_drive(value)
 
 適用対象：`PopulationSpec`と`Population`。 実行中に更新可能：`Population`内で鳴っているVoiceを更新する。 配置済み参照では`Ramp`も渡せる。
 
-Nonnegative dimensionless continuous drive for sustained voices, default 0.
+Nonnegative dimensionless continuous drive for sustained voices, default 0. Values above 1e12 become 1e12, which keeps the arithmetic finite and is not a musical recommendation.
 
 **根拠:** 作者規則：代謝、生存可能性、近傍個体との相互作用、生存過程・再生成。感覚入力を使っても、生態則が聴覚モデルになるわけではない（§9.3.57）。
 

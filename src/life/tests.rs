@@ -407,11 +407,8 @@ fn free_mode_uses_freq_center_when_range_zero() {
     control.pitch.range_oct = 0.0;
     let mut voice = spawn_voice(220.0, 4);
     voice.effective_control = control;
-    let mut rhythms = MeterState::default();
-    rhythms.subdivision.phase = 0.1;
-    rhythms.subdivision.confidence = 1.0;
+    let rhythms = MeterState::default();
     let integration_window = voice.integration_window();
-    voice.set_theta_phase_state_for_test(0.9, true);
     voice.set_accumulated_time_for_test(integration_window);
     let landscape = make_landscape();
     voice.update_pitch_target(&rhythms, 0.01, &landscape, &[], &[]);
@@ -472,14 +469,11 @@ fn adaptation_disabled_still_runs_pitch_proposal() {
 
     let integration_window = voice.integration_window();
     voice.set_accumulated_time_for_test(0.0);
-    let mut rhythms = MeterState::default();
+    let rhythms = MeterState::default();
     let landscape = make_landscape();
     let mut proposal_path_ran = false;
     let dt = integration_window.max(0.05);
     for _ in 0..8 {
-        voice.set_theta_phase_state_for_test(0.9, true);
-        rhythms.subdivision.phase = 0.1;
-        rhythms.subdivision.confidence = 1.0;
         let before_accum = voice.accumulated_time_for_test();
         voice.update_pitch_target(&rhythms, dt, &landscape, &[], &[]);
         if before_accum + dt >= integration_window && voice.accumulated_time_for_test() <= 1e-6 {
@@ -577,10 +571,7 @@ fn scan_moves_toward_higher_scoring_neighbor() {
     }
 
     voice.set_accumulated_time_for_test(5.0);
-    voice.set_theta_phase_state_for_test(6.0, true);
-    let mut rhythms = MeterState::default();
-    rhythms.subdivision.confidence = 1.0;
-    rhythms.subdivision.phase = 0.25;
+    let rhythms = MeterState::default();
 
     let before = voice.target_pitch_log2();
     voice.update_pitch_target(&rhythms, 0.01, &landscape, &[], &[]);

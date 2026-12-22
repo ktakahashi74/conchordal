@@ -596,6 +596,7 @@ impl Community {
         rng: &mut R,
         member_idx: usize,
     ) -> Option<(f32, Option<u64>, Option<u32>)> {
+        let landscape = landscape.at_site(population.template.control.body.site_id);
         if let RespawnPolicy::PeakBiased { config } = population.respawn_policy {
             let pool = alive_by_population
                 .get(&population_id)
@@ -1807,6 +1808,85 @@ mod tests {
             pop.populations.get_mut(&8).unwrap().respawn_min_c_level = None;
             assert_eq!(run(&mut pop, 5), 2);
             assert!(pop.pending_entries.is_empty());
+        }
+    }
+
+    #[test]
+    fn births_choose_their_pitch_in_the_field_of_their_own_site() {
+        use crate::scenario::{FieldSampling, FieldTarget};
+        let peak_at = |hz: f32| {
+            let mut landscape = peak_bias_landscape();
+            let acoustic = &mut landscape.acoustic;
+            for (idx, center) in acoustic.space.centers_log2.iter().enumerate() {
+                let cents = 1200.0 * (center - hz.log2());
+                let score = (-(cents / 60.0).powi(2)).exp();
+                acoustic.consonance_field_score[idx] = score;
+                acoustic.consonance_field_level[idx] = score;
+                acoustic.consonance_field_score_eff[idx] = score;
+                acoustic.consonance_field_level_eff[idx] = score;
+            }
+            landscape
+        };
+        let peaks = [300.0, 600.0];
+        let mut landscape = peak_at(400.0);
+        landscape.ecology.sites = (0..)
+            .zip(peaks)
+            .map(|(site, hz)| (site, std::sync::Arc::new(peak_at(hz))))
+            .collect();
+        for policy in [
+            RespawnPolicy::Random,
+            RespawnPolicy::Hereditary { sigma_oct: 0.02 },
+            RespawnPolicy::PeakBiased {
+                config: RespawnPeakBiasConfig::default(),
+            },
+        ] {
+            let mut pop = test_pop();
+            pop.set_seed(5);
+            for (site, hz) in (0u32..).zip(peaks) {
+                let population_id = u64::from(site) + 1;
+                let mut spec = spawn_spec_with_freq(220.0);
+                spec.control.pitch.mode = PitchMode::Lock;
+                spec.control.body.site_id = site;
+                pop.apply_action(
+                    Action::Spawn {
+                        origin: None,
+                        population_id,
+                        ids: vec![population_id].into(),
+                        spec,
+                        strategy: Some(SpawnStrategy::Field {
+                            target: FieldTarget::Consonance,
+                            sampling: FieldSampling::Peak,
+                            min_freq: 220.0,
+                            max_freq: 880.0,
+                            min_dist_erb: 0.0,
+                            tension: 0.0,
+                        }),
+                    },
+                    &landscape,
+                );
+                pop.apply_action(
+                    Action::SetRespawnPolicy {
+                        population_id,
+                        policy,
+                        settle_strategy: None,
+                        capacity: 1,
+                        min_c_level: Some(0.2),
+                        background_death_rate_per_sec: 0.0,
+                    },
+                    &landscape,
+                );
+                let founder = pop.voices.last().unwrap();
+                let cents = 1200.0 * (founder.body.base_freq_hz() / hz).log2();
+                assert!(cents.abs() < 100.0, "{policy:?} site {site} born {cents}");
+                force_dead(&mut pop, population_id);
+            }
+            pop.cleanup_dead(0, 0.01, false, &landscape);
+            assert_eq!(pop.voices.len(), 2, "{policy:?}");
+            for voice in &pop.voices {
+                let hz = peaks[voice.metadata.population_id as usize - 1];
+                let cents = 1200.0 * (voice.body.base_freq_hz() / hz).log2();
+                assert!(cents.abs() < 100.0, "{policy:?} replaced {cents}");
+            }
         }
     }
 

@@ -200,7 +200,8 @@ Four rules apply to `endless()` scripts:
    first advancing `wait()`.
 2. Unbounded loops must advance score time with `wait()`, and repeated
    placements should be released explicitly or wrapped in `section()` /
-   `play()`.
+   `play()`. A Population whose Voices have all died is kept until it is
+   released.
 3. `parallel()` is unavailable in `endless()` mode; `leave_self_out(true)` must
    be declared on a `PopulationSpec` before placement if that Population will
    use it.

@@ -11,6 +11,9 @@ pub(crate) const MAX_TIMBRE_UNISON: usize = 9;
 /// Failure upper bound keeping `1 + delta > 0` across all 6-octave draws
 /// (`1200 / (ln 2 * 6 * sqrt(2)) ≈ 204.0` cents RMS).
 pub(crate) const MAX_TIMBRE_MOTION_CENTS: f32 = 200.0;
+/// Failure upper bound of the continuous drive: a driven resonator rises about 40 times
+/// above it, and the f32 band energies of a full Population must stay finite.
+pub(crate) const MAX_CONTINUOUS_DRIVE: f32 = 1e12;
 /// `noise()` preset fluctuation in cents RMS (matches former ±34.6 c sine RMS).
 pub(crate) const NOISE_TIMBRE_MOTION_CENTS: f32 = 24.5;
 
@@ -132,7 +135,7 @@ impl VoiceControl {
     #[inline]
     pub fn set_continuous_drive_clamped(&mut self, value: f32) {
         self.body.continuous_drive = if value.is_finite() {
-            value.max(0.0)
+            value.clamp(0.0, MAX_CONTINUOUS_DRIVE)
         } else {
             0.0
         };

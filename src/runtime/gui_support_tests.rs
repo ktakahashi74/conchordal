@@ -167,49 +167,6 @@ wait(0.5);
     }
 }
 
-#[test]
-#[ignore = "GUI-4 paced ABBA acquisition requires the timing lock and L1 environment"]
-fn gui_support_timing_acquisition() {
-    let path = std::env::var("L1_SAMPLE").unwrap();
-    let disabled = std::env::var("GUI4_SUPPORT").unwrap() == "off";
-    let (tx, rx) = bounded::<UiFrame>(UI_CHANNEL_CAPACITY);
-    let receiver = thread::spawn(move || {
-        let mut supported = 0;
-        let mut current = None;
-        for frame in rx {
-            if frame.landscape.harmonic.support.is_some() {
-                supported += 1;
-            }
-            current = Some(frame);
-        }
-        std::hint::black_box(current);
-        supported
-    });
-    let mut opts = options(Some(tx));
-    opts.duration_sec = Some(12.0);
-    opts.deterministic_analysis = false;
-    wiring::DISABLE_GUI_SUPPORT.set(disabled);
-    let wiring = wire_runtime(
-        &AppConfig::default(),
-        48_000,
-        path.clone(),
-        compile_scenario_from_script(Path::new(&path), Some(21)).unwrap(),
-        Arc::new(AtomicBool::new(false)),
-        opts,
-    );
-    wiring::DISABLE_GUI_SUPPORT.set(false);
-    let wiring = wiring.unwrap();
-    join_runtime(
-        Some(wiring.worker_handle),
-        [
-            ("analysis", Some(wiring.analysis_handle)),
-            ("listener", wiring.listener_analysis_handle),
-        ],
-    )
-    .unwrap();
-    assert_eq!(receiver.join().unwrap() > 0, !disabled);
-}
-
 /// Explicit acquisition: the instrument itself has no snapshot-file option.
 #[test]
 #[ignore = "WP-3 native DEMO-B1 display snapshot acquisition"]

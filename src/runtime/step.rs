@@ -582,10 +582,6 @@ mod tests {
 }
 
 #[cfg(all(test, feature = "native"))]
-#[path = "site_acoustic_tests.rs"]
-mod site_acoustic_tests;
-
-#[cfg(all(test, feature = "native"))]
 mod strict_room_readers {
     use super::*;
 

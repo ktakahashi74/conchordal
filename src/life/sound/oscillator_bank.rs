@@ -1212,36 +1212,6 @@ mod tests {
         }
 
         #[test]
-        #[ignore = "manual normalization cost measurement; no timing acceptance threshold"]
-        fn oscillator_norm_correction_cost_probe() {
-            for motion in [0., 0.1] {
-                for lanes in [1, 9, 48] {
-                    let mut snapshot = harmonic_snapshot(motion);
-                    snapshot.ratios = Some(Arc::from(vec![1.; lanes]));
-                    let mut initial = OscillatorBank::from_snapshot(48_000., &snapshot).unwrap();
-                    initial.phase3_carrier(220., 0., true);
-                    for corrected in [false, true, true, false] {
-                        let mut bank = initial.clone();
-                        let began = crate::clock::Instant::now();
-                        for _ in 0..2_000_000 {
-                            if corrected {
-                                bank.advance_norm_correction();
-                            }
-                            let sample = dispatch!(Level::baseline(), simd => {
-                                bank.process_sample_lanes(simd)
-                            });
-                            std::hint::black_box(sample);
-                        }
-                        eprintln!(
-                            "NORM_COST motion={motion} lanes={lanes} corrected={corrected} ns_per_sample={}",
-                            began.elapsed().as_nanos() as f64 / 2_000_000.
-                        );
-                    }
-                }
-            }
-        }
-
-        #[test]
         fn native_carrier_matches_legacy_kernel_with_motion_spectral_and_pitch_updates() {
             for kind in [BodyKind::Sine, BodyKind::Harmonic] {
                 for motion in [0.0, 0.2] {

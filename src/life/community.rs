@@ -859,8 +859,6 @@ impl Community {
         }
         self.voices.push(spawned);
         self.births = self.births.saturating_add(1);
-        #[cfg(test)]
-        crate::runtime::l1_probe::record_birth();
         self.track_runtime_id(id);
         if self.auto_observe.is_some() {
             self.runtime_events.push(RuntimeEvent {

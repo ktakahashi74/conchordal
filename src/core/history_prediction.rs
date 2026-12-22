@@ -656,13 +656,7 @@ impl HistoryEnergyPrediction {
             std::array::from_fn(|band| (energy[band] as f64 + correction[band]).max(0.0) as f32)
         });
         #[cfg(test)]
-        reference::forecast(
-            self.phase,
-            &x,
-            energy,
-            &output,
-            Some((&self.gram, &responses.cross, &projected)),
-        );
+        reference::forecast(self.phase, &x, energy, &output);
         output
     }
 

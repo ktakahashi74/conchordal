@@ -847,17 +847,6 @@ impl Community {
             selected_bin = selected,
             "support birth choice"
         );
-        #[cfg(test)]
-        if std::env::var_os("L1_SAMPLE").is_some() {
-            println!(
-                "HV6_SUPPORT_BIRTH source={} bin={selected}",
-                if template.is_some() {
-                    "body_partials"
-                } else {
-                    "single_partial"
-                }
-            );
-        }
         let low = (center - space.step() * 0.5).max(lo_hz.log2());
         let high = (center + space.step() * 0.5).min(hi_hz.log2());
         if low < high {

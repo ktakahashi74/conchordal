@@ -173,8 +173,6 @@ pub struct PitchController {
 #[cfg(feature = "research")]
 #[derive(Debug, Default)]
 pub(crate) struct ResearchPitchController {
-    #[cfg(test)]
-    pub(crate) trace_owner: Option<(u64, u32)>,
     pub(crate) melodic: Option<crate::life::melodic_continuity::MelodicContinuity>,
     pub(crate) own_sequence: Option<crate::life::own_sequence::OwnSequence>,
     pub(crate) sequence_decisions: Vec<crate::life::own_sequence::SequenceDecision>,
@@ -894,10 +892,6 @@ impl PitchController {
             {
                 sequence.bind_target(at, target_pitch_log2);
             }
-        }
-        #[cfg(all(test, feature = "research"))]
-        if should_propose && let Some(owner) = self.research.trace_owner {
-            crate::life::body_metabolism::assay::log_move(owner, target_pitch_log2);
         }
         should_propose && previous_target > 0.0 && target_pitch_log2 != previous_target
     }

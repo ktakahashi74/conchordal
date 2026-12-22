@@ -1,44 +1,11 @@
 //! Explicit PCM diagnostics; ordinary tests exercise history and cache contracts.
 use super::*;
 use crate::life::phonation_engine::{OnsetKick, ToneCmd};
-use crate::life::sound::{BodySnapshot, RenderModulatorSpec, ToneAdsr};
 use crate::life::voice::{PhonationBatch, ToneSpec, VoiceMetadata};
 use crate::scenario::control::{BodyMethod, VoiceControl};
 use crate::scenario::{LifecycleConfig, VoiceSpec};
 use serde_json::{Value, json};
-use std::io::{BufRead, BufReader, Write};
 
-pub(crate) fn native_reference() -> bool {
-    std::env::var("N1_METABOLISM_REFERENCE").as_deref() == Ok("1")
-}
-
-#[derive(Default, serde::Serialize)]
-struct Costs {
-    prepare: f64,
-    score: f64,
-    observe: f64,
-    capture_delta: f64,
-}
-thread_local! {
-    static COSTS: std::cell::RefCell<Costs> = Default::default();
-    static NOW: std::cell::Cell<Tick> = const { std::cell::Cell::new(0) };
-    static MOVES: std::cell::RefCell<Option<std::io::BufWriter<std::fs::File>>> = const { std::cell::RefCell::new(None) };
-}
-pub(crate) fn begin_hop(now: Tick) {
-    NOW.set(now);
-}
-pub(crate) fn cost(key: &str, seconds: f64) {
-    COSTS.with_borrow_mut(|c| match key {
-        "prepare" => c.prepare += seconds,
-        "score" => c.score += seconds,
-        "observe" => c.observe += seconds,
-        "capture" => c.capture_delta += seconds,
-        _ => unreachable!(),
-    });
-}
-pub(crate) fn take_costs() -> Value {
-    COSTS.with_borrow_mut(|c| serde_json::to_value(std::mem::take(c)).unwrap())
-}
 pub(crate) fn slot_snapshot(runtime: &BodyMetabolism) -> Value {
     let slots: Vec<_> = runtime
         .sources
@@ -75,23 +42,7 @@ pub(crate) fn slot_snapshot(runtime: &BodyMetabolism) -> Value {
         .collect();
     json!(slots)
 }
-pub(crate) fn log_move(owner: (u64, u32), target: f32) {
-    let Ok(path) = std::env::var("B7_MOVES") else {
-        return;
-    };
-    MOVES.with_borrow_mut(|file| {
-        let file = file
-            .get_or_insert_with(|| std::io::BufWriter::new(std::fs::File::create(path).unwrap()));
-        writeln!(
-            file,
-            "{}",
-            json!({"id":owner.0,"generation":owner.1,
-            "issue":NOW.get(),"completed":NOW.get(),"target_bits":target.to_bits(),"candidates":0})
-        )
-        .unwrap();
-        file.flush().unwrap();
-    });
-}
+
 fn voice(id: u64, generation: u32, method: BodyMethod) -> Voice {
     let mut control = VoiceControl::default();
     control.body.method = method;
@@ -136,40 +87,6 @@ fn batch(id: u64, recipe: &Recipe) -> PhonationBatch {
     }
 }
 
-fn recipe(row: &Value, fs: f32) -> Recipe {
-    let family = row["family"].as_str().unwrap();
-    let mut recipe = voice(2, 0, BodyMethod::Sine).representative_body_recipe(fs, 48_000);
-    recipe.body = serde_json::from_value::<BodySnapshot>(row["body"].clone()).unwrap();
-    recipe.freq_hz = row["base_hz"].as_f64().unwrap() as f32;
-    if family != "landscape_density" && family != "landscape_peaks" {
-        recipe.adsr = Some(if family == "adsr_slow" {
-            ToneAdsr {
-                attack_sec: 0.4,
-                decay_sec: 0.1,
-                sustain_level: 0.3,
-                release_sec: 0.5,
-            }
-        } else {
-            ToneAdsr {
-                attack_sec: 0.005,
-                decay_sec: 0.,
-                sustain_level: 1.,
-                release_sec: 0.5,
-            }
-        });
-        recipe.smoothing_tau_sec = 0.;
-        recipe.modulator = if family == "drone_sway" {
-            RenderModulatorSpec::DroneSway {
-                phase: 0.3,
-                sway_rate: 0.8,
-            }
-        } else {
-            RenderModulatorSpec::Unmodulated
-        };
-    }
-    recipe
-}
-
 fn settings(frames: usize) -> BodyMetabolismConfig {
     BodyMetabolismConfig {
         enabled: true,
@@ -177,129 +94,6 @@ fn settings(frames: usize) -> BodyMetabolismConfig {
         observation_frames: frames,
         representative_hold_sec: 1.,
     }
-}
-
-#[test]
-#[ignore = "B-7 registered 84-scene PCM acquisition"]
-fn b7_static_current_scores() {
-    let inputs = std::fs::File::open(std::env::var("B7_INPUTS").unwrap()).unwrap();
-    let mut output = std::io::BufWriter::new(
-        std::fs::File::create(std::env::var("B7_OUTPUT").unwrap()).unwrap(),
-    );
-    let (geometry, params) = crate::runtime::body_metabolism_test_core();
-    let gaps = [1_i32, 2, 4, 8, 18];
-    let native = std::env::var("N1_NATIVE").as_deref() == Ok("1");
-    let mut count = 0;
-    for line in BufReader::new(inputs).lines() {
-        let row: Value = serde_json::from_str(&line.unwrap()).unwrap();
-        let mut own = recipe(&row, params.fs);
-        if native && own.body.kind == crate::life::sound::BodyKind::Modal {
-            continue;
-        }
-        own.renderer_phase3 = native;
-        let mut other = recipe(
-            &json!({"family":"sine", "base_hz":row["other_hz"].as_f64().unwrap_or(440.),
-            "body":{"kind":"Sine","amp_scale":1.,"brightness":0.8,"inharmonic":0.,
-                "spread":0.,"unison":1,"motion":0.,"ratios":null}}),
-            params.fs,
-        );
-        other.renderer_phase3 = native;
-        let mut runtime = BodyMetabolism::new(
-            geometry.clone(),
-            &params,
-            settings(row["representative_frames"].as_u64().unwrap() as usize),
-        )
-        .with_renderer_phase3(native);
-        runtime.prepare(&[voice(2, 0, BodyMethod::Sine)], 0, &params);
-        runtime.sources[0].prepare_body(&own);
-        let mut renderer = crate::life::schedule_renderer::ScheduleRenderer::new(runtime.time)
-            .with_prototype(native);
-        let mut batches = vec![batch(2, &own)];
-        if !row["other_hz"].is_null() {
-            batches.push(batch(3, &other));
-        }
-        let mut thinned: Vec<_> = gaps
-            .iter()
-            .map(|_| SynchronousAnalysis::new(geometry.clone(), &params))
-            .collect();
-        let mut last = [0_i32; 5];
-        let frames = row["environment_frames"].as_u64().unwrap() as usize;
-        for frame in 0..frames {
-            let now = frame as Tick * runtime.time.hop as Tick;
-            let mixed = renderer
-                .render_with_source_pcm(
-                    if frame == 0 { &batches } else { &[] },
-                    now,
-                    &MeterState::default(),
-                    &mut runtime.pcm,
-                    std::iter::empty(),
-                    |_, _, _, _| {},
-                )
-                .unwrap();
-            runtime.observe(now, mixed.habitat, &params);
-            for (i, gap) in gaps.iter().enumerate() {
-                let end = frame as i32 + 1;
-                if end % gap == 0 || frame + 1 == frames {
-                    thinned[i].process_gap(&runtime.subtraction, end - last[i], &params);
-                    last[i] = end;
-                } else {
-                    thinned[i].skip(&runtime.subtraction);
-                }
-            }
-        }
-        let source = &mut runtime.sources[0];
-        source.current_sample = runtime.next_sample;
-        let current = own.freq_hz.log2();
-        let reference = source
-            .score_valid(current, &params, &runtime.shared.landscape)
-            .unwrap();
-        let scores: Vec<_> = thinned
-            .iter()
-            .map(|analysis| {
-                evaluate(
-                    &analysis.landscape.acoustic.space,
-                    &source.density_scan,
-                    &analysis.du,
-                    &analysis.landscape.acoustic.consonance_field_score_eff,
-                    &params.consonance_representation,
-                )
-                .unwrap()
-                .score
-            })
-            .collect();
-        let current_index = row["cents"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .position(|c| c.as_f64() == Some(0.))
-            .unwrap();
-        let saved = row["body_pcm_scores"][current_index].as_f64().unwrap();
-        writeln!(
-            output,
-            "{}",
-            json!({"scene":count,"family":row["family"],"reference":reference.score,
-            "saved":saved,"gaps":gaps,"scores":scores})
-        )
-        .unwrap();
-        for score in scores {
-            assert!((score - reference.score).abs() <= 0.025);
-        }
-        assert!((f64::from(reference.score) - saved).abs() <= 0.025);
-        count += 1;
-        if std::env::var("N1_STATIC_PILOT").as_deref() == Ok("1") {
-            break;
-        }
-    }
-    assert_eq!(
-        count,
-        if std::env::var("N1_STATIC_PILOT").as_deref() == Ok("1") {
-            1
-        } else if native {
-            57
-        } else {
-            84
-        }
-    );
 }
 
 #[test]
@@ -648,8 +442,6 @@ fn prepared_body_slots_capture_skip_and_density_rebuild_without_allocating() {
             )
             .unwrap();
         runtime.observe(0, frame.habitat, &params);
-        // Warm diagnostic TLS before measuring the production body path.
-        let _ = take_costs();
         for frame in 1..25 {
             let now = frame * runtime.time.hop as Tick;
             crate::runtime_profile::begin_allocations();
@@ -662,7 +454,7 @@ fn prepared_body_slots_capture_skip_and_density_rebuild_without_allocating() {
                     .unwrap()
                     .representative_body_recipe(params.fs, 48000);
                 recipe.renderer_phase3 = native;
-                recipe.modulator = RenderModulatorSpec::DroneSway {
+                recipe.modulator = crate::life::sound::RenderModulatorSpec::DroneSway {
                     phase: 0.,
                     sway_rate: 0.3 + frame as f32 * 0.01,
                 };

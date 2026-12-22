@@ -347,12 +347,8 @@ pub(crate) fn make_step(
     temporal: AnalysisTemporalInput,
 ) -> impl FnMut(AnalysisHop) -> bool {
     let mut state = AnalysisState::new(stream, temporal);
-    #[cfg(test)]
-    let mut l1_probe = crate::runtime::l1_probe::Probe::new("analysis");
     let mut hops = Vec::with_capacity(8);
     move |first_hop: AnalysisHop| {
-        #[cfg(test)]
-        let l1_begin = l1_probe.as_mut().map(|p| p.before(first_hop.0));
         #[cfg(all(test, feature = "profile-alloc"))]
         let measure = std::env::var_os("L1_ANALYSIS_ALLOC").is_some();
         #[cfg(all(test, feature = "profile-alloc"))]
@@ -402,15 +398,6 @@ pub(crate) fn make_step(
         {
             let frame = state.snapshot();
             publish_latest(&result_tx, stale, (id, Some(frame)));
-        }
-        #[cfg(test)]
-        if let (Some(p), Some(begin)) = (&mut l1_probe, l1_begin) {
-            p.after(
-                state.next_frame_id - 1,
-                begin,
-                state.loo_streams.len(),
-                hop_rx.len(),
-            );
         }
         #[cfg(all(test, feature = "profile-alloc"))]
         if measure {

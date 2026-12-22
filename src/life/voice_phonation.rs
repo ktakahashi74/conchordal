@@ -251,14 +251,6 @@ impl Voice {
         neighbor_salience: &[f32],
         listener_pressure: ListenerPressure,
     ) {
-        #[cfg(all(test, feature = "research"))]
-        crate::core::tonal_context::acquisition::owner(
-            self.id,
-            self.metadata.generation,
-            self.control_tick.unwrap_or(0),
-            current_freq,
-            self.effective_control.pitch.research.dwell,
-        );
         #[cfg(feature = "loo-diagnostic")]
         pitch_core::diagnostic::set_owner(
             self.id,
@@ -476,10 +468,6 @@ impl Voice {
         neighbor_salience: &[f32],
         listener_pressure: ListenerPressure,
     ) {
-        #[cfg(all(test, feature = "research"))]
-        {
-            self.pitch_ctl.research.trace_owner = Some((self.id(), self.metadata.generation));
-        }
         self.update_pitch_target_with_listener_pressure(
             rhythms,
             dt_sec,

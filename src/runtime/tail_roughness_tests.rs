@@ -154,23 +154,3 @@ fn tail_roughness_zero_preserves_whole_wav_events_and_rng() {
         assert_eq!(left, rows(&b), "native={native}");
     }
 }
-
-#[test]
-#[ignore = "cross-revision acquisition; explicit output directory required"]
-fn tail_roughness_reference_acquisition() {
-    let output = std::env::var("VR1_REFERENCE_OUTPUT").expect("VR1_REFERENCE_OUTPUT");
-    let script = std::env::var("VR1_REFERENCE_SCRIPT").map_or_else(
-        |_| SCRIPT.replace("WEIGHT", ""),
-        |path| std::fs::read_to_string(path).unwrap(),
-    );
-    let config = std::env::var("VR1_REFERENCE_CONFIG").map_or_else(
-        |_| CONFIG.to_string(),
-        |path| std::fs::read_to_string(path).unwrap(),
-    );
-    let config: AppConfig = toml::from_str(&config).unwrap();
-    #[cfg(feature = "research")]
-    let native = config.render_prototype;
-    #[cfg(not(feature = "research"))]
-    let native = false;
-    render(Path::new(&output), &script, config, native);
-}

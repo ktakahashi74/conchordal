@@ -1,7 +1,5 @@
 //! IPEM sensory-memory candidate; probe decoding and generation use are author rules.
 // IPEM-derived equations: Copyright (C) 2005 Ghent University, GPL-2.0-or-later.
-#[cfg(test)]
-pub(crate) mod acquisition;
 mod ani;
 mod decoder;
 pub(crate) mod pitch_set;

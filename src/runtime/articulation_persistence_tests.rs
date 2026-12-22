@@ -281,48 +281,6 @@ fn articulation_persistence_all_bodies_both_renderers_flow_repeat() {
 }
 
 #[test]
-#[ignore = "full offline articulation audition acquisition"]
-fn articulation_persistence_audition_materials() {
-    let directory = output_directory("audition");
-    let changed = |source: &str, p: &str| {
-        source.replace(
-            "reattack_above(50)",
-            &format!("reattack_above(50).articulation_persistence({p})"),
-        )
-    };
-    let cases = [
-        ("one-default", ONE.to_owned(), false),
-        ("one-p05", changed(ONE, "0.5"), false),
-        ("one-p075", changed(ONE, "0.75"), false),
-        ("one-p0875", changed(ONE, "0.875"), false),
-        ("peer-p075", changed(PEER, "0.75"), false),
-        (
-            "flow-p075",
-            changed(ONE, "0.75").replace("entrained()", "flow()"),
-            false,
-        ),
-        #[cfg(feature = "research")]
-        (
-            "modal-p075",
-            changed(ONE, "0.75").replace("harmonic()", "modal()"),
-            true,
-        ),
-        (
-            "rest-p075",
-            changed(ONE, "0.75").replace(
-                "reattack_above(50)",
-                "cycles(2).rest(1.0).reattack_above(50)",
-            ),
-            false,
-        ),
-    ];
-    for (name, script, native) in cases {
-        render_case(&directory.join(name), &script, native, false, 96., None);
-    }
-    println!("articulation audition directory: {}", directory.display());
-}
-
-#[test]
 fn tie_all_bodies_renderers_flow_rest_persistence_and_repeat() {
     let directory = output_directory("tie-bodies");
     let _output = TestOutputDirectory::new(directory.clone());

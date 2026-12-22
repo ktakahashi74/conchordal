@@ -12,7 +12,6 @@ struct Run {
     audio: Vec<f32>,
     actions: [Vec<u64>; 3],
     periods: [Vec<f64>; 3],
-    frequencies: [f32; 3],
     energies: Vec<[[f32; 3]; 3]>,
 }
 
@@ -52,7 +51,6 @@ fn run_condition(case: &str, condition: &str, seed: u64, seconds: usize, reverse
         audio: Vec::with_capacity(seconds * FS as usize),
         actions: std::array::from_fn(|_| Vec::new()),
         periods: std::array::from_fn(|_| Vec::new()),
-        frequencies,
         energies: Vec::with_capacity(seconds * 100),
     };
     for hop in 0..seconds * 100 {
@@ -143,91 +141,4 @@ fn spectral_overlap_changes_actions_without_stopping_the_bodies() {
             .iter()
             .all(|sample| sample.is_finite() && sample.abs() <= 1.0)
     );
-}
-
-#[test]
-#[ignore = "offline acoustic participation campaign; set CONCHORDAL_PARTICIPATION_DIR"]
-fn export_closed_loop_participation() -> anyhow::Result<()> {
-    use std::fs::{self, OpenOptions};
-    use std::io::{BufWriter, Write};
-    use std::path::Path;
-    let root = std::env::var_os("CONCHORDAL_PARTICIPATION_DIR")
-        .ok_or_else(|| anyhow::anyhow!("CONCHORDAL_PARTICIPATION_DIR is required"))?;
-    for seed in [1, 21, 42] {
-        for case in ["solo", "same_band", "different_bands", "join_leave"] {
-            for condition in ["intrinsic", "context", "overlap_avoid", "overlap_seek"] {
-                let folder = Path::new(&root).join(format!("{case}_{condition}_seed{seed}"));
-                fs::create_dir(&folder)?;
-                let result = run_condition(case, condition, seed, 24, false);
-                let mut out = BufWriter::new(
-                    OpenOptions::new()
-                        .write(true)
-                        .create_new(true)
-                        .open(folder.join("actions.csv"))?,
-                );
-                writeln!(
-                    out,
-                    "voice,onset_frame,time_sec,frequency_hz,body_period_sec"
-                )?;
-                for i in 0..3 {
-                    for (onset, period) in result.actions[i].iter().zip(&result.periods[i]) {
-                        writeln!(
-                            out,
-                            "{i},{onset},{:.9},{},{period:.9}",
-                            *onset as f64 / FS as f64,
-                            result.frequencies[i]
-                        )?;
-                    }
-                }
-                out.flush()?;
-                let mut energy_out = BufWriter::new(
-                    OpenOptions::new()
-                        .write(true)
-                        .create_new(true)
-                        .open(folder.join("energies.csv"))?,
-                );
-                writeln!(
-                    energy_out,
-                    "window_end_frame,time_sec,voice,e_low,e_mid,e_high"
-                )?;
-                for (hop, energies) in result.energies.iter().enumerate() {
-                    for (voice, e) in energies.iter().enumerate() {
-                        writeln!(
-                            energy_out,
-                            "{},{:.9},{voice},{:.12},{:.12},{:.12}",
-                            (hop + 1) * WINDOW,
-                            (hop + 1) as f64 / 100.0,
-                            e[0],
-                            e[1],
-                            e[2]
-                        )?;
-                    }
-                }
-                energy_out.flush()?;
-                let wav = OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(folder.join("audio.wav"))?;
-                let mut writer = hound::WavWriter::new(
-                    BufWriter::new(wav),
-                    hound::WavSpec {
-                        channels: 1,
-                        sample_rate: FS,
-                        bits_per_sample: 16,
-                        sample_format: hound::SampleFormat::Int,
-                    },
-                )?;
-                for sample in result.audio {
-                    anyhow::ensure!(
-                        sample.is_finite() && sample.abs() <= 1.0,
-                        "invalid research audio"
-                    );
-                    writer.write_sample((sample * 32767.0).round() as i16)?;
-                }
-                writer.finalize()?;
-                println!("rendered {}", folder.display());
-            }
-        }
-    }
-    Ok(())
 }

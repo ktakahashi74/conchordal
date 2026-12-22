@@ -47,8 +47,6 @@ pub(crate) struct Evaluator {
     last_evaluated: Option<Tick>,
     visit_number: u64,
     scored_epoch: u64,
-    #[cfg(test)]
-    reference_every_substep: bool,
     held: Option<BodyFitness>,
     density_pitch: Option<u32>,
     analysis_key: [u32; 4],
@@ -135,18 +133,10 @@ impl Evaluator {
         params: &LandscapeParams,
         shared: &Landscape,
     ) -> Result<BodyFitness, Unavailable> {
-        #[cfg(test)]
-        let started = crate::clock::Instant::now();
-        #[cfg(test)]
-        if self.reference_every_substep {
-            return self.score_valid(pitch_log2, params, shared);
-        }
         if self.scored_epoch != self.epoch {
             self.held = self.score_valid(pitch_log2, params, shared).ok();
             self.scored_epoch = self.epoch;
         }
-        #[cfg(test)]
-        assay::cost("score", started.elapsed().as_secs_f64());
         self.held.ok_or(Unavailable::History)
     }
 
@@ -287,8 +277,6 @@ impl BodyMetabolism {
     }
 
     pub(crate) fn prepare(&mut self, voices: &[Voice], now: Tick, params: &LandscapeParams) {
-        #[cfg(test)]
-        let started = crate::clock::Instant::now();
         self.params.consonance_kernel = params.consonance_kernel;
         self.params.consonance_representation = params.consonance_representation;
         self.params.consonance_density_roughness_gain = params.consonance_density_roughness_gain;
@@ -365,8 +353,6 @@ impl BodyMetabolism {
                         last_evaluated: None,
                         visit_number: self.latest_visit,
                         scored_epoch: 0,
-                        #[cfg(test)]
-                        reference_every_substep: assay::native_reference(),
                         held: None,
                         density_pitch: None,
                         analysis_key: [
@@ -402,8 +388,6 @@ impl BodyMetabolism {
             recipe.renderer_phase3 = self.renderer_phase3;
             source.prepare_body(&recipe);
         }
-        #[cfg(test)]
-        assay::cost("prepare", started.elapsed().as_secs_f64());
     }
 
     pub(crate) fn source(
@@ -415,11 +399,6 @@ impl BodyMetabolism {
             .iter_mut()
             .find(|source| source.id == id && source.generation == generation)
             .map(|source| (source, &self.params))
-    }
-
-    #[cfg(test)]
-    pub(crate) fn evaluation_count(&self) -> u64 {
-        self.sources.iter().map(|source| source.evaluations).sum()
     }
 
     fn swap_slots(&mut self, a: usize, b: usize) {
@@ -450,12 +429,6 @@ impl BodyMetabolism {
 
     fn select_next(&mut self, now: Tick, end: Tick) {
         let budget = self.settings.updates_per_hop.min(self.sources.len());
-        #[cfg(test)]
-        let budget = if assay::native_reference() {
-            self.sources.len()
-        } else {
-            budget
-        };
         if budget == 0 {
             return;
         }
@@ -498,8 +471,6 @@ impl BodyMetabolism {
         sites: Option<&crate::life::schedule_renderer::SiteBuses>,
         params: &LandscapeParams,
     ) {
-        #[cfg(test)]
-        let started = crate::clock::Instant::now();
         assert_eq!(mixed.len(), self.time.hop, "mixed PCM hop length");
         let Some(end) = now.checked_add(self.time.hop as Tick) else {
             self.valid = false;
@@ -562,8 +533,6 @@ impl BodyMetabolism {
             }
         }
         self.next_sample = end;
-        #[cfg(test)]
-        assay::cost("observe", started.elapsed().as_secs_f64());
     }
 }
 

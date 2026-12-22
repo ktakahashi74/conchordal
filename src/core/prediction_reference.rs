@@ -392,31 +392,6 @@ impl Counts {
         };
         let low = ulp((magnitude - uncertainty).max(0.0)) + 2.0 * f64::EPSILON * scale;
         let high = ulp(magnitude + uncertainty) + 2.0 * f64::EPSILON * scale;
-        if let Ok(path) = std::env::var("IP_V7_VALUES") {
-            use std::io::Write;
-            let mut file = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(path)
-                .unwrap();
-            let decision = if difference + uncertainty <= low {
-                "pass"
-            } else if difference - uncertainty > high {
-                "fail"
-            } else {
-                "inconclusive"
-            };
-            serde_json::to_writer(
-                &mut file,
-                &serde_json::json!({
-                    "kind": kind, "prod": prod, "v_ref": reference.v, "u_ref": reference.u,
-                    "d": difference, "tol_min": low, "tol_max": high, "scale": scale,
-                    "decision": decision,
-                }),
-            )
-            .unwrap();
-            writeln!(file).unwrap();
-        }
         if difference + uncertainty <= low {
             self.passed[kind] += 1;
             true
@@ -470,8 +445,6 @@ struct Reference {
     issues: u64,
     last_forecast: Option<u64>,
     last_weights: Option<u64>,
-    checkpoint_start: Counts,
-    checkpoint_counts: Counts,
     condition_upper: f64,
     scaled_condition_upper: f64,
 }
@@ -494,8 +467,6 @@ impl Reference {
             issues: 0,
             last_forecast: None,
             last_weights: None,
-            checkpoint_start: Counts::default(),
-            checkpoint_counts: Counts::default(),
             condition_upper: 0.0,
             scaled_condition_upper: 0.0,
         }
@@ -759,65 +730,6 @@ impl Reference {
     }
 }
 
-// Kept separately from the raw-input oracle: diagnostics must not feed
-// production accumulators or factors back into the reference certificate.
-#[derive(Serialize, Deserialize)]
-struct ProductionState {
-    gram: Vec<Vec<[f64; 2]>>,
-    upper: Vec<Vec<f64>>,
-    response: Vec<Vec<[[f64; 2]; 3]>>,
-    response_count: Vec<u8>,
-    projected: Vec<f64>,
-}
-
-// Numeric JSON round-trips every f64 component (serde_json/float_roundtrip).
-// Rows are flushed before certification so a failed certificate loses no input.
-#[derive(Serialize, Deserialize)]
-#[serde(tag = "kind")]
-enum Snapshot {
-    Matrix {
-        observer: u64,
-        issue: u64,
-        gram: Vec<Vec<Bound>>,
-        quad_gram: Vec<Vec<Quad>>,
-        response: Vec<Vec<[Bound; 3]>>,
-        quad_response: Vec<Vec<[Quad; 3]>>,
-        x: Vec<f64>,
-        energy: [f32; 3],
-        output: Vec<[f32; 3]>,
-        #[serde(default)]
-        production: Option<ProductionState>,
-    },
-    Scalar {
-        observer: u64,
-        issue: u64,
-        lead: usize,
-        band: usize,
-        output_kind: usize,
-        sums: [Scalar; 2],
-        output: f32,
-    },
-}
-
-fn save_snapshot(snapshot: &Snapshot) {
-    use std::io::Write;
-    let Ok(directory) = std::env::var("IP_V7_SNAPSHOTS") else {
-        return;
-    };
-    let issue = match snapshot {
-        Snapshot::Matrix { issue, .. } | Snapshot::Scalar { issue, .. } => issue,
-    };
-    let path = std::path::Path::new(&directory).join(format!("checkpoint-{issue}.jsonl"));
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .unwrap();
-    serde_json::to_writer(&mut file, snapshot).unwrap();
-    writeln!(file).unwrap();
-    file.sync_data().unwrap();
-}
-
 #[derive(Default)]
 struct Capture {
     histories: BTreeMap<u64, Reference>,
@@ -862,12 +774,6 @@ pub(crate) fn counts() -> Counts {
     CAPTURE.with(|c| c.borrow().as_ref().unwrap().counts)
 }
 
-pub(crate) fn select_history(id: u64) {
-    capture(|c| {
-        assert!(c.history(id).is_some());
-    });
-}
-
 pub(crate) fn checkpoint_due(id: u64) -> bool {
     CAPTURE.with(|c| {
         c.borrow().as_ref().is_some_and(|c| {
@@ -879,13 +785,6 @@ pub(crate) fn checkpoint_due(id: u64) -> bool {
     })
 }
 
-pub(crate) fn checkpoint_result(id: u64) -> (u64, Option<u64>, Counts) {
-    CAPTURE.with(|c| {
-        let c = c.borrow();
-        let r = &c.as_ref().unwrap().histories[&id];
-        (r.issues, r.last_weights, r.checkpoint_counts)
-    })
-}
 pub(crate) fn stop() {
     CAPTURE.with(|c| *c.borrow_mut() = None);
 }
@@ -957,7 +856,6 @@ pub(super) fn forecast(
     x: &[f64; FEATURES],
     energy: [f32; 3],
     output: &[[f32; 3]; FORECAST_LEN],
-    production: Option<(&super::Gram, &[super::ResponseCross], &[f64; FEATURES])>,
 ) {
     capture(|c| {
         let Some(r) = c.histories.get_mut(&id) else {
@@ -972,40 +870,6 @@ pub(super) fn forecast(
             return;
         }
         r.last_forecast = Some(r.issues);
-        r.checkpoint_start = c.counts;
-        if !c.checkpoints.is_empty() {
-            save_snapshot(&Snapshot::Matrix {
-                observer: id,
-                issue: r.issues,
-                gram: r.gram.clone(),
-                quad_gram: r.quad_gram.clone(),
-                response: r.response.iter().map(|row| row.to_vec()).collect(),
-                quad_response: r.quad_response.iter().map(|row| row.to_vec()).collect(),
-                x: x.to_vec(),
-                energy,
-                output: output.to_vec(),
-                production: production.map(|(gram, responses, projected)| ProductionState {
-                    gram: gram
-                        .sum
-                        .iter()
-                        .map(|row| row.iter().map(|v| [v.hi, v.lo]).collect())
-                        .collect(),
-                    upper: gram.upper.iter().map(|row| row.to_vec()).collect(),
-                    response: responses
-                        .iter()
-                        .map(|row| {
-                            (0..FEATURES)
-                                .map(|i| {
-                                    std::array::from_fn(|band| [row.hi[band][i], row.lo[band][i]])
-                                })
-                                .collect()
-                        })
-                        .collect(),
-                    response_count: responses.iter().map(|row| row.count).collect(),
-                    projected: projected.to_vec(),
-                }),
-            });
-        }
         r.evaluate(id, x, energy, output, &mut c.counts);
     });
 }
@@ -1026,35 +890,11 @@ pub(crate) fn weights(id: u64, output: &[[f32; 3]; FORECAST_LEN]) {
         if !c.checkpoints.is_empty() {
             println!("reference comparison observer={id} issue={}", r.issues);
         }
-        for (lead, (row, out)) in r.comparison.iter().zip(output).enumerate() {
-            for (band, (sums, &out)) in row.iter().zip(out).enumerate() {
-                if !c.checkpoints.is_empty() {
-                    save_snapshot(&Snapshot::Scalar {
-                        observer: id,
-                        issue: r.issues,
-                        lead,
-                        band,
-                        output_kind: 1,
-                        sums: *sums,
-                        output: out,
-                    });
-                }
+        for (row, out) in r.comparison.iter().zip(output) {
+            for (sums, &out) in row.iter().zip(out) {
                 c.counts.scalar(1, out, *sums, false);
             }
         }
-        r.checkpoint_counts = Counts {
-            passed: std::array::from_fn(|i| c.counts.passed[i] - r.checkpoint_start.passed[i]),
-            failed: std::array::from_fn(|i| c.counts.failed[i] - r.checkpoint_start.failed[i]),
-            inconclusive: std::array::from_fn(|i| {
-                c.counts.inconclusive[i] - r.checkpoint_start.inconclusive[i]
-            }),
-            dd_inconclusive: c.counts.dd_inconclusive - r.checkpoint_start.dd_inconclusive,
-            uncertified: std::array::from_fn(|i| {
-                c.counts.uncertified[i] - r.checkpoint_start.uncertified[i]
-            }),
-            condition_upper: r.condition_upper,
-            scaled_condition_upper: r.scaled_condition_upper,
-        };
     });
 }
 pub(crate) fn learning_reset(id: u64) {
@@ -1089,17 +929,6 @@ pub(crate) fn learning(
         let right = [observed.unwrap_or(candidates[0]), candidates[1]];
         sums[i].add_product(candidates, right);
         if let Some(out) = output.filter(|_| due) {
-            if !c.checkpoints.is_empty() {
-                save_snapshot(&Snapshot::Scalar {
-                    observer: id,
-                    issue: *issues,
-                    lead,
-                    band,
-                    output_kind: 2,
-                    sums: *sums,
-                    output: out,
-                });
-            }
             c.counts.scalar(2, out, *sums, true);
         }
     });
@@ -1234,7 +1063,7 @@ fn matrix_inconclusive_is_recomputed_from_raw_quad_statistics() {
     });
     let mut output = [[0.0; 3]; FORECAST_LEN];
     output[0] = [(0.1 / 1.01) as f32; 3];
-    forecast(0, &x, [0.0; 3], &output, None);
+    forecast(0, &x, [0.0; 3], &output);
     let result = counts();
     stop();
     assert_eq!(result.dd_inconclusive, 1);
@@ -1318,53 +1147,4 @@ fn uncertifiable_reference_counts_and_continues_but_nonfinite_product_fails() {
         })
         .is_err()
     );
-}
-
-#[test]
-fn snapshot_roundtrip_preserves_expansions_and_rejudgment() {
-    let mut reference = Reference::new();
-    reference.gram[1][0] = Bound {
-        v: Dd(1.0, 2.0_f64.powi(-80)),
-        u: 1e-31,
-    };
-    reference.quad_response[7][5][2] = Quad {
-        parts: [1e20, -0.125, 2.0_f64.powi(-100), -2.0_f64.powi(-180)],
-        u: 1e-80,
-    };
-    let snapshot = Snapshot::Matrix {
-        observer: 3,
-        issue: 1000000,
-        gram: reference.gram.clone(),
-        quad_gram: reference.quad_gram.clone(),
-        response: reference.response.iter().map(|row| row.to_vec()).collect(),
-        quad_response: reference
-            .quad_response
-            .iter()
-            .map(|row| row.to_vec())
-            .collect(),
-        x: vec![0.0; FEATURES],
-        energy: [1.0; 3],
-        output: vec![[1.0; 3]; FORECAST_LEN],
-        production: None,
-    };
-    let bytes = serde_json::to_vec(&snapshot).unwrap();
-    let decoded: Snapshot = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(serde_json::to_vec(&decoded).unwrap(), bytes);
-    let Snapshot::Matrix {
-        gram,
-        quad_response,
-        ..
-    } = decoded
-    else {
-        unreachable!()
-    };
-    assert_eq!(gram[1][0].v.1.to_bits(), reference.gram[1][0].v.1.to_bits());
-    for (a, b) in quad_response[7][5][2]
-        .parts
-        .into_iter()
-        .zip(reference.quad_response[7][5][2].parts)
-    {
-        assert_eq!(a.to_bits(), b.to_bits());
-    }
-    println!("snapshot zero-dominated matrix bytes={}", bytes.len());
 }

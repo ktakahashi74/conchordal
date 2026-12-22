@@ -620,23 +620,6 @@ impl PitchHillClimbPitchCore {
                     fmax,
                 )));
         let current_adjusted = scorer(current_target_log2);
-        #[cfg(feature = "research")]
-        #[cfg(test)]
-        crate::core::tonal_context::acquisition::decision(
-            scored,
-            current_target_log2,
-            current_adjusted,
-            super::scoring::sample_ownership_score(
-                landscape,
-                current_pitch_log2,
-                self.loo_input
-                    .exact_score
-                    .as_deref()
-                    .filter(|_| self.leave_self_out),
-            ),
-            landscape.acoustic.consonance_representation,
-            self.leave_self_out,
-        );
         self.finish_proposal(
             current_target_log2,
             current_adjusted,

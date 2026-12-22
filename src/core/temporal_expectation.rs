@@ -1080,10 +1080,6 @@ mod tests {
     }
 
     impl AcousticTemporalExpectation {
-        pub(crate) fn reference_identity(&self) -> (u64, u64) {
-            self.energy.reference_identity()
-        }
-
         /// The queried frame is a future window position, never a retrospective estimate.
         pub(crate) fn predict_at_frame(&mut self, frame: u64) -> Option<Prediction> {
             if frame < self.next_input_frame? {

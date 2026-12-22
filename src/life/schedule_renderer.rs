@@ -454,8 +454,6 @@ pub struct ScheduleRenderer {
     pub(crate) sites: Option<SiteBuses>,
     pub(crate) room: Option<RoomBuses>,
     pub(crate) research: ResearchScheduleRenderer,
-    #[cfg(test)]
-    pub(crate) harmonic_execution: Option<Vec<(Tick, u64, u64, &'static str, f32)>>,
     pub(crate) rest_sources: Vec<RestSource>,
     pub(crate) prototype: RenderPrototype,
     time: Timebase,
@@ -902,8 +900,6 @@ impl ScheduleRenderer {
             room: None,
             sites: None,
             research: Default::default(),
-            #[cfg(test)]
-            harmonic_execution: None,
 
             rest_sources: Vec::new(),
             prototype: Default::default(),
@@ -1466,12 +1462,7 @@ impl ScheduleRenderer {
             let limit = self.research.phrase_slice_end(&mut self.tones, first, end);
             let range = (first - now) as usize..(limit - now) as usize;
             // Each sample still accumulates in ToneKey order, starting from zero.
-            #[allow(clippy::for_kv_map)] // The test-only execution observer uses the key.
-            for (_key, rt) in &mut self.tones {
-                #[cfg(test)]
-                let allow_steady_slice = self.harmonic_execution.is_none()
-                    && !self.research.tracks_per_tick(rt, observe_phrase);
-                #[cfg(not(test))]
+            for (key, rt) in &mut self.tones {
                 let allow_steady_slice = !self.research.tracks_per_tick(rt, observe_phrase);
                 if !allow_steady_slice
                     || !rt.tone.render_steady_slice(
@@ -1483,10 +1474,8 @@ impl ScheduleRenderer {
                 {
                     for (idx, sample) in self.scratch_pcm[range.clone()].iter_mut().enumerate() {
                         let tick = first + idx as Tick;
-                        #[cfg(test)]
-                        let before = rt.tone.harmonic_execution_state();
                         *sample = self.research.render_tick(
-                            *_key,
+                            *key,
                             rt,
                             tick,
                             end,
@@ -1495,25 +1484,6 @@ impl ScheduleRenderer {
                             &self.scratch_rhythms[range.start + idx],
                             observe_phrase,
                         );
-                        #[cfg(test)]
-                        if let Some(trace) = &mut self.harmonic_execution {
-                            let after = rt.tone.harmonic_execution_state();
-                            if before.1.to_bits() != after.1.to_bits() {
-                                trace.push((
-                                    tick,
-                                    _key.source_id,
-                                    _key.tone_id,
-                                    "pitch_update",
-                                    after.1,
-                                ));
-                            }
-                            if before.0 && tick == rt.tone.phrase_release() {
-                                trace.push((tick, _key.source_id, _key.tone_id, "off", after.1));
-                            }
-                            if !before.0 && after.0 {
-                                trace.push((tick, _key.source_id, _key.tone_id, "on", after.1));
-                            }
-                        }
                     }
                 }
                 self.research
@@ -1527,7 +1497,7 @@ impl ScheduleRenderer {
                         || rt.source_pcm_slot.is_some())
                 {
                     crate::runtime::room_performance::oracle::tone(
-                        (_key.source_id, _key.generation, _key.tone_id),
+                        (key.source_id, key.generation, key.tone_id),
                         first,
                         pcm,
                         rt.tone.onset(),
@@ -1541,7 +1511,7 @@ impl ScheduleRenderer {
                     && crate::runtime::room_performance::oracle::mode() == "census"
                 {
                     crate::runtime::room_performance::oracle::count_pcm(
-                        (_key.source_id, _key.generation),
+                        (key.source_id, key.generation),
                         first,
                         pcm,
                     );

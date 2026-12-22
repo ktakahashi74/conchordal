@@ -18,13 +18,6 @@ pub(super) fn advance_population(
     now_tick: Tick,
     listener_pressure: ListenerPressure,
 ) -> (usize, Option<LandscapeUpdate>) {
-    #[cfg(test)]
-    #[cfg(feature = "research")]
-    crate::life::body_metabolism::assay::begin_hop(now_tick);
-    #[cfg(test)]
-    if now_tick == 0 && std::env::var_os("HRY_EXECUTION").is_some() {
-        state.schedule_renderer.harmonic_execution = Some(Vec::new());
-    }
     if cfg.end_request.load(Ordering::SeqCst) {
         state.request_end(now_tick);
     }

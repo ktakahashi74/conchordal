@@ -533,17 +533,12 @@ impl Tone {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn harmonic_execution_state(&self) -> (bool, f32) {
-        (self.started, self.target_pitch_hz)
-    }
-
     #[cfg(any(test, feature = "research"))]
     fn forecast_gain(&self) -> f32 {
         self.phrase_state.forecast_gain()
     }
 
-    #[cfg(any(test, feature = "research"))]
+    #[cfg(any(feature = "research", all(test, feature = "loo-diagnostic")))]
     pub(crate) fn phrase_release(&self) -> Tick {
         self.envelope.hold_end
     }

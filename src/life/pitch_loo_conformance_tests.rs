@@ -854,12 +854,6 @@ fn rendered_loo_conformance() {
     }
 }
 
-#[test]
-#[ignore = "AUD-M1 selected front-end B-1 gate"]
-fn aud_m1_v3_b1() {
-    crate::core::auditory_shadow::with_selected_test_frontend(rendered_loo_conformance);
-}
-
 fn final_scores(
     hill: &PitchHillClimbPitchCore,
     pitches: &[f32],
@@ -957,12 +951,6 @@ fn representative_density(
 fn flora_all_consumers_conform() {
     flora_ownership_cases(true, false);
     flora_ownership_cases(false, false);
-}
-
-#[test]
-#[ignore = "AUD-M1 selected front-end Flora gate"]
-fn aud_m1_v3_flora() {
-    crate::core::auditory_shadow::with_selected_test_frontend(flora_all_consumers_conform);
 }
 
 #[test]

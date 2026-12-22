@@ -660,12 +660,3 @@ mod cumulative_tests {
         assert!(mixed.coefficients.iter().all(|x| x.is_finite() && *x >= 0.));
     }
 }
-
-#[cfg(test)]
-pub(crate) fn coefficients_for_test(coefficients: Vec<f64>) -> Arc<Snapshot> {
-    let mut memory = Memory::new();
-    assert_eq!(coefficients.len(), memory.coefficients.len());
-    memory.coefficients = coefficients;
-    memory.exposure = 1.;
-    memory.snapshot(48000, 48000).unwrap()
-}

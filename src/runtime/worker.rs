@@ -415,8 +415,6 @@ pub(super) fn worker_loop(
     let samples_per_hop = cfg.hop * (1 + usize::from(state.schedule_renderer.room.is_some()));
     let mut finalized = false;
     let idle_silence = vec![0.0f32; samples_per_hop];
-    #[cfg(test)]
-    let mut l1_probe = super::l1_probe::Probe::new("audio");
 
     temporal_ports::read_initial(&mut state, &channels);
     if let Some(tx) = &channels.ui_tx {
@@ -455,8 +453,6 @@ pub(super) fn worker_loop(
                     drain_device(&cfg, &channels, &state);
                     cfg.exiting.store(true, Ordering::SeqCst);
                 }
-                #[cfg(test)]
-                drop(l1_probe.take());
                 finish_run(&cfg, &mut channels, &mut state);
             }
             if cfg.exiting.load(Ordering::SeqCst) || !cfg.wait_user_exit {
@@ -508,33 +504,7 @@ pub(super) fn worker_loop(
             }
         } else {
             // Offline/render-only mode: progress even without audio output.
-            #[cfg(test)]
-            let l1_begin = l1_probe
-                .as_mut()
-                .map(|p| (state.frame_idx, p.before(state.frame_idx)));
             process_hop(&cfg, &mut channels, &mut state)?;
-            #[cfg(test)]
-            if let (Some(p), Some((frame, begin))) = (&mut l1_probe, l1_begin) {
-                let voices = state
-                    .pop
-                    .voices
-                    .iter()
-                    .filter(|v| {
-                        v.is_alive()
-                            && (v.effective_control.pitch.leave_self_out
-                                || v.life.selection_environment)
-                    })
-                    .count();
-                p.after(
-                    frame,
-                    begin,
-                    voices,
-                    channels
-                        .audio_to_analysis_tx
-                        .as_ref()
-                        .map_or(0, |tx| tx.len()),
-                );
-            }
             produced_any = true;
         }
 
@@ -590,18 +560,6 @@ pub(super) fn finish_run(
     state: &mut WorkerState,
 ) {
     #[cfg(feature = "research")]
-    #[cfg(test)]
-    if let Some(relations) = &state.temporal.harmonic_relations
-        && let Some(directory) = std::env::var_os("L1_OUTPUT")
-    {
-        let path = std::path::Path::new(&directory).join("harmonic-relations-at-audio-end.json");
-        serde_json::to_writer(
-            std::fs::File::create(path).expect("L1 audio-end harmonic statistics"),
-            &relations.summary(),
-        )
-        .expect("L1 audio-end harmonic statistics serialization");
-    }
-    #[cfg(feature = "research")]
     {
         if state.temporal.harmonic_relations.is_some() && state.frame_idx > 0 {
             wait_for_analysis(state, &channels.analysis_result_rx, &cfg.exiting);
@@ -613,18 +571,6 @@ pub(super) fn finish_run(
             relations.finish();
             let summary = relations.summary();
             tracing::info!(summary = %summary, "harmonic relations runtime");
-            #[cfg(test)]
-            {
-                eprintln!("HV7_RUNTIME {summary}");
-                if let Some(directory) = std::env::var_os("L1_OUTPUT") {
-                    let path = std::path::Path::new(&directory).join("harmonic-relations.json");
-                    serde_json::to_writer(
-                        std::fs::File::create(path).expect("L1 harmonic statistics"),
-                        &summary,
-                    )
-                    .expect("L1 harmonic statistics serialization");
-                }
-            }
         }
         if state.lifecycle.tail_started_at.is_none() && state.reporter.is_some() {
             for voice in &state.pop.voices {

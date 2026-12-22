@@ -201,42 +201,6 @@ fn pace_one_explicit_matches_default_state() {
 }
 
 #[test]
-#[ignore = "exclusive timing acquisition; full default extent, identical states"]
-fn flora_pace_advance_cost() {
-    use crate::clock::Instant;
-    use std::hint::black_box;
-    let (terrain, original) = fixed_flora(512);
-    for k in [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0] {
-        let mut f = original.clone();
-        // Use the fastest supported beat to cover the ordinary 0.5..4 Hz range.
-        f.pace = k * 2.0;
-        for _ in 0..32 {
-            f.advance(black_box(&terrain));
-        }
-        let mut elapsed = std::time::Duration::ZERO;
-        for _ in 0..1024 {
-            f.biomass_mass_scan
-                .copy_from_slice(&original.biomass_mass_scan);
-            f.resource_state_scan
-                .copy_from_slice(&original.resource_state_scan);
-            let start = Instant::now();
-            f.advance(black_box(&terrain));
-            elapsed += start.elapsed();
-            black_box(&f);
-        }
-        let micros = elapsed.as_secs_f64() * 1e6 / 1024.0;
-        eprintln!(
-            "pace_cost k={k} beat_hz=4 bins={} substeps={} mean_us={micros:.6}",
-            terrain.acoustic.space.n_bins(),
-            f.substeps
-        );
-        if k >= 16.0 && micros > 530.0 {
-            break;
-        }
-    }
-}
-
-#[test]
 fn pace_retirement_duration_record() {
     let (terrain, original) = fixed_flora(512);
     for k in [1.0, 2.0, 4.0, 8.0, 16.0] {

@@ -1,6 +1,6 @@
 # 演奏の場 conchordal.org/demo/ の設計（コンセプト・要件・設計）
 
-作成：2026-11-16（統括、Claude Opus）。同日、作者の言葉「.space は、将来、作品を共有する SNS にする予定だった」を受けて、置き場所を conchordal.space から conchordal.org に改めた。状態：S-1〜S-3b を branch `web/demo-20261116` に実装した（未 commit）。配備と公開はまだ行っていない。実装の段で決めたことは §12 にまとめた。
+作成：2026-11-16（統括、Claude Opus）。同日、作者の言葉「.space は、将来、作品を共有する SNS にする予定だった」を受けて、置き場所を conchordal.space から conchordal.org に改めた。状態：v0.6.0（2026-12-07）から conchordal.org/demo/ で公開している。配信する版は `web/src/data/demo-release.json` の tag で決まり、build の手順は `web/scripts/README.md` にある。本書は公開前の設計の記録で、実装の段で決めたことは §12 にまとめた。
 
 前提の記録は次のとおり。
 - 台帳[§9.3.129](technote-ledger.ja.md#art-form-path-20261106)（ライブのみ、録音を公開しない、台本で配る、browser の版を既定の配布の候補にする）。

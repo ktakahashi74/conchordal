@@ -1,6 +1,6 @@
 # Conchordal 現行アーキテクチャ正本
 
-基準 revision は `work/py-dsl-20261202`（2026-12-05、リズム・発音・拍・Rhai IR 再設計 S1〜S7 反映時点）。`src/` は計 180,268 行 / 381 `.rs` ファイル。
+本書は `main` の構造を記す。構造を変える変更では、同じ変更の中で本書も直す。
 
 本書は「いま動いている楽器」の構造を示す。設計経緯・陰性結果・詳細検証の記録は歴史アーカイブ（`docs/design-notes/technote-ledger.ja.md`、`docs/design-notes/dcc-neurocognitive-hierarchy.md`）に収録する。
 
@@ -71,22 +71,26 @@ Voice の身体は `SoundBodyFactory` が構築し、`SoundBody` が自己モデ
 
 ## 4. モジュール責務と規模
 
-行数は追跡対象の `src/**/*.rs` の物理行（テスト込み）。
+規模は次の命令で数える（追跡対象の物理行、テスト込み。`src/life` は見たい場所に置き換える）。
 
-| モジュール | 総行数 | 責務 | 現在の主な課題 |
-|---|---:|---|---|
-| `src/life/` | 71,938 | Voice・Flora・Rain・Community・発音・共有時間プリミティブ（`time/`）・レンダラ | `community.rs` と `schedule_renderer.rs` の規模。`TonePool`・`VoiceActuator`・`VoiceLife`・`ExecutionLog` へ整理済み |
-| `src/core/` | 32,232 | 聴覚前段・R/H/C・物理パワー・慣れ・単一音響フラックス拍（`MeterNetwork`/`MeterState`）・LOO・部屋 | `NeuralRhythms` は廃止済み。`Landscape` は音響場・観測・和声拡張の3束を持つ |
-| `src/temporal_cognition/` | 23,543 | 筋・群・身体観測・到着・和声時間関係・opt-in T2 | 研究専用16サブモジュール（43ファイル）を `research` feature へ隔離済み（`harmonic_relations` も研究ビルド専用） |
-| `src/scripting/` | 19,316 | Rhai エンジン・軸別型付き IR・文書登録表・型定義/API 自動生成 | `PopulationSpec` を軸別型付き IR へ整理済み（`glide`/`reattack_above`/`gate_snap`、Flora `glide`/`reattack`） |
-| `src/runtime/` | 14,524 | スレッド配線・worker loop・`StepEngine`・単一拍観測・予約・監視 | Voice・Flora・Rain・felt・T2 が単一の音響フラックス `MeterNetwork` を共有 |
-| `src/ui/` | 2,754 | egui 描画・UI モデル | — |
-| `src/listener_twin/` | 2,328 | 提示専用聴き手モデル・E0 予測 | — |
-| `src/audio/` | 1,645 | cpal 出力・Limiter・WAV ライタ・復旧 | — |
-| `src/scenario/` + `src/scenario.rs` | 2,034 | シナリオ IR・制御設定・ライフサイクル設定 | — |
-| `src/synth/` | 959 | モーダル共振器バンク・モード表 | — |
-| `src/bin/` | 2,115 | オフライン WAV レンダラ（`conchordal-render`）・比較試聴 CLI（`conchordal-atelier`）・Rhai 定義生成（`gen_rhai_defs`）の入口 | — |
-| `src/` 直下の残り | 3,618 | 楽器の入口・UI 契約・TOML 設定・クロック・handoff | `config.rs` の研究 opt-in 11項目は `research` feature へ隔離済み |
+```sh
+git ls-files -z 'src/life/*.rs' | xargs -0 cat | wc -l
+```
+
+| モジュール | 責務 | 現在の主な課題 |
+|---|---|---|
+| `src/life/` | Voice・Flora・Rain・Community・発音・共有時間プリミティブ（`time/`）・レンダラ | `community.rs` と `schedule_renderer.rs` の規模。`TonePool`・`voice_actuator.rs`・`VoiceLife`・`ExecutionLog` へ整理済み |
+| `src/core/` | 聴覚前段・R/H/C・物理パワー・慣れ・単一音響フラックス拍（`MeterNetwork`/`MeterState`）・LOO・部屋 | `NeuralRhythms` は廃止済み。`Landscape` は音響場・観測・和声拡張の3束を持つ |
+| `src/temporal_cognition/` | 筋・群・身体観測・到着・和声時間関係・opt-in T2 | 研究専用のサブモジュールを `research` feature へ隔離済み（`harmonic_relations` も研究ビルド専用） |
+| `src/scripting/` | Rhai エンジン・軸別型付き IR・文書登録表・型定義/API 自動生成 | `PopulationSpec` を軸別型付き IR へ整理済み（`glide`/`reattack_above`/`gate_snap`、Flora `glide`/`reattack`） |
+| `src/runtime/` | スレッド配線・worker loop・`StepEngine`・単一拍観測・予約・監視 | Voice・Flora・Rain・felt・T2 が単一の音響フラックス `MeterNetwork` を共有 |
+| `src/ui/` | egui 描画・UI モデル | — |
+| `src/listener_twin/` | 提示専用聴き手モデル・E0 予測 | — |
+| `src/audio/` | cpal 出力・Limiter・WAV ライタ・復旧 | — |
+| `src/scenario/` + `src/scenario.rs` | シナリオ IR・制御設定・ライフサイクル設定 | — |
+| `src/synth/` | モーダル共振器バンク・モード表 | — |
+| `src/bin/` | オフライン WAV レンダラ（`conchordal-render`）・比較試聴 CLI（`conchordal-atelier`）・Rhai 定義生成（`gen_rhai_defs`）の入口 | — |
+| `src/` 直下の残り | 楽器の入口・UI 契約・TOML 設定・クロック・handoff | `config.rs` の研究 opt-in の項目は `research` feature へ隔離済み |
 
 ---
 
@@ -103,9 +107,9 @@ Voice の身体は `SoundBodyFactory` が構築し、`SoundBody` が自己モデ
 - **`research` feature 隔離済み（`--features research` 指定時のみコンパイル）**：
   - 調的文脈、周期性記憶、自己音列、旋律連続性、滞留、フレーズ境界、終結の表情と `listener_profile`。既定ビルドは中立の `"sensory"` と同じ動作をする。
   - 和声支持の生成側、`temporal_cognition::harmonic_relations` と余韻の粗さ評価（`tail_roughness_aversion`）。
-  - `temporal_meter_t2`、7種の `temporal_*` 診断設定（`temporal_cognition` 16サブモジュール）、`body_metabolism`、`render_prototype`、`analysis.felt_beat`（`observe_felt_beat` / `syncopate` 実行経路）
+  - `temporal_meter_t2`、7種の `temporal_*` 診断設定、`body_metabolism`、`render_prototype`、`analysis.felt_beat`（`observe_felt_beat` / `syncopate` 実行経路）
   - research の入口は、機構ごとの port 型にまとめてある。port は research ビルドの定義（`active.rs`）と既定ビルドの定義（`inactive.rs`）を対で持つ。既定の側は大きさ0の型で、何もしない。port の形を変えるときは、両方の定義を直す。
-  - `feature = "research"` の指定は `src/` に 839 箇所ある（テストを含む。テストファイルを除くと 745 箇所）。
+  - 指定箇所の数は `grep -rho 'feature = "research"' src | wc -l` で数える（テストを含む）。
   - 既定ビルドと research ビルドは、research の設定を使わないかぎり同じ PCM を出す（検査曲 21 曲で照合）。
 
 ---

@@ -155,6 +155,12 @@ impl PopulationSpec {
             );
         }
 
+        if self.specified.contains_key("tie") && self.specified.contains_key("tie_repeats") {
+            return Err(
+                "tie() and tie_repeats() choose different rules for one opportunity".into(),
+            );
+        }
+
         let implicit_timing = self.entrainment.is_some()
             || self.rhythm_role.is_some()
             || self.microtiming.is_some()
@@ -242,6 +248,7 @@ impl PopulationSpec {
             phonation.rest_periods = Some(self.rest.unwrap_or(0.0));
         }
         if !self.specified.contains_key("tie")
+            && !self.specified.contains_key("tie_repeats")
             && self.timing == Some(TimingAxis::Metric)
             && self.sustain
             && control.pitch.mode == PitchMode::Free
@@ -409,6 +416,19 @@ impl PopulationSpec {
 
     pub(super) fn set_tie(&mut self, value: f32) {
         self.control.phonation.tie = value;
+    }
+
+    pub(super) fn set_tie_repeats(&mut self, value: f32) {
+        self.set_tie(value);
+        self.control.phonation.tie_repeats = true;
+    }
+
+    pub(super) fn set_follow_rhythm(&mut self, value: f32) {
+        self.control.phonation.follow_rhythm = value;
+    }
+
+    pub(super) fn set_move_on(&mut self, value: f32) {
+        self.control.pitch.move_on = value;
     }
 
     pub(super) fn set_articulation_persistence(&mut self, value: f32) {

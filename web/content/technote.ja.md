@@ -311,6 +311,9 @@ Population 単位の**再生産**（`respawn_random`, `respawn_hereditary`, `res
 
 - **`articulation_persistence(p)`**（正の `reattack_above` と併用）：私的な `Base`/`Connect` 状態（`ShapePolicy`）を持つ。小さな移動や自発スキップは `Connect`（滑走し再発音を抑止）を、大きな移動や発音機会は `Base` を提案し、相反する提案では確率 $p$ で現在状態を維持する。
 - **`tie(p)`**（`gate_snap()` または `reattack_above()` と併用）：待機中の音高変化がない合法機会において、確率 $p$ で鳴っている Tone を延長する（持続 `metric()` は既定 $1$、持続 `entrained()`/`flow()` は既定 $0$）。
+- **`tie_repeats(p)`**（`tie` の代わりに使う）：次の発音が鳴っている周波数の繰り返しになるとき、確率 $p$ で Tone を延長する。目標が離れて戻った場合も繰り返しとみなす。
+
+協和の峰に落ち着いた Voice には、より良い音高がない。動くきっかけは、`temperature` が今より悪い音高を受け入れることだけである。**`move_on(rate)`**（作者規則、既定 $0$）は、離れることと行き先を選ぶことを分ける。落ち着いた Voice は、前の提案からの時間 $\Delta t$ の間に確率 $1 - e^{-\mathrm{rate}\,\Delta t}$ で離れる。この割合は提案の間隔によらない。行き先は、自分の評価の極大のうち $50\,\mathrm{cents}$ 以上離れたものから、$e^{\mathrm{score}/T}$ の重みで選ぶ。$T = 0$ では最も高い峰を採る。
 
 ### 5.3.2 過密回避、自己除外、および余韻粗さ
 
@@ -345,6 +348,16 @@ $$ f_{\mathrm{eff}} = (1 - \ell)\,f_{\mathrm{int}} + \ell\,f_{\mathrm{beat}}, \q
 `entrained()` は `intrinsic_rate(hz)`（既定 $2\,\mathrm{Hz}$）周りの半オクターブ・ガウス親和度で重み付けた反復周期へ適応し、根拠が途絶えると固有速度へ戻る。`flow()` は周期適応せず、共通 1/f `Sway` の下で不規則な更新間隔を保つ。間隔の散らばりの幅は、指定した速さに対する比で決まる。
 
 研究ビルド専用の **T2 前処理経路**は AMT 1.6 聴覚変調連鎖——`erbspacebw(80, 8000, 1, 1000)` 上の 30 帯域ガンマトーンフィルタバンク、半波整流と $1\,\mathrm{kHz}$ 内有毛細胞低域通過、5 段順応ループ（`limit = 10`）、および 4 変調出力（LP $2.5\,\mathrm{Hz}$、符号付き BP $5, 10\,\mathrm{Hz}$、絶対値 BP $50/3\,\mathrm{Hz}$）——を実装する。単一の生成側拍節推定器の連続反復入力（`temporal_meter_t2 = true`）に加え、明示設定 `[temporal_t2]`・`[temporal_onset_comparison]` により群帰属アクセントおよび周期的次回到着コスト $\kappa\,w_{\mathrm{arr}}(1 - P)$ を有効化できる。
+
+### 共有されるリズム（`follow_rhythm()`）
+
+音響参加は、一つの Voice の発音を周囲と比べて評価する。これからのどの時刻どうしが結び付くかは、Voice に伝えない。`follow_rhythm(w)`（作者規則、既定 $0$）は、それを時間の地形として加える。これを使う最初の Voice が入ったときから、聴覚フィルタバンクを通して生息環境の混合音を $200\,\mathrm{Hz}$ で追い、音源を区別せずに打音を確定する。打音のたびに、$0.5$〜$8\,\mathrm{Hz}$ に 1 オクターブあたり 24 ずつ並べた 97 の線形共鳴を更新する。各共鳴は、自分の 8 周期分で忘れる。
+
+ある速さの支持 $s_k$ は、異なる打音の対の位相の一致で、新しい打音ほど重くする。これからの時刻の値は、共鳴を支持で平均し、最大の支持を掛けたものである。$\theta_k(t)$ は共鳴 $k$ が時刻 $t$ に見込む位相、$\tau_k(t)$ は直近の打音からの時間をその周期で数えたものである。
+
+$$ L(t) = \max_k s_k \cdot \frac{\sum_k s_k\,e^{-\tau_k(t)/8}\cos\theta_k(t)}{\sum_k s_k} $$
+
+一つの拍や拍子は選ばない。速さの順に並べた共鳴でリズムを読む考え方は Large・Herrera・Velasco（2015）による。原著の非線形振動子と層の結合は実装していない。$L$ は全 Voice で一つを共有する。Voice は発音時刻の費用から $w\,L$ を引き、予定時刻から自分の周期の半分までの時刻を、$L$ の峰も含めて比べる。予定時刻は身体の周期で進むので、$L$ は発音を動かすが、速さは変えない。Voice は自分の打音が聴こえるまでの遅れを学び、鳴らす $60\,\mathrm{ms}$ 前まで、新しい打音に応じて予定を改める。
 
 ### 音長、休止、滞留、およびオンセット応答
 
@@ -527,7 +540,9 @@ Conchordal は音符や拍格子といった記号的抽象を、連続的な生
 | `entrainment` | `CoupledTimingSpec` | $[0, 1]$ | 共有拍引力（`metric` $0.95$）または音響文脈結合（`entrained` $0.5$, `flow` $0.05$）。 |
 | `microtiming` | `CoupledTimingSpec` | 周期 | `metric()` Voice の符号付き拍位相オフセット。 |
 | `intrinsic_rate` | `CoupledTimingSpec` | Hz | `entrained()`/`flow()` の固定身体速度（既定 $2.0$）。 |
+| `follow_rhythm` | `PhonationControl` | $[0, 1]$ | `entrained()`/`flow()` の Voice の発音時刻における、共有リズムの重み（既定 $0$）。 |
 | `temperature` | `PitchCore` | 浮動小数 $\ge 0$ | 音高探索の確率性（$0$ で貪欲収束、大きいほど探索的）。 |
+| `move_on` | `PitchCore` | $\mathrm{s}^{-1} \ge 0$ | 落ち着いた音高を離れて、評価の別の峰へ移る割合（既定 $0$）。 |
 | `crowding_strength` / `sigma` | `PitchCore` | 浮動小数 / cents | 基音占有反発の強度とガウス幅（既定 $60\,\mathrm{cents}$）。 |
 | `endurance_sec` / `recovery_sec` | `LifecycleConfig` | s | `VoiceLife` のゼロ適合枯渇時間および最大適合回復時間。 |
 | `dissonance_penalty` | `LifecycleConfig` | 浮動小数 $\ge 0$ | ゼロ適合寿命を保ったまま高協和域での延命度合いを決める係数。 |

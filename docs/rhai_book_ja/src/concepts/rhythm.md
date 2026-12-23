@@ -19,6 +19,7 @@ Conchordal のリズムは、あらかじめ並べた発音時刻表ではない
 - `rhythm_role("beat" | "subdivision" | "accent" | "texture")` — `metric()` における拍上の役割。`accent` はより強い音を放射することで、実際の音圧を通じて共有の拍節推定器に小節の芽生えを促す。
 - `microtiming(offset)` — `metric()` の符号付き拍位相ずれ（`-0.5..0.5`、`0.5` で裏拍を狙う）。
 - `measure_accent(amount)` — 拍節推定器が小節構造を検出したときだけ働く弱い強弱（`0..1`、既定 `0`）。均一な入力に対して勝手に拍子を作り出すことはない。
+- `follow_rhythm(weight)` — `entrained()` と `flow()` に使う（`0..1`、既定 `0`）。`habitat_bus` のすべての音から聴こえるリズムに合う時刻へ、発音を寄せる。[速さの違う Voice を一つの時間に置く](#速さの違う-voice-を一つの時間に置く)を参照。
 - `sway(octaves)` — Population 全体で共有する 1/f 揺らぎ（`0..4` オクターブ、既定 `0`）により発音機会を確率的に間引き、密度をゆっくり呼吸させる。
 
 ```rhai
@@ -36,6 +37,25 @@ place(drift, consonance(300.0, 1200.0).count(4));
 place(offbeat, at(220.0));
 wait(12.0);
 ```
+
+### 速さの違う Voice を一つの時間に置く
+
+それぞれの時計で鳴る Voice は、発音の時刻が互いにばらばらになる。`follow_rhythm()` は、共通の拍を決めずに、時間を共有させる。0.5〜8 Hz の共鳴が `habitat_bus` に聴こえる打音をすべて追い、これからの各時刻がどれだけ合うかを見込む。Consonance Field が各音高の合い方を示すのと同じように、時刻の合い方を示す。Voice は、発音を自分の周期の半分まで動かせる。自分の時計と `intrinsic_rate()` は変わらない。
+
+```rhai
+let voice = harmonic()
+    .amp(0.045).sustain().entrained()
+    .reattack_above(50).glide(0.03).tie_repeats(1.0)
+    .seek_consonance().leave_self_out().temperature(0.05).move_on(1.3)
+    .proposal_interval(0.12).follow_rhythm(1.0);
+
+place(voice.intrinsic_rate(0.6), consonance(110.0, 220.0));
+place(voice.intrinsic_rate(1.1), consonance(220.0, 440.0).peak());
+place(voice.intrinsic_rate(1.9), consonance(440.0, 880.0).peak());
+wait(24.0);
+```
+
+速さは Voice ごとに変える。同じ速さの Voice は、同時に鳴って和音にまとまりやすい。後から入る Voice が合うまでには数秒かかる。`habitat_bus` に雨を送ると打音が増え、共有した時間が緩む。聴衆だけに聴かせる雨は `presentation_bus` へ送る。
 
 ## 2. 行為：発音機会を音にする
 
@@ -59,6 +79,7 @@ wait(12.0);
 自由音高の `gate_snap()` / `reattack_above()` に持続タイミングを併用する場合、さらに二つの修飾子が使える。
 
 - **`tie(p)`**（`0..1`） — 保留中の新音高がない発音機会で、再発音せず現在の音を延長する確率。`sustain().metric()` では既定 `1`（音高が変わった拍だけ鳴らす。毎拍鳴らしたいときは `tie(0)`）、`sustain().entrained()` と `sustain().flow()` では既定 `0` である。
+- **`tie_repeats(p)`**（`0..1`） — `tie(p)` とどちらか一つを使う。次の発音が鳴っている音高の繰り返しになるとき、確率 `p` で現在の音を延長する。目標が離れて戻った場合も繰り返しとみなす。`1` では、`reattack_above()` の境界を越えて動いたときだけ鳴らす。
 - **`articulation_persistence(p)`**（`0..1`、既定 `0`、正の `reattack_above(cents)` が必要） — 音高適用方策に慣性を与え、一音ごとに切り替わらず、滑らかな連結区間と区切りのある発音区間がそれぞれ数イベントずつ続きやすくする。
 
 ```rhai

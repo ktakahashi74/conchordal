@@ -13159,3 +13159,31 @@ These are defects found in a review of v0.6.4. No default, preset or score chang
 - **`respawn_min_consonance()` (`d0201669`).** A refused replacement gave up its seat for good. It now draws again after 2 s, the window over which a Voice hears the field before it proposes, at most one seat per hop.
 
 **Effect on the bundled pieces.** Over 60 s with seeds 1–3, samples 05 to 09 and 11 follow a different course from the first seconds. `Rain` differs from 23–53 s on, because rounding in the `follow_meter()` weight moves an impact by one sample. Samples 01 to 04 and 10, `Colony`, `Line` and `Weave` are bit-identical. The mean RMS over 8 seeds moves by −1.2 ± 0.5 dB in 05 and +0.8 ± 0.6 dB in 09, and by 0.5 dB or less in the others.
+
+<a id="shared-rhythm-20261224"></a>
+### 9.3.158 2026-12-24: A shared landscape of attack times, and leaving a settled pitch (DCC-WHEN-20261222, DCC-PIECE-20261223, DCC-DEMO-20261224, adopted)
+
+Three words, `follow_rhythm(w)`, `move_on(rate)` and `tie_repeats(p)`, moved from a research branch into the default build. All are off by default.
+
+**Occasion.** The author heard Voices with independent clocks as many small, unrelated beats. The timing decision compares one attack with its surroundings, and nothing told Voices which coming moments belong together. They now share a landscape over coming time, as consonance gives them one over pitch. In the resulting piece the author then noticed occasional notes that sounded out of tune. A Voice settled on a consonance peak moved only when `temperature()` accepted a worse pitch, so one quantity decided both how often it moved and how badly it landed.
+
+**Candidate component.** Reading rhythm with resonators graded in rate follows [Large, Herrera and Velasco (2015)](https://doi.org/10.3389/fnsys.2015.00159). The resonators here are linear. Their nonlinear oscillators and connected layers are not implemented. Support at each rate is the pairwise phase consistency of [Vinck et al. (2010)](https://doi.org/10.1016/j.neuroimage.2010.01.073), weighted by recency.
+
+**Author rules.**
+- `follow_rhythm(w)`, from 0 to 1: 97 rates from 0.5 to 8 Hz each forget over eight of their own cycles. The landscape is the mean of their expected cosines weighted by support, scaled by the best support. It is recomputed at each confirmed attack and shared by every Voice. A Voice may move an attack by half its cycle and keeps its own clock. It learns how late its own sound is heard and revises a plan until 60 ms before it sounds.
+- `move_on(rate)`, per second: a settled Voice leaves at a constant rate, whatever its proposal interval. The destination is one of the maxima of its own score at least 50 cents away, drawn with weight `exp(score / temperature)`. It does not combine with `follow_own_sequence()`, `melodic_continuity()` or `follow_tonal_context()`.
+- `tie_repeats(p)`: extends the Tone with probability `p` when the next attack would repeat the sounding frequency. `tie(p)` asks whether a pitch change is pending, so it strikes again when a target has moved away and come back.
+
+**Implementation.** `AttackListener` (`src/core/attack_listener.rs`) confirms attacks in the habitat mix without source labels. It is created with the first Voice that uses `follow_rhythm()`, so other pieces pay nothing. The larger research listener `scene_hearing::Listener` was not moved.
+
+**Results.**
+- Five Voices from 0.45 to 2.4 Hz played two minutes on eight seeds. Agreement with the step read only from the other Voices rose from between −0.03 and 0.13 to between 0.49 and 0.68. Gaps of 30 to 100 ms between successive events fell from 0.10 to 0.04 of all gaps. Each Voice kept its own attack rate.
+- A three-minute piece was played on eight seeds. The share of time in which two sounding Voices lay 15 to 90 cents from a unison or octave, or 15 to 45 cents from a fifth or fourth, fell from 8.8% to 1.5% with `move_on()`, and to 0.7% when later Voices entered on a peak with `peak()`. Lowering `temperature()` alone reached 3.0% and cut attacks from 1.58 to 1.21 per second. The bands are measuring conventions, not limits of human tolerance.
+- The author preferred the shared landscape in a 30-second pair, and found the pitch problem solved in the later version.
+
+**Demo.** Entrances replaces Weave as the fourth piece. It keeps the body and the room, and seven Voices of different speeds enter and leave. On eight seeds, agreement with the step was 0 to 0.14 in Weave and 0.53 to 0.69 in the version of Entrances that settled the replacement. The adopted version adds moss, lichen and rain. On 16 seeds 0.5% of its time is mistuned, and no stretch of 0.3 s misses by 25 cents or more. Only the audience hears the rain. When the Voices heard it too, agreement at the climax fell from about 0.7 to 0.26.
+
+**Limits.**
+- Voices that share one rate group into chords. A negative weight was rejected, because attacks then fell about 85 ms beside the heard ones.
+- A Voice that enters late needs several seconds to join. In the return of Entrances, from 65 s, agreement was 0.17.
+- Brief mistuning remains when a partner moves between the choice of a pitch and its attack.

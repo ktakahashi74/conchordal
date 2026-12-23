@@ -16,9 +16,11 @@ use super::{PitchCore, TargetProposal};
 use crate::core::landscape::Landscape;
 use crate::life::adaptation::{AdaptationContext, FeaturesNow};
 use crate::scenario::control::MoveCostTimeScale;
-use rand::Rng;
+use rand::{Rng, RngExt};
 use std::sync::Arc;
 
+#[path = "hill_climb/departure.rs"]
+mod departure;
 #[path = "hill_climb/selection.rs"]
 mod selection;
 
@@ -40,6 +42,8 @@ pub struct PitchHillClimbPitchCore {
     pub(super) crowding_strength: f32,
     pub(super) crowding_sigma_cents: f32,
     pub(super) leave_self_out: bool,
+    /// Chance that this proposal leaves a settled pitch.
+    pub(crate) departure: f32,
     #[cfg(any(test, feature = "loo-diagnostic"))]
     reference_loo_mode: ReferenceLooMode,
     pub(super) global_peak_count: usize,
@@ -352,6 +356,7 @@ impl PitchHillClimbPitchCore {
             crowding_strength: 0.0,
             crowding_sigma_cents: 60.0,
             leave_self_out: false,
+            departure: 0.0,
             #[cfg(any(test, feature = "loo-diagnostic"))]
             reference_loo_mode: ReferenceLooMode::ApproxHarmonics,
             global_peak_count: DEFAULT_GLOBAL_PEAK_COUNT,
@@ -372,6 +377,11 @@ impl PitchHillClimbPitchCore {
 
     pub fn set_body_ratios(&mut self, ratios: Option<Arc<[f32]>>) {
         self.body_ratios = ratios;
+    }
+
+    fn window_bins(&self, landscape: &Landscape) -> usize {
+        let cents = (self.neighbor_step_log2.abs() * 1200.0 * 4.0).max(DEFAULT_LOCAL_WINDOW_CENTS);
+        window_bins_from_cents(landscape, cents)
     }
 
     pub fn set_temperature(&mut self, value: f32) {
@@ -519,9 +529,7 @@ impl PitchHillClimbPitchCore {
 
         #[cfg(feature = "loo-diagnostic")]
         let _ = scorer(current_pitch_log2);
-        let adaptive_window_cents =
-            (self.neighbor_step_log2.abs() * 1200.0 * 4.0).max(DEFAULT_LOCAL_WINDOW_CENTS);
-        let window_bins = window_bins_from_cents(landscape, adaptive_window_cents);
+        let window_bins = self.window_bins(landscape);
         let mut scratch = self.scratch.borrow_mut();
         let ProposalScratch {
             candidates,
@@ -751,6 +759,24 @@ impl PitchCore for PitchHillClimbPitchCore {
             );
             support.score(pitch_log2, base)
         };
+        if self.departure > 0.0
+            && departure::same_place(current_target_log2, current_pitch_log2)
+            && rng.random_range(0.0..1.0) < self.departure
+            && let Some(target_pitch_log2) = departure::another_peak(
+                &landscape.acoustic.space,
+                current_pitch_log2,
+                self.window_bins(landscape),
+                self.temperature,
+                &mut self.scratch.borrow_mut().peaks,
+                |p| scorer(p, false),
+                rng,
+            )
+        {
+            return TargetProposal {
+                target_pitch_log2,
+                salience: 0.0,
+            };
+        }
         #[cfg(not(feature = "research"))]
         {
             self.propose_with_scorer(

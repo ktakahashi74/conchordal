@@ -7,8 +7,10 @@ mod felt_reports;
 mod felt_reports;
 
 use super::*;
+use crate::core::attack_listener::AttackListener;
 use crate::core::stream::loo::{ObservationRequest, SourcePcm};
 use crate::life::owner;
+use crate::life::rhythm_follower::HeardRhythm;
 
 /// Dispatch scenario events, collect phonation batches, and step the ecology.
 /// Return valid batch count and one coalesced update for the analysis streams.
@@ -321,7 +323,8 @@ pub(super) fn advance_population(
         state.reporter.is_some(),
     );
     let phonation_count = if !state.lifecycle.finish_begun() && !wet_finish {
-        state.pop.collect_phonation_batches_into(
+        lend_heard_rhythm(state, cfg);
+        let count = state.pop.collect_phonation_batches_into(
             &mut state.generator_model,
             &state.current_landscape,
             now_tick,
@@ -330,7 +333,13 @@ pub(super) fn advance_population(
                 &state.schedule_renderer.body_capture,
             ),
             &mut state.phonation_batches_buf,
-        )
+        );
+        if state.temporal.attacks.is_some() {
+            for voice in &mut state.pop.voices {
+                voice.phonation_engine.set_heard_rhythm(None);
+            }
+        }
+        count
     } else {
         0
     };
@@ -993,6 +1002,28 @@ pub(super) fn participation_outcome(
     })
 }
 
+/// Give every Voice that follows the heard rhythm the same view of it. The listener
+/// starts with the first such Voice, so a performance without one pays nothing.
+fn lend_heard_rhythm(state: &mut WorkerState, cfg: &WorkerConfig) {
+    let weight =
+        |voice: &crate::life::voice::Voice| voice.effective_control.phonation.follow_rhythm;
+    if state.temporal.attacks.is_none() && state.pop.voices.iter().any(|v| weight(v) > 0.0) {
+        state.temporal.attacks = Some(AttackListener::new(&state.log_space, cfg.fs as usize));
+    }
+    let Some(listener) = &state.temporal.attacks else {
+        return;
+    };
+    for voice in &mut state.pop.voices {
+        let weight = weight(voice);
+        voice
+            .phonation_engine
+            .set_heard_rhythm((weight > 0.0).then(|| HeardRhythm {
+                shared: listener.rhythm().clone(),
+                weight,
+            }));
+    }
+}
+
 /// Advance the shared ecology meter from radiated habitat sound.
 pub(super) fn drive_habitat_meter(
     state: &mut WorkerState,
@@ -1044,6 +1075,10 @@ pub(super) fn drive_habitat_meter(
                 },
             );
         });
+    }
+    if let Some(listener) = &mut state.temporal.attacks {
+        let now = state.timebase.frame_start_tick(state.frame_idx);
+        listener.process(now, habitat_chunk);
     }
     let known = habitat_chunk.iter().all(|v| v.is_finite());
     if known {

@@ -18,6 +18,7 @@ pub mod phonation_engine;
 pub(crate) mod placed;
 pub(crate) mod rain;
 pub(crate) mod report;
+pub(crate) mod rhythm_follower;
 pub mod schedule_renderer;
 pub(crate) mod shape_policy;
 #[cfg(feature = "research")]

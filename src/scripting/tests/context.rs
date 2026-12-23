@@ -1279,9 +1279,30 @@ fn tie_builder_order_values_scope_and_no_live_setter() {
 }
 
 #[test]
+fn tie_repeats_selects_one_policy_for_the_fully_resolved_voice() {
+    for timing in ["metric", "entrained", "flow"] {
+        for p in ["0", "0.5", "1"] {
+            let src =
+                format!("create(sine().tie_repeats({p}).{timing}().sustain().gate_snap(),1);");
+            let control = first_spawn_spec_for_script(&src).control;
+            assert!(control.phonation.tie_repeats);
+            assert_eq!(control.phonation.tie, p.parse::<f32>().unwrap());
+        }
+    }
+    for pair in ["tie(0).tie_repeats(1)", "tie_repeats(1).tie(0)"] {
+        let src = format!("create(sine().sustain().flow().gate_snap().{pair},1);");
+        assert!(run_script_err(&src).to_string().contains("tie_repeats"));
+    }
+}
+
+#[test]
 fn ignored_controls_are_collected_with_their_input_positions() {
     for (expression, label) in [
         ("sine().tie(0.5)", "tie()"),
+        ("sine().tie_repeats(1)", "tie_repeats()"),
+        ("sine().follow_rhythm(1)", "follow_rhythm()"),
+        ("sine().metric().follow_rhythm(1)", "follow_rhythm()"),
+        ("sine().move_on(1)", "move_on()"),
         ("sine().tie(0)", "tie()"),
         (
             "sine().articulation_persistence(0)",

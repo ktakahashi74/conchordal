@@ -149,6 +149,7 @@ impl Voice {
     }
 
     fn sync_segment_policy(&mut self, at: Tick, current_log2: f32, next_log2: f32, tied: bool) {
+        let (current_hz, next_hz) = (current_log2.exp2(), next_log2.exp2());
         if tied
             && let Some(tie) = self
                 .phonation_engine
@@ -156,10 +157,12 @@ impl Voice {
                 .as_mut()
                 .and_then(|s| s.tie.as_mut())
         {
-            tie.pending_pitch = self.participation_pitch.pending.is_some();
+            // A second adoption can undo a move before the first one sounds.
+            tie.pending_pitch = self.participation_pitch.pending.is_some()
+                && !(self.effective_control.phonation.tie_repeats && next_hz == current_hz);
         }
         self.phonation_engine
-            .set_span_pitch(at, current_log2.exp2(), next_log2.exp2());
+            .set_span_pitch(at, current_hz, next_hz);
     }
 
     fn emit_glide_update(

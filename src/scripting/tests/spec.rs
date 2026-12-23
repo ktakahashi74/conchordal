@@ -3270,6 +3270,32 @@ fn motion_sets_cents_rms_on_harmonic_and_supports_live_patch() {
     );
 }
 
+#[test]
+fn shared_rhythm_and_departure_reach_only_voices_that_can_use_them() {
+    for (chain, rhythm, departure) in [
+        ("entrained().follow_rhythm(1)", 1.0, 0.0),
+        ("follow_rhythm(0.5).sustain().flow()", 0.5, 0.0),
+        ("entrained().follow_rhythm(-1)", 0.0, 0.0),
+        ("entrained().follow_rhythm(2)", 1.0, 0.0),
+        ("metric().follow_rhythm(1)", 0.0, 0.0),
+        ("follow_rhythm(1)", 0.0, 0.0),
+        ("seek_consonance().move_on(1.3)", 0.0, 1.3),
+        ("move_on(1).seek_consonance()", 0.0, 1.0),
+        ("seek_consonance().move_on(-1)", 0.0, 0.0),
+        ("move_on(1)", 0.0, 0.0),
+        ("seek_consonance().freq(220).move_on(1)", 0.0, 0.0),
+        (
+            r#"seek_consonance().pitch_core("peak_sampler").move_on(1)"#,
+            0.0,
+            0.0,
+        ),
+    ] {
+        let control = first_spawn_spec_for_script(&format!("create(sine().{chain},1);")).control;
+        assert_eq!(control.phonation.follow_rhythm, rhythm, "{chain}");
+        assert_eq!(control.pitch.move_on, departure, "{chain}");
+    }
+}
+
 #[cfg(feature = "research")]
 mod research {
     use super::*;

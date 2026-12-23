@@ -156,6 +156,8 @@ pub struct PitchController {
     target_pitch_log2: f32,
     integration_window: f32,
     accumulated_time: f32,
+    /// Time since the last proposal, so that `move_on()` keeps its rate at any interval.
+    since_proposal_sec: f32,
     proposal_phase: f32,
     pub(crate) respond: Option<OnsetResponse>,
     pub(crate) respond_trace: Vec<RespondRecord>,
@@ -332,6 +334,7 @@ impl PitchController {
             target_pitch_log2,
             integration_window,
             accumulated_time: 0.0,
+            since_proposal_sec: 0.0,
             proposal_phase: 0.0,
 
             respond: None,
@@ -541,6 +544,7 @@ impl PitchController {
         }
         self.integration_window = Self::integration_window_for_freq(current_freq);
         self.accumulated_time += dt_sec;
+        self.since_proposal_sec += dt_sec;
         let spend = match &mut self.respond {
             Some(response) => {
                 let (lo, hi) = Self::target_bounds(pitch, current_pitch_log2, landscape);
@@ -729,6 +733,10 @@ impl PitchController {
             let features =
                 FeaturesNow::from_occupancy_scan(&landscape.acoustic.space, &self.occupancy_scan);
             self.adaptation.ensure_len(features.density.len());
+            let since = std::mem::take(&mut self.since_proposal_sec);
+            if let AnyPitchCore::PitchHillClimb(core) = &mut self.core {
+                core.departure = -(-pitch.move_on * since).exp_m1();
+            }
             #[cfg(feature = "research")]
             if let AnyPitchCore::PitchHillClimb(core) = &mut self.core {
                 core.research.melodic = self
@@ -1439,6 +1447,50 @@ mod respond_tests {
             &[],
             0.0,
         )
+    }
+
+    /// Two peaks, the Voice on the higher one: nothing but `move_on()` can move it.
+    #[test]
+    fn a_settled_voice_leaves_at_its_rate_whatever_the_proposal_interval() {
+        let mut landscape = Landscape::new(space());
+        for (score, x) in landscape
+            .acoustic
+            .consonance_field_score_eff
+            .iter_mut()
+            .zip(&landscape.acoustic.space.centers_log2)
+        {
+            let hill = |hz: f32, top: f32| top - 8.0 * (x - hz.log2()).abs();
+            *score = hill(220.0, 1.0).max(hill(330.0, 0.95));
+        }
+        let settled = |rate: f32, interval: f32| {
+            let pitch = PitchControl {
+                proposal_interval_sec: Some(interval),
+                temperature: Some(0.0),
+                move_on: rate,
+                ..Default::default()
+            };
+            let stayed = (0..1500).filter(|&seed| {
+                let mut ctl = controller(&pitch, &landscape.acoustic.space);
+                ctl.rng = SmallRng::seed_from_u64(seed);
+                // One second, whichever interval divides it. The first move decides.
+                let left = (0..20).any(|_| update(&mut ctl, &landscape, &pitch));
+                let cents = 1200.0 * (ctl.target_pitch_log2() - 220.0_f32.log2());
+                assert!(
+                    (cents - if left { 702.0 } else { 0.0 }).abs() < 7.0,
+                    "{cents}"
+                );
+                !left
+            });
+            stayed.count() as f32 / 1500.0
+        };
+        assert_eq!(settled(0.0, 0.1), 1.0);
+        for interval in [0.1, 0.5] {
+            let stayed = settled(1.0, interval);
+            assert!(
+                (stayed - (-1.0_f32).exp()).abs() < 0.05,
+                "{interval}: {stayed}"
+            );
+        }
     }
 
     #[test]

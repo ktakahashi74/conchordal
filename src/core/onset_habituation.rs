@@ -5,7 +5,7 @@ use crate::core::habituation::HabituationParams;
 use crate::core::log2space::Log2Space;
 use crate::core::onset::REFRACTORY_SEC;
 
-const POWER_FLOOR: f32 = 1e-6 * 0.1875;
+pub(crate) const POWER_FLOOR: f32 = 1e-6 * 0.1875;
 /// Half-width in ERB of the bins one detected band drives; Flora reuses it to
 /// exclude its own sounding partials.
 pub(crate) const SUPPORT_ERB: f32 = 1.5;

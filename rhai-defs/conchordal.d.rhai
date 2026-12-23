@@ -523,6 +523,17 @@ fn follow_meter(rain_spec: RainSpec, focus: f64) -> RainSpec;
 /// Evidence: Author rule: the impact rate is weighted by e^(w * sum kappa (cos phi - 1)) over beat, subdivision and measure, normalised to mean 1, with kappa the von Mises concentration whose resultant equals each level's confidence; neutral at weight 0.
 fn follow_meter(rain_spec: RainSpec, focus: i64) -> RainSpec;
 
+/// [experimental] Move attacks toward moments that fit the rhythm heard from all sounds in the habitat (default 0).
+/// Initial-only weight in [0,1] for `entrained()` or `flow()`. Resonators from 0.5 to 8 Hz follow every attack heard in the habitat and predict how well each coming moment fits; no single beat or meter is chosen. The Voice adds this value to its timing decision and may move an attack by up to half of its own cycle. Its own clock and rate stay as they are, so Voices of different `intrinsic_rate()` settle into layers of one rhythm, while Voices of one rate tend to strike together. It learns how late its own attack is heard and revises a plan until 60 ms before it sounds. The rhythm is heard from the moment the first such Voice enters.
+/// Evidence: Candidate component: reading rhythm with resonators graded in rate, after Large, Herrera and Velasco (2015); their nonlinear oscillator networks are not implemented (§9.3.158).
+/// Evidence: Author rule: an eight-cycle memory, pairwise phase agreement as support, one landscape summed over rates, half a cycle of reach and the learned delay of a Voice's own sound; neutral at weight 0 (§9.3.158).
+fn follow_rhythm(population_spec: PopulationSpec, w: f64) -> PopulationSpec;
+/// [experimental] Move attacks toward moments that fit the rhythm heard from all sounds in the habitat (default 0).
+/// Initial-only weight in [0,1] for `entrained()` or `flow()`. Resonators from 0.5 to 8 Hz follow every attack heard in the habitat and predict how well each coming moment fits; no single beat or meter is chosen. The Voice adds this value to its timing decision and may move an attack by up to half of its own cycle. Its own clock and rate stay as they are, so Voices of different `intrinsic_rate()` settle into layers of one rhythm, while Voices of one rate tend to strike together. It learns how late its own attack is heard and revises a plan until 60 ms before it sounds. The rhythm is heard from the moment the first such Voice enters.
+/// Evidence: Candidate component: reading rhythm with resonators graded in rate, after Large, Herrera and Velasco (2015); their nonlinear oscillator networks are not implemented (§9.3.158).
+/// Evidence: Author rule: an eight-cycle memory, pairwise phase agreement as support, one landscape summed over rates, half a cycle of reach and the learned delay of a Voice's own sound; neutral at weight 0 (§9.3.158).
+fn follow_rhythm(population_spec: PopulationSpec, w: i64) -> PopulationSpec;
+
 /// Frequency lock in Hz; implies an anchored pitch (see `anchor()`).
 /// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
 fn freq(population: Population, hz: Ramp) -> Population;
@@ -860,6 +871,17 @@ fn move_cost_time_scale(population: Population, name: String) -> Population;
 /// Canonical names: `legacy` (default, integration-window scaling) and `proposal_interval`. Research control; changes the time scale used for movement cost.
 /// Evidence: Author rule: pitch movement, proposal selection or search cost (§9.3.57, §9.3.98–99); existing base defaults remain active.
 fn move_cost_time_scale(population_spec: PopulationSpec, name: String) -> PopulationSpec;
+
+/// [experimental] Leave a settled pitch for another well-fitting one, this many times per second on average (default 0).
+/// Initial-only rate for `seek_consonance()`. Whether to leave and where to go are separate draws. The destination is a peak of the Voice's own pitch score at least 50 cents away; `temperature()` sets how readily it takes a lower peak, and 0 takes the highest. The rate does not depend on `proposal_interval()`. A move is not itself an attack: a timed Voice sounds the new pitch at its next chosen opportunity.
+/// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
+/// Evidence: Author rule: a constant rate of leaving a settled pitch, destinations limited to the score's other peaks at least 50 cents away, and temperature as the choice among them; neutral at rate 0 (§9.3.158).
+fn move_on(population_spec: PopulationSpec, rate: f64) -> PopulationSpec;
+/// [experimental] Leave a settled pitch for another well-fitting one, this many times per second on average (default 0).
+/// Initial-only rate for `seek_consonance()`. Whether to leave and where to go are separate draws. The destination is a peak of the Voice's own pitch score at least 50 cents away; `temperature()` sets how readily it takes a lower peak, and 0 takes the highest. The rate does not depend on `proposal_interval()`. A move is not itself an attack: a timed Voice sounds the new pitch at its next chosen opportunity.
+/// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
+/// Evidence: Author rule: a constant rate of leaving a settled pitch, destinations limited to the score's other peaks at least 50 cents away, and temperature as the choice among them; neutral at rate 0 (§9.3.158).
+fn move_on(population_spec: PopulationSpec, rate: i64) -> PopulationSpec;
 
 /// Build a PopulationSpec of Voices with a bright, strongly fluctuating harmonic body (brightness 1.0, motion 24.5 cents RMS).
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
@@ -1697,6 +1719,15 @@ fn tie(population_spec: PopulationSpec, p: f64) -> PopulationSpec;
 /// Initial-only probability in [0,1] for free-pitch explicit sustained metric/entrained/flow with gate_snap or rearticulate. At a selected opportunity without pending pitch, extend the living Tone with probability p; otherwise attack. Pending targets and initial/post-rest onsets still attack. Default 1 for sustained metric, 0 for sustained participation. Finite Off, tails, rest and release take priority. Unsupported explicit settings warn and are ignored. This thins opportunities; it does not select phrases or move their timing.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 fn tie(population_spec: PopulationSpec, p: i64) -> PopulationSpec;
+
+/// [experimental] Extend a sustained Tone with probability p when the next attack would repeat its frequency.
+/// Initial-only probability in [0,1] for the voices that accept `tie()`; choose one of the two. It compares the sounding and intended frequencies at the opportunity, so a target that moved away and came back counts as a repeat. With `reattack_above(cents)`, moves within the boundary glide and larger ones attack. 1 attacks only on such moves, 0 also attacks on repeats. Initial attacks, rest and release keep priority.
+/// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
+fn tie_repeats(population_spec: PopulationSpec, p: f64) -> PopulationSpec;
+/// [experimental] Extend a sustained Tone with probability p when the next attack would repeat its frequency.
+/// Initial-only probability in [0,1] for the voices that accept `tie()`; choose one of the two. It compares the sounding and intended frequencies at the opportunity, so a target that moved away and came back counts as a repeat. With `reattack_above(cents)`, moves within the boundary glide and larger ones attack. 1 attacks only on such moves, 0 also attacks on repeats. Initial attacks, rest and release keep priority.
+/// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
+fn tie_repeats(population_spec: PopulationSpec, p: i64) -> PopulationSpec;
 
 /// Number of unison copies (1-9, default 1); `spread` sets how far and how strongly they layer.
 /// Evidence: Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).

@@ -77,6 +77,7 @@ wait(2.0);
 - `temperature(value)` — 探索温度（`0` で貪欲に改善方向だけを選び、上げるほど探索的で落ち着かない動きになる。配置の `tension()` に対応する移動側の調整つまみ）。
 - `avoid_neighbors(strength)` — 近傍の Voice との密集を避ける反発力（第2引数で幅をセント単位で指定可能）。
 - `proposal_interval(seconds)` — 新しい行き先を提案する間隔。
+- `move_on(rate)` — 落ち着いた Voice が、自分の評価の別の峰へ移る割合（毎秒の回数、既定 `0`）。これを使わなければ、落ち着いた Voice は `temperature()` が今より悪い音高を受け入れたときにしか動かない。使うと、動く頻度を `rate` が、峰どうしの選び方の自由さを `temperature()` が決める。行き先は必ず、50 セント以上離れた峰になる。
 
 ```rhai
 let mover = harmonic()

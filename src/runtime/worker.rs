@@ -156,6 +156,8 @@ pub(super) struct ListenerSync {
 }
 
 pub(super) struct TemporalState {
+    /// Present once a Voice follows the heard rhythm.
+    pub(super) attacks: Option<crate::core::attack_listener::AttackListener>,
     pub(super) observation: TemporalObservation,
     #[cfg(feature = "native")]
     #[cfg(feature = "research")]
@@ -410,6 +412,7 @@ impl WorkerState {
                 hab_listener,
             },
             temporal: TemporalState {
+                attacks: None,
                 observation: Default::default(),
                 #[cfg(feature = "native")]
                 #[cfg(feature = "research")]

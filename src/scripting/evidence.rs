@@ -188,6 +188,28 @@ pub const RESPOND_ONSETS: &[EvidenceDoc] = &[
     },
 ];
 
+pub const FOLLOW_RHYTHM: &[EvidenceDoc] = &[
+    EvidenceDoc {
+        en: "Candidate component: reading rhythm with resonators graded in rate, after Large, Herrera and Velasco (2015); their nonlinear oscillator networks are not implemented (§9.3.158).",
+        ja: "候補の一部：Large・Herrera・Velasco（2015）の、速さの順に並べた共鳴でリズムを読む考え方。原著の非線形振動子のネットワークは実装していない（§9.3.158）。",
+    },
+    EvidenceDoc {
+        en: "Author rule: an eight-cycle memory, pairwise phase agreement as support, one landscape summed over rates, half a cycle of reach and the learned delay of a Voice's own sound; neutral at weight 0 (§9.3.158).",
+        ja: "作者規則：8周期分の記憶、打音の対の位相の一致を支持の強さとすること、すべての速さを足した一つの地形、周期の半分まで動けること、自分の音が聴こえるまでの遅れの学習。重み0で中立（§9.3.158）。",
+    },
+];
+
+pub const MOVE_ON: &[EvidenceDoc] = &[
+    EvidenceDoc {
+        en: "Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).",
+        ja: "原理：入力となるH/Rの感覚機能。個々の式・定数の原典一致を認定する札ではない（§9.3.56、§9.3.104）。",
+    },
+    EvidenceDoc {
+        en: "Author rule: a constant rate of leaving a settled pitch, destinations limited to the score's other peaks at least 50 cents away, and temperature as the choice among them; neutral at rate 0 (§9.3.158).",
+        ja: "作者規則：落ち着いた高さを一定の割合で離れること、行き先を50セント以上離れたほかの山に限ること、その中の選び方を温度で決めること。0で中立（§9.3.158）。",
+    },
+];
+
 pub const RESPOND_ONSETS_VOICE: &[EvidenceDoc] = &[
     EvidenceDoc {
         en: "Principle: habituation as an input function (§9.3.60).",

@@ -437,6 +437,21 @@ impl PhonationEngine {
         }
     }
 
+    /// Lend the shared rhythm for one round of decisions, or take it back.
+    pub(crate) fn set_heard_rhythm(
+        &mut self,
+        heard: Option<crate::life::rhythm_follower::HeardRhythm>,
+    ) {
+        if let PhonationClock::Participation(clock) = &mut self.clock {
+            if heard.is_none()
+                && let Some(policy) = &mut clock.policy
+            {
+                policy.rhythm.forget();
+            }
+            clock.rhythm = heard;
+        }
+    }
+
     pub fn from_spec(spec: &PhonationSpec, seed: u64) -> Self {
         let config = phonation_config_from_spec(spec);
         Self::from_config(&config, seed)

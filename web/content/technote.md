@@ -311,6 +311,9 @@ Two initial-only articulation modifiers refine sustained clocked motion:
 
 - **`articulation_persistence(p)`** (with positive `reattack_above(cents)`): maintains a private `Base`/`Connect` policy (`ShapePolicy`). Small moves and voluntary skips propose `Connect` (gliding and withholding sounded attacks); large moves and sounded opportunities propose `Base`. Opposing proposals retain the current state with probability $p$.
 - **`tie(p)`** (with `gate_snap()` or `reattack_above()`): extends a living Tone across a legal opportunity with probability $p$ whenever no pending pitch change awaits (default $1$ for sustained `metric()`, $0$ for sustained `entrained()`/`flow()`).
+- **`tie_repeats(p)`** (in place of `tie`): extends the Tone with probability $p$ whenever the next attack would repeat the sounding frequency, so a target that moved away and returned also counts as a repeat.
+
+A Voice settled on a consonance peak finds no better pitch, and only `temperature` moves it, by accepting a worse one. **`move_on(rate)`** (Author rule, default $0$) separates leaving from landing. A settled Voice leaves with probability $1 - e^{-\mathrm{rate}\,\Delta t}$ over the time $\Delta t$ since its last proposal, whatever the proposal interval. Its destination is drawn with weight $e^{\mathrm{score}/T}$ from the maxima of its own score that lie at least $50\,\mathrm{cents}$ away; $T = 0$ takes the highest.
 
 ### 5.3.2 Crowding, Leave-Self-Out, and Tail Roughness
 
@@ -345,6 +348,16 @@ Participation separates causal habitat observation from bodily due time. Subtrac
 `entrained()` adapts its participation period toward corroborated recurrence weighted by a half-octave Gaussian affinity around `intrinsic_rate(hz)` (default $2\,\mathrm{Hz}$), relaxing back toward `intrinsic_rate` when references fade. `flow()` preserves its intrinsic scale for irregular renewal intervals, whose spread is bounded relative to the requested rate, modulated by 1/f `Sway`.
 
 In research builds, an optional **T2 preprocessing path** implements an AMT 1.6 auditory modulation chain—30 gammatone bands on `erbspacebw(80, 8000, 1, 1000)`, half-wave rectification and $1\,\mathrm{kHz}$ IHC low-pass filtering, five adaptation loops (`limit = 10`), and four modulation outputs (LP $2.5\,\mathrm{Hz}$, signed BP $5$ and $10\,\mathrm{Hz}$, absolute BP $50/3\,\mathrm{Hz}$). Beyond feeding optional continuous meter recurrence (`temporal_meter_t2 = true`), explicit `[temporal_t2]` and `[temporal_onset_comparison]` configurations can form group-attributed accents and periodic next-arrival costs $\kappa\,w_{\mathrm{arr}}(1 - P)$.
+
+### Shared Rhythm (`follow_rhythm()`)
+
+Participation weighs one Voice's attack against its surroundings, but it does not tell Voices which coming moments belong together. `follow_rhythm(w)` (Author rule, default $0$) adds that term as a landscape over time. From the first Voice that uses it, an attack listener follows the habitat mix at $200\,\mathrm{Hz}$ through the auditory bank and confirms attacks without source labels. Each attack updates 97 linear resonators from $0.5$ to $8\,\mathrm{Hz}$, 24 per octave, each forgetting over eight of its own cycles.
+
+The support $s_k$ of a rate is the agreement in phase over distinct pairs of attacks, weighted by recency. The value of a coming moment averages the resonators by support and scales the mean by the best one, where $\theta_k(t)$ is the phase that resonator $k$ predicts at $t$ and $\tau_k(t)$ is the time since the last attack in its cycles:
+
+$$ L(t) = \max_k s_k \cdot \frac{\sum_k s_k\,e^{-\tau_k(t)/8}\cos\theta_k(t)}{\sum_k s_k} $$
+
+No single beat or meter is chosen. The reading of rhythm with resonators graded in rate follows Large, Herrera and Velasco (2015); their nonlinear oscillators and connected layers are not implemented. All Voices share one $L$. A Voice subtracts $w\,L$ from its timing cost and considers times up to half of its own cycle around its due time, including the peaks of $L$. The due time itself advances by the body's own period, so $L$ moves attacks and leaves rates alone. The Voice learns how late its own attack is heard and revises its plan as new attacks arrive, until $60\,\mathrm{ms}$ before it sounds.
 
 ### Duration, Rest, Dwell, and Onset Response
 
@@ -527,7 +540,9 @@ This chapter summarizes which commitments of the Manifesto the running instrumen
 | `entrainment` | `CoupledTimingSpec` | $[0, 1]$ | Shared-beat attraction (`metric`, $0.95$) or acoustic-context coupling (`entrained` $0.5$, `flow` $0.05$). |
 | `microtiming` | `CoupledTimingSpec` | cycles | Signed beat-phase offset for `metric()` Voices. |
 | `intrinsic_rate` | `CoupledTimingSpec` | Hz | Fixed bodily rate for `entrained()`/`flow()` (default $2.0$). |
+| `follow_rhythm` | `PhonationControl` | $[0, 1]$ | Weight of the shared rhythm in the attack times of `entrained()`/`flow()` Voices (default $0$). |
 | `temperature` | `PitchCore` | Float $\ge 0$ | Pitch-search stochasticity ($0$ greedy; higher explores). |
+| `move_on` | `PitchCore` | $\mathrm{s}^{-1} \ge 0$ | Rate of leaving a settled pitch for another peak of the score (default $0$). |
 | `crowding_strength` / `sigma` | `PitchCore` | Float / cents | Fundamental-occupancy repulsion strength and Gaussian width (default $60\,\mathrm{cents}$). |
 | `endurance_sec` / `recovery_sec` | `LifecycleConfig` | s | Zero-fit depletion time and full-viability refill time in `VoiceLife`. |
 | `dissonance_penalty` | `LifecycleConfig` | Float $\ge 0$ | Scales consonant lifetime extension while keeping zero-fit endurance fixed. |

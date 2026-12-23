@@ -1,6 +1,7 @@
 use super::{
-    BODY, ECOLOGY, FnDoc, METER, Owner, PARTICIPATION, PHONATION, PITCH, PITCH_APPLICATION, Patch,
-    RESPOND_ONSETS_VOICE, REST_HABITUATION, ROUTING, SEEK, SELF_EXCLUSION, SWAY, Style,
+    BODY, ECOLOGY, FOLLOW_RHYTHM, FnDoc, METER, MOVE_ON, Owner, PARTICIPATION, PHONATION, PITCH,
+    PITCH_APPLICATION, Patch, RESPOND_ONSETS_VOICE, REST_HABITUATION, ROUTING, SEEK,
+    SELF_EXCLUSION, SWAY, Style,
 };
 #[cfg(feature = "research")]
 use super::{DWELL, MELODIC_CONTINUITY, PHRASE_BOUNDARY, SEQUENCE, TAIL_ROUGHNESS, TONAL_CONTEXT};
@@ -117,6 +118,17 @@ pub(super) const CONTROLS: &[FnDoc] = &[
         usage: &["sustain()"],
         summary: "Hold a sounding Tone continuously until release or a replacing attack (default).",
         details: "Alone, holds one continuous note until release. Combined with `metric()`, `entrained()`, or `flow()` in any builder order, keeps the sounding Tone alive across opportunities until a chosen attack replaces it. Add `cycles()` and `rest()` for finite spans separated by pauses.",
+    },
+    FnDoc {
+        name: "move_on",
+        evidence: MOVE_ON,
+        owner: Owner::Population,
+        category: "pitch",
+        style: Style::Method,
+        patch: Patch::Initial,
+        usage: &["move_on(rate)"],
+        summary: "Leave a settled pitch for another well-fitting one, this many times per second on average (default 0).",
+        details: "Initial-only rate for `seek_consonance()`. Whether to leave and where to go are separate draws. The destination is a peak of the Voice's own pitch score at least 50 cents away; `temperature()` sets how readily it takes a lower peak, and 0 takes the highest. The rate does not depend on `proposal_interval()`. A move is not itself an attack: a timed Voice sounds the new pitch at its next chosen opportunity.",
     },
     #[cfg(feature = "research")]
     FnDoc {
@@ -415,6 +427,28 @@ Explicit `glide()`, `gate_snap()`, `reattack_above()` and `pitch_core()` choices
         usage: &["tie(p)"],
         summary: "Extend a living Tone with probability p at an opportunity without pending pitch.",
         details: "Initial-only probability in [0,1] for free-pitch explicit sustained metric/entrained/flow with gate_snap or rearticulate. At a selected opportunity without pending pitch, extend the living Tone with probability p; otherwise attack. Pending targets and initial/post-rest onsets still attack. Default 1 for sustained metric, 0 for sustained participation. Finite Off, tails, rest and release take priority. Unsupported explicit settings warn and are ignored. This thins opportunities; it does not select phrases or move their timing.",
+    },
+    FnDoc {
+        name: "tie_repeats",
+        evidence: PHONATION,
+        owner: Owner::Population,
+        category: "phonation",
+        style: Style::Method,
+        patch: Patch::Initial,
+        usage: &["tie_repeats(p)"],
+        summary: "Extend a sustained Tone with probability p when the next attack would repeat its frequency.",
+        details: "Initial-only probability in [0,1] for the voices that accept `tie()`; choose one of the two. It compares the sounding and intended frequencies at the opportunity, so a target that moved away and came back counts as a repeat. With `reattack_above(cents)`, moves within the boundary glide and larger ones attack. 1 attacks only on such moves, 0 also attacks on repeats. Initial attacks, rest and release keep priority.",
+    },
+    FnDoc {
+        name: "follow_rhythm",
+        evidence: FOLLOW_RHYTHM,
+        owner: Owner::Population,
+        category: "phonation",
+        style: Style::Method,
+        patch: Patch::Initial,
+        usage: &["follow_rhythm(w)"],
+        summary: "Move attacks toward moments that fit the rhythm heard from all sounds in the habitat (default 0).",
+        details: "Initial-only weight in [0,1] for `entrained()` or `flow()`. Resonators from 0.5 to 8 Hz follow every attack heard in the habitat and predict how well each coming moment fits; no single beat or meter is chosen. The Voice adds this value to its timing decision and may move an attack by up to half of its own cycle. Its own clock and rate stay as they are, so Voices of different `intrinsic_rate()` settle into layers of one rhythm, while Voices of one rate tend to strike together. It learns how late its own attack is heard and revises a plan until 60 ms before it sounds. The rhythm is heard from the moment the first such Voice enters.",
     },
     FnDoc {
         name: "articulation_persistence",

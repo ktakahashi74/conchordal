@@ -1711,7 +1711,43 @@ Withhold the first onset until perceived consonance is viable. Silently settles 
 
 **Evidence:** Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 
+#### `tie_repeats`
+
+```rhai,ignore
+tie_repeats(p)
+```
+
+Applies to: `PopulationSpec` only. Initial-only: configure the `PopulationSpec` before `place()`.
+
+Extend a sustained Tone with probability p when the next attack would repeat its frequency. Initial-only probability in [0,1] for the voices that accept `tie()`; choose one of the two. It compares the sounding and intended frequencies at the opportunity, so a target that moved away and came back counts as a repeat. With `reattack_above(cents)`, moves within the boundary glide and larger ones attack. 1 attacks only on such moves, 0 also attacks on repeats. Initial attacks, rest and release keep priority.
+
+**Evidence:** Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
+
+#### `follow_rhythm`
+
+```rhai,ignore
+follow_rhythm(w)
+```
+
+Applies to: `PopulationSpec` only. Initial-only: configure the `PopulationSpec` before `place()`.
+
+Move attacks toward moments that fit the rhythm heard from all sounds in the habitat (default 0). Initial-only weight in [0,1] for `entrained()` or `flow()`. Resonators from 0.5 to 8 Hz follow every attack heard in the habitat and predict how well each coming moment fits; no single beat or meter is chosen. The Voice adds this value to its timing decision and may move an attack by up to half of its own cycle. Its own clock and rate stay as they are, so Voices of different `intrinsic_rate()` settle into layers of one rhythm, while Voices of one rate tend to strike together. It learns how late its own attack is heard and revises a plan until 60 ms before it sounds. The rhythm is heard from the moment the first such Voice enters.
+
+**Evidence:** Candidate component: reading rhythm with resonators graded in rate, after Large, Herrera and Velasco (2015); their nonlinear oscillator networks are not implemented (§9.3.158).<br>Author rule: an eight-cycle memory, pairwise phase agreement as support, one landscape summed over rates, half a cycle of reach and the learned delay of a Voice's own sound; neutral at weight 0 (§9.3.158).
+
 ### Pitch Movement
+
+#### `move_on`
+
+```rhai,ignore
+move_on(rate)
+```
+
+Applies to: `PopulationSpec` only. Initial-only: configure the `PopulationSpec` before `place()`.
+
+Leave a settled pitch for another well-fitting one, this many times per second on average (default 0). Initial-only rate for `seek_consonance()`. Whether to leave and where to go are separate draws. The destination is a peak of the Voice's own pitch score at least 50 cents away; `temperature()` sets how readily it takes a lower peak, and 0 takes the highest. The rate does not depend on `proposal_interval()`. A move is not itself an attack: a timed Voice sounds the new pitch at its next chosen opportunity.
+
+**Evidence:** Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).<br>Author rule: a constant rate of leaving a settled pitch, destinations limited to the score's other peaks at least 50 cents away, and temperature as the choice among them; neutral at rate 0 (§9.3.158).
 
 #### `respond_to_onsets`
 

@@ -108,6 +108,11 @@ positions after entry. Shape the motion with:
   rather than collapsing onto a single peak (optional second argument sets the
   width in cents).
 - `proposal_interval(seconds)` — how often a Voice proposes a new destination.
+- `move_on(rate)` — how often a settled Voice leaves for another peak of its own
+  score, in departures per second (default `0`). A settled Voice otherwise moves
+  only when `temperature()` accepts a worse pitch. With `move_on()`, the rate sets
+  how often it moves and `temperature()` sets how freely it chooses among the
+  peaks. It always lands on a peak at least 50 cents away.
 
 ```rhai
 let mover = harmonic()

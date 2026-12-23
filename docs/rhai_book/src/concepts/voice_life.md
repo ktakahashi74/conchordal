@@ -70,8 +70,8 @@ exclusive choices on the same axis (for example `.metric().flow()` or
 | Question | Main controls | Meaning |
 |---|---|---|
 | What sounds? | `sine()`, `harmonic()`, `modal()`, `brightness()`, `modes()`, `adsr()`, `attack_noise()`, `motion()`, `unison()`, `spread()` | The founder Voice body, spectrum, and envelope. |
-| When and how long does it sound? | `sustain()`, `metric()`, `entrained()`, `flow()`, `cycles()`, `rest()`, `tie()` | Onset opportunities, held vs finite duration, and rests. |
-| Where does pitch go? | Placement, `anchor()`, `seek_consonance()`, `glide()`, `reattack_above()`, `gate_snap()`, `temperature()` | Entry position, field movement, and how pitch changes land. |
+| When and how long does it sound? | `sustain()`, `metric()`, `entrained()`, `flow()`, `cycles()`, `rest()`, `tie()`, `tie_repeats()`, `follow_rhythm()` | Onset opportunities, held vs finite duration, and rests. |
+| Where does pitch go? | Placement, `anchor()`, `seek_consonance()`, `glide()`, `reattack_above()`, `gate_snap()`, `temperature()`, `move_on()` | Entry position, field movement, and how pitch changes land. |
 | How does the population persist? | `endurance()`, `recovery()`, `consonance_viability()`, `attack_cost_fraction()`, `respawn_*()` | Energy economy, mortality, and turnover across generations. |
 
 Every Voice is persistent by default until `release()` or scope exit. Adding

@@ -38,6 +38,10 @@ Modifiers refine any timing choice independent of builder order
 - `measure_accent(amount)` — weak onset emphasis (`[0, 1]`, default `0`)
   aligned with an emergent measure whenever the meter detects one; never forces
   a grouping on uniform input.
+- `follow_rhythm(weight)` — for `entrained()` and `flow()` (`[0, 1]`, default
+  `0`): moves each attack toward a moment that fits the rhythm heard from all
+  sounds in the habitat. See
+  [Voices of different speeds in one time](#voices-of-different-speeds-in-one-time).
 - `sway(octaves)` — lets a Population's participation density drift slowly with
   a shared 1/f fluctuation (`[0, 4]` octaves, default `0`), thinning
   opportunities without shifting their timing.
@@ -57,6 +61,33 @@ place(drift, consonance(300.0, 1200.0).count(4));
 place(offbeat, at(220.0));
 wait(12.0);
 ```
+
+### Voices of different speeds in one time
+
+Voices that keep independent clocks scatter their attacks. `follow_rhythm()`
+gives them a shared time without a shared beat. Resonators from 0.5 to 8 Hz
+follow every attack heard in the habitat and predict how well each coming moment
+fits, much as the Consonance Field says how well each pitch fits. A Voice may
+move an attack by up to half of its own cycle, and its own clock and
+`intrinsic_rate()` stay as they are.
+
+```rhai
+let voice = harmonic()
+    .amp(0.045).sustain().entrained()
+    .reattack_above(50).glide(0.03).tie_repeats(1.0)
+    .seek_consonance().leave_self_out().temperature(0.05).move_on(1.3)
+    .proposal_interval(0.12).follow_rhythm(1.0);
+
+place(voice.intrinsic_rate(0.6), consonance(110.0, 220.0));
+place(voice.intrinsic_rate(1.1), consonance(220.0, 440.0).peak());
+place(voice.intrinsic_rate(1.9), consonance(440.0, 880.0).peak());
+wait(24.0);
+```
+
+Give the Voices different rates. Voices of one rate tend to strike together as
+chords. A Voice that enters later needs a few seconds to join. Rain in the
+habitat adds many attacks and loosens the shared time; send it to
+`presentation_bus` when only the audience should hear it.
 
 ## 2. Actions: turning opportunities into notes
 
@@ -96,6 +127,10 @@ Two additional modifiers shape sustained articulation on free-pitch
   Defaults to `1` for `sustain().metric()` (attack only when pitch changes,
   unless you write `tie(0)`) and `0` for `sustain().entrained()` /
   `sustain().flow()`.
+- **`tie_repeats(p)`** (`p` in `[0, 1]`): choose this or `tie(p)`. It extends the
+  living Tone with probability `p` when the next attack would repeat the sounding
+  frequency, including a target that moved away and came back. At `1` the Voice
+  attacks only when it moves beyond the `reattack_above()` boundary.
 - **`articulation_persistence(p)`** (`p` in `[0, 1]`, default `0`, requires a
   positive `reattack_above(cents)` threshold): adds policy inertia so a Voice
   tends to stay either in connected gliding passages or in articulated attacks

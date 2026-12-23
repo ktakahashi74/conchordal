@@ -214,6 +214,7 @@ pub(crate) struct ParticipationPrediction {
 
 /// Public as the payload of PhonationClock; observations remain crate-internal.
 pub struct ParticipationClock {
+    pub(crate) rhythm: Option<crate::life::rhythm_follower::HeardRhythm>,
     pub(super) adoption_candidate: Option<Tick>,
     pub(super) initial_hold_on: Option<Tick>,
     pub(super) base_rate_hz: f32,
@@ -266,6 +267,7 @@ impl ParticipationClock {
         if let Some(at) = self.initial_hold_on.take() {
             policy.register_initial_hold(at);
         }
+        policy.listen_for_rhythm(self.rhythm.as_ref().filter(|_| !self.steady));
         if policy.needs_forecast(cursor, ctx.frame_end) {
             policy.update_reference(cursor, self.forecast.as_ref());
         }
@@ -419,6 +421,7 @@ impl PhonationClock {
                 flow_depth,
                 steady,
             } => Self::Participation(Box::new(ParticipationClock {
+                rhythm: None,
                 hop_frames: 0,
                 adoption_candidate: None,
                 initial_hold_on: None,

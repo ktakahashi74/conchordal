@@ -75,6 +75,7 @@ struct DecisionFootprint {
 }
 
 pub(crate) struct TemporalParticipation {
+    pub(super) rhythm: super::rhythm_follower::RhythmFollower,
     steady: bool,
     fs: f64,
     intrinsic_period_frames: f64,
@@ -131,6 +132,7 @@ impl TemporalParticipation {
         let period = fs as f64 / base_rate_hz as f64;
         let mut rng = SmallRng::seed_from_u64(seed);
         Self {
+            rhythm: Default::default(),
             steady: false,
             fs: fs as f64,
             intrinsic_period_frames: period,
@@ -154,10 +156,20 @@ impl TemporalParticipation {
         }
     }
 
+    /// How far around the body's own time an attack may be chosen.
+    fn reach(&self) -> f64 {
+        self.rhythm
+            .reach(self.period_frames)
+            .unwrap_or_else(|| (0.2 * self.period_frames).min(0.06 * self.fs))
+    }
+
     pub(crate) fn needs_forecast(&self, now: u64, end: u64) -> bool {
-        self.coupling > 0.0
-            && self.planned.is_none_or(|(at, _)| (at.round() as u64) < now)
-            && self.due_frame - (end as f64) < (0.2 * self.period_frames).min(0.06 * self.fs)
+        // A plan that may still change needs a current forecast.
+        let settled = !self.rhythm.active()
+            && self
+                .planned
+                .is_some_and(|(at, _)| (at.round() as u64) >= now);
+        self.coupling > 0.0 && !settled && self.due_frame - (end as f64) < self.reach()
     }
 
     #[cfg(test)]
@@ -407,6 +419,9 @@ impl TemporalParticipation {
                 self.coupling * 6.0 * self.overlap_sensitivity * overlap / footprint.overlap_norm;
             trace.overlap(overlap);
         }
+        if onset_allowed {
+            cost -= self.rhythm.value(at);
+        }
         let cost_without_arrival = cost;
         let (arrival_probability, arrival_cost) = decision.arrival_cost(at, width, self.coupling);
         if let Some(term) = arrival_cost {
@@ -472,12 +487,17 @@ impl TemporalParticipation {
             self.planned = None;
             self.due_frame = planned + self.period_frames;
         }
+        if let Some((planned, _)) = self.planned
+            && self.rhythm.reconsiders(planned, end, self.fs)
+        {
+            self.planned = None;
+        }
         while self.planned.is_none() {
             if self.due_frame < now as f64 {
                 let missed = ((now as f64 - self.due_frame) / self.period_frames).ceil();
                 self.due_frame += missed * self.period_frames;
             }
-            let width = (0.2 * self.period_frames).min(0.06 * self.fs);
+            let width = self.reach();
             if self.due_frame - end as f64 >= width {
                 return None;
             }
@@ -505,6 +525,10 @@ impl TemporalParticipation {
                     + (self.fs / crate::life::phonation_engine::MAX_ONSET_RATE_HZ as f64).ceil())
                 .max(now as f64)
             });
+            let earliest = match (self.rhythm.active(), self.last_onset) {
+                (true, Some(last)) => earliest.max(last as f64 + width),
+                _ => earliest,
+            };
             // Legality advances by whole bodily cycles rather than moving the private phase.
             if self.steady && self.due_frame < earliest {
                 let missed = ((earliest - self.due_frame) / self.period_frames).ceil();
@@ -533,10 +557,22 @@ impl TemporalParticipation {
                         && *at >= self.due_frame - width
                         && *at <= self.due_frame + self.period_frames
                 });
+            // Following a rhythm, an attack stays within reach and may take its peaks.
+            let last = self.due_frame.max(earliest) + width;
+            let limit = if self.rhythm.active() {
+                last
+            } else {
+                f64::INFINITY
+            };
+            let peaks = self
+                .rhythm
+                .peaks((self.due_frame - width).max(earliest), last);
             for (index, at) in candidate_at
                 .into_iter()
                 .enumerate()
                 .chain(extra.map(|at| (23, Some(at))))
+                .filter(|(_, at)| at.is_none_or(|at| at <= limit))
+                .chain(peaks.map(|at| (24, Some(at))))
             {
                 let Some(at) = at else { continue };
                 let offset = index as i8 - 2;
@@ -617,6 +653,7 @@ impl TemporalParticipation {
                     shape.state == super::shape_policy::Shape::Connect && shape.has_tone;
             }
             self.planned = Some((best, best_context));
+            self.rhythm.planned();
         }
         let (planned, _) = self.planned?;
         let onset = planned.round() as u64;
@@ -646,6 +683,13 @@ impl TemporalParticipation {
             self.period_frames = self.intrinsic_period_frames;
             self.last_reference_frame = None;
         }
+    }
+
+    pub(crate) fn listen_for_rhythm(
+        &mut self,
+        heard: Option<&super::rhythm_follower::HeardRhythm>,
+    ) {
+        self.rhythm.listen(heard, self.last_onset, self.fs);
     }
 
     pub(crate) fn set_steady(&mut self, enabled: bool) {
@@ -679,7 +723,13 @@ impl TemporalParticipation {
                 self.pending_contexts.push_back(context);
             }
         }
-        self.due_frame = planned + self.next_interval();
+        // A shared rhythm moves this attack, not the body's own time.
+        let from = if self.rhythm.active() {
+            self.due_frame
+        } else {
+            planned
+        };
+        self.due_frame = from + self.next_interval();
     }
 
     pub(crate) fn observe_context(

@@ -21,6 +21,11 @@ corresponding subsystem.
     - `roughness_kernel.rs`: Sensory dissonance calculation via interference kernels.
     - `phase.rs`: Phase wrap/diff utilities (shared across rhythm + kernels).
     - `landscape.rs`: Real-time integration of Roughness and Harmonicity.
+    - `attack_listener.rs`: Attacks confirmed in the habitat mix, without source labels.
+      The worker creates it with the first Voice that uses `follow_rhythm()`.
+    - `attack_rhythm.rs`: Resonators graded in rate and the landscape of coming attack
+      times. The worker lends it to the Voices for one hop and takes it back before
+      listening again.
     - `fft.rs`: Symmetric Blackman-Harris window construction.
     - `stream/potentials.rs`: Shared harmonicity and roughness scratch for streaming,
       synchronous body analysis, and exact leave-self-out evaluation.
@@ -68,6 +73,7 @@ corresponding subsystem.
     - `phonation_engine.rs` owns the flat `#[path]` modules `phonation_clock.rs`,
       `phonation_rules.rs`, and `phonation_timing.rs`. `temporal_participation.rs`
       selects acoustic opportunities and `voice_actuator.rs` applies them.
+      `rhythm_follower.rs` is one Voice's use of the rhythm heard by all.
       `voice_life.rs` owns metabolism, and `DroneSway` is a render Author rule.
   - `scripting/` (Rhai engine, API registration, generated docs):
     - `spec.rs`: PopulationSpec builders and resolution.

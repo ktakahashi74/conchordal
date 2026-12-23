@@ -210,6 +210,9 @@ pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
                 PopulationSpec::set_tail_roughness_aversion,
             ),
             ("tie", PopulationSpec::set_tie),
+            ("tie_repeats", PopulationSpec::set_tie_repeats),
+            ("follow_rhythm", PopulationSpec::set_follow_rhythm),
+            ("move_on", PopulationSpec::set_move_on),
             (
                 "articulation_persistence",
                 PopulationSpec::set_articulation_persistence,

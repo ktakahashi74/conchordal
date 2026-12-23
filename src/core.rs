@@ -1,4 +1,6 @@
 pub(crate) mod analysis_worker;
+pub(crate) mod attack_listener;
+pub(crate) mod attack_rhythm;
 pub(crate) mod auditory_frontend;
 #[cfg(test)]
 pub(crate) use auditory_frontend as auditory_shadow;

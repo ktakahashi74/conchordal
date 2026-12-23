@@ -306,6 +306,8 @@ pub struct PitchControl {
     pub crowding_strength: f32,
     pub crowding_sigma_cents: f32,
     pub leave_self_out: bool,
+    /// Author rule: departures per second from a settled pitch (0 = off).
+    pub(crate) move_on: f32,
     #[cfg(feature = "research")]
     pub research: ResearchPitchControl,
     pub move_cost_coeff: f32,
@@ -352,6 +354,7 @@ impl Default for PitchControl {
             crowding_strength: 0.0,
             crowding_sigma_cents: DEFAULT_CROWDING_SIGMA_CENTS,
             leave_self_out: false,
+            move_on: 0.0,
             #[cfg(feature = "research")]
             research: Default::default(),
 
@@ -391,6 +394,11 @@ pub struct PhonationControl {
     pub(crate) sway: f32,
     pub(crate) articulation_persistence: f32,
     pub(crate) tie: f32,
+    /// Whether `tie` compares the sounding and intended frequencies instead of
+    /// asking for a pending pitch change.
+    pub(crate) tie_repeats: bool,
+    /// Author rule: weight of the rhythm heard from all of them (0 = off).
+    pub(crate) follow_rhythm: f32,
     #[cfg(test)]
     pub(crate) force_tie_attack: bool,
     #[cfg(test)]

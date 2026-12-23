@@ -101,6 +101,47 @@ fn tie_birth_hold_pending_on_and_no_unpending_restrikes() {
 }
 
 #[test]
+fn tie_repeats_uses_the_destination_at_the_attack() {
+    for mode in [PitchApplyMode::GateSnap, PitchApplyMode::Rearticulate] {
+        for (repeats, p, returns, attack) in [
+            (false, 1., true, true),
+            (true, 0., true, true),
+            (true, 1., true, false),
+            (true, 1., false, true),
+        ] {
+            let (mut v, tb, r, mut out, space) = setup(p, mode);
+            v.effective_control.phonation.tie_repeats = repeats;
+            v.effective_control.pitch.rearticulate_above_cents = 0.;
+            emit(&mut v, &tb, &r, 0, &mut out, &space);
+            let first = out.tones[0].freq_hz;
+            let at = due(&v);
+            let hop = at / 512 * 512;
+            adoption(&mut v, 512, 440.);
+            for t in (512..hop).step_by(512) {
+                emit(&mut v, &tb, &r, t, &mut out, &space);
+                assert!(out.tones.is_empty());
+            }
+            let target = if returns { first } else { 331.0 };
+            adoption(&mut v, at, target);
+            emit(&mut v, &tb, &r, hop, &mut out, &space);
+            assert_eq!(
+                out.tones.len(),
+                usize::from(attack),
+                "{mode:?} {repeats} {p} {returns}"
+            );
+            if attack {
+                assert_eq!(out.tones[0].onset, at);
+                assert_eq!(out.tones[0].freq_hz, target.log2().exp2());
+            } else {
+                assert!(out.cmds.is_empty());
+                assert_eq!(v.active_render_notes.len(), 1);
+                assert_eq!(v.body.base_freq_hz(), first);
+            }
+        }
+    }
+}
+
+#[test]
 fn tie_same_sample_adoption_precedes_on_and_small_adoption_cancels() {
     for small in [false, true] {
         let (mut v, tb, r, mut out, space) = setup(1.0, PitchApplyMode::Rearticulate);

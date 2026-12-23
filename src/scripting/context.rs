@@ -1398,12 +1398,45 @@ impl ScriptContext {
             );
             control.phonation.rest_on_habituation = 0.0;
         }
-        if specified.contains_key("tie") && !control.supports_tie() {
+        if let Some(word) = ["tie", "tie_repeats"]
+            .into_iter()
+            .find(|word| specified.contains_key(word))
+            && !control.supports_tie()
+        {
             warn_at(
-                "tie",
-                "tie() ignored outside free-pitch sustain() with metric()/entrained()/flow() and gate_snap()/reattack_above()",
+                word,
+                &format!(
+                    "{word}() ignored outside free-pitch sustain() with metric()/entrained()/flow() and gate_snap()/reattack_above()"
+                ),
             );
             control.phonation.tie = 0.0;
+        }
+        if control.phonation.follow_rhythm > 0.0
+            && !matches!(control.phonation.spec.timing, PhonationTiming::Coupled(timing)
+                if timing.relation == RhythmRelation::Participating)
+        {
+            warn_at(
+                "follow_rhythm",
+                "follow_rhythm() needs entrained() or flow(); ignored",
+            );
+            control.phonation.follow_rhythm = 0.0;
+        }
+        let pitch = &control.pitch;
+        let chooses_by_field = population_spec.spec.consonance_movement
+            && pitch.mode == PitchMode::Free
+            && pitch.core_kind == PitchCoreKind::HillClimb;
+        // Those words choose the next pitch by evidence that a departure would skip.
+        #[cfg(feature = "research")]
+        let chooses_by_field = chooses_by_field
+            && pitch.research.follow_own_sequence == 0.0
+            && pitch.research.melodic_continuity == 0.0
+            && pitch.research.follow_tonal_context == 0.0;
+        if pitch.move_on > 0.0 && !chooses_by_field {
+            warn_at(
+                "move_on",
+                "move_on() needs seek_consonance() without another word that chooses the next pitch; ignored",
+            );
+            control.pitch.move_on = 0.0;
         }
         // Resolve the preset after final-form validation; explicit zero also wins.
         #[cfg(feature = "research")]

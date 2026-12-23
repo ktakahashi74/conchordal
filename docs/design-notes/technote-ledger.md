@@ -13185,7 +13185,7 @@ Three words, `follow_rhythm(w)`, `move_on(rate)` and `tie_repeats(p)`, moved fro
 
 **Checks.** Pieces without the words, the eleven samples and the four demo pieces before the replacement, render the same SHA-256 as v0.6.5 at full length with seed 1. On v0.6.4, Entrances in the ported build matched the research build on four seeds. The default and research tests, clippy and the `profile-alloc` tests pass. Hearing attacks and choosing times allocate nothing in steady state. On 20 seeds, with and without the room, Entrances stays below the limiter's ceiling.
 
-**Cost.** Hearing attacks runs one more auditory filter bank, about a fifth of the processor time of Entrances in the native renderer. Played in full side by side in headless Chrome (blanche, without `wasm-opt`), a hop took 6.2 ms on average in Entrances, 4.0 ms in Rain and 3.3 ms in Line, all without dropouts. The heaviest 30 seconds averaged 8.0 ms in Entrances and 4.8 ms in Rain, against a budget of 10.7 ms. Firefox, Safari and phones are untested.
+**Cost.** Hearing attacks runs one more auditory filter bank, about a fifth of the processor time of Entrances in the native renderer. With three pieces played in full side by side in headless Chrome (blanche), an average hop of Entrances took 1.4 to 1.6 times as long as in Rain and 1.7 to 1.9 times as long as in Line. Neither run had dropouts, but the heaviest 30 seconds averaged 8.0 ms, and 10.5 ms on the busier machine, close to the budget of 10.7 ms. Firefox, Safari and phones are untested.
 
 **Limits.**
 - Voices that share one rate group into chords. A negative weight was rejected, because attacks then fell about 85 ms beside the heard ones.

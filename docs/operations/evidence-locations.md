@@ -24,6 +24,11 @@
   共有checkoutの `target/body-fitness-direct-model-20260929` は `.orchestration/records/` へ移し、元の場所にsymlinkを置いた。
   単位の中の3日以上前の20 MBを超える `.jsonl` 2,435本は同じ場所で `.jsonl.gz` に圧縮した（一覧は `records/jsonl-gzip-20261104.tsv`）。
   調査の一覧と使ったscriptは `records/disk-cleanup-20261104/` にある。
+- **2026-12-24の片づけ。** `.orchestration` の証拠は一つも消していない。
+  14日以上動いていない単位の、1 MBを超える `.jsonl`・`.txt`・`.log` 4,497本（165 GB）を、同じ場所で `.gz` に圧縮した（43 GB）。
+  展開した内容のSHA-256が元と一致した場合だけ元のfileを外し、SHA-256と元の大きさを `records/text-gzip-20261224/files.tsv` に残した。使ったscriptも同じ場所にある。
+  古い記録がこれらのfileを名指ししていれば、`.gz` を付けて読む。
+  mainに入り終えた作業木17本も外し、未commitの差分と試験記録を `units/PROJECT-REVIEW-20261222/worktree-leftovers/` へ写した。branchは残してある。
 
 計画は[現行計画](../roadmap/plan-current.md)、設計の記録は
 [台帳](../design-notes/technote-ledger.ja.md)と[設計ノートの索引](../design-notes/README.md)から辿る。

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Count an iPad as iOS in the performance counters. Safari on an iPad names
+  itself a Mac, so the demo page sends one flag for it and lists the flag among
+  the counters.
+
 ## 0.6.6 — 2026-12-24
 
 ### Sound

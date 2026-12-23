@@ -54,20 +54,20 @@
     "authored_harmony": null
   },
   {
-    "id": "weave",
-    "score": "weave.rhai",
+    "id": "entrances",
+    "score": "entrances.rhai",
     "duration_sec": 90,
     "title": {
-      "en": "Weave",
-      "ja": "Weave"
+      "en": "Entrances",
+      "ja": "Entrances"
     },
     "authored": {
-      "en": "The score specifies five sustained harmonic Voices (six partials) starting in a close midrange (330–622 Hz) renewing independently, neighbor avoidance, a roughness-averse listener, and three sections that warm and cool the search temperature.",
-      "ja": "スコアでは中音域（330–622 Hz）から始まり、独立した周期で音程を更新する 5 声の倍音 Voice（6 倍音）、近傍回避、粗さを嫌う聴き手、そして探索温度を上下させる 3 つのセクションを指定している。"
+      "en": "The score specifies the Voices' body (six harmonic partials), a speed and a starting range for each of seven Voices, when they enter and leave, how readily a settled Voice moves on, neighbor avoidance, a tempo prior and a roughness-averse listener. It also sets the ranges and levels of the moss, the lichen and the rain, the rain's rise from 0.5 to 5 impacts per second and its fall, its sway, and that only the audience hears the rain.",
+      "ja": "スコアでは Voice の発音体（6 倍音）、7 声それぞれの速さと始まりの音域、出入りの時刻、落ち着いた高さから次へ移る割合、近傍回避、テンポの事前範囲、粗さを嫌う聴き手を指定している。苔（moss）と地衣（lichen）と雨（rain）の音域と音量、雨が毎秒 0.5 回から 5 回へ増えて引くこと、その揺らぎ、雨を聴くのは聴衆だけであることも指定している。"
     },
     "generated": {
-      "en": "Each Voice hears the Consonance Field without its own sound, favors consonant pitches away from its neighbors while holding the current one, and steps cleanly to that pitch at its next renewal. No pitch, chord or melody is written.",
-      "ja": "各 Voice は自分の音を除いた Consonance Field を聴く。今の音を伸ばしている間に、他の声から離れた協和音高を優先して次の音を選ぶ。自身の更新時刻が来ると、音高を滑らせずにその音へ移る。音高も和音も旋律も書いていない。"
+      "en": "Two Voices grow to five over the moss, and rain gathers from 32 seconds. At 54 seconds the quick Voices leave and two slow ones remain, until new Voices enter from 65 seconds. Listen for slow and quick Voices settling into layers of one shared time. Each Voice keeps its own speed and shifts its attacks toward moments that fit what it has heard, much as it chooses a pitch that fits what is sounding. The moss quickens when it hears attacks, and the rain leans toward the beat it hears. No beat, note sequence or chord is written.",
+      "ja": "苔の上で 2 声が 5 声に増え、32 秒から雨が集まってくる。54 秒で速い声が抜けて遅い 2 声が残り、65 秒から新しい声が加わる。遅い声と速い声が、一つの時間の別の層に入っていくところを聴いてみてほしい。各 Voice は自分の速さのまま、これまでに聴こえた音と合う時刻へ発音を寄せる。鳴っている音に合う高さを選ぶように、合う時刻を選ぶ。苔は発音を聴くと歩みを速め、雨は聴こえた拍へ滴を寄せる。拍も音の並びも和音も書いていない。"
     },
     "authored_harmony": null
   }

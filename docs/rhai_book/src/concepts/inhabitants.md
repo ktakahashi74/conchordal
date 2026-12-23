@@ -83,7 +83,7 @@ Regardless of which inhabitant you place, the scenario contract is uniform:
 
 Voices, Flora, and Rain hear each other through the habitat bus. Two optional
 author rules also use the base pitches of living habitat Voices directly. In
-*Weave*, `avoid_neighbors` lowers the score for pitches near other Voices. In *Colony*,
+*Entrances*, `avoid_neighbors` lowers the score for pitches near other Voices. In *Colony*,
 `respawn_spacing` uses that information when a replacement Voice chooses its
 starting pitch. Both rules are off by default.
 

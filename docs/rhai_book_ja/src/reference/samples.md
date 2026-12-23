@@ -61,7 +61,7 @@ cargo run --release -- samples/01_a_single_voice.rhai
 
 ## デモの曲と比較検証用スクリプト
 
-`samples/demo/` には、ウェブサイトのデモページで演奏される 4 曲（`colony.rhai`、`line-moss-response.rhai`、`rain-moss.rhai`、`weave.rhai`）がある。これらは楽曲であり、番号付きのサンプルが使わない制御を使う。実測した部屋の響き、休止し発音へ応答する Flora、聴こえる拍へ寄る Rain、`harmonic_rhythm()` で歩調を揃えた世代交代である。`samples/research/` には、比較検証用のシード固定スクリプトがある。
+`samples/demo/` には、ウェブサイトのデモページで演奏される 4 曲（`colony.rhai`、`line-moss-response.rhai`、`rain-moss.rhai`、`entrances.rhai`）がある。これらは楽曲であり、番号付きのサンプルが使わない制御を使う。実測した部屋の響き、休止し発音へ応答する Flora、聴こえる拍へ寄る Rain、`harmonic_rhythm()` で歩調を揃えた世代交代、`follow_rhythm()` で時間を共有する速さの違う Voice である。`samples/research/` には、比較検証用のシード固定スクリプトがある。
 
 番号付きの 11 本とデモの曲は意図的に `seed(...)` を書かず、毎回新しい乱数から演奏が始まる（残したい演奏は `--seed` で再現する）。専用の拍担い手を持つ番号付きのサンプルは 7 番だけで、同期そのものが主題だからである。
 

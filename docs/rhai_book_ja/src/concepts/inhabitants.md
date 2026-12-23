@@ -40,7 +40,7 @@ GUI 上では Flora のレーンや Rain の共鳴体も離散的な点として
 
 ## 音を通じた共存
 
-Voice・Flora・Rain は `habitat_bus` に届く音を聴く。Voice の音高間隔には、解析バスに送る生存中の Voice の基音を直接使う作者規則もある。「Weave」の `avoid_neighbors` は近くの Voice と音高が重なる候補の評価を下げる。「Colony」の `respawn_spacing` は Voice が再生成されるとき、生きている Voice から離れた音高を優先する。どちらも既定では無効である。
+Voice・Flora・Rain は `habitat_bus` に届く音を聴く。Voice の音高間隔には、解析バスに送る生存中の Voice の基音を直接使う作者規則もある。「Entrances」の `avoid_neighbors` は近くの Voice と音高が重なる候補の評価を下げる。「Colony」の `respawn_spacing` は Voice が再生成されるとき、生きている Voice から離れた音高を優先する。どちらも既定では無効である。
 
 次の台本では、三者が同じバスに送った音に応答する。
 

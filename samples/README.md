@@ -120,10 +120,11 @@ Technical note: §6.3.
 ## `demo/`
 
 The four pieces performed on the [demo page](https://www.conchordal.org/demo/):
-*Colony*, *Line*, *Rain* and *Weave*. They are compositions, and they use
+*Colony*, *Line*, *Rain* and *Entrances*. They are compositions, and they use
 controls the numbered samples leave out: measured rooms, Flora that rests and
-answers onsets, Rain that leans toward the heard beat, and replacements paced
-by `harmonic_rhythm()`. `demo/pieces.json` states for each piece what the score
+answers onsets, Rain that leans toward the heard beat, replacements paced by
+`harmonic_rhythm()`, and Voices of different speeds that share one time with
+`follow_rhythm()`. `demo/pieces.json` states for each piece what the score
 specifies and what the performance generates.
 
 ## Running

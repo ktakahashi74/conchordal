@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- Move the attacks of Voices toward moments that fit the rhythm heard from all
+  sounds in the habitat, with `follow_rhythm(w)`. Voices of different rates share
+  one time and keep their own rates.
+- Let a settled Voice leave for another consonance peak at a chosen rate, with
+  `move_on(rate)`. `temperature()` alone moves it only onto worse pitches.
+- Extend a held Tone when the next attack would repeat its pitch, with
+  `tie_repeats(p)`.
+- Replace Weave with Entrances as the fourth piece of the live demo. It uses the
+  three new words, moss, lichen and rain.
+
+The three words are off by default. The bundled samples and the other demo pieces
+sound the same as in 0.6.5.
+
 ## 0.6.5 — 2026-12-23
 
 ### Sound

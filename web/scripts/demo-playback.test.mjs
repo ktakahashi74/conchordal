@@ -45,13 +45,13 @@ test('repeat honors a switch when the old piece ends during its stop fade', asyn
     querySelector: () => ({ textContent: piece }),
     setAttribute() {}, addEventListener() {}, remove() {},
   });
-  const buttons = [element(), element('weave')];
+  const buttons = [element(), element('entrances')];
   const elements = {};
   const getElementById = id => elements[id] ??= element();
   Object.assign(globalThis, {
     document: {
       getElementById, addEventListener() {},
-      querySelector: selector => element(selector.includes('weave') ? 'weave' : 'colony'),
+      querySelector: selector => element(selector.includes('entrances') ? 'entrances' : 'colony'),
       querySelectorAll: selector => selector.startsWith('button.') ? buttons : [],
     },
     AudioWorkletNode: class {}, ResizeObserver: class { observe() {} },
@@ -70,12 +70,12 @@ test('repeat honors a switch when the old piece ends during its stop fade', asyn
   await settle();
   t.mock.timers.tick(100);
   await settle();
-  assert.deepEqual(starts, ['colony', 'weave']);
+  assert.deepEqual(starts, ['colony', 'entrances']);
 
   await player.finish(player.session);
   t.mock.timers.tick(1);
   await settle();
-  assert.deepEqual(starts, ['colony', 'weave', 'weave']);
+  assert.deepEqual(starts, ['colony', 'entrances', 'entrances']);
 });
 
 test('rolling worker timings keep their original playback window numbers', async () => {

@@ -92,10 +92,11 @@ Chapter: [Timeline and Structure](../concepts/timeline.md).
 ## Demo pieces and research assays
 
 `samples/demo/` holds the four pieces performed on the website's demo page:
-Colony, Line, Rain, and Weave. They are compositions and use controls the
+Colony, Line, Rain, and Entrances. They are compositions and use controls the
 numbered samples leave out: measured rooms, Flora that rests and answers
-onsets, Rain that leans toward the heard beat, and replacements paced by
-`harmonic_rhythm()`. `samples/research/` holds pinned comparison assays outside
+onsets, Rain that leans toward the heard beat, replacements paced by
+`harmonic_rhythm()`, and Voices of different speeds that share one time with
+`follow_rhythm()`. `samples/research/` holds pinned comparison assays outside
 the path.
 
 The 11 numbered samples and the demo pieces omit `seed(...)` so each

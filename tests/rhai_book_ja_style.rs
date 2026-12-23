@@ -128,7 +128,7 @@ const ALLOWED_BARE_ASCII_WORDS: &[&str] = &[
     // Official titles of the curated samples and demo pieces.
     "Colony",
     "Line",
-    "Weave",
+    "Entrances",
     "Single",
     "Constellation",
     "Tension",

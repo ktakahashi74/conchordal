@@ -1,18 +1,8 @@
 # Changelog
 
-## 0.6.6 — Unreleased
+## 0.6.6 — 2026-12-24
 
-- Move the attacks of Voices toward moments that fit the rhythm heard from all
-  sounds in the habitat, with `follow_rhythm(w)`. Voices of different rates share
-  one time and keep their own rates.
-- Let a settled Voice leave for another consonance peak at a chosen rate, with
-  `move_on(rate)`. `temperature()` alone moves it only onto worse pitches.
-- Extend a held Tone when the next attack would repeat its pitch, with
-  `tie_repeats(p)`.
-- Replace Weave with Entrances as the fourth piece of the live demo. It uses the
-  three new words, moss, lichen and rain.
-
-The three words are off by default.
+### Sound
 
 - Read the beat from the attacks that are heard. The meter counted the ripple of
   held sounds as attacks, so the display showed about 200 BPM for every piece. The
@@ -21,7 +11,19 @@ The three words are off by default.
 - Hold the tempo when Voices or Rain follow the beat that they make. They now act a
   little before the beat, by the delay with which they are heard.
 - Voices, Flora and Rain follow this beat, so the bundled samples and the demo
-  pieces play differently from 0.6.5. No score was changed.
+  pieces play differently from 0.6.5. Their scores are unchanged.
+
+### Scores and demo
+
+- Replace Weave with Entrances as the fourth piece of the live demo. It uses the
+  three new words below, moss, lichen and rain.
+- Move the attacks of Voices toward moments that fit the rhythm heard from all
+  sounds in the habitat, with `follow_rhythm(w)`. Voices of different rates share
+  one time and keep their own rates. This word and the next two are off by default.
+- Let a settled Voice leave for another consonance peak at a chosen rate, with
+  `move_on(rate)`. `temperature()` alone moves it only onto worse pitches.
+- Extend a held Tone when the next attack would repeat its pitch, with
+  `tie_repeats(p)`.
 - Rename the report field `flux` of the `flora` record to `salience`, the share of
   the heard loudness that is new.
 

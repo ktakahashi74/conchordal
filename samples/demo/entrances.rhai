@@ -6,10 +6,6 @@ temporal_basin(1.6, 2.2);
 meter_stability(0.55);
 set_roughness_aversion(6.5);
 
-// Slow bodies lie low and quick ones high. Every Voice moves its attacks toward
-// moments that fit what all of them have played. No beat or note sequence is written.
-// A settled voice moves on to another pitch that fits. A held pitch is not struck
-// again, and a small move glides.
 let voice = harmonic()
     .modes(harmonic_modes().count(6)).brightness(0.28).amp(0.046).motion(0.5)
     .sustain().entrained().reattack_above(50).glide(0.03).tie_repeats(1.0)
@@ -19,9 +15,6 @@ let voice = harmonic()
     .adsr(0.08, 10.0, 0.25, 1.0);
 let enter = |rate, where| place(voice.intrinsic_rate(rate).proposal_interval(0.12), where);
 
-// The moss moves faster while it hears attacks. The rain leans toward the beat it
-// hears in the Voices and the moss, and only the audience hears the rain, so its
-// drops do not pull the Voices off their shared time.
 let moss = flora().amp(0.03).fade(6.0).respond_to_onsets(16);
 let lichen = flora().resonant().amp(0.04).fade(8.0)
     .reattack().rest_on_habituation(0.25);
@@ -30,8 +23,6 @@ let drops = rain().send(presentation_bus).amp(0.036).sway(1).objects(4).fade(4)
     .width(0.0052).impact_modes(harmonic_modes()).object_modes(harmonic_modes())
     .follow_meter(2.0);
 
-// Alone, the first voice has nothing to tune to, so it holds its pitch until
-// the second enters.
 let inner = enter.call(1.05, consonance(294.0, 587.0));
 inner.temperature(0.0);
 inner.amp(0.038);
@@ -59,7 +50,6 @@ section("rain", || {
 });
 
 release([inner, run, spark]);
-// The quick Voices leave. Two slow ones stay with the moss.
 section("what stays", || {
     for v in [walk, ground] { v.amp(ramp(0.05, 0.034, 3.0)); }
     field.amp(ramp(0.08, 0.02, 6.0));

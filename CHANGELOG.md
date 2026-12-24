@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.6 — Unreleased
 
 - Move the attacks of Voices toward moments that fit the rhythm heard from all
   sounds in the habitat, with `follow_rhythm(w)`. Voices of different rates share

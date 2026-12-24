@@ -13191,3 +13191,47 @@ Three words, `follow_rhythm(w)`, `move_on(rate)` and `tie_repeats(p)`, moved fro
 - Voices that share one rate group into chords. A negative weight was rejected, because attacks then fell about 85 ms beside the heard ones.
 - A Voice that enters late needs several seconds to join. In the return of Entrances, from 65 s, agreement was 0.17.
 - Brief mistuning remains when a partner moves between the choice of a pitch and its attack.
+
+<a id="heard-attacks-20261224"></a>
+### 9.3.159 2026-12-24: The beat is read from heard attacks (DCC-DEMO-20261224, ATTACK-EVIDENCE-20261224)
+
+The meter now reads heard attacks instead of rises of energy in three bands. This is the beat on the display and the beat that Voices, Rain, Flora and the harmonic clocks read. No score was changed.
+
+**Occasion.** The author noticed that the display showed more than 200 BPM for every piece, far from the speed one feels. In eight pieces on eight seeds each, the mean of the medians lay between 196 and 217 BPM. `DorsalStream` took each rise of energy over 10.7 ms as evidence of an attack, so the ripple of held sounds counted as 4 to 12 attacks a second. One held tone of 220 Hz gave 217 BPM. The gaps gathered near 70 ms, just above the refractory time of the detector, and four of them were read as a beat. Giving the listener a tempo range alone left a confidence of 0.6 to 0.8 in a piece with almost no attacks.
+
+**Author rules.**
+- **Attack.** The loudness of 32 critical bands, by the power law of Stevens, is read 200 times a second. A trace of what was heard fades with a time constant of 0.4 s. The gain beyond the trace is gathered over 40 ms, and an attack is confirmed when it reaches 15% of the loudness heard. Its time is where the gain first passed 30% of its largest step, 2.5 to 12.5 ms after the sound begins in the tests.
+- **Strength.** The accent of an attack is the largest value in the 60 ms before another attack can follow.
+- **Lead.** A Voice is heard about 20 ms after its command, and a cloud of drops is heard from its first drop on. When they followed the heard beat itself, beat and players chased each other. Without a lead, the beat of sample 11 sank from 120 to 108 BPM, and that of `Rain` rose to 142 BPM on some seeds. The many false attacks had hidden this. Each attack now corrects one lead by 0.3 times confidence times the heard error, within ±60 ms, and every reader of the beat uses it. Letting each Voice learn its own delay was rejected, because the beat then rose to 124 BPM.
+- **Range of the listener.** The displayed beat also uses `temporal_basin()` and `meter_stability()`. This follows the decision of 2026-10-10 that tempo preference belongs to a listener used to the piece, and is set by the composer.
+- **Display.** A beat is shown from a confidence of 0.3. Attacks at random times, one or two a second, reach a median of 0.2 to 0.3.
+
+All constants are engineering values.
+
+**Hearing score.** Attacks were compared with the 4805 Voice onsets and raindrops of the bundled pieces that other sounds do not mask. In the habitat mix 65% of them were found, and 97% of the attacks matched the start of a Voice, a drop or a Flora strand. The earlier `AttackListener` reached 72% and 65%. In the presented sound, with its room, the figures fall to 45% and 82%.
+
+**Beat (eight seeds, 90 s, mean of the unweighted medians).**
+
+| Piece | Display before | Display now | Confidence now | Time at 0.3 or more | Beat the Voices act on |
+| --- | --- | --- | --- | --- | --- |
+| Entrances | 203 | 114 | 0.24 | 44% | 114 |
+| Rain | 209 | 119 | 0.51 | 62% | 119 |
+| Line | 211 | 123 | 0.00 | 7% | 120 |
+| Colony | 205 | 155 | 0.00 | 0% | 149 |
+| 07 | 196 | 120 | 0.58 | 72% | 120 |
+| 08 | 217 | 110 | 0.04 | 13% | 108 |
+| 09 | 211 | 103 | 0.00 | 3% | 107 |
+| 11 | 208 | 119 | 0.79 | 65% | 118 |
+
+Line, Colony, 08 and 09 almost never show a beat, so their BPM in the table rarely reach the display. Sounds that enter softly, and attacks that do not agree, give this listener no pulse.
+
+**Change in the pieces (pairs on the same eight seeds).** Mean level differs by at most 1.3 dB, and the number of onsets by at most 4%, except in Line, which lost about two of its dozen or so onsets in 90 s. In Entrances, agreement with the step read from the other Voices rose from 0.43 to 0.79. The mistuned time is 0.4% before and 1.0% now, and neither has a stretch of 0.3 s that misses by 25 cents or more. Agreement of the onsets with the beat rose most in Colony, from 0.59 to 0.87. The author has not yet listened.
+
+**Cost.** One `AttackListener` always runs on the habitat mix and another on the presented sound. The auditory filter bank that §9.3.158 ran for `follow_rhythm()` is no longer needed. With both versions side by side under the same load, an average hop took 0.94 to 1.05 times as long in six pieces, and 0.96 times in Entrances.
+
+**Checks.** No default, and no meaning of a composer's word, was changed. `sine` and `modal` in `tests/fixtures/flora_invariance_hashes.txt` were captured again in both feature groups. The other three cases kept their hashes. The GUI wire format is version 7. In the report, `flux` of the `flora` record is now `salience`.
+
+**Limits.**
+- An even 4 Hz series without accents, read as a beat of 2 Hz, has a confidence of about 0.05 and shows no beat. This was so before.
+- Onsets hidden by louder sounds, and sounds that enter slowly, are not attacks. Slow, deep beating between partials is counted.
+- Two attacks closer than 60 ms are heard as one.

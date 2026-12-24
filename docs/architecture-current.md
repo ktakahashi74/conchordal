@@ -80,10 +80,10 @@ git ls-files -z 'src/life/*.rs' | xargs -0 cat | wc -l
 | モジュール | 責務 | 現在の主な課題 |
 |---|---|---|
 | `src/life/` | Voice・Flora・Rain・Community・発音・共有時間プリミティブ（`time/`）・レンダラ | `community.rs` と `schedule_renderer.rs` の規模。`TonePool`・`voice_actuator.rs`・`VoiceLife`・`ExecutionLog` へ整理済み |
-| `src/core/` | 聴覚前段・R/H/C・物理パワー・慣れ・単一音響フラックス拍（`MeterNetwork`/`MeterState`）・LOO・部屋 | `NeuralRhythms` は廃止済み。`Landscape` は音響場・観測・和声拡張の3束を持つ |
+| `src/core/` | 聴覚前段・R/H/C・物理パワー・慣れ・打音の聴き取り（`AttackListener`）と拍（`MeterNetwork`/`MeterState`）・LOO・部屋 | `NeuralRhythms` は廃止済み。`Landscape` は音響場・観測・和声拡張の3束を持つ |
 | `src/temporal_cognition/` | 筋・群・身体観測・到着・和声時間関係・opt-in T2 | 研究専用のサブモジュールを `research` feature へ隔離済み（`harmonic_relations` も研究ビルド専用） |
 | `src/scripting/` | Rhai エンジン・軸別型付き IR・文書登録表・型定義/API 自動生成 | `PopulationSpec` を軸別型付き IR へ整理済み（`glide`/`reattack_above`/`gate_snap`、Flora `glide`/`reattack`） |
-| `src/runtime/` | スレッド配線・worker loop・`StepEngine`・単一拍観測・予約・監視 | Voice・Flora・Rain・felt・T2 が単一の音響フラックス `MeterNetwork` を共有 |
+| `src/runtime/` | スレッド配線・worker loop・`StepEngine`・単一拍観測・予約・監視 | Voice・Flora・Rain・felt・T2 が聴こえた打音で動く単一の `MeterNetwork` を共有 |
 | `src/ui/` | egui 描画・UI モデル | — |
 | `src/listener_twin/` | 提示専用聴き手モデル・E0 予測 | — |
 | `src/audio/` | cpal 出力・Limiter・WAV ライタ・復旧 | — |

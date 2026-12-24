@@ -633,7 +633,7 @@ mod tests {
         MeterObservation {
             observed_end: Some(now),
             known,
-            flux: 0.5,
+            salience: 0.5,
             state: crate::core::meter::MeterState {
                 beat: MeterBand {
                     phase: 0.,

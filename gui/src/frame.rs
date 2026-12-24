@@ -3,7 +3,7 @@
 //! then the arrays as little-endian binary in the order of `arrays`. Frequency axes
 //! travel only when they change; `Decoder` restores them from the last packet that had them.
 use std::sync::Arc;
-const WIRE_VERSION: u32 = 6;
+const WIRE_VERSION: u32 = 7;
 pub const RHYTHM_HISTORY_SEC: f64 = 30.;
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct WaveFrame {
@@ -18,7 +18,8 @@ pub struct DorsalFrame {
     pub e_low: f32,
     pub e_mid: f32,
     pub e_high: f32,
-    pub flux: f32,
+    /// Share of the loudness that is new, from 0 to 1.
+    pub salience: f32,
 }
 
 #[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -131,7 +132,7 @@ pub struct MeterState {
     pub subdivision: MeterBand,
     /// Measure: a slow subharmonic of the beat, induced by periodic accent.
     pub measure: MeterBand,
-    /// Onset / flux drive salience (the force term), kept distinct from
+    /// Attack salience (the force term), kept distinct from
     /// confidence so reports and UI never blur drive with entrainment.
     pub attention_level: f32,
     /// Emergent integer subdivision ratio (2, 3, or 4); 0 when none is detected.

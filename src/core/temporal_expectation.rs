@@ -4,9 +4,9 @@
 #[path = "temporal_expectation/onset_window.rs"]
 mod onset_window;
 
+use crate::core::attack_listener::Attack;
 use crate::core::compensated::Sum;
 use crate::core::history_prediction::HistoryEnergyPrediction;
-use crate::core::onset::OnsetDetector;
 use crate::core::stream::dorsal::DorsalStream;
 use crate::core::temporal_history::{AuditoryHistory, AuditoryHistorySnapshot, HISTORY_AGES_SEC};
 
@@ -561,7 +561,12 @@ pub(crate) struct AcousticTemporalExpectation {
     energy: BandEnergyHistory,
     energy_learning: EnergyForecastLearning,
     dorsal: DorsalStream,
-    detector: OnsetDetector,
+    /// Heard in a window that is still open.
+    waiting: Option<Attack>,
+    /// Band energies of the previous window.
+    last_energies: [f32; 3],
+    #[cfg(test)]
+    ear: Option<crate::core::attack_listener::AttackListener>,
     sample_rate: u32,
     window: Vec<f32>,
     filled: usize,
@@ -848,7 +853,10 @@ impl AcousticTemporalExpectation {
             energy: BandEnergyHistory::new(step_sec, 0),
             energy_learning: EnergyForecastLearning::new(),
             dorsal: DorsalStream::new(sample_rate as f32),
-            detector: OnsetDetector::default(),
+            waiting: None,
+            last_energies: [0.0; 3],
+            #[cfg(test)]
+            ear: None,
             sample_rate,
             window: vec![0.0; window_len],
             filled: 0,
@@ -889,17 +897,36 @@ impl AcousticTemporalExpectation {
             self.energy.temporal = temporal;
             self.energy_learning.reset();
             self.dorsal = DorsalStream::new(self.sample_rate as f32);
-            self.detector = OnsetDetector::default();
+            self.waiting = None;
+            self.last_energies = [0.0; 3];
             self.filled = 0;
             self.observed_through_frame = start_frame;
         }
         self.next_input_frame = Some(start_frame);
     }
 
+    /// Listens to `audio` alone, where a performance shares one listener.
+    #[cfg(test)]
     pub(crate) fn process(
         &mut self,
         start_frame: u64,
+        audio: &[f32],
+        report: impl FnMut(TemporalObservation),
+    ) {
+        let mut ear = self.ear.take().unwrap_or_else(|| {
+            crate::core::attack_listener::AttackListener::new(self.sample_rate as usize)
+        });
+        ear.process(start_frame, audio);
+        self.process_heard(start_frame, audio, ear.attacks(), report);
+        self.ear = Some(ear);
+    }
+
+    /// `attacks` are those that the shared listener found in the same `audio`.
+    pub(crate) fn process_heard(
+        &mut self,
+        start_frame: u64,
         mut audio: &[f32],
+        attacks: &[Attack],
         mut report: impl FnMut(TemporalObservation),
     ) {
         if audio.is_empty() {
@@ -907,6 +934,8 @@ impl AcousticTemporalExpectation {
         }
         self.align_to(start_frame);
         self.next_input_frame = Some(start_frame + audio.len() as u64);
+        let mut attacks = attacks.iter().copied();
+        self.waiting = self.waiting.or_else(|| attacks.next());
         while !audio.is_empty() {
             let take = audio.len().min(self.window.len() - self.filled);
             self.window[self.filled..self.filled + take].copy_from_slice(&audio[..take]);
@@ -915,21 +944,18 @@ impl AcousticTemporalExpectation {
             if self.filled == self.window.len() {
                 self.dorsal.process(&self.window);
                 let metrics = self.dorsal.last_metrics();
-                let drive = (metrics.flux.max(0.0) * 500.0).tanh().clamp(0.0, 1.0);
-                let onset = self.detector.process(self.model.step_sec, drive);
                 let energies = [metrics.e_low, metrics.e_mid, metrics.e_high];
+                let rise = |k: usize| energies[k] - self.last_energies[k];
+                let risen = (1..3).fold(0, |a, b| if rise(b) > rise(a) { b } else { a });
+                self.last_energies = energies;
                 self.energy_learning
                     .observe(self.model.step_index, energies);
                 self.energy.observe(energies, |_| {});
+                let end = self.observed_through_frame + self.window.len() as u64;
                 let mut band = 0;
-                if onset.fired {
-                    let mut largest = 0;
-                    for k in 1..3 {
-                        if energies[k] > energies[largest] {
-                            largest = k;
-                        }
-                    }
-                    band = 1 + largest as u8;
+                if self.waiting.is_some_and(|attack| attack.known <= end) {
+                    band = 1 + risen as u8;
+                    self.waiting = attacks.next();
                 }
                 let (prediction, gain_bits) = self.model.observe(band);
                 // Issue on the observation clock, independently of queries and reports.

@@ -36,7 +36,7 @@ Conchordal 内部には、**提示バスだけ**を聴く聴き手側モデル *
 - `stability_level` — いま聴こえている音の安定度・協和度。
 - `nearby_improvement_level` — 近くの到達できる状態へ移ると、どれだけ安定するか。
 - `static_pull_level` — `(1 - stability_level) * nearby_improvement_level`。いまは不安定で、より安定した状態が近くにあるほど大きい。
-- `attention_level` — 提示音のアタック・スペクトル変化の顕著度。
+- `attention_level` — 提示音の大きさのうち、新しく加わった割合（平滑化したもの）。
 
 あわせて聴き手側の拍・細分・小節推定（`beat_hz`、`beat_phase`、`beat_confidence`、`subdivision_ratio`、`subdivision_confidence`、`measure_hz`、`measure_ratio`、`measure_confidence`）と解析遅延フレーム数も出力される。
 

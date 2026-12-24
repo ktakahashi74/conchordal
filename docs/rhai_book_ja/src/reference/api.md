@@ -785,7 +785,7 @@ metric()
 
 Confidence-weighted rate and phase attraction to the acoustically confirmed beat. Attracts rate and phase to the beat confirmed from sound; before confirmation, each Voice free-runs with an independent phase. Default entrainment 0.95. The starting rate is the scene's final tempo-basin center, or 2 Hz without a basin. Every crossing is an opportunity, subject to lifecycle, gates and rests. Explicit `sustain()` retains a Tone between crossings. See `gate_snap()`, `reattack_above()` and `tie()` for how pitch and attacks meet. Choose at most one of metric(), entrained() and flow().
 
-**根拠:** 原理：入力となる拍の知覚機能（§9.3.56）。<br>候補（照合未了）：Largeの神経共鳴振動子の形とLarge & Jones（1999）のシミュレーション利得。原典一致・候補受入を認定しない。<br>作者規則：参加、結合の既定値、事前分布。metricのentrainmentは0.95、meter_stabilityの既定は0、basin未指定時の中心は2 Hz。これらの値は原理から導いた定数ではない。
+**根拠:** 原理：入力となる拍の知覚機能（§9.3.56）。<br>候補（照合未了）：Largeの神経共鳴振動子の形とLarge & Jones（1999）のシミュレーション利得。原典一致・候補受入を認定しない。<br>作者規則：参加、結合の既定値、事前分布。metricのentrainmentは0.95、meter_stabilityの既定は0、basin未指定時の中心は2 Hz。これらの値は原理から導いた定数ではない。<br>作者規則：聴こえていた大きさの薄れていく跡を超えて増えた分を打音とすること、聴こえた拍より学習した時間だけ先の拍に合わせて動くこと。定数は工学的な値（§9.3.159）。
 
 #### `entrained`
 
@@ -1408,7 +1408,7 @@ meter_stability(value)
 
 Attractor depth in [0, 1] for how readily a shared beat forms (default 0). Scene-wide initial setting; the last declaration wins. Controls how strongly the meter holds an emerging pulse and follows `temporal_basin()`. Never schedules onsets directly.
 
-**根拠:** 原理：入力となる拍の知覚機能（§9.3.56）。<br>候補（照合未了）：Largeの神経共鳴振動子の形とLarge & Jones（1999）のシミュレーション利得。原典一致・候補受入を認定しない。<br>作者規則：参加、結合の既定値、事前分布。metricのentrainmentは0.95、meter_stabilityの既定は0、basin未指定時の中心は2 Hz。これらの値は原理から導いた定数ではない。
+**根拠:** 原理：入力となる拍の知覚機能（§9.3.56）。<br>候補（照合未了）：Largeの神経共鳴振動子の形とLarge & Jones（1999）のシミュレーション利得。原典一致・候補受入を認定しない。<br>作者規則：参加、結合の既定値、事前分布。metricのentrainmentは0.95、meter_stabilityの既定は0、basin未指定時の中心は2 Hz。これらの値は原理から導いた定数ではない。<br>作者規則：聴こえていた大きさの薄れていく跡を超えて増えた分を打音とすること、聴こえた拍より学習した時間だけ先の拍に合わせて動くこと。定数は工学的な値（§9.3.159）。
 
 #### `temporal_basin`
 
@@ -1416,9 +1416,9 @@ Attractor depth in [0, 1] for how readily a shared beat forms (default 0). Scene
 temporal_basin(min_hz, max_hz)
 ```
 
-Set the meter's preferred tempo band and the initial pace for metric Voices and Flora. Scene-wide initial setting in Hz; the last declaration applies to every `metric()` Population and every Flora. Its center (default 2 Hz) sets the initial metric pace and attracts the inferred beat according to `meter_stability()`. Participating presets (`entrained()`, `flow()`) keep their own `intrinsic_rate()`.
+Set the meter's preferred tempo band and the initial pace for metric Voices and Flora. Scene-wide initial setting in Hz; the last declaration applies to every `metric()` Population and every Flora. Its center (default 2 Hz) sets the initial metric pace and attracts the inferred beat according to `meter_stability()`. The beat that the GUI shows, read from the presented sound, uses the same range. Participating presets (`entrained()`, `flow()`) keep their own `intrinsic_rate()`.
 
-**根拠:** 原理：入力となる拍の知覚機能（§9.3.56）。<br>候補（照合未了）：Largeの神経共鳴振動子の形とLarge & Jones（1999）のシミュレーション利得。原典一致・候補受入を認定しない。<br>作者規則：参加、結合の既定値、事前分布。metricのentrainmentは0.95、meter_stabilityの既定は0、basin未指定時の中心は2 Hz。これらの値は原理から導いた定数ではない。
+**根拠:** 原理：入力となる拍の知覚機能（§9.3.56）。<br>候補（照合未了）：Largeの神経共鳴振動子の形とLarge & Jones（1999）のシミュレーション利得。原典一致・候補受入を認定しない。<br>作者規則：参加、結合の既定値、事前分布。metricのentrainmentは0.95、meter_stabilityの既定は0、basin未指定時の中心は2 Hz。これらの値は原理から導いた定数ではない。<br>作者規則：聴こえていた大きさの薄れていく跡を超えて増えた分を打音とすること、聴こえた拍より学習した時間だけ先の拍に合わせて動くこと。定数は工学的な値（§9.3.159）。
 
 #### `set_roughness_aversion`
 

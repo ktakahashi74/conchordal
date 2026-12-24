@@ -134,6 +134,10 @@ pub const METER: &[EvidenceDoc] = &[
         en: "Author rule: participation, coupling defaults and priors; metric uses entrainment 0.95, meter_stability defaults 0 and an unspecified basin centers on 2 Hz. These values are not derived principles.",
         ja: "作者規則：参加、結合の既定値、事前分布。metricのentrainmentは0.95、meter_stabilityの既定は0、basin未指定時の中心は2 Hz。これらの値は原理から導いた定数ではない。",
     },
+    EvidenceDoc {
+        en: "Author rule: an attack is loudness gained beyond a fading trace of what was heard, and the beat to act on leads the heard beat by a learned time; the constants are engineering values (§9.3.159).",
+        ja: "作者規則：聴こえていた大きさの薄れていく跡を超えて増えた分を打音とすること、聴こえた拍より学習した時間だけ先の拍に合わせて動くこと。定数は工学的な値（§9.3.159）。",
+    },
 ];
 
 pub const PARTICIPATION: &[EvidenceDoc] = &[

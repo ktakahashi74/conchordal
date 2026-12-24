@@ -22,7 +22,9 @@ use std::f32::consts::TAU;
 
 use crate::core::float::{sanitize01, smoothstep};
 
-use crate::core::onset::{Onset, OnsetDetector, REFRACTORY_SEC};
+#[cfg(test)]
+use crate::core::onset::OnsetDetector;
+use crate::core::onset::{Heard, Onset, REFRACTORY_SEC};
 use crate::core::phase::wrap_pm_pi;
 
 #[path = "meter/continuous_recurrence.rs"]
@@ -453,6 +455,15 @@ impl Recurrence {
     }
 }
 
+/// An onset whose strength is still growing.
+#[derive(Clone, Copy, Debug)]
+struct Rising {
+    strength: f32,
+    /// Its position in beats, or `None` before the beat is seeded.
+    cycles: Option<f32>,
+    left: f32,
+}
+
 /// Coupled limit-cycle meter network (single beat oscillator + subdivision
 /// detection). One instance per listener.
 #[derive(Debug)]
@@ -464,7 +475,8 @@ pub struct MeterNetwork {
     beat_omega: f32,
     beat_r: f32,
 
-    onset_detector: OnsetDetector,
+    #[cfg(test)]
+    hand_drive: OnsetDetector,
     onset_age: Option<f32>,
     pending_period: Option<f32>,
     seeded: bool,
@@ -483,6 +495,7 @@ pub struct MeterNetwork {
     // grouping, normalized by the accumulated accent mass.
     beat_cycles: f32,
     strength_baseline: f32,
+    rising: Option<Rising>,
     meas_re: [f32; 3],
     meas_im: [f32; 3],
     meas_norm: f32,
@@ -505,7 +518,8 @@ impl MeterNetwork {
             beat_phi: 0.0,
             beat_omega: TAU * F_BEAT_INIT,
             beat_r: 0.1,
-            onset_detector: OnsetDetector::default(),
+            #[cfg(test)]
+            hand_drive: OnsetDetector::default(),
             onset_age: None,
             pending_period: None,
             seeded: false,
@@ -517,6 +531,7 @@ impl MeterNetwork {
             sub_im: [0.0; 3],
             beat_cycles: 0.0,
             strength_baseline: 0.0,
+            rising: None,
             meas_re: [0.0; 3],
             meas_im: [0.0; 3],
             meas_norm: 0.0,
@@ -554,9 +569,23 @@ impl MeterNetwork {
         start: u64,
         hop: usize,
         fs: f32,
+        heard: Option<Heard>,
+    ) -> MeterState {
+        self.process_evidence(hop as f32 / fs, heard, start, hop, fs)
+    }
+
+    /// `process_at` with a drive curve in place of a listener.
+    #[cfg(test)]
+    pub(crate) fn process_drive_at(
+        &mut self,
+        start: u64,
+        hop: usize,
+        fs: f32,
         drive: Option<f32>,
     ) -> MeterState {
-        self.process_evidence(hop as f32 / fs, drive, start, hop, fs)
+        let dt = (hop as f32 / fs).max(MIN_STEP_SEC);
+        let heard = self.hand_drive.hear(dt, drive);
+        self.process_at(start, hop, fs, heard)
     }
 
     #[cfg(test)]
@@ -565,35 +594,24 @@ impl MeterNetwork {
             .recurrence
             .events()
             .map_or(0, |s| s.origin_tick + (s.time * 1e9).round() as u64);
-        self.process_at(start, (dt as f64 * 1e9).round() as usize, 1e9, Some(drive))
+        self.process_drive_at(start, (dt as f64 * 1e9).round() as usize, 1e9, Some(drive))
     }
+
     pub(crate) fn process_evidence(
         &mut self,
         dt: f32,
-        drive: Option<f32>,
+        heard: Option<Heard>,
         start: u64,
         hop: usize,
         fs: f32,
     ) -> MeterState {
         let dt = dt.max(MIN_STEP_SEC);
-        let drive_known = drive.is_some();
-        let drive = drive.unwrap_or(0.0).clamp(0.0, 1.0);
-        let onset = self.observe_onset(dt, drive_known, drive);
-        self.process_onset(dt, drive_known.then_some(drive), onset, start, hop, fs)
-    }
-
-    fn process_onset(
-        &mut self,
-        dt: f32,
-        drive: Option<f32>,
-        onset: Onset,
-        start: u64,
-        hop: usize,
-        fs: f32,
-    ) -> MeterState {
+        let drive_known = heard.is_some();
+        let Heard {
+            salience: drive,
+            onset,
+        } = heard.unwrap_or_default();
         let preference_weight = self.shaping.stability;
-        let drive_known = drive.is_some();
-        let drive = drive.unwrap_or(0.0);
         let (confirmed_period, hold_period) = self.confirm_period(dt, onset, start, hop, fs);
         let force_gain = 1.0 + self.shaping.stability;
         let phi_before = self.beat_phi;
@@ -656,13 +674,9 @@ impl MeterNetwork {
         self.last
     }
 
-    fn observe_onset(&mut self, dt: f32, drive_known: bool, drive: f32) -> Onset {
-        if drive_known {
-            self.onset_detector.process(dt, drive)
-        } else {
-            self.onset_detector.advance_missing(dt);
-            crate::core::onset::Onset::default()
-        }
+    /// Seconds from the beat to the latest onset, before the beat was corrected by it.
+    pub(crate) fn onset_after_beat(&self) -> Option<f32> {
+        self.previous_phase_error.map(|e| e / self.beat_omega)
     }
 
     /// A period to adopt at this onset, and whether the accepted one was kept instead.
@@ -819,6 +833,7 @@ impl MeterNetwork {
         self.beat_cycles = wrap_beat_cycles(self.beat_omega * dt * (1.0 - onset_frac) / TAU);
         // A new coordinate discards old evidence; this onset cannot certify itself.
         self.recurrence.seed();
+        self.rising = None;
         self.plv_count = 0.0;
         self.beat_re = 0.0;
         self.beat_im = 0.0;
@@ -884,7 +899,24 @@ impl MeterNetwork {
             self.meas_im[k] *= m_decay;
         }
 
+        // An onset is found before it has risen in full: its strength is the largest
+        // salience before the next one can come.
+        if onset_fired {
+            self.weigh_accent();
+        } else if let Some(rising) = &mut self.rising {
+            rising.strength = rising.strength.max(drive);
+            rising.left -= dt;
+            if rising.left <= 0.0 {
+                self.weigh_accent();
+            }
+        }
+
         if onset_fired && !seeded_now {
+            self.rising = Some(Rising {
+                strength: drive,
+                cycles: self.seeded.then_some(self.beat_cycles),
+                left: REFRACTORY_SEC,
+            });
             let onset_phi = observed_phi;
             // An uncorroborated coordinate is unknown, not weak beat evidence.
             if self.seeded {
@@ -899,23 +931,31 @@ impl MeterNetwork {
                     self.sub_im[k] += a.sin();
                 }
             }
+        }
+    }
 
-            // Accent: how much louder this onset is than the running baseline.
-            // Only positive emphasis counts; a uniform stream yields ~0 accent
-            // mass, so no measure is induced.
-            let strength = drive;
-            self.strength_baseline += STRENGTH_BL_RATE * (strength - self.strength_baseline);
-            let accent = (strength - self.strength_baseline).max(0.0);
-            if self.seeded && accent > 0.0 {
-                self.meas_norm += accent;
-                let cycles = self.beat_cycles;
-                for (k, m) in MEASURE_RATIOS.iter().enumerate() {
-                    // Strong beats recurring every m beats align at this slow
-                    // subharmonic phase; accent-weighting ignores even beats.
-                    let a = TAU * cycles / (*m as f32);
-                    self.meas_re[k] += accent * a.cos();
-                    self.meas_im[k] += accent * a.sin();
-                }
+    /// Accent: how much stronger the latest onset is than the running baseline.
+    /// Only positive emphasis counts; a uniform stream yields ~0 accent mass, so no
+    /// measure is induced.
+    fn weigh_accent(&mut self) {
+        let Some(Rising {
+            strength, cycles, ..
+        }) = self.rising.take()
+        else {
+            return;
+        };
+        self.strength_baseline += STRENGTH_BL_RATE * (strength - self.strength_baseline);
+        let accent = (strength - self.strength_baseline).max(0.0);
+        if let Some(cycles) = cycles
+            && accent > 0.0
+        {
+            self.meas_norm += accent;
+            for (k, m) in MEASURE_RATIOS.iter().enumerate() {
+                // Strong beats recurring every m beats align at this slow
+                // subharmonic phase; accent-weighting ignores even beats.
+                let a = TAU * cycles / (*m as f32);
+                self.meas_re[k] += accent * a.cos();
+                self.meas_im[k] += accent * a.sin();
             }
         }
     }
@@ -1015,11 +1055,6 @@ impl MeterNetwork {
     }
 
     #[cfg(test)]
-    pub(crate) fn onset_age(&self) -> Option<f32> {
-        self.onset_age
-    }
-
-    #[cfg(test)]
     pub fn state(&self) -> MeterState {
         self.last
     }
@@ -1096,14 +1131,12 @@ mod tests {
                         event += 1;
                     }
                     // Bypass only the acoustic detector; run the production meter and grid.
-                    let state = meter.process_onset(
-                        dt,
-                        Some(if onset.fired { 1.0 } else { 0.0 }),
+                    let heard = Heard {
+                        salience: if onset.fired { 1.0 } else { 0.0 },
                         onset,
-                        i as u64 * 512,
-                        512,
-                        48000.0,
-                    );
+                    };
+                    let state =
+                        meter.process_evidence(dt, Some(heard), i as u64 * 512, 512, 48000.0);
                     rows.push((
                         t0,
                         state.beat.freq_hz as f64,

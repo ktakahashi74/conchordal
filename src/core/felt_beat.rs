@@ -339,14 +339,16 @@ impl FeltBeat {
         let period = 1.0 / frequency;
         let gain = 1.0 + stability;
         let duration = frequency * dt;
+        // An attack found after its hop began the hop at the earliest.
+        let frac = onset.frac.max(0.0);
         if seeded_now {
             self.seed();
-            self.interval(duration * (1.0 - onset.frac), period, gain);
+            self.interval(duration * (1.0 - frac), period, gain);
         } else if self.seeded {
             if onset.fired {
-                self.interval(duration * onset.frac, period, gain);
+                self.interval(duration * frac, period, gain);
                 self.event(period, gain, duration);
-                self.interval(duration * (1.0 - onset.frac), period, gain);
+                self.interval(duration * (1.0 - frac), period, gain);
             } else {
                 self.interval(duration, period, gain);
             }

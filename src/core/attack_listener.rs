@@ -1,86 +1,113 @@
-//! Attacks heard in the habitat mix, without a source label. A change in the
-//! auditory power spectrum is confirmed only while a component is still growing.
+//! Attacks heard in a mix, without a source label. An attack is loudness gained
+//! beyond what was just audible, as a share of all the loudness heard.
+//!
+//! Loudness follows the power law of Stevens in each critical band, and what was
+//! heard fades like forward masking. A held sound, its ripple and its ending gain
+//! nothing. Slow, deep beating between partials does, and is heard as a pulse.
+//! The three constants below are engineering values, checked against the struck
+//! notes, drops and strands of the samples (technote ledger, section 9.3.159).
 
 use super::attack_rhythm::AttackRhythm;
-use super::auditory_frontend::{AuditoryFrontEnd, PowerObserver};
-use super::log2space::Log2Space;
-use super::onset::{OnsetDetector, REFRACTORY_SEC};
+use super::auditory_frontend::CriticalBands;
+use super::onset::{Heard, Onset, REFRACTORY_SEC};
 use super::onset_habituation::POWER_FLOOR;
 use std::sync::Arc;
 
 /// Updates per second of the listener and of the rhythm it feeds.
 pub(super) const HZ: usize = 200;
-const STEP: f32 = 1.0 / HZ as f32;
-const CONFIRM: usize = (0.5 * REFRACTORY_SEC * HZ as f32) as usize;
-const LAG: usize = CONFIRM / 2;
+/// How long a heard level keeps masking a new one.
+const FADE_SEC: f32 = 0.4;
+/// The gains of this many updates belong to one attack: 40 ms.
+const GATHER: usize = HZ / 25;
+/// Share of the heard loudness that an attack must add.
+const SHARE: f32 = 0.15;
+/// Share of the largest gain from which an attack has begun.
+const BEGIN: f32 = 0.3;
+const REFRACTORY: usize = (REFRACTORY_SEC * HZ as f32) as usize;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Attack {
+    pub(crate) tick: u64,
+    /// End of the audio that revealed it.
+    pub(crate) known: u64,
+}
+
+#[derive(Clone)]
 pub(crate) struct AttackListener {
-    space: Log2Space,
     fs: usize,
-    observer: PowerObserver,
-    rhythm: Arc<AttackRhythm>,
+    bands: CriticalBands,
     block: Vec<f32>,
     filled: usize,
     phase: usize,
     end: u64,
-    detector: OnsetDetector,
-    confirming: usize,
-    previous: [Vec<f32>; LAG],
+    /// Fading loudness of each band.
+    audible: Vec<f32>,
+    gains: [f32; GATHER],
     cursor: usize,
-    before: Vec<f32>,
+    share: f32,
+    armed: bool,
+    wait: usize,
+    salience: f32,
+    /// Attacks found by the latest `process`.
+    attacks: Vec<Attack>,
+    rhythm: Option<Arc<AttackRhythm>>,
 }
 
 impl AttackListener {
-    pub(crate) fn new(space: &Log2Space, fs: usize) -> Self {
-        let size = fs / HZ;
-        let block = vec![0.0; size];
-        let mut observer =
-            AuditoryFrontEnd::selected(space.clone(), fs as f32, size, size).power_observer();
+    pub(crate) fn new(fs: usize) -> Self {
+        let block = vec![0.0; fs / HZ];
+        let mut bands = CriticalBands::new(fs as f32);
         // Reserve the bank's complex input before the first audio arrives.
-        observer.process(&block);
-        observer.reset();
-        let n = space.n_bins();
+        bands.process(&block);
+        bands.reset();
         Self {
-            space: space.clone(),
             fs,
-            observer,
-            rhythm: Arc::new(AttackRhythm::new(fs)),
+            audible: vec![0.0; bands.len()],
+            bands,
             block,
             filled: 0,
             phase: 0,
             end: 0,
-            detector: OnsetDetector::default(),
-            confirming: 0,
-            previous: std::array::from_fn(|_| vec![0.0; n]),
+            gains: [0.0; GATHER],
             cursor: 0,
-            before: vec![0.0; n],
+            share: 0.0,
+            armed: true,
+            wait: 0,
+            salience: 0.0,
+            attacks: Vec::with_capacity(16),
+            rhythm: None,
         }
     }
 
-    /// Voices may hold this while they decide. They must let go before the next `process`.
-    pub(crate) fn rhythm(&self) -> &Arc<AttackRhythm> {
-        &self.rhythm
+    /// The rhythm of the attacks from the first call on. Voices may hold it while they
+    /// decide. They must let go before the next `process`.
+    pub(crate) fn rhythm(&mut self) -> &Arc<AttackRhythm> {
+        self.rhythm
+            .get_or_insert_with(|| Arc::new(AttackRhythm::new(self.fs)))
     }
 
-    fn rhythm_mut(&mut self) -> &mut AttackRhythm {
-        Arc::get_mut(&mut self.rhythm).expect("Voices let go of the rhythm before listening")
+    fn with_rhythm(&mut self, change: impl FnOnce(&mut AttackRhythm)) {
+        if let Some(rhythm) = &mut self.rhythm {
+            change(Arc::get_mut(rhythm).expect("Voices let go of the rhythm before listening"));
+        }
     }
 
     fn clear(&mut self, at: u64) {
-        self.rhythm_mut().clear();
-        self.observer.reset();
+        self.with_rhythm(AttackRhythm::clear);
+        self.bands.reset();
         self.filled = 0;
         self.phase = 0;
         self.end = at;
-        self.detector = OnsetDetector::default();
-        self.confirming = 0;
-        for row in &mut self.previous {
-            row.fill(0.0);
-        }
-        self.cursor = 0;
+        self.audible.fill(0.0);
+        self.gains = [0.0; GATHER];
+        self.share = 0.0;
+        self.armed = true;
+        self.wait = 0;
     }
 
     pub(crate) fn process(&mut self, start: u64, mut samples: &[f32]) {
+        self.attacks.clear();
+        self.salience = 0.0;
         if self.end != start {
             self.clear(start);
         }
@@ -97,84 +124,90 @@ impl AttackListener {
             samples = &samples[take..];
             if self.filled == self.block.len() {
                 self.filled = 0;
-                self.observer.process(&self.block);
-                // At 44.1 kHz the bank needs a whole number of samples per block,
-                // while the listener's clock needs exactly 200 updates per second.
+                // At 44.1 kHz a block needs a whole number of samples, while the
+                // listener's clock needs exactly 200 updates per second.
                 self.phase += self.block.len() * HZ;
-                if self.phase >= self.fs {
+                let update = self.phase >= self.fs;
+                if update {
                     self.phase -= self.fs;
-                    self.update();
                 }
+                self.hear(update);
             }
         }
     }
 
-    fn update(&mut self) {
-        let Some(power) = self.observer.power() else {
+    fn hear(&mut self, update: bool) {
+        let power = self.bands.process(&self.block);
+        if !update {
             return;
-        };
-        self.space
-            .assert_scan_len_named(power, "attack_listener_power_scan");
-        let past = &mut self.previous[self.cursor];
-        let (mut mass, mut rise, mut prior) = (0.0, 0.0, 0.0);
-        for (&x, &old) in power.iter().zip(past.iter()) {
-            mass += x;
-            prior += old;
-            rise += (x - old).max(0.0);
         }
-        if !mass.is_finite() {
+        let keep = (-1.0 / (FADE_SEC * HZ as f32)).exp();
+        let (mut gain, mut total) = (0.0, 0.0);
+        for (&power, audible) in power.iter().zip(&mut self.audible) {
+            let loudness = (power / POWER_FLOOR + 1.0).powf(0.3) - 1.0;
+            gain += (loudness - *audible).max(0.0);
+            // Far below the floor, the fading level ends before it turns subnormal.
+            let fading = if *audible > 1e-6 {
+                keep * *audible
+            } else {
+                0.0
+            };
+            *audible = loudness.max(fading);
+            total += *audible;
+        }
+        if !total.is_finite() {
             self.clear(self.end);
             return;
         }
-        // The end of a sound belongs to the signal. The bank keeps ringing after it.
-        let energy: f64 = self.block.iter().map(|&s| f64::from(s).powi(2)).sum();
-        let audible = energy > f64::from(POWER_FLOOR) * self.block.len() as f64;
-        let flux = if audible && mass > POWER_FLOOR {
-            rise / mass.max(prior)
-        } else {
-            0.0
-        };
-        // Log loss of spectral overlap, saturated at one nat. A new component within
-        // a continuing sound can be as salient as a start from silence.
-        let change = -(1.0 - flux).max((-1.0_f32).exp()).ln();
-        let mut attack = false;
-        if self.detector.process(STEP, change).fired {
-            self.before.copy_from_slice(past);
-            self.confirming = CONFIRM;
-        } else if self.confirming > 0 {
-            self.confirming -= 1;
-            attack = self.confirming == 0 && audible && has_grown(power, &self.before);
-        }
-        past.copy_from_slice(power);
-        self.cursor = (self.cursor + 1) % LAG;
-        if attack {
-            // The attack began when the change was first detected.
-            let at = self.end - (CONFIRM * self.fs / HZ) as u64;
-            self.rhythm_mut().observe(at);
+        self.gains[self.cursor] = gain;
+        self.cursor = (self.cursor + 1) % GATHER;
+        // Below a unit of loudness near the floor, a share would mean nothing.
+        self.share = self.gains.iter().sum::<f32>() / total.max(1.0);
+        self.salience = self.salience.max(self.share.min(1.0));
+        self.wait = self.wait.saturating_sub(1);
+        self.armed |= self.share < 0.5 * SHARE;
+        if self.armed && self.wait == 0 && self.share >= SHARE {
+            self.armed = false;
+            self.wait = REFRACTORY;
+            // Among the gathered gains, the attack began at the first that counts. A Voice
+            // that plays with a beat it hears late would slow that beat down.
+            let largest = self.gains.iter().fold(0.0, |a: f32, &b| a.max(b));
+            let since = (1..=GATHER)
+                .rev()
+                .find(|k| self.gains[(self.cursor + GATHER - k) % GATHER] >= BEGIN * largest)
+                .unwrap_or(1);
+            let back = (since as f64 - 0.5) * self.block.len() as f64;
+            let tick = self.end.saturating_sub(back as u64);
+            let known = self.end;
+            self.attacks.push(Attack { tick, known });
+            self.with_rhythm(|rhythm| rhythm.observe(tick));
         }
     }
-}
 
-/// Whether a spectral peak gained power. A disappearing peak causes no attack.
-fn has_grown(power: &[f32], before: &[f32]) -> bool {
-    (1..power.len() - 1).any(|i| {
-        power[i] >= power[i - 1]
-            && power[i] > power[i + 1]
-            && (i - 1..=i + 1)
-                .map(|j| (power[j] - before[j]).max(0.0))
-                .sum::<f32>()
-                > POWER_FLOOR
-    })
+    pub(crate) fn attacks(&self) -> &[Attack] {
+        &self.attacks
+    }
+
+    /// The latest `process` as evidence for a meter that advances by the same hop.
+    pub(crate) fn heard(&self, hop: usize) -> Heard {
+        let start = self.end - hop as u64;
+        Heard {
+            salience: self.salience,
+            onset: self
+                .attacks
+                .last()
+                .map_or(Onset::default(), |attack| Onset {
+                    fired: true,
+                    frac: ((attack.tick as f64 - start as f64) / hop as f64) as f32,
+                }),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::f32::consts::TAU;
-
-    fn space() -> Log2Space {
-        Log2Space::new(55.0, 8000.0, 48)
-    }
 
     /// Ringing tones struck at `times`, alternating between two pitches.
     fn strikes(fs: usize, times: &[f64], sec: f64) -> Vec<f32> {
@@ -190,23 +223,39 @@ mod tests {
         pcm
     }
 
+    /// Held sines of (frequency, amplitude), with phases spread by their order.
+    fn held(fs: usize, tones: &[(f32, f32)], sec: f64) -> Vec<f32> {
+        (0..(sec * fs as f64) as usize)
+            .map(|i| {
+                let t = i as f64 / fs as f64;
+                (tones.iter().enumerate())
+                    .map(|(k, &(hz, amp))| {
+                        let turn = f64::from(hz) * t + 0.37 * k as f64;
+                        amp * (TAU * turn.fract() as f32).sin()
+                    })
+                    .sum()
+            })
+            .collect()
+    }
+
+    /// Attack times in seconds, heard hop by hop.
+    fn heard(fs: usize, hop: usize, pcm: &[f32]) -> Vec<f64> {
+        let mut ear = AttackListener::new(fs);
+        let mut times = Vec::new();
+        for (i, part) in pcm.chunks(hop).enumerate() {
+            ear.process((i * hop) as u64, part);
+            times.extend(ear.attacks().iter().map(|a| a.tick as f64 / fs as f64));
+            assert_eq!(ear.heard(part.len()).onset.fired, !ear.attacks().is_empty());
+        }
+        times
+    }
+
     #[test]
     fn it_hears_each_strike_once_and_near_its_start_at_both_rates_and_any_hop() {
         let times: Vec<f64> = (0..8).map(|k| 0.5 + 0.4 * f64::from(k)).collect();
         for fs in [44_100, 48_000] {
             for hop in [512, 777] {
-                let mut ear = AttackListener::new(&space(), fs);
-                let mut heard = Vec::new();
-                let mut now = 0;
-                for part in strikes(fs, &times, 4.0).chunks(hop) {
-                    ear.process(now, part);
-                    now += part.len() as u64;
-                    let last = ear.rhythm().last();
-                    if last != heard.last().copied() {
-                        heard.extend(last);
-                    }
-                }
-                let heard: Vec<f64> = heard.iter().map(|&t| t as f64 / fs as f64).collect();
+                let heard = heard(fs, hop, &strikes(fs, &times, 4.0));
                 assert_eq!(heard.len(), times.len(), "{fs} {hop}: {heard:?}");
                 for (h, t) in heard.iter().zip(&times) {
                     assert!((0.0..0.04).contains(&(h - t)), "{fs} {hop}: {heard:?}");
@@ -216,18 +265,94 @@ mod tests {
     }
 
     #[test]
-    fn silence_a_steady_tone_and_an_ending_are_no_attacks() {
+    fn held_sound_is_one_attack_whatever_its_level_and_its_partials_do() {
         let fs = 48_000;
-        let tone: Vec<f32> = (0..2 * fs)
-            .map(|i| 0.1 * (TAU * 220.0 * i as f32 / fs as f32).sin())
+        let harmonics = |f0: f32| (1..=6).map(move |k| (k as f32 * f0, 0.05 / k as f32));
+        let chord: Vec<_> = [110.0, 165.0, 220.0, 277.2]
+            .into_iter()
+            .flat_map(harmonics)
             .collect();
-        let mut ear = AttackListener::new(&space(), fs);
-        ear.process(0, &vec![0.0; fs]);
-        assert_eq!(ear.rhythm().last(), None);
-        ear.process(fs as u64, &tone);
-        let start = ear.rhythm().last().expect("the start of the tone");
-        ear.process(3 * fs as u64, &vec![0.0; fs]);
-        assert_eq!(ear.rhythm().last(), Some(start));
+        for tones in [
+            vec![(220.0, 0.1)],
+            vec![(1000.0, 0.02)],
+            harmonics(220.0).collect(),
+            chord,
+        ] {
+            for gain in [0.1, 1.0] {
+                let tones: Vec<_> = tones.iter().map(|&(hz, a)| (hz, gain * a)).collect();
+                let mut pcm = vec![0.0; fs / 2];
+                pcm.extend(held(fs, &tones, 5.0));
+                for (i, x) in pcm.iter_mut().rev().take(960).enumerate() {
+                    *x *= i as f32 / 960.0;
+                }
+                pcm.extend(vec![0.0; fs]);
+                let heard = heard(fs, 512, &pcm);
+                assert!(heard.len() == 1 && heard[0] < 0.55, "{tones:?}: {heard:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn steady_flora_partials_are_no_attacks() {
+        // Recorded partials whose ripple the former energy difference counted as onsets.
+        let fixtures: serde_json::Value =
+            serde_json::from_str(include_str!("../../tests/research/felt_input_steady.json"))
+                .unwrap();
+        for case in fixtures["cases"].as_array().unwrap() {
+            let tones: Vec<(f32, f32)> = (case["tones"].as_array().unwrap().iter())
+                .map(|t| [0, 1].map(|k| t[k].as_f64().unwrap()))
+                .map(|[hz, power]| (hz as f32, (2.0 * power).sqrt() as f32))
+                .collect();
+            let heard = heard(48_000, 512, &held(48_000, &tones, 10.0));
+            assert!(
+                heard.iter().all(|&t| t < 0.1),
+                "{}: {heard:?}",
+                case["name"]
+            );
+        }
+    }
+
+    #[test]
+    fn a_new_voice_in_a_chord_is_an_attack() {
+        let fs = 48_000;
+        let chord = held(fs, &[(220.0, 0.05), (330.0, 0.05), (440.0, 0.05)], 4.0);
+        for hz in [98.0, 660.0, 5000.0] {
+            let mut pcm = chord.clone();
+            for (x, new) in pcm[2 * fs..].iter_mut().zip(held(fs, &[(hz, 0.05)], 2.0)) {
+                *x += new;
+            }
+            let mut ear = AttackListener::new(fs);
+            ear.process(0, &pcm);
+            let [first, second] = ear.attacks() else {
+                panic!("{hz}: {:?}", ear.attacks())
+            };
+            assert!(first.tick < fs as u64 / 20);
+            assert!((2 * fs as u64..2 * fs as u64 + 2400).contains(&second.tick));
+        }
+    }
+
+    #[test]
+    fn a_strike_is_as_salient_at_any_level_and_a_louder_one_is_more_salient() {
+        let fs = 48_000;
+        let salience = |gains: [f32; 2]| {
+            let mut pcm = strikes(fs, &[0.5], 2.0);
+            pcm.iter_mut().for_each(|x| *x *= gains[0]);
+            for (x, y) in pcm[fs / 2..].iter_mut().zip(strikes(fs, &[0.5], 1.5)) {
+                *x += gains[1] * y;
+            }
+            let mut ear = AttackListener::new(fs);
+            let mut second = 0.0_f32;
+            for (i, part) in pcm.as_chunks::<512>().0.iter().enumerate() {
+                ear.process(512 * i as u64, part);
+                if i > 48_000 * 9 / 10 / 512 {
+                    second = second.max(ear.heard(512).salience);
+                }
+            }
+            second
+        };
+        let [equal, scaled, louder] = [[1.0, 1.0], [0.25, 0.25], [1.0, 2.0]].map(salience);
+        assert!((equal - scaled).abs() < 0.05, "{equal} {scaled}");
+        assert!(louder > equal + 0.05, "{louder} {equal}");
     }
 
     #[test]
@@ -235,7 +360,8 @@ mod tests {
         let fs = 48_000;
         let pcm = strikes(fs, &[0.2, 0.6, 1.0], 1.5);
         let heard = || {
-            let mut ear = AttackListener::new(&space(), fs);
+            let mut ear = AttackListener::new(fs);
+            ear.rhythm();
             ear.process(0, &pcm);
             assert!(ear.rhythm().last().is_some());
             ear
@@ -253,7 +379,8 @@ mod tests {
     fn listening_allocates_nothing() {
         let fs = 48_000;
         let pcm = strikes(fs, &[0.2, 0.6, 1.0, 1.4], 2.0);
-        let mut ear = AttackListener::new(&space(), fs);
+        let mut ear = AttackListener::new(fs);
+        ear.rhythm();
         crate::runtime_profile::begin_allocations();
         for (i, part) in pcm.chunks_exact(512).enumerate() {
             ear.process(512 * i as u64, part);

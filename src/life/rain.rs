@@ -2157,7 +2157,7 @@ mod tests {
         MeterObservation {
             observed_end: Some(now),
             known: true,
-            flux: 0.5,
+            salience: 0.5,
             state: MeterState {
                 beat: band(1.0, beat),
                 subdivision: band(f64::from(sub_ratio.max(1)), sub_conf),

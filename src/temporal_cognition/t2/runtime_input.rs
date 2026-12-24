@@ -230,11 +230,11 @@ mod tests {
         begin_allocations();
         for j in 0..611_u64 {
             let on = j % 47 == 0;
-            meter.continuous_fast(
+            meter.continuous_drive(
                 j * 512,
                 (j + 1) * 512,
                 512.0 / 48000.0,
-                Some(if on { 1.0 } else { 0.0 }),
+                if on { 1.0 } else { 0.0 },
             );
             if j == 200 {
                 continue;

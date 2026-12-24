@@ -95,8 +95,11 @@ impl Bank {
     }
 
     fn new(space: &Log2Space, fs: f32, step_erb: f64, beta: f64) -> Self {
+        Self::with_centers(Self::centers(space, step_erb, beta).collect(), fs, beta)
+    }
+
+    fn with_centers(centers: Vec<f32>, fs: f32, beta: f64) -> Self {
         assert!(beta > 0.0 && beta <= 1.0);
-        let centers: Vec<_> = Self::centers(space, step_erb, beta).collect();
         assert!(centers[0] > 0.0 && *centers.last().unwrap() < fs / 2.0);
         let (poles, gains): (Vec<_>, Vec<_>) = centers
             .iter()
@@ -515,6 +518,42 @@ impl PowerObserver {
         self.bank.clear();
         self.power_scan.fill(0.0);
         self.missing_samples = self.warmup_samples;
+    }
+}
+
+/// One full-width auditory filter per critical band. The front end's narrow channels
+/// resolve partials. These resolve time, at a fifth of the cost.
+#[derive(Clone)]
+pub(crate) struct CriticalBands(Bank);
+
+impl CriticalBands {
+    const RANGE_HZ: std::ops::RangeInclusive<f64> = 30.0..=8000.0;
+
+    pub(crate) fn new(fs: f32) -> Self {
+        // A low sample rate keeps the bands whose upper neighbor is below Nyquist.
+        let top = erbn(*Self::RANGE_HZ.end()).min(erbn(f64::from(fs) / 2.0) - 1.0);
+        let anchor = erbn(1000.0);
+        let first = (erbn(*Self::RANGE_HZ.start()) - anchor).ceil() as i32;
+        let last = (top - anchor).floor() as i32;
+        let centers = (first..=last)
+            .map(|k| inv_erbn(anchor + f64::from(k)) as f32)
+            .collect();
+        Self(Bank::with_centers(centers, fs, 1.0))
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.0.centers.len()
+    }
+
+    /// Mean-square power of every band over `pcm`.
+    pub(crate) fn process(&mut self, pcm: &[f32]) -> &[f32] {
+        self.0
+            .read_complex_hop(pcm.iter().map(|&x| Complex32::new(x, 0.0)));
+        &self.0.energy
+    }
+
+    pub(crate) fn reset(&mut self) {
+        self.0.clear();
     }
 }
 

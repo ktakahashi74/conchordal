@@ -156,17 +156,18 @@ pub(super) struct ListenerSync {
 }
 
 pub(super) struct TemporalState {
-    /// Present once a Voice follows the heard rhythm.
-    pub(super) attacks: Option<crate::core::attack_listener::AttackListener>,
+    /// The attacks of the habitat, for its meter, its forecasts and its followers.
+    pub(super) attacks: crate::core::attack_listener::AttackListener,
     pub(super) observation: TemporalObservation,
     #[cfg(feature = "native")]
     #[cfg(feature = "research")]
     pub(super) harmonic_relations:
         Option<crate::temporal_cognition::harmonic_relations::runtime::Runtime>,
-    // The ecology follows habitat flux. ListenerTwin observes presentation separately.
+    // The ecology follows habitat attacks. ListenerTwin observes presentation separately.
     pub(super) meter: MeterNetwork,
     pub(super) harmonic_clock: Option<crate::life::harmonic_rhythm::HarmonicRhythm>,
     pub(super) metric_rate_bounds: Option<(f32, f32)>,
+    pub(super) beat_lead: BeatLead,
     pub(super) habitat_rhythm: crate::life::time::MeterObservation,
     pub(super) temporal_expectation:
         Option<crate::core::temporal_expectation::AcousticTemporalExpectation>,
@@ -339,6 +340,7 @@ impl WorkerState {
             cfg.fs,
             crate::listener_twin::ListenerTwinConfig::default(),
         );
+        listener_twin.set_meter_shaping(cfg.meter_shaping);
         if reporter.is_some() && !listener_twin.enable_contour_reporting(cfg.fs) {
             warn!("listener contour reporting unavailable below 2400 Hz sample rate");
         }
@@ -412,7 +414,7 @@ impl WorkerState {
                 hab_listener,
             },
             temporal: TemporalState {
-                attacks: None,
+                attacks: crate::core::attack_listener::AttackListener::new(cfg.fs as usize),
                 observation: Default::default(),
                 #[cfg(feature = "native")]
                 #[cfg(feature = "research")]
@@ -420,6 +422,7 @@ impl WorkerState {
                 meter,
                 harmonic_clock,
                 metric_rate_bounds,
+                beat_lead: Default::default(),
                 habitat_rhythm: Default::default(),
                 temporal_expectation,
                 onset: cfg.onset.prepare(),

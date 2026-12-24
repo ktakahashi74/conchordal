@@ -785,7 +785,7 @@ Applies to: `PopulationSpec` only. Initial-only: configure the `PopulationSpec` 
 
 Confidence-weighted rate and phase attraction to the acoustically confirmed beat. Attracts rate and phase to the beat confirmed from sound; before confirmation, each Voice free-runs with an independent phase. Default entrainment 0.95. The starting rate is the scene's final tempo-basin center, or 2 Hz without a basin. Every crossing is an opportunity, subject to lifecycle, gates and rests. Explicit `sustain()` retains a Tone between crossings. See `gate_snap()`, `reattack_above()` and `tie()` for how pitch and attacks meet. Choose at most one of metric(), entrained() and flow().
 
-**Evidence:** Principle: beat perception as input (§9.3.56).<br>Candidate (source match pending): Large neural-resonance oscillator form and Large & Jones (1999) simulation gains; source agreement and candidate acceptance are not established here.<br>Author rule: participation, coupling defaults and priors; metric uses entrainment 0.95, meter_stability defaults 0 and an unspecified basin centers on 2 Hz. These values are not derived principles.
+**Evidence:** Principle: beat perception as input (§9.3.56).<br>Candidate (source match pending): Large neural-resonance oscillator form and Large & Jones (1999) simulation gains; source agreement and candidate acceptance are not established here.<br>Author rule: participation, coupling defaults and priors; metric uses entrainment 0.95, meter_stability defaults 0 and an unspecified basin centers on 2 Hz. These values are not derived principles.<br>Author rule: an attack is loudness gained beyond a fading trace of what was heard, and the beat to act on leads the heard beat by a learned time; the constants are engineering values (§9.3.159).
 
 #### `entrained`
 
@@ -1408,7 +1408,7 @@ meter_stability(value)
 
 Attractor depth in [0, 1] for how readily a shared beat forms (default 0). Scene-wide initial setting; the last declaration wins. Controls how strongly the meter holds an emerging pulse and follows `temporal_basin()`. Never schedules onsets directly.
 
-**Evidence:** Principle: beat perception as input (§9.3.56).<br>Candidate (source match pending): Large neural-resonance oscillator form and Large & Jones (1999) simulation gains; source agreement and candidate acceptance are not established here.<br>Author rule: participation, coupling defaults and priors; metric uses entrainment 0.95, meter_stability defaults 0 and an unspecified basin centers on 2 Hz. These values are not derived principles.
+**Evidence:** Principle: beat perception as input (§9.3.56).<br>Candidate (source match pending): Large neural-resonance oscillator form and Large & Jones (1999) simulation gains; source agreement and candidate acceptance are not established here.<br>Author rule: participation, coupling defaults and priors; metric uses entrainment 0.95, meter_stability defaults 0 and an unspecified basin centers on 2 Hz. These values are not derived principles.<br>Author rule: an attack is loudness gained beyond a fading trace of what was heard, and the beat to act on leads the heard beat by a learned time; the constants are engineering values (§9.3.159).
 
 #### `temporal_basin`
 
@@ -1416,9 +1416,9 @@ Attractor depth in [0, 1] for how readily a shared beat forms (default 0). Scene
 temporal_basin(min_hz, max_hz)
 ```
 
-Set the meter's preferred tempo band and the initial pace for metric Voices and Flora. Scene-wide initial setting in Hz; the last declaration applies to every `metric()` Population and every Flora. Its center (default 2 Hz) sets the initial metric pace and attracts the inferred beat according to `meter_stability()`. Participating presets (`entrained()`, `flow()`) keep their own `intrinsic_rate()`.
+Set the meter's preferred tempo band and the initial pace for metric Voices and Flora. Scene-wide initial setting in Hz; the last declaration applies to every `metric()` Population and every Flora. Its center (default 2 Hz) sets the initial metric pace and attracts the inferred beat according to `meter_stability()`. The beat that the GUI shows, read from the presented sound, uses the same range. Participating presets (`entrained()`, `flow()`) keep their own `intrinsic_rate()`.
 
-**Evidence:** Principle: beat perception as input (§9.3.56).<br>Candidate (source match pending): Large neural-resonance oscillator form and Large & Jones (1999) simulation gains; source agreement and candidate acceptance are not established here.<br>Author rule: participation, coupling defaults and priors; metric uses entrainment 0.95, meter_stability defaults 0 and an unspecified basin centers on 2 Hz. These values are not derived principles.
+**Evidence:** Principle: beat perception as input (§9.3.56).<br>Candidate (source match pending): Large neural-resonance oscillator form and Large & Jones (1999) simulation gains; source agreement and candidate acceptance are not established here.<br>Author rule: participation, coupling defaults and priors; metric uses entrainment 0.95, meter_stability defaults 0 and an unspecified basin centers on 2 Hz. These values are not derived principles.<br>Author rule: an attack is loudness gained beyond a fading trace of what was heard, and the beat to act on leads the heard beat by a learned time; the constants are engineering values (§9.3.159).
 
 #### `set_roughness_aversion`
 

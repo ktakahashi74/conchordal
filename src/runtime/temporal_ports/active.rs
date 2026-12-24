@@ -437,7 +437,7 @@ pub(super) fn update_meter(
     state: &mut WorkerState,
     channels: &mut TemporalChannels,
     cfg: &WorkerConfig,
-    drive: Option<f32>,
+    heard: Option<crate::core::onset::Heard>,
 ) -> Option<(crate::core::meter::MeterState, bool)> {
     if let Some(inbox) = channels.t2_inbox.as_mut() {
         let start = state.timebase.frame_start_tick(state.frame_idx);
@@ -445,7 +445,7 @@ pub(super) fn update_meter(
         state
             .temporal
             .meter
-            .continuous_fast(start, end, cfg.hop_duration.as_secs_f32(), drive);
+            .continuous_fast(start, end, cfg.hop_duration.as_secs_f32(), heard);
         let mut remaining = inbox.rx.len();
         let mut failure = None;
         loop {
@@ -506,7 +506,7 @@ pub(super) fn update_meter(
             });
             state.temporal.observation.t2_sample = Some(sample);
         }
-        Some((result, drive.is_some() && failure.is_none()))
+        Some((result, heard.is_some() && failure.is_none()))
     } else {
         None
     }

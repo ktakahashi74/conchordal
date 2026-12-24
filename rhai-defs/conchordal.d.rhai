@@ -788,12 +788,14 @@ fn measure_accent(population_spec: PopulationSpec, amount: i64) -> PopulationSpe
 /// Evidence: Principle: beat perception as input (§9.3.56).
 /// Evidence: Candidate (source match pending): Large neural-resonance oscillator form and Large & Jones (1999) simulation gains; source agreement and candidate acceptance are not established here.
 /// Evidence: Author rule: participation, coupling defaults and priors; metric uses entrainment 0.95, meter_stability defaults 0 and an unspecified basin centers on 2 Hz. These values are not derived principles.
+/// Evidence: Author rule: an attack is loudness gained beyond a fading trace of what was heard, and the beat to act on leads the heard beat by a learned time; the constants are engineering values (§9.3.159).
 fn meter_stability(value: f64);
 /// Attractor depth in [0, 1] for how readily a shared beat forms (default 0).
 /// Scene-wide initial setting; the last declaration wins. Controls how strongly the meter holds an emerging pulse and follows `temporal_basin()`. Never schedules onsets directly.
 /// Evidence: Principle: beat perception as input (§9.3.56).
 /// Evidence: Candidate (source match pending): Large neural-resonance oscillator form and Large & Jones (1999) simulation gains; source agreement and candidate acceptance are not established here.
 /// Evidence: Author rule: participation, coupling defaults and priors; metric uses entrainment 0.95, meter_stability defaults 0 and an unspecified basin centers on 2 Hz. These values are not derived principles.
+/// Evidence: Author rule: an attack is loudness gained beyond a fading trace of what was heard, and the beat to act on leads the heard beat by a learned time; the constants are engineering values (§9.3.159).
 fn meter_stability(value: i64);
 
 /// Confidence-weighted rate and phase attraction to the acoustically confirmed beat.
@@ -801,6 +803,7 @@ fn meter_stability(value: i64);
 /// Evidence: Principle: beat perception as input (§9.3.56).
 /// Evidence: Candidate (source match pending): Large neural-resonance oscillator form and Large & Jones (1999) simulation gains; source agreement and candidate acceptance are not established here.
 /// Evidence: Author rule: participation, coupling defaults and priors; metric uses entrainment 0.95, meter_stability defaults 0 and an unspecified basin centers on 2 Hz. These values are not derived principles.
+/// Evidence: Author rule: an attack is loudness gained beyond a fading trace of what was heard, and the beat to act on leads the heard beat by a learned time; the constants are engineering values (§9.3.159).
 fn metric(population_spec: PopulationSpec) -> PopulationSpec;
 
 /// Signed beat-phase offset for metric timing, in -0.5..0.5.
@@ -1669,28 +1672,32 @@ fn temperature(population_spec: PopulationSpec, value: f64) -> PopulationSpec;
 fn temperature(population_spec: PopulationSpec, value: i64) -> PopulationSpec;
 
 /// Set the meter's preferred tempo band and the initial pace for metric Voices and Flora.
-/// Scene-wide initial setting in Hz; the last declaration applies to every `metric()` Population and every Flora. Its center (default 2 Hz) sets the initial metric pace and attracts the inferred beat according to `meter_stability()`. Participating presets (`entrained()`, `flow()`) keep their own `intrinsic_rate()`.
+/// Scene-wide initial setting in Hz; the last declaration applies to every `metric()` Population and every Flora. Its center (default 2 Hz) sets the initial metric pace and attracts the inferred beat according to `meter_stability()`. The beat that the GUI shows, read from the presented sound, uses the same range. Participating presets (`entrained()`, `flow()`) keep their own `intrinsic_rate()`.
 /// Evidence: Principle: beat perception as input (§9.3.56).
 /// Evidence: Candidate (source match pending): Large neural-resonance oscillator form and Large & Jones (1999) simulation gains; source agreement and candidate acceptance are not established here.
 /// Evidence: Author rule: participation, coupling defaults and priors; metric uses entrainment 0.95, meter_stability defaults 0 and an unspecified basin centers on 2 Hz. These values are not derived principles.
+/// Evidence: Author rule: an attack is loudness gained beyond a fading trace of what was heard, and the beat to act on leads the heard beat by a learned time; the constants are engineering values (§9.3.159).
 fn temporal_basin(min_hz: f64, max_hz: f64);
 /// Set the meter's preferred tempo band and the initial pace for metric Voices and Flora.
-/// Scene-wide initial setting in Hz; the last declaration applies to every `metric()` Population and every Flora. Its center (default 2 Hz) sets the initial metric pace and attracts the inferred beat according to `meter_stability()`. Participating presets (`entrained()`, `flow()`) keep their own `intrinsic_rate()`.
+/// Scene-wide initial setting in Hz; the last declaration applies to every `metric()` Population and every Flora. Its center (default 2 Hz) sets the initial metric pace and attracts the inferred beat according to `meter_stability()`. The beat that the GUI shows, read from the presented sound, uses the same range. Participating presets (`entrained()`, `flow()`) keep their own `intrinsic_rate()`.
 /// Evidence: Principle: beat perception as input (§9.3.56).
 /// Evidence: Candidate (source match pending): Large neural-resonance oscillator form and Large & Jones (1999) simulation gains; source agreement and candidate acceptance are not established here.
 /// Evidence: Author rule: participation, coupling defaults and priors; metric uses entrainment 0.95, meter_stability defaults 0 and an unspecified basin centers on 2 Hz. These values are not derived principles.
+/// Evidence: Author rule: an attack is loudness gained beyond a fading trace of what was heard, and the beat to act on leads the heard beat by a learned time; the constants are engineering values (§9.3.159).
 fn temporal_basin(min_hz: f64, max_hz: i64);
 /// Set the meter's preferred tempo band and the initial pace for metric Voices and Flora.
-/// Scene-wide initial setting in Hz; the last declaration applies to every `metric()` Population and every Flora. Its center (default 2 Hz) sets the initial metric pace and attracts the inferred beat according to `meter_stability()`. Participating presets (`entrained()`, `flow()`) keep their own `intrinsic_rate()`.
+/// Scene-wide initial setting in Hz; the last declaration applies to every `metric()` Population and every Flora. Its center (default 2 Hz) sets the initial metric pace and attracts the inferred beat according to `meter_stability()`. The beat that the GUI shows, read from the presented sound, uses the same range. Participating presets (`entrained()`, `flow()`) keep their own `intrinsic_rate()`.
 /// Evidence: Principle: beat perception as input (§9.3.56).
 /// Evidence: Candidate (source match pending): Large neural-resonance oscillator form and Large & Jones (1999) simulation gains; source agreement and candidate acceptance are not established here.
 /// Evidence: Author rule: participation, coupling defaults and priors; metric uses entrainment 0.95, meter_stability defaults 0 and an unspecified basin centers on 2 Hz. These values are not derived principles.
+/// Evidence: Author rule: an attack is loudness gained beyond a fading trace of what was heard, and the beat to act on leads the heard beat by a learned time; the constants are engineering values (§9.3.159).
 fn temporal_basin(min_hz: i64, max_hz: f64);
 /// Set the meter's preferred tempo band and the initial pace for metric Voices and Flora.
-/// Scene-wide initial setting in Hz; the last declaration applies to every `metric()` Population and every Flora. Its center (default 2 Hz) sets the initial metric pace and attracts the inferred beat according to `meter_stability()`. Participating presets (`entrained()`, `flow()`) keep their own `intrinsic_rate()`.
+/// Scene-wide initial setting in Hz; the last declaration applies to every `metric()` Population and every Flora. Its center (default 2 Hz) sets the initial metric pace and attracts the inferred beat according to `meter_stability()`. The beat that the GUI shows, read from the presented sound, uses the same range. Participating presets (`entrained()`, `flow()`) keep their own `intrinsic_rate()`.
 /// Evidence: Principle: beat perception as input (§9.3.56).
 /// Evidence: Candidate (source match pending): Large neural-resonance oscillator form and Large & Jones (1999) simulation gains; source agreement and candidate acceptance are not established here.
 /// Evidence: Author rule: participation, coupling defaults and priors; metric uses entrainment 0.95, meter_stability defaults 0 and an unspecified basin centers on 2 Hz. These values are not derived principles.
+/// Evidence: Author rule: an attack is loudness gained beyond a fading trace of what was heard, and the beat to act on leads the heard beat by a learned time; the constants are engineering values (§9.3.159).
 fn temporal_basin(min_hz: i64, max_hz: i64);
 
 /// [research] Select `"off"` (default) or `"observe"` for temporal-cognition telemetry.

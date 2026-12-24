@@ -198,18 +198,25 @@ pub fn time_plot(
 const STROBE_BINS: usize = 96;
 const STROBE_ROW_HEIGHT: f32 = 6.0;
 const STROBE_AXIS_HEIGHT: f32 = 14.0;
-// Reuse the existing meter readout's confidence floor for supported display.
+// Confidence from which the readout and the plots show a level of the meter.
 pub(super) const METER_DISPLAY_CONFIDENCE_MIN: f32 = 0.08;
+// Attacks at random times, one or two a second, reach a beat confidence of 0.2 to 0.3
+// at the median. A beat is shown from here on.
+pub(super) const BEAT_DISPLAY_CONFIDENCE_MIN: f32 = 0.3;
+
+pub(super) fn supported_beat(beat: super::model::MeterBand) -> bool {
+    beat.confidence >= BEAT_DISPLAY_CONFIDENCE_MIN && supported_band(beat)
+}
 
 struct StrobeRow {
     start_sec: f64,
     unknown: bool,
-    flux: [Option<f32>; STROBE_BINS],
+    salience: [Option<f32>; STROBE_BINS],
     subdivision_ratio: Option<u8>,
 }
 
 fn supported_subdivision(meter: &super::model::MeterState) -> Option<u8> {
-    (meter.beat.confidence >= METER_DISPLAY_CONFIDENCE_MIN
+    (supported_beat(meter.beat)
         && meter.subdivision.confidence >= METER_DISPLAY_CONFIDENCE_MIN
         && matches!(meter.subdivision_ratio, 2..=4))
     .then_some(meter.subdivision_ratio)
@@ -228,8 +235,7 @@ fn strobe_rows(
         hop.time_sec >= window_end - crate::viewdata::RHYTHM_HISTORY_SEC
             && hop.time_sec <= window_end
     }) {
-        let supported = hop.meter.beat.confidence >= METER_DISPLAY_CONFIDENCE_MIN
-            && hop.meter.beat.phase.is_finite();
+        let supported = supported_beat(hop.meter.beat);
         let phase = hop.meter.beat.phase.rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU;
         let wrap = previous_phase.is_some_and(|prev| phase - prev < -0.5);
         let new_row = rows.back().is_none_or(|row| row.unknown == supported) || (supported && wrap);
@@ -237,7 +243,7 @@ fn strobe_rows(
             rows.push_back(StrobeRow {
                 start_sec: hop.time_sec,
                 unknown: !supported,
-                flux: [None; STROBE_BINS],
+                salience: [None; STROBE_BINS],
                 subdivision_ratio: None,
             });
             if rows.len() > max_rows {
@@ -246,9 +252,10 @@ fn strobe_rows(
         }
         if supported && let Some(row) = rows.back_mut() {
             let bin = ((phase * STROBE_BINS as f32) as usize).min(STROBE_BINS - 1);
-            if hop.attention.flux.is_finite() {
-                let flux = hop.attention.flux.max(0.0);
-                row.flux[bin] = Some(row.flux[bin].map_or(flux, |prev| prev.max(flux)));
+            if hop.attention.salience.is_finite() {
+                let salience = hop.attention.salience.max(0.0);
+                row.salience[bin] =
+                    Some(row.salience[bin].map_or(salience, |prev| prev.max(salience)));
             }
             row.subdivision_ratio = supported_subdivision(&hop.meter);
         }
@@ -269,14 +276,10 @@ fn strobe_playhead(
         .rev()
         .find(|hop| hop.time_sec <= window_end)?;
     let beat = hop.meter.beat;
-    (beat.confidence >= METER_DISPLAY_CONFIDENCE_MIN
-        && beat.phase.is_finite()
-        && beat.freq_hz.is_finite()
-        && beat.freq_hz > 0.0)
-        .then(|| {
-            let observed = beat.phase.rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU;
-            (observed + beat.freq_hz * (window_end - hop.time_sec) as f32).rem_euclid(1.0)
-        })
+    supported_beat(beat).then(|| {
+        let observed = beat.phase.rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU;
+        (observed + beat.freq_hz * (window_end - hop.time_sec) as f32).rem_euclid(1.0)
+    })
 }
 
 /// One-line key for the strobe: what a row is and the three patterns to look for.
@@ -336,7 +339,7 @@ pub(crate) fn beat_strobe_plot(
         Vec2::new(ui.available_width(), height),
         egui::Sense::hover(),
     );
-    response.on_hover_text("Each row is one observed beat; newest below. Blue: auditory flux, normalized over visible rows. Gray: unknown phase or unobserved bin. Unsupported spans are not divided into guessed beats.");
+    response.on_hover_text("Each row is one observed beat; newest below. Blue: share of the loudness that is new. Gray: unknown phase or unobserved bin. Unsupported spans are not divided into guessed beats.");
     let painter = ui.painter_at(rect);
     let left = rect.left() + 36.0;
     let width = (rect.right() - left - 8.0).max(1.0);
@@ -361,11 +364,6 @@ pub(crate) fn beat_strobe_plot(
             Color32::LIGHT_GRAY,
         );
     }
-    let max_flux = rows
-        .iter()
-        .flat_map(|row| row.flux.iter().flatten())
-        .copied()
-        .fold(0.0_f32, f32::max);
     for (index, row) in rows.iter().enumerate() {
         // Stack from just under the phase labels; a full strobe ends at the
         // bottom, and a young one leaves no gap under the labels.
@@ -379,9 +377,9 @@ pub(crate) fn beat_strobe_plot(
             0.0,
             Color32::from_gray(if row.unknown { 70 } else { 38 }),
         );
-        for (bin, flux) in row.flux.iter().enumerate() {
-            if let Some(flux) = flux {
-                let intensity = if max_flux > 0.0 { flux / max_flux } else { 0.0 };
+        for (bin, salience) in row.salience.iter().enumerate() {
+            if let Some(salience) = salience {
+                let intensity = salience.min(1.0);
                 let cell = egui::Rect::from_min_max(
                     egui::pos2(x(bin as f32 / STROBE_BINS as f32), y),
                     egui::pos2(x((bin + 1) as f32 / STROBE_BINS as f32), row_rect.bottom()),
@@ -492,8 +490,7 @@ pub(crate) fn rhythm_slow_plots(
                     for hop in history.iter().filter(|hop| hop.time_sec <= window_end) {
                         let meter = hop.meter;
                         let value = match panel {
-                            0 => (meter.beat.confidence >= METER_DISPLAY_CONFIDENCE_MIN
-                                && meter.beat.freq_hz > 0.0)
+                            0 => supported_beat(meter.beat)
                                 .then_some(meter.beat.freq_hz as f64 * 60.0),
                             1 => supported_subdivision(&meter).map(f64::from),
                             _ => Some(match trace {
@@ -812,17 +809,14 @@ pub fn spectrum_time_freq_axes(
         }
 
         let mut max_energy = 0.0f32;
-        let mut max_flux = 0.0f32;
         for (_, d) in &samples {
             max_energy = max_energy.max(d.e_low).max(d.e_mid).max(d.e_high);
-            max_flux = max_flux.max(d.flux);
         }
         let energy_scale = if max_energy > 0.0 {
             1.0 / max_energy
         } else {
             0.0
         };
-        let flux_scale = if max_flux > 0.0 { 3.0 / max_flux } else { 0.0 };
 
         let band_specs = [
             (2.0f64, Color32::from_rgb(220, 60, 60), "high"),
@@ -857,12 +851,12 @@ pub fn spectrum_time_freq_axes(
             }
         }
 
-        let flux_points: PlotPoints = samples
+        let salience_points: PlotPoints = samples
             .iter()
-            .map(|(t, d)| [*t, (d.flux * flux_scale) as f64])
+            .map(|(t, d)| [*t, f64::from(3.0 * d.salience.min(1.0))])
             .collect();
         plot_ui.line(
-            Line::new("flux", flux_points)
+            Line::new("salience", salience_points)
                 .color(Color32::from_rgb(140, 140, 140))
                 .width(1.5_f32),
         );
@@ -911,7 +905,7 @@ fn meter_circle(
         .rev()
         .find(|hop| hop.time_sec <= window_end)?;
     if latest.time_sec < window_end - crate::viewdata::RHYTHM_HISTORY_SEC
-        || !supported_band(latest.meter.beat)
+        || !supported_beat(latest.meter.beat)
     {
         return None;
     }
@@ -943,8 +937,8 @@ fn meter_circle(
         hop.time_sec >= window_end - crate::viewdata::RHYTHM_HISTORY_SEC
             && hop.time_sec <= window_end
     }) {
-        if !supported_band(hop.meter.beat) {
-            // A lost beat cannot locate earlier flux in the current beat.
+        if !supported_beat(hop.meter.beat) {
+            // A lost beat cannot locate earlier salience in the current beat.
             circle.current.fill(0.0);
             circle.earlier.fill(0.0);
             previous = None;
@@ -958,8 +952,8 @@ fn meter_circle(
             }
         }
         let bin = ((phase * STROBE_BINS as f32) as usize).min(STROBE_BINS - 1);
-        if hop.attention.flux.is_finite() {
-            circle.current[bin] = circle.current[bin].max(hop.attention.flux.max(0.0));
+        if hop.attention.salience.is_finite() {
+            circle.current[bin] = circle.current[bin].max(hop.attention.salience.max(0.0));
         }
         previous = Some(phase);
     }
@@ -983,7 +977,7 @@ pub(crate) fn draw_meter_circle(
     side: f32,
 ) {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), egui::Sense::hover());
-    response.on_hover_text("Presentation meter. One turn of the hand is one beat. Inner marks: subdivision. Bright blue: auditory flux in the current beat; dim blue: earlier beats in the retained 30 s, both normalized to the visible maximum. Outer segments: the beats of the listener's measure, the current one lit, opacity from measure confidence; gray when no measure is supported. A changing segment count shows the listener wavering between measure lengths.");
+    response.on_hover_text("Presentation meter. One turn of the hand is one beat. Inner marks: subdivision. Bright blue: share of the loudness that is new in the current beat; dim blue: earlier beats in the retained 30 s. Outer segments: the beats of the listener's measure, the current one lit, opacity from measure confidence; gray when no measure is supported. A changing segment count shows the listener wavering between measure lengths.");
     let painter = ui.painter_at(rect);
     // The title sits in the square's corner, outside the ring, to save a row.
     painter.text(
@@ -1014,27 +1008,23 @@ pub(crate) fn draw_meter_circle(
                 Stroke::new(if i == 0 { 3.0 } else { 1.0 }, gray),
             );
         }
-        let maximum = circle
-            .current
-            .iter()
-            .chain(&circle.earlier)
-            .copied()
-            .fold(0.0_f32, f32::max);
-        if maximum > 0.0 {
-            for (values, color, width) in [
-                (&circle.earlier, blue.gamma_multiply(0.3), 1.0),
-                (&circle.current, blue, 2.0),
-            ] {
-                for (i, flux) in values.iter().enumerate().filter(|(_, flux)| **flux > 0.0) {
-                    let direction = circle_direction(i as f32 / STROBE_BINS as f32);
-                    painter.line_segment(
-                        [
-                            center + direction * radius,
-                            center + direction * (radius - radius * 0.35 * flux / maximum),
-                        ],
-                        Stroke::new(width, color),
-                    );
-                }
+        for (values, color, width) in [
+            (&circle.earlier, blue.gamma_multiply(0.3), 1.0),
+            (&circle.current, blue, 2.0),
+        ] {
+            for (i, salience) in values
+                .iter()
+                .enumerate()
+                .filter(|(_, salience)| **salience > 0.0)
+            {
+                let direction = circle_direction(i as f32 / STROBE_BINS as f32);
+                painter.line_segment(
+                    [
+                        center + direction * radius,
+                        center + direction * (radius - radius * 0.35 * salience.min(1.0)),
+                    ],
+                    Stroke::new(width, color),
+                );
             }
         }
     }
@@ -1319,13 +1309,13 @@ mod rhythm_tests {
     use super::*;
     use crate::viewdata::ListenerRhythmHop;
 
-    fn hop(time_sec: f64, phase: f32, flux: f32, confidence: f32) -> ListenerRhythmHop {
+    fn hop(time_sec: f64, phase: f32, salience: f32, confidence: f32) -> ListenerRhythmHop {
         let mut sample = ListenerRhythmHop::default();
         sample.time_sec = time_sec;
         sample.meter.beat.phase = phase * std::f32::consts::TAU;
         sample.meter.beat.confidence = confidence;
         sample.meter.beat.freq_hz = 3.7;
-        sample.attention.flux = flux;
+        sample.attention.salience = salience;
         sample
     }
 
@@ -1346,7 +1336,7 @@ mod rhythm_tests {
         ]);
         let circle = meter_circle(&history, 0.2).unwrap();
         assert!((circle.phase - 0.25).abs() < 1e-5);
-        // The measure ratio flips 3 -> 4, yet the beat-folded flux and hand persist.
+        // The measure ratio flips 3 -> 4, yet the beat-folded salience and hand persist.
         assert_eq!(circle.earlier[84], 0.8);
         assert_eq!(circle.current[0], 0.8);
         assert_eq!(circle.current[24], 0.8);
@@ -1364,14 +1354,14 @@ mod rhythm_tests {
         history.back_mut().unwrap().meter.measure_ratio = 0;
         assert!(meter_circle(&history, 0.2).unwrap().measure.is_none());
         // A lost beat draws no clock; hops outside the retained window are ignored.
-        history.back_mut().unwrap().meter.beat.confidence = 0.079;
+        history.back_mut().unwrap().meter.beat.confidence = 0.29;
         assert!(meter_circle(&history, 0.2).is_none());
         assert!(meter_circle(&history, -32.0).is_none());
         assert!(meter_circle(&history, 31.0).is_none());
     }
 
     #[test]
-    fn meter_reacquisition_and_extrapolated_wrap_do_not_reuse_current_flux() {
+    fn meter_reacquisition_and_extrapolated_wrap_do_not_reuse_current_salience() {
         let mut history = VecDeque::from([
             hop(0.0, 0.5, 1.0, 1.0),
             hop(0.1, 0.75, 1.0, 0.0),
@@ -1496,11 +1486,11 @@ mod rhythm_tests {
         ]);
         let rows = strobe_rows(&history, 0.4, 10);
         assert_eq!(rows.len(), 3);
-        assert_eq!(rows[0].flux[84], Some(0.2));
-        assert_eq!(rows[1].flux[0], Some(0.9));
-        assert_eq!(rows[1].flux[24], Some(0.5));
-        assert_eq!(rows[1].flux[84], Some(0.7));
-        assert_eq!(rows[2].flux[0], Some(0.8));
+        assert_eq!(rows[0].salience[84], Some(0.2));
+        assert_eq!(rows[1].salience[0], Some(0.9));
+        assert_eq!(rows[1].salience[24], Some(0.5));
+        assert_eq!(rows[1].salience[84], Some(0.7));
+        assert_eq!(rows[2].salience[0], Some(0.8));
         // Frequency is deliberately inconsistent with the observed phases.
         assert_eq!(rows[2].start_sec, 0.4);
     }
@@ -1519,10 +1509,10 @@ mod rhythm_tests {
         let rows = strobe_rows(&history, 4.1, 10);
         assert_eq!(rows.len(), 3);
         assert!(rows[1].unknown);
-        assert!(rows[1].flux.iter().all(Option::is_none));
+        assert!(rows[1].salience.iter().all(Option::is_none));
         assert_eq!(rows[1].subdivision_ratio, None);
-        assert_eq!(rows[2].flux[24], Some(0.8));
-        assert_eq!(rows[2].flux[0], None);
+        assert_eq!(rows[2].salience[24], Some(0.8));
+        assert_eq!(rows[2].salience[0], None);
         history[4].meter.beat.phase = f32::NAN;
         assert!(strobe_rows(&history, 4.1, 10).back().unwrap().unknown);
     }
@@ -1540,8 +1530,8 @@ mod rhythm_tests {
         ]);
         let rows = strobe_rows(&history, 30.2, 10);
         assert_eq!(rows.front().unwrap().start_sec, 1.0);
-        assert_eq!(rows.back().unwrap().flux[0], Some(0.8));
-        assert_eq!(rows.back().unwrap().flux[72], None);
+        assert_eq!(rows.back().unwrap().salience[0], Some(0.8));
+        assert_eq!(rows.back().unwrap().salience[72], None);
         assert_eq!(strobe_rows(&history, 30.4, 2).len(), 2);
     }
 
@@ -1562,15 +1552,15 @@ mod rhythm_tests {
     }
 
     #[test]
-    fn low_confidence_uses_the_existing_readout_floor_for_unknown_rows() {
+    fn a_beat_no_surer_than_chance_makes_unknown_rows() {
         let history = VecDeque::from([
-            hop(0.0, 0.5, 1.0, 0.079),
-            hop(0.1, 0.75, 1.0, METER_DISPLAY_CONFIDENCE_MIN),
+            hop(0.0, 0.5, 1.0, 0.29),
+            hop(0.1, 0.75, 1.0, BEAT_DISPLAY_CONFIDENCE_MIN),
         ]);
         let rows = strobe_rows(&history, 0.1, 10);
         assert_eq!(rows.len(), 2);
         assert!(rows[0].unknown);
-        assert!(rows[0].flux.iter().all(Option::is_none));
+        assert!(rows[0].salience.iter().all(Option::is_none));
         assert!(!rows[1].unknown);
     }
 

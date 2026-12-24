@@ -200,8 +200,8 @@ release(voices);
 
 ## 4. Director's rhythmic terrain
 
-One shared acoustic-flux meter serves the entire ecology — Voices, Flora, and
-Rain alike. It listens strictly to the positive spectral flux of the mixed
+One shared meter serves the entire ecology — Voices, Flora, and
+Rain alike. It listens strictly to the attacks heard in the mixed
 `habitat_bus` audio, tracking a beat layer together with integer-ratio
 subdivision and measure layers whenever sound corroborates them.
 
@@ -216,12 +216,16 @@ Two scene-wide initial settings shape that meter without ever scheduling a note:
   tempi toward the `temporal_basin()` center; it never fabricates a beat out of
   silence or non-metric noise.
 
+The GUI shows a second beat, read by the modeled listener from the presented
+sound with the same two settings. It stays blank until its confidence is above
+what attacks at random times reach.
+
 ### Research controls
 
 - **`temporal_meter_t2 = true`** (research build only, top-level
   `config.toml` key, default `false`; the default build rejects the key): lets
   the shared meter infer recurrence directly from continuous habitat
-  filterbank output instead of onset flux peaks.
+  filterbank output instead of the attacks alone.
 - **`scaffold_off()`, `scaffold_shared(hz)`, `scaffold_scrambled(hz, seed)`**:
   impose an external reference pulse for comparison assays; omit them in normal
   compositions.

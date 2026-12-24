@@ -264,7 +264,7 @@ pub(super) fn listener_frame_from_states(
             e_low: fast.attention_metrics.e_low,
             e_mid: fast.attention_metrics.e_mid,
             e_high: fast.attention_metrics.e_high,
-            flux: fast.attention_metrics.flux,
+            salience: fast.salience,
         };
         frame.meter = fast.meter_state;
         frame.has_fast_state = fast.has_state;
@@ -310,7 +310,7 @@ pub(super) fn buffer_listener_rhythm_hop(state: &mut WorkerState, cfg: &WorkerCo
             e_low: fast.attention_metrics.e_low,
             e_mid: fast.attention_metrics.e_mid,
             e_high: fast.attention_metrics.e_high,
-            flux: fast.attention_metrics.flux,
+            salience: fast.salience,
         },
         meter: fast.meter_state,
     });

@@ -495,13 +495,13 @@ fn site_impulses_calibrate_direct_diffuse_energy_and_final_partial_hop() {
 }
 
 use crate::core::{
+    attack_listener::AttackListener,
     meter::{MeterBand, MeterNetwork},
-    stream::dorsal::DorsalStream,
 };
 use crate::listener_twin::{ContourEvent, ListenerTwin};
 
 struct Readers {
-    dorsal: DorsalStream,
+    attacks: AttackListener,
     meter: MeterNetwork,
     listener: ListenerTwin,
     temporal: AcousticTemporalExpectation,
@@ -512,7 +512,7 @@ impl Readers {
         let mut listener = ListenerTwin::with_sample_rate(FS, Default::default());
         assert!(listener.enable_contour_reporting(FS));
         Self {
-            dorsal: DorsalStream::new(FS),
+            attacks: AttackListener::new(FS as usize),
             meter: MeterNetwork::new(),
             listener,
             temporal: AcousticTemporalExpectation::new(FS as u32).unwrap(),
@@ -521,14 +521,9 @@ impl Readers {
 
     fn observe(&mut self, hop: usize, h: &[f32], p: &[f32]) -> Observation {
         let now = (hop * HOP) as u64;
-        self.dorsal.process(h);
-        let flux = self.dorsal.last_metrics().flux;
-        let drive = (500. * flux.max(0.)).tanh();
-        let beat = self.meter.process_at(now, HOP, FS, Some(drive)).beat;
-        let fired = self
-            .meter
-            .onset_age()
-            .is_some_and(|age| age < HOP as f32 / FS);
+        self.attacks.process(now, h);
+        let heard = self.attacks.heard(HOP);
+        let beat = self.meter.process_at(now, HOP, FS, Some(heard)).beat;
         let fast = self.listener.observe_presentation_audio(now, hop as u64, p);
         let mut episodes = Vec::new();
         self.listener.observe_contour_audio(now, p, |e| {
@@ -541,11 +536,10 @@ impl Readers {
             windows.push((o.end_frame, o.band, o.prediction))
         });
         Observation {
-            flux,
-            drive,
+            salience: heard.salience,
             beat,
-            fired,
-            left_flux: fast.attention_metrics.flux,
+            fired: heard.onset.fired,
+            left_salience: fast.salience,
             left: fast.meter_state.beat,
             attention: fast.attention_level,
             episodes,
@@ -555,11 +549,10 @@ impl Readers {
 }
 
 struct Observation {
-    flux: f32,
-    drive: f32,
+    salience: f32,
     beat: MeterBand,
     fired: bool,
-    left_flux: f32,
+    left_salience: f32,
     left: MeterBand,
     attention: f32,
     episodes: Vec<ContourEvent>,
@@ -672,9 +665,9 @@ fn acoustic_readers_at_stage_distances() {
                 let mut episode = Vec::new();
                 let mut leading_period = None;
                 let mut prediction_weight = 0f32;
-                let mut peak_flux = [0f32; 2];
+                let mut peak_salience = [0f32; 2];
                 let (mut band_count, mut train_episodes) = (0, 0);
-                let (mut confidence, mut attention, mut peak_drive) = (0f32, 0f32, 0f32);
+                let (mut confidence, mut attention) = (0f32, 0f32);
                 for (hop, chunk) in stem.as_chunks::<HOP>().0.iter().enumerate() {
                     buses.dry[0].presentation.copy_from_slice(chunk);
                     buses.dry[0].habitat.copy_from_slice(chunk);
@@ -717,9 +710,8 @@ fn acoustic_readers_at_stage_distances() {
                     let a = actual.observe(hop, &h, &p);
                     let r = reference.observe(hop, &rh, &rp);
                     assert_eq!(a.fired, r.fired);
-                    close(a.flux, f64::from(r.flux));
-                    close(a.left_flux, f64::from(r.left_flux));
-                    close(a.drive, f64::from(r.drive));
+                    close(a.salience, f64::from(r.salience));
+                    close(a.left_salience, f64::from(r.left_salience));
                     close(a.attention, f64::from(r.attention));
                     for (b, rb) in [(a.beat, r.beat), (a.left, r.left)] {
                         assert!(
@@ -757,13 +749,12 @@ fn acoustic_readers_at_stage_distances() {
                         }
                         confidence = confidence.max(a.left.confidence);
                         attention = attention.max(a.attention);
-                        peak_drive = peak_drive.max(a.drive);
-                        peak_flux[0] = peak_flux[0].max(a.flux);
-                        peak_flux[1] = peak_flux[1].max(a.left_flux);
+                        peak_salience[0] = peak_salience[0].max(a.salience);
+                        peak_salience[1] = peak_salience[1].max(a.left_salience);
                     }
                 }
                 eprintln!(
-                    "READERS {mode:?} {d} {amp} onsets={onsets:?} bands={band_count} period={leading_period:?} weight={prediction_weight:.4} confidence={confidence:.4} attention={attention:.4} drive={peak_drive:.4} flux_OL={peak_flux:?} isolated={episode:?} train_episodes={train_episodes}"
+                    "READERS {mode:?} {d} {amp} onsets={onsets:?} bands={band_count} period={leading_period:?} weight={prediction_weight:.4} confidence={confidence:.4} attention={attention:.4} salience_OL={peak_salience:?} isolated={episode:?} train_episodes={train_episodes}"
                 );
                 assert!(onsets.len() >= 8 && band_count >= 8 && confidence > 0. && attention > 0.);
                 assert!(episode.iter().any(|v| (v.2 - 375.).abs() < 10.));

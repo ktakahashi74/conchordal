@@ -381,7 +381,7 @@ fn enabled_habitat_meter_has_zero_steady_state_allocations() {
         if input {
             m.enable_felt_input(48000.0, 480);
             m.set_felt_bands(480, Some([0.0; 3]));
-            m.process_at(0, 480, 48000.0, Some(0.0));
+            m.process_drive_at(0, 480, 48000.0, Some(0.0));
         } else {
             m.process(0.01, 0.0);
         }
@@ -391,7 +391,7 @@ fn enabled_habitat_meter_has_zero_steady_state_allocations() {
             let drive = if i % 50 == 0 { 1.0 } else { 0.0 };
             if input {
                 m.set_felt_bands((i + 2) * 480, Some([drive, 0.0, 0.0]));
-                std::hint::black_box(m.process_at((i + 1) * 480, 480, 48000.0, Some(drive)));
+                std::hint::black_box(m.process_drive_at((i + 1) * 480, 480, 48000.0, Some(drive)));
             } else {
                 std::hint::black_box(m.process(0.01, drive));
             }

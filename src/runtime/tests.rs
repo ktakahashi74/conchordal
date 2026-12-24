@@ -1293,3 +1293,48 @@ fn runtime_filters_self_sound_without_offline_body_probe() {
     }
     assert_eq!((non_part, part), (1, 1));
 }
+
+/// Voices act with the beat they hear, and each attack is heard 20 ms after its command.
+#[test]
+fn voices_that_make_the_beat_do_not_slow_it_down() {
+    use crate::core::meter::{MeterNetwork, MeterShaping};
+    use crate::core::onset::{Heard, Onset};
+    use crate::life::time::beat_clock::BeatClock;
+
+    let (fs, hop) = (48_000.0_f32, 512_usize);
+    let tempo = |learns: bool| {
+        let mut meter = MeterNetwork::new();
+        meter.set_shaping(MeterShaping {
+            stability: 0.85,
+            basin_hz: Some((1.6, 2.4)),
+        });
+        let mut clock = BeatClock::new(1.0, 2.0, 0.0, 0.0, 1);
+        let (mut beat, mut points, mut heard_at) = (Default::default(), Vec::new(), Vec::new());
+        let mut lead = BeatLead::default();
+        for i in 0..(60.0 * fs) as usize / hop {
+            let (start, end) = ((i * hop) as u64, ((i + 1) * hop) as u64);
+            clock.gather(fs, start..end, beat, &mut points);
+            heard_at.extend(points.drain(..).map(|p| p.tick + 960));
+            let onset = match heard_at.first() {
+                Some(&at) if at < end => {
+                    heard_at.remove(0);
+                    Onset {
+                        fired: true,
+                        frac: (at - start) as f32 / hop as f32,
+                    }
+                }
+                _ => Onset::default(),
+            };
+            let salience = if onset.fired { 0.5 } else { 0.0 };
+            let state = meter.process_at(start, hop, fs, Some(Heard { salience, onset }));
+            if onset.fired && learns {
+                lead.learn(&meter, state.beat.confidence);
+            }
+            beat = lead.applied_to(state).beat;
+        }
+        beat.freq_hz
+    };
+    let [plain, learned] = [tempo(false), tempo(true)];
+    assert!(plain < 1.85, "without a lead: {plain} Hz");
+    assert!((learned / 2.0 - 1.0).abs() < 0.04, "{learned} Hz");
+}

@@ -1,6 +1,7 @@
 //! Offline research harness; compiled only into the library test executable.
 
 use super::{MeterNetwork, MeterShaping, TAU, wrap_pm_pi};
+use crate::core::attack_listener::AttackListener;
 use crate::core::stream::dorsal::DorsalStream;
 use std::fs::{self, OpenOptions};
 use std::io::{BufWriter, Write};
@@ -9,7 +10,7 @@ use std::path::Path;
 #[derive(Debug, PartialEq)]
 struct Observation {
     time_sec: f64,
-    flux: f32,
+    salience: f32,
     band_energy: [f32; 3],
     beat_hz: f32,
     beat_phase: f32,
@@ -28,6 +29,7 @@ fn observe_audio(
     shaping: MeterShaping,
 ) -> Vec<Observation> {
     assert!(sample_rate > 0 && hop > 0);
+    let mut ear = AttackListener::new(sample_rate as usize);
     let mut dorsal = DorsalStream::new(sample_rate as f32);
     let mut meter = MeterNetwork::new();
     meter.set_shaping(shaping);
@@ -35,17 +37,18 @@ fn observe_audio(
     for (index, chunk) in audio.chunks(hop).enumerate() {
         dorsal.process(chunk);
         let metrics = dorsal.last_metrics();
-        let drive = (metrics.flux.max(0.0) * 500.0).tanh().clamp(0.0, 1.0);
+        let start = (index * hop) as u64;
+        ear.process(start, chunk);
+        let heard = ear.heard(chunk.len());
+        let onset = heard.onset;
         let dt = chunk.len() as f32 / sample_rate as f32;
-        // Inspect the same detector without changing the live analysis state.
-        let onset = meter.onset_detector.clone().process(dt, drive);
         let phase_before = meter.beat_phi;
         let omega_before = meter.beat_omega;
-        let state = meter.process(dt, drive);
+        let state = meter.process_at(start, chunk.len(), sample_rate as f32, Some(heard));
         let start_sec = (index * hop) as f64 / sample_rate as f64;
         rows.push(Observation {
             time_sec: (index * hop + chunk.len()) as f64 / sample_rate as f64,
-            flux: metrics.flux,
+            salience: heard.salience,
             band_energy: [metrics.e_low, metrics.e_mid, metrics.e_high],
             beat_hz: state.beat.freq_hz,
             beat_phase: state.beat.phase,
@@ -104,6 +107,25 @@ fn acoustic_pulses_reach_the_meter_without_event_labels() {
 }
 
 #[test]
+fn louder_strikes_group_the_beat_and_equal_ones_do_not() {
+    let fs = 48_000;
+    for (group, loud, measure) in [(2, 1.0, 0), (2, 4.0, 2), (3, 4.0, 3), (4, 4.0, 4)] {
+        let mut audio = vec![0.0f32; fs * 24];
+        for (k, start) in (fs / 2..audio.len()).step_by(fs / 2).enumerate() {
+            let gain = if k % group == 0 { loud } else { 1.0 } * 0.05;
+            for (j, x) in audio[start..].iter_mut().take(fs * 2).enumerate() {
+                let t = j as f32 / fs as f32;
+                *x += gain * (t / 0.004).min(1.0) * (TAU * 330.0 * t).sin() * (-t / 0.25).exp();
+            }
+        }
+        let rows = observe_audio(&audio, fs as u32, 512, MeterShaping::default());
+        let last = rows.last().unwrap();
+        assert!((last.beat_hz - 2.0).abs() < 0.05 && last.beat_confidence > 0.9);
+        assert_eq!(last.measure_ratio, measure, "{group} {loud}: {last:?}");
+    }
+}
+
+#[test]
 #[ignore = "offline audio-only rhythm campaign; set CONCHORDAL_RHYTHM_ASSAY_DIR"]
 fn export_audio_perception_assay() -> anyhow::Result<()> {
     let root = std::env::var_os("CONCHORDAL_RHYTHM_ASSAY_DIR")
@@ -145,7 +167,7 @@ fn export_audio_perception_assay() -> anyhow::Result<()> {
                 BufWriter::new(OpenOptions::new().write(true).create_new(true).open(path)?);
             writeln!(
                 out,
-                "time_sec,flux,e_low,e_mid,e_high,beat_hz,beat_phase,beat_confidence,subdivision_ratio,subdivision_confidence,measure_ratio,measure_confidence,onset_time_sec,onset_phase"
+                "time_sec,salience,e_low,e_mid,e_high,beat_hz,beat_phase,beat_confidence,subdivision_ratio,subdivision_confidence,measure_ratio,measure_confidence,onset_time_sec,onset_phase"
             )?;
             for row in rows {
                 let onset = match row.onset {
@@ -156,7 +178,7 @@ fn export_audio_perception_assay() -> anyhow::Result<()> {
                     out,
                     "{:.9},{:.9},{:.9},{:.9},{:.9},{:.9},{:.9},{:.9},{},{:.9},{},{:.9},{}",
                     row.time_sec,
-                    row.flux,
+                    row.salience,
                     row.band_energy[0],
                     row.band_energy[1],
                     row.band_energy[2],

@@ -334,10 +334,7 @@ fn ui_rhythm_batch_retains_actual_hops_across_channel_backpressure() {
                 hop.meter.beat.phase.to_bits(),
                 fast.meter_state.beat.phase.to_bits()
             );
-            assert_eq!(
-                hop.attention.flux.to_bits(),
-                fast.attention_metrics.flux.to_bits()
-            );
+            assert_eq!(hop.attention.salience.to_bits(), fast.salience.to_bits());
         }
     }
 }

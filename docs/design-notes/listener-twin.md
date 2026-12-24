@@ -35,8 +35,8 @@ proxy; it supplies no evidence that a phrase has continued or closed.
 ## GUI-1: presentation prediction and current display contract
 
 The current display separates **Sensory salience**, **Adapted stability**,
-**Arrival score**, and **Uncertainty**. Salience retains the flux response and
-40/180 ms attack/release smoothing. Adapted stability retains the component-mass
+**Arrival score**, and **Uncertainty**. Salience is the share of the loudness that is
+new (ledger §9.3.159), with 40/180 ms attack/release smoothing. Adapted stability retains the component-mass
 weighted habituated `C_eff`. Neither is Bayesian precision or predictive confidence.
 The old static quantities remain as `nearby_improvement_level` and
 `static_pull_level=(1-stability)*nearby_improvement_level`: JSONL assays and the
@@ -249,7 +249,7 @@ Recommended meanings:
 - `nearby_improvement_level`: the available local improvement in the current
   presentation-derived consonance field, after movement cost.
 - `static_pull_level`: unstable now, but with an available path toward improvement.
-- `attention_level`: presentation-derived onset / spectral-flux salience.
+- `attention_level`: presentation-derived attack salience.
 - `neural_rhythms`: presentation-derived listener-side rhythm model.
 
 Low or absent presentation evidence should not be reported as instability.

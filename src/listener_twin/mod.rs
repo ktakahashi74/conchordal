@@ -1,7 +1,8 @@
+use crate::core::attack_listener::AttackListener;
 use crate::core::float::{sanitize_nonnegative_finite, sanitize01};
 use crate::core::landscape::Landscape;
 use crate::core::log2space::Log2Space;
-use crate::core::meter::{MeterNetwork, MeterState};
+use crate::core::meter::{MeterNetwork, MeterShaping, MeterState};
 use crate::core::roughness_kernel::erb_grid;
 use crate::core::stream::dorsal::{DorsalMetrics, DorsalStream};
 use crate::core::timebase::Tick;
@@ -45,6 +46,8 @@ pub(crate) struct ListenerFastState {
     pub(crate) generated_frame_id: u64,
     pub(crate) attention_level: f32,
     pub(crate) attention_metrics: DorsalMetrics,
+    /// Share of the loudness that is new, from 0 to 1.
+    pub(crate) salience: f32,
     pub(crate) meter_state: MeterState,
     pub(crate) has_state: bool,
 }
@@ -74,6 +77,7 @@ pub(crate) struct ListenerTwin {
     audio_end: u64,
     audio_hop: usize,
     fast_stream: DorsalStream,
+    attacks: AttackListener,
     meter: MeterNetwork,
     fast_state: ListenerFastState,
     sample_rate: f32,
@@ -101,6 +105,7 @@ impl ListenerTwin {
             audio_end: 0,
             audio_hop: 0,
             fast_stream,
+            attacks: AttackListener::new(fs as usize),
             meter: MeterNetwork::new(),
             fast_state: ListenerFastState::default(),
             sample_rate: fs,
@@ -113,6 +118,11 @@ impl ListenerTwin {
             contour: None,
             spectral_history: None,
         }
+    }
+
+    /// The tempo range and the depth that the composer gives the modeled listener.
+    pub(crate) fn set_meter_shaping(&mut self, shaping: MeterShaping) {
+        self.meter.set_shaping(shaping);
     }
 
     pub(crate) fn enable_contour_reporting(&mut self, fs: f32) -> bool {
@@ -141,29 +151,29 @@ impl ListenerTwin {
         self.audio_end = (generated_frame_id + 1) * audio.len() as u64;
         self.fast_stream.process(audio);
         let attention_metrics = self.fast_stream.last_metrics();
-        let salience_level = bottom_up_salience_level_from_metrics(attention_metrics);
+        let start = generated_frame_id * audio.len() as u64;
+        self.attacks.process(start, audio);
+        let heard = self.attacks.heard(audio.len());
         let dt_sec = if self.fast_state.has_state {
             tick.saturating_sub(self.last_tick) as f32 / self.sample_rate
         } else {
             0.0
         };
         let attention_level = if self.fast_state.has_state {
-            smooth_attention_level(self.fast_state.attention_level, salience_level, dt_sec)
+            smooth_attention_level(self.fast_state.attention_level, heard.salience, dt_sec)
         } else {
-            salience_level
+            heard.salience
         };
-        let meter_state = self.meter.process_at(
-            generated_frame_id * audio.len() as u64,
-            audio.len(),
-            self.sample_rate,
-            Some(salience_level),
-        );
+        let meter_state = self
+            .meter
+            .process_at(start, audio.len(), self.sample_rate, Some(heard));
         self.last_tick = tick;
         self.fast_state = ListenerFastState {
             time_sec: tick as f64 / self.sample_rate as f64,
             generated_frame_id,
             attention_level,
             attention_metrics,
+            salience: heard.salience,
             meter_state,
             has_state: true,
         };
@@ -596,12 +606,6 @@ fn reachable_window_bins(space: &Log2Space, reachable_cents: f32) -> usize {
     (reachable_cents.max(0.0) / cents_per_bin).ceil().max(1.0) as usize
 }
 
-fn bottom_up_salience_level_from_metrics(metrics: DorsalMetrics) -> f32 {
-    (sanitize_nonnegative_finite(metrics.flux) * 500.0)
-        .tanh()
-        .clamp(0.0, 1.0)
-}
-
 fn smooth_attention_level(prev: f32, target: f32, dt_sec: f32) -> f32 {
     if !dt_sec.is_finite() || dt_sec <= 0.0 {
         return target.clamp(0.0, 1.0);
@@ -630,18 +634,14 @@ mod tests {
         let mut transient = [0.0; 512];
         transient[0] = 1.0;
         let state = twin.observe_presentation_audio(offset + hop, 1, &transient);
-        let target = bottom_up_salience_level_from_metrics(state.attention_metrics);
-        let expected = smooth_attention_level(first.attention_level, target, hop as f32 / fs);
+        let expected =
+            smooth_attention_level(first.attention_level, state.salience, hop as f32 / fs);
+        let mut ear = AttackListener::new(fs as usize);
         let mut reference = MeterNetwork::new();
-        reference.process_at(
-            0,
-            hop as usize,
-            fs,
-            Some(bottom_up_salience_level_from_metrics(
-                first.attention_metrics,
-            )),
-        );
-        let meter = reference.process_at(hop, hop as usize, fs, Some(target));
+        ear.process(0, &[0.0; 512]);
+        reference.process_at(0, hop as usize, fs, Some(ear.heard(512)));
+        ear.process(hop, &transient);
+        let meter = reference.process_at(hop, hop as usize, fs, Some(ear.heard(512)));
         assert_eq!(
             serde_json::to_value(state.meter_state).unwrap(),
             serde_json::to_value(meter).unwrap()
@@ -1014,11 +1014,17 @@ mod tests {
 
         let mut transient = vec![0.0f32; 256];
         transient[0] = 1.0;
-        let active_state = twin.observe_presentation_audio(480, 1, &transient);
-        let decay_state = twin.observe_presentation_audio(960, 2, &quiet);
+        let mut levels = vec![
+            twin.observe_presentation_audio(256, 1, &transient)
+                .attention_level,
+        ];
+        for frame in 2..60 {
+            let state = twin.observe_presentation_audio(256 * frame, frame, &quiet);
+            levels.push(state.attention_level);
+        }
 
-        assert!(decay_state.attention_level > 0.0);
-        assert!(decay_state.attention_level < active_state.attention_level);
+        // The attack is gathered for 40 ms, then attention fades without reaching zero.
+        assert!(levels[8..].windows(2).all(|w| 0.0 < w[1] && w[1] < w[0]));
     }
 
     #[test]

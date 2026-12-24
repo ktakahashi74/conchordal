@@ -1,8 +1,9 @@
 use super::model::amp_to_db;
 use crate::ui::plots::{
-    METER_DISPLAY_CONFIDENCE_MIN, beat_strobe_legend, beat_strobe_plot, draw_harmony_circle,
-    draw_meter_circle, draw_roughness_harmonicity, habitat_color, log2_plot_hz, plot_habitat,
-    rhythm_slow_plots, spectrum_time_freq_axes, time_plot,
+    BEAT_DISPLAY_CONFIDENCE_MIN, METER_DISPLAY_CONFIDENCE_MIN, beat_strobe_legend,
+    beat_strobe_plot, draw_harmony_circle, draw_meter_circle, draw_roughness_harmonicity,
+    habitat_color, log2_plot_hz, plot_habitat, rhythm_slow_plots, spectrum_time_freq_axes,
+    time_plot,
 };
 use crate::viewdata::{PlaybackState, UiFrame};
 use egui::{CentralPanel, Color32, Panel, Vec2};
@@ -249,7 +250,7 @@ fn draw_listener_state_readout(ui: &mut egui::Ui, frame: &UiFrame) {
             .then_some(frame.listener.attention_level),
         Color32::from_rgb(90, 180, 230),
     )
-    .on_hover_text("Presentation bus: bottom-up acoustic change (flux), smoothed. The meter reads the same flux.");
+    .on_hover_text("Presentation bus: share of the loudness that is new, smoothed. The meter reads the same attacks.");
     // The E0 details belong to the two bars they explain, so they appear on hover
     // there instead of in a separate menu row.
     listener_state_meter(
@@ -340,9 +341,9 @@ fn e0_details(ui: &mut egui::Ui, prediction: &crate::viewdata::ListenerPredictio
     }
 }
 
-fn meter_band_label(name: &str, band: super::model::MeterBand) -> String {
+fn meter_band_label(name: &str, band: super::model::MeterBand, floor: f32) -> String {
     let confidence = band.confidence.clamp(0.0, 1.0);
-    let freq_text = if confidence < METER_DISPLAY_CONFIDENCE_MIN {
+    let freq_text = if confidence < floor {
         "--.--".to_string()
     } else {
         let freq_hz = if band.freq_hz.is_finite() {
@@ -807,12 +808,20 @@ fn draw_listener_dashboard(
                             ui.separator();
                             fixed_rhythm_label(
                                 ui,
-                                meter_band_label("Beat", meter.beat),
+                                meter_band_label(
+                                    "Beat",
+                                    meter.beat,
+                                    BEAT_DISPLAY_CONFIDENCE_MIN,
+                                ),
                                 egui::Color32::from_rgb(80, 180, 255),
                             );
                             fixed_rhythm_label(
                                 ui,
-                                meter_band_label("Sub", meter.subdivision),
+                                meter_band_label(
+                                    "Sub",
+                                    meter.subdivision,
+                                    METER_DISPLAY_CONFIDENCE_MIN,
+                                ),
                                 egui::Color32::from_rgb(70, 225, 135),
                             );
                             fixed_rhythm_label(

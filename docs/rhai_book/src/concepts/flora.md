@@ -44,7 +44,7 @@ Flora to self-sustain.
 
 ## Meter, pace, and pitch motion
 
-Every Flora reads the same shared acoustic-flux meter as `metric()` Voices and
+Every Flora reads the same shared meter as `metric()` Voices and
 `follow_meter()` Rain, paced through a private beat clock (coupling `0.95`)
 seeded at the scene's `temporal_basin()` center (`2` Hz by default):
 

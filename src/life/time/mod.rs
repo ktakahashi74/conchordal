@@ -13,6 +13,7 @@ pub(crate) mod sway;
 pub(crate) struct MeterObservation {
     pub(crate) observed_end: Option<u64>,
     pub(crate) known: bool,
-    pub(crate) flux: f32,
+    /// Share of the loudness that is new, from 0 to 1.
+    pub(crate) salience: f32,
     pub(crate) state: crate::core::meter::MeterState,
 }

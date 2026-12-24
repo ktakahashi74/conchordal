@@ -12,8 +12,18 @@
 - Replace Weave with Entrances as the fourth piece of the live demo. It uses the
   three new words, moss, lichen and rain.
 
-The three words are off by default. The bundled samples and the other demo pieces
-sound the same as in 0.6.5.
+The three words are off by default.
+
+- Read the beat from the attacks that are heard. The meter counted the ripple of
+  held sounds as attacks, so the display showed about 200 BPM for every piece. The
+  beat shown now also uses the tempo range of the score, and it is hidden while it
+  is uncertain.
+- Hold the tempo when Voices or Rain follow the beat that they make. They now act a
+  little before the beat, by the delay with which they are heard.
+- Voices, Flora and Rain follow this beat, so the bundled samples and the demo
+  pieces play differently from 0.6.5. No score was changed.
+- Rename the report field `flux` of the `flora` record to `salience`, the share of
+  the heard loudness that is new.
 
 ## 0.6.5 — 2026-12-23
 

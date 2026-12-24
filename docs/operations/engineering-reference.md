@@ -21,8 +21,13 @@ corresponding subsystem.
     - `roughness_kernel.rs`: Sensory dissonance calculation via interference kernels.
     - `phase.rs`: Phase wrap/diff utilities (shared across rhythm + kernels).
     - `landscape.rs`: Real-time integration of Roughness and Harmonicity.
-    - `attack_listener.rs`: Attacks confirmed in the habitat mix, without source labels.
-      The worker creates it with the first Voice that uses `follow_rhythm()`.
+    - `attack_listener.rs`: Attacks confirmed in a mix, without source labels, from the
+      loudness gained in 32 critical bands. The one habitat listener feeds the meter,
+      `temporal_expectation.rs` and, from the first Voice that uses `follow_rhythm()`,
+      `attack_rhythm.rs`. `ListenerTwin` runs another on the presentation bus. Do not
+      derive onsets from the three `DorsalStream` energies: their ripple is not an attack.
+      Give every new reader of the habitat beat the state after `BeatLead`
+      (`runtime/phases.rs`), so that beat and players do not chase each other.
     - `attack_rhythm.rs`: Resonators graded in rate and the landscape of coming attack
       times. The worker lends it to the Voices for one hop and takes it back before
       listening again.
@@ -778,7 +783,7 @@ We represent frequency-direction terrains as **Log2Space-aligned scans**.
   nothing (`profile-alloc`). Grid-size error, causal checks and StepEngine timing
   belong to FB-6, separately from the retained FB-1 Gaussian source witness.
 - Felt input confirmation is an Author rule: read only onsets with a sustained
-  level rise of at least 1 dB across 60 ms. Existing OnsetDetector candidates and
+  level rise of at least 1 dB across 60 ms. AttackListener candidates and
   frac are retained; neither it nor DorsalStream nor the ordinary meters change.
   The window is ceil(REFRACTORY_SEC / hop_seconds) whole hops (six at 48 kHz/512),
   with the same upward rounding as the refractory interval. Three-band positive

@@ -1,3 +1,9 @@
+# Heard attacks (2026-12-24, ledger 9.3.159): the meter reads heard attacks, not band flux, which
+# changes sine and modal. The other cases kept their hashes in both groups.
+# Previous attacks fma=1,avx2=1,avx512f=1 sine 194508175d87d956
+# Previous attacks fma=1,avx2=1,avx512f=1 modal fe0e21de5df51ad2
+# Previous attacks fma=0,avx2=0,avx512f=0 sine 194508175d87d956
+# Previous attacks fma=0,avx2=0,avx512f=0 modal fe0e21de5df51ad2
 # Review repairs (2026-12-22): modal changes through the relative amplitude threshold and
 # the zero-phase pitch proposals. The other cases kept their hashes in both groups.
 # Previous review fma=1,avx2=1,avx512f=1 modal f8f506ad9bfdffdf
@@ -94,14 +100,14 @@
 # Each case captured twice below; both WAV hashes must agree.
 # target_features case fnv1a64(complete WAV bytes)
 # Capture fma=1,avx2=1,avx512f=1: rustc 1.100.1 (20ddd0171 2026-11-25); RUSTFLAGS=<unset; Cargo config applies>
-fma=1,avx2=1,avx512f=1 sine 194508175d87d956
+fma=1,avx2=1,avx512f=1 sine e19a528197ab978d
 fma=1,avx2=1,avx512f=1 harmonic 1157ed2936842f11
-fma=1,avx2=1,avx512f=1 modal fe0e21de5df51ad2
+fma=1,avx2=1,avx512f=1 modal 90f25212a7cffd4c
 fma=1,avx2=1,avx512f=1 habituation a792cb803ad52895
 fma=1,avx2=1,avx512f=1 habituation_root_projection 4926130d7d18ab02
 # Capture fma=0,avx2=0,avx512f=0: rustc 1.100.1 (20ddd0171 2026-11-25); RUSTFLAGS=-C target-cpu=x86-64
-fma=0,avx2=0,avx512f=0 sine 194508175d87d956
+fma=0,avx2=0,avx512f=0 sine e19a528197ab978d
 fma=0,avx2=0,avx512f=0 harmonic 1157ed2936842f11
-fma=0,avx2=0,avx512f=0 modal fe0e21de5df51ad2
+fma=0,avx2=0,avx512f=0 modal 90f25212a7cffd4c
 fma=0,avx2=0,avx512f=0 habituation a792cb803ad52895
 fma=0,avx2=0,avx512f=0 habituation_root_projection 4926130d7d18ab02

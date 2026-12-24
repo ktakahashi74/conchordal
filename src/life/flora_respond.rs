@@ -186,7 +186,7 @@ mod tests {
             MeterObservation {
                 observed_end: Some(now),
                 known: true,
-                flux: 0.5,
+                salience: 0.5,
                 state: MeterState {
                     beat: MeterBand {
                         freq_hz: 2.0,

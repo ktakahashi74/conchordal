@@ -192,7 +192,7 @@ impl FeltInput {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::onset::OnsetDetector;
+    use crate::core::attack_listener::AttackListener;
     use crate::core::stream::dorsal::DorsalStream;
 
     #[test]
@@ -243,7 +243,7 @@ mod tests {
     }
 
     #[test]
-    fn steady_flora_partials_make_raw_candidates_but_no_confirmed_events() {
+    fn false_candidates_over_steady_flora_partials_are_not_confirmed() {
         let fixtures: serde_json::Value =
             serde_json::from_str(include_str!("../../tests/research/felt_input_steady.json"))
                 .unwrap();
@@ -261,7 +261,6 @@ mod tests {
                     )
                 })
                 .collect();
-            let (mut all_raw, mut all_accepted) = (0, 0);
             for phases in case["phases"].as_array().unwrap() {
                 let phases: Vec<f64> = phases
                     .as_array()
@@ -270,10 +269,9 @@ mod tests {
                     .map(|v| v.as_f64().unwrap())
                     .collect();
                 let mut dorsal = DorsalStream::new(fs);
-                let mut detector = OnsetDetector::default();
                 let mut input = FeltInput::new(fs, hop);
                 let mut pcm = vec![0.0; hop];
-                let (mut raw, mut accepted) = (0, 0);
+                let mut accepted = 0;
                 for i in 0..(10.0 * f64::from(fs) / hop as f64) as usize {
                     for (j, x) in pcm.iter_mut().enumerate() {
                         let t = (i * hop + j) as f64 / f64::from(fs);
@@ -285,18 +283,13 @@ mod tests {
                     }
                     dorsal.process(&pcm);
                     let m = dorsal.last_metrics();
-                    let onset =
-                        detector.process(dt, (500.0 * m.flux.max(0.0)).tanh().clamp(0.0, 1.0));
                     let end = ((i + 1) * hop) as u64;
-                    if onset.fired && i * hop >= 2 * fs as usize {
-                        raw += 1;
-                    }
                     input.set_bands(end, Some([m.e_low, m.e_mid, m.e_high]));
                     input.push(Frame {
                         dt,
                         frequency: 2.0,
-                        fired: onset.fired,
-                        frac: onset.frac,
+                        fired: i % 7 == 0,
+                        frac: 0.5,
                         ..Default::default()
                     });
                     if let Some(d) = input.decision
@@ -306,19 +299,8 @@ mod tests {
                         accepted += 1;
                     }
                 }
-                assert!(
-                    raw > 0,
-                    "{} must expose the existing detector",
-                    case["name"]
-                );
                 assert_eq!(accepted, 0, "{}", case["name"]);
-                all_raw += raw;
-                all_accepted += accepted;
             }
-            println!(
-                "felt input steady {}: phases=20 raw={all_raw} accepted={all_accepted}",
-                case["name"]
-            );
         }
     }
 
@@ -326,6 +308,7 @@ mod tests {
     fn isolated_clicks_keep_original_events_and_exact_delayed_posterior() {
         use crate::core::meter::MeterNetwork;
         let (fs, hop) = (48000.0_f32, 512_usize);
+        let mut ear = AttackListener::new(fs as usize);
         let mut dorsal = DorsalStream::new(fs);
         let mut old = MeterNetwork::new();
         old.enable_felt_beat(Default::default());
@@ -342,24 +325,25 @@ mod tests {
             for (j, x) in pcm.iter_mut().enumerate() {
                 let t = (i * hop + j) as f64 / f64::from(fs);
                 let p = (t - 1.0).rem_euclid(0.5);
-                *x = if t >= 1.0 && p < 0.04 {
-                    (0.8 * (-p / 0.01).exp() * (std::f64::consts::TAU * 3000.0 * t).sin()) as f32
+                *x = if t >= 1.0 && p < 0.2 {
+                    (0.8 * (-p / 0.04).exp() * (std::f64::consts::TAU * 3000.0 * t).sin()) as f32
                 } else {
                     0.0
                 };
             }
             dorsal.process(&pcm);
             let m = dorsal.last_metrics();
-            let drive = (500.0 * m.flux.max(0.0)).tanh().clamp(0.0, 1.0);
+            ear.process((i * hop) as u64, &pcm);
+            let heard = Some(ear.heard(hop));
             let end = ((i + 1) * hop) as u64;
-            old.process_at((i * hop) as u64, hop, fs, Some(drive));
+            old.process_at((i * hop) as u64, hop, fs, heard);
             let a = old.felt_beat().unwrap();
             if let Some(frac) = a.onset_frac {
                 raw.push((end, frac.to_bits()));
             }
             history.push(a);
             new.set_felt_bands(end, Some([m.e_low, m.e_mid, m.e_high]));
-            new.process_at((i * hop) as u64, hop, fs, Some(drive));
+            new.process_at((i * hop) as u64, hop, fs, heard);
             let b = new.felt_beat().unwrap();
             if let Some(d) = b.input.unwrap().decision {
                 assert!(d.accepted);

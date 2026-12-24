@@ -646,7 +646,7 @@ slew and pool rules. Zero weight leaves this entire path and its random draws ab
 Every Flora uses the former T1 allocation rule. `FloraSpec.metric` and
 `flora().metric()` have been removed. Wiring reserves the shared habitat acoustic
 MeterNetwork only when the scenario contains a Flora placement. In that run it observes from the start, before any Flora is
-placed. The MeterNetwork receives flux and the selected event/continuous recurrence
+placed. The MeterNetwork receives the heard attacks and the selected event/continuous recurrence
 path with the scene's enculturation priors. It receives neither internal Voice
 onset commands nor Flora allocation commands. Each Flora owns only its private
 CouplingClock, using the Population metric rule (0.95 attraction, independent
@@ -683,7 +683,7 @@ Fallback discards queued candidates and reevaluates current biomass without
 resetting the clock or replaying the queue. Actual envelopes may change before a
 crossing as support falls, and slew delays acoustic onset detection.
 
-Flora reports include the acoustic observation end tick, flux, full meter support,
+Flora reports include the acoustic observation end tick, attack salience, full meter support,
 active/fallback state, local phase, selected `opportunity_ratio`, bounded pending slots, drops, and transition
 ticks, generations, waiting samples and forced reasons. Retirement events labeled
 `crossing` or `fallback` identify allocation timing, not an exhaustive cause

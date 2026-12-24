@@ -45,7 +45,7 @@ fn rearticulate_holds_tonal_frequency_through_tracking_replacement_and_tail() {
                     MeterObservation {
                         observed_end: Some(now),
                         known: active,
-                        flux: 0.5,
+                        salience: 0.5,
                         state: MeterState {
                             beat: MeterBand {
                                 freq_hz: 2.,

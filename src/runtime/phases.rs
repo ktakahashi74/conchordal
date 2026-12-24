@@ -7,7 +7,6 @@ mod felt_reports;
 mod felt_reports;
 
 use super::*;
-use crate::core::attack_listener::AttackListener;
 use crate::core::stream::loo::{ObservationRequest, SourcePcm};
 use crate::life::owner;
 use crate::life::rhythm_follower::HeardRhythm;
@@ -323,7 +322,7 @@ pub(super) fn advance_population(
         state.reporter.is_some(),
     );
     let phonation_count = if !state.lifecycle.finish_begun() && !wet_finish {
-        lend_heard_rhythm(state, cfg);
+        lend_heard_rhythm(state);
         let count = state.pop.collect_phonation_batches_into(
             &mut state.generator_model,
             &state.current_landscape,
@@ -334,10 +333,8 @@ pub(super) fn advance_population(
             ),
             &mut state.phonation_batches_buf,
         );
-        if state.temporal.attacks.is_some() {
-            for voice in &mut state.pop.voices {
-                voice.phonation_engine.set_heard_rhythm(None);
-            }
+        for voice in &mut state.pop.voices {
+            voice.phonation_engine.set_heard_rhythm(None);
         }
         count
     } else {
@@ -1002,25 +999,59 @@ pub(super) fn participation_outcome(
     })
 }
 
-/// Give every Voice that follows the heard rhythm the same view of it. The listener
-/// starts with the first such Voice, so a performance without one pays nothing.
-fn lend_heard_rhythm(state: &mut WorkerState, cfg: &WorkerConfig) {
+/// Give every Voice that follows the heard rhythm the same view of it. The rhythm
+/// starts with the first such Voice.
+fn lend_heard_rhythm(state: &mut WorkerState) {
     let weight =
         |voice: &crate::life::voice::Voice| voice.effective_control.phonation.follow_rhythm;
-    if state.temporal.attacks.is_none() && state.pop.voices.iter().any(|v| weight(v) > 0.0) {
-        state.temporal.attacks = Some(AttackListener::new(&state.log_space, cfg.fs as usize));
-    }
-    let Some(listener) = &state.temporal.attacks else {
+    if !state.pop.voices.iter().any(|v| weight(v) > 0.0) {
         return;
-    };
+    }
+    let rhythm = state.temporal.attacks.rhythm();
     for voice in &mut state.pop.voices {
         let weight = weight(voice);
         voice
             .phonation_engine
             .set_heard_rhythm((weight > 0.0).then(|| HeardRhythm {
-                shared: listener.rhythm().clone(),
+                shared: rhythm.clone(),
                 weight,
             }));
+    }
+}
+
+/// The beat to act on, so that what acts on it is heard on the beat.
+///
+/// A Voice is heard later than its command, and a cloud of drops is heard from its first
+/// drop on. If they acted on the heard beat itself, the beat would follow them, they would
+/// follow the beat, and the tempo would drift to an edge of its range. As players do, they
+/// correct their timing by what they hear.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct BeatLead(f32);
+
+impl BeatLead {
+    /// Share of the heard error corrected at each attack. An engineering value: at 0.1 the
+    /// tempo of a colony drifts by a tenth before its lead is learned.
+    const LEARNING: f32 = 0.3;
+
+    pub(super) fn learn(&mut self, meter: &crate::core::meter::MeterNetwork, confidence: f32) {
+        let longest = crate::core::onset::REFRACTORY_SEC;
+        if let Some(late) = meter
+            .onset_after_beat()
+            .filter(|late| late.abs() <= longest)
+        {
+            self.0 = (self.0 + Self::LEARNING * confidence * late).clamp(-longest, longest);
+        }
+    }
+
+    pub(super) fn applied_to(
+        self,
+        mut meter: crate::core::meter::MeterState,
+    ) -> crate::core::meter::MeterState {
+        for band in [&mut meter.beat, &mut meter.subdivision, &mut meter.measure] {
+            let turn = std::f32::consts::TAU * band.freq_hz * self.0;
+            band.phase = crate::core::phase::wrap_pm_pi(band.phase + turn);
+        }
+        meter
     }
 }
 
@@ -1034,9 +1065,11 @@ pub(super) fn drive_habitat_meter(
     if state.lifecycle.finished() {
         return;
     }
+    let start = state.timebase.frame_start_tick(state.frame_idx);
+    state.temporal.attacks.process(start, habitat_chunk);
     if let Some(observer) = state.temporal.temporal_expectation.as_mut() {
-        let now = state.timebase.frame_start_tick(state.frame_idx);
-        observer.process(now, habitat_chunk, |observation| {
+        let attacks = state.temporal.attacks.attacks();
+        observer.process_heard(start, habitat_chunk, attacks, |observation| {
             state.temporal.participation_predictions.retain(
                 |(voice_id, generation, prediction)| {
                     let mut sample_observation = observation;
@@ -1076,39 +1109,41 @@ pub(super) fn drive_habitat_meter(
             );
         });
     }
-    if let Some(listener) = &mut state.temporal.attacks {
-        let now = state.timebase.frame_start_tick(state.frame_idx);
-        listener.process(now, habitat_chunk);
-    }
     let known = habitat_chunk.iter().all(|v| v.is_finite());
-    if known {
-        state.dorsal.process(habitat_chunk);
-    }
-    let metrics = state.dorsal.last_metrics();
-    let flux = (metrics.flux.max(0.0) * 500.0).tanh().clamp(0.0, 1.0);
-    let start = state.timebase.frame_start_tick(state.frame_idx);
     let end = state.timebase.frame_end_tick(state.frame_idx);
     if state.temporal.meter.needs_felt_bands() {
+        if known {
+            state.dorsal.process(habitat_chunk);
+        }
+        let metrics = state.dorsal.last_metrics();
         state.temporal.meter.set_felt_bands(
             end,
             known.then_some([metrics.e_low, metrics.e_mid, metrics.e_high]),
         );
     }
-    let drive = known.then_some(flux);
+    let heard = known.then(|| state.temporal.attacks.heard(habitat_chunk.len()));
     let (meter, known) =
-        temporal_ports::update_meter(state, channels, cfg, drive).unwrap_or_else(|| {
+        temporal_ports::update_meter(state, channels, cfg, heard).unwrap_or_else(|| {
             (
                 state
                     .temporal
                     .meter
-                    .process_at(start, cfg.hop, cfg.fs, drive),
+                    .process_at(start, cfg.hop, cfg.fs, heard),
                 known,
             )
         });
+    if heard.is_some_and(|heard| heard.onset.fired) {
+        let confidence = meter.beat.confidence;
+        state
+            .temporal
+            .beat_lead
+            .learn(&state.temporal.meter, confidence);
+    }
+    let meter = state.temporal.beat_lead.applied_to(meter);
     state.temporal.habitat_rhythm = crate::life::time::MeterObservation {
         observed_end: Some(end),
         known,
-        flux,
+        salience: heard.unwrap_or_default().salience,
         state: meter,
     };
     // Keep the existing Voice actuation and tone modulation readout of the shared beat.

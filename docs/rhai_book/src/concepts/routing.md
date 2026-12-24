@@ -53,7 +53,7 @@ report records four perceptual levels:
   would be.
 - `static_pull_level` — `(1 - stability_level) * nearby_improvement_level`:
   unstable now, with a more stable state within reach.
-- `attention_level` — onset and spectral-flux salience of the presented audio.
+- `attention_level` — how much of the presented loudness is new, smoothed.
 
 It also reports the listener-side meter estimate (`beat_hz`, `beat_phase`,
 `beat_confidence`, `subdivision_ratio`, `subdivision_confidence`,

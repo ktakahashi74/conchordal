@@ -173,7 +173,7 @@ meter:
 ```text
 dphi_i/dt = omega_i
           + sum_j K_ij * sin(m_ij * phi_j - n_ij * phi_i)   # Regime A: n:m mode-lock
-          + input_i(t)                                       # acoustic drive (flux)
+          + input_i(t)                                       # acoustic drive
 ```
 
 - Oscillators carry a stable limit cycle (amplitude is a state, not just driven),
@@ -182,8 +182,9 @@ dphi_i/dt = omega_i
   subharmonic of delta. The ratio is selected by resonance (the ratio with the
   best phase coherence wins), not by a comb filter or an external tempo number.
 - Slow plasticity of `K_ij` lets the network learn and hold the active meter.
-- `input_i(t)` is the acoustic drive (spectral flux from `DorsalStream`). Drive
-  is the force term only; it is not the salience.
+- `input_i(t)` is the acoustic drive. Since 2026-12-24 it is the salience of the
+  attacks heard by `AttackListener` (ledger §9.3.159); it was the spectral flux from
+  `DorsalStream` before. Drive is the force term only; it is not the confidence.
 
 #### Implementation mapping (2026-10-11, recurrence implementation)
 
@@ -226,7 +227,8 @@ remain zero (unknown). Oscillator motion and onset corrections continue; the
 running onset-strength baseline is also retained. Phase zero predicts an onset,
 and first adoption clears old coordinates without counting its own onset.
 The same mechanism serves the production and listener meters, with the existing
-`MeterState` and composer API.
+`MeterState` and composer API. Since 2026-12-24 both use the composer's tempo range
+and stability.
 
 The equation above describes the broader design. This implementation has no
 independent noninteger-tempo oscillators, adaptive `K_ij`, or plastic coupling
@@ -299,10 +301,10 @@ Consequences:
   subdivision content to lock to. There is no separate gating rule.
 
 Names must keep drive and confidence distinct so reports and GUI do not blur the
-two. Use `attention_level` for onset / spectral-flux salience (drive), and
+two. Use `attention_level` for attack salience (drive), and
 `beat_confidence` / `subdivision_confidence` / `measure_confidence` for
 entrainment confidence per metrical level. Retire `theta_mag` / `delta_mag`
-style names, which are ambiguous between flux magnitude and entrainment
+style names, which are ambiguous between drive magnitude and entrainment
 confidence.
 
 ## Families Collapse Into One Continuum

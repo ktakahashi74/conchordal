@@ -401,7 +401,7 @@ pub(super) const DIRECTOR: &[FnDoc] = &[
         patch: Patch::Na,
         usage: &["temporal_basin(min_hz, max_hz)"],
         summary: "Set the meter's preferred tempo band and the initial pace for metric Voices and Flora.",
-        details: "Scene-wide initial setting in Hz; the last declaration applies to every `metric()` Population and every Flora. Its center (default 2 Hz) sets the initial metric pace and attracts the inferred beat according to `meter_stability()`. Participating presets (`entrained()`, `flow()`) keep their own `intrinsic_rate()`.",
+        details: "Scene-wide initial setting in Hz; the last declaration applies to every `metric()` Population and every Flora. Its center (default 2 Hz) sets the initial metric pace and attracts the inferred beat according to `meter_stability()`. The beat that the GUI shows, read from the presented sound, uses the same range. Participating presets (`entrained()`, `flow()`) keep their own `intrinsic_rate()`.",
     },
     FnDoc {
         name: "set_roughness_aversion",

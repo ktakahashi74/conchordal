@@ -6,7 +6,7 @@ template = "page.html"
 author = "Koichi Takahashi"
 last_updated = "2026-12-22"
 source_version = "0.6.0"
-revision_scope = "Unified acoustic-flux meter, direct MeterState, VoiceLife/TonePool/Voice actuator architecture, Rain and Room acoustics, filterbank power in place of NSGT, partitioned room convolution, and present-tense mathematical synthesis"
+revision_scope = "Unified meter driven by heard attacks, direct MeterState, VoiceLife/TonePool/Voice actuator architecture, Rain and Room acoustics, filterbank power in place of NSGT, partitioned room convolution, and present-tense mathematical synthesis"
 +++
 
 # 1. Introduction: The Bio-Acoustic Paradigm
@@ -19,7 +19,7 @@ The document follows the four architectural pillars mirroring the Manifesto's tw
 
 1. **The Psychoacoustic Coordinate System** (§2): `Log2Space` and the ERB scale replacing linear Hertz and discrete note numbers.
 2. **The Frequency Axis — the Auditory Landscape** (§3): the causal DSP pipeline deriving Roughness ($R$), Harmonicity ($H$), Consonance ($C$), habituation, and harmonic support from audio.
-3. **The Temporal Axis — the Emergent Meter** (§4): a single acoustic-flux beat oscillator and integer-ratio hierarchy that infers metrical structure from the habitat's own sound.
+3. **The Temporal Axis — the Emergent Meter** (§4): a single beat oscillator driven by heard attacks and integer-ratio hierarchy that infers metrical structure from the habitat's own sound.
 4. **The Life Engine** (§5): the agent and population models governing Voices, Flora, and Rain, along with optional cognitive memory and form layers.
 
 Mechanisms throughout the system are classified by their evidentiary basis: **principles** (published sensory or psychoacoustic models active by default), **candidates** (published formal hypotheses exposed as opt-in composer controls), and **author rules** (compositional or ecological dynamics authored specifically for the instrument). Detailed design history, numerical registrations, and acceptance records live in the repository's design ledger ([`docs/design-notes/technote-ledger.md`](https://github.com/ktakahashi74/conchordal/blob/main/docs/design-notes/technote-ledger.md)).
@@ -203,17 +203,25 @@ Separately from shared habituation, each Voice's `AdaptationContext` maintains f
 
 Musical time comprises three distinct percepts: **rhythm** (the surface pattern of onsets), **pulse** (the inferred tactus), and **meter** (hierarchical nested periodicities of subdivision, beat, and measure). Rather than scheduling notes on a master metronome, Conchordal models meter as a percept inferred from sound and fed back into ecological timing.
 
-## 4.1 The Single Acoustic-Flux `MeterNetwork`
+## 4.1 The Single `MeterNetwork`
 
-The habitat has **one** production `MeterNetwork` (`core/meter.rs`), driven solely by habitat acoustic flux from `DorsalStream`—never by internal commanded onset triggers. Voices, Flora, and Rain all observe this same production meter, and `rhythm_role` influences the pulse strictly through radiated onset amplitude. A second independent instance runs on the presentation bus for `ListenerTwin`.
+The habitat has **one** production `MeterNetwork` (`core/meter.rs`), driven solely by the attacks heard in the habitat audio—never by internal commanded onset triggers. Voices, Flora, and Rain all observe this same production meter, and `rhythm_role` influences the pulse strictly through radiated onset amplitude. A second independent instance, with the same composer-set tempo range and stability, runs on the presentation bus for `ListenerTwin`.
 
-`MeterNetwork` pairs a self-sustaining forced Hopf limit-cycle oscillator with acoustic recurrence corroboration. Between detected onsets, radius $r$ and phase $\varphi$ evolve as
+**Heard attacks.** `core/attack_listener.rs` reads 32 critical bands, 1 ERB wide and 1 ERB apart from 30 Hz to 8 kHz, 200 times a second. The power $P_b$ of a band becomes a loudness by Stevens' power law, and a trace $M_b$ holds what was heard and fades with $\tau = 0.4\,\mathrm{s}$, as forward masking does:
+
+$$ L_b = \left(\frac{P_b}{P_0} + 1\right)^{0.3} - 1, \qquad s = \frac{\sum_{40\,\mathrm{ms}} \sum_b \left[L_b - M_b\right]_+}{\max\!\left(\sum_b M_b,\,1\right)}. $$
+
+The salience $s$ is the share of the heard loudness that is new. An attack is confirmed when $s$ reaches $0.15$, at least $60\,\mathrm{ms}$ after the previous one and after $s$ has fallen below half that value. Its time is where the gain began. The constants are engineering values. A held sound and its ripple gain nothing, so they are not counted as attacks.
+
+**Acting on the beat.** A Voice is heard later than its command, and a cloud of drops is heard from its first drop on. If they acted on the heard beat itself, beat and players would follow each other and the tempo would drift to an edge of its range. Every reader of the habitat meter therefore acts on the beat advanced by one learned lead $\lambda$, corrected at each attack by $0.3\,c\,e$, where $c$ is beat confidence and $e$ the time from the beat to the heard attack ($|\lambda|, |e| \le 60\,\mathrm{ms}$).
+
+`MeterNetwork` pairs a self-sustaining forced Hopf limit-cycle oscillator with acoustic recurrence corroboration. Between heard attacks, radius $r$ and phase $\varphi$ evolve as
 
 $$ \dot r = \alpha r + \beta r^3 + F_a\,g\,s(t)\cos\varphi, \qquad \dot\varphi = \omega $$
 
 with $\alpha = 1$, $\beta = -1$, $F_a = 1$, and $g = 1 + \mathrm{stability}$. Because the unforced limit cycle has unit radius, the pulse coasts smoothly across rests and syncopations.
 
-At each detected acoustic onset $j$, the meter measures pre-correction phase error $\epsilon_j$, then adjusts period $T$ from the preceding error and phase $\varphi$ from the current error (Large & Jones 1999 gains $\eta_\varphi = 0.6$, $\eta_p = 0.1$):
+At each heard attack $j$, the meter measures pre-correction phase error $\epsilon_j$, then adjusts period $T$ from the preceding error and phase $\varphi$ from the current error (Large & Jones 1999 gains $\eta_\varphi = 0.6$, $\eta_p = 0.1$):
 
 $$ T^+ = T^-\left(1 + \eta_p\,g\,\frac{\sin\epsilon_{j-1}}{2\pi}\right), \qquad \varphi^+ = \varphi^- - \eta_\varphi\,g\,\sin\epsilon_j. $$
 
@@ -221,7 +229,7 @@ To confirm tempo from acoustic structure rather than chance transients, the mete
 
 First corroboration anchors $\varphi = 0$ to that onset without counting the onset as evidence for itself. Once established, the tactus persists across missing beats (an interval matching $2, 3,$ or $4$ current periods retains the beat). Subdivision phases follow $2\varphi, 3\varphi, 4\varphi$, while measure groupings ($2, 3,$ or $4$ beats per measure) track periodic accent recurrence on the unwrapped beat count.
 
-In research builds, an optional continuous input path (`temporal_meter_t2 = true`, default false) feeds positive rises of the 30×4 AMT 1.6 modulation bands (§5.4) into lag-overlap recurrence inside this same production meter, while habitat flux continues to supply phase and intensity.
+In research builds, an optional continuous input path (`temporal_meter_t2 = true`, default false) feeds positive rises of the 30×4 AMT 1.6 modulation bands (§5.4) into lag-overlap recurrence inside this same production meter, while heard attacks continue to supply phase and intensity.
 
 ## 4.2 Beat Confidence: Phase Locking and Pattern Recurrence
 
@@ -231,7 +239,7 @@ Each post-confirmation onset also issues a future echo target at $t_i + p$. Matc
 
 ## 4.3 Direct `MeterState` Projection
 
-`MeterNetwork` publishes `MeterState` directly—without an intermediate modulation-band wrapper—containing three `MeterBand` records (`beat`, `subdivision`, `measure`, each carrying `phase`, `freq_hz`, and `confidence`), `attention_level` (onset flux salience kept distinct from entrainment confidence), `subdivision_ratio` ($0, 2, 3, 4$), and `measure_ratio` ($0, 2, 3, 4$).
+`MeterNetwork` publishes `MeterState` directly—without an intermediate modulation-band wrapper—containing three `MeterBand` records (`beat`, `subdivision`, `measure`, each carrying `phase`, `freq_hz`, and `confidence`), `attention_level` (attack salience kept distinct from entrainment confidence), `subdivision_ratio` ($0, 2, 3, 4$), and `measure_ratio` ($0, 2, 3, 4$).
 
 Every temporal consumer reads `MeterState` directly:
 
@@ -339,7 +347,7 @@ Voices choose among three timing relations, all issuing sound through `Phonation
 
 $$ f_{\mathrm{eff}} = (1 - \ell)\,f_{\mathrm{int}} + \ell\,f_{\mathrm{beat}}, \qquad \dot\varphi = f_{\mathrm{eff}}\big(1 + \ell K\,\mathrm{err}(\varphi_{\mathrm{beat}} - \varphi)\big) $$
 
-where $\mathrm{err}(\cdot) \in [-0.5, 0.5]$ is wrapped phase error in cycles and $K$ keeps $\dot\varphi > 0$. Each Voice's `rhythm_role` scales its radiated onset amplitude—`beat` ($1.0$), `subdivision` ($0.7$), `accent` ($2.5$), `texture` ($0.85$)—so recurring accents naturally drive the acoustic-flux meter into inducing a measure without internal signaling. Optional `measure_accent(amount)` multiplies onset strength by $1 + 0.35\cdot\mathrm{amount}\cdot c_{\mathrm{meas}}\cos\varphi_{\mathrm{meas}}$ relative to the observed accent circular mean.
+where $\mathrm{err}(\cdot) \in [-0.5, 0.5]$ is wrapped phase error in cycles and $K$ keeps $\dot\varphi > 0$. Each Voice's `rhythm_role` scales its radiated onset amplitude—`beat` ($1.0$), `subdivision` ($0.7$), `accent` ($2.5$), `texture` ($0.85$)—so recurring accents naturally lead the meter to induce a measure without internal signaling. Optional `measure_accent(amount)` multiplies onset strength by $1 + 0.35\cdot\mathrm{amount}\cdot c_{\mathrm{meas}}\cos\varphi_{\mathrm{meas}}$ relative to the observed accent circular mean.
 
 ### Acoustic Participation (`entrained()` and `flow()`)
 
@@ -392,7 +400,7 @@ Flora (`life/flora.rs`) models sound as a continuous, non-negative spectral biom
 
 Local consumer–resource equations govern biomass growth, diffusion, consumption, and resource recovery with an Allee half-saturation density of $0.144$ mass per octave. By default (`leave_self_out(true)`), a habitat-routed Flora subtracts its own habitat PCM before computing both external band resource consumption (via its own filterbank power projection) and base C/H for growth; setting `leave_self_out(false)` allows a Flora to self-sustain on its own partials. ERB cells decompose biomass into tracked tonal lanes (`sine()` / `resonant()`) and optional diffuse noise (`residual(true)`).
 
-Every Flora shares the single habitat acoustic-flux meter through a private `BeatClock` (coupling $0.95$, seeded at the scene's `temporal_basin` center). When a beat is confirmed, tonal lane births and discrete replacements open on beat crossings (falling back to continuous allocation when no beat holds). `pace(k)` (default $1$, minimum $1/64$, live-patchable) scales ecological time relative to clock velocity $f$ (Hz) and opportunity ratio $r$ (switching to confirmed subdivision $r \in \{2, 3, 4\}$ when $k > 20$):
+Every Flora shares the single habitat meter through a private `BeatClock` (coupling $0.95$, seeded at the scene's `temporal_basin` center). When a beat is confirmed, tonal lane births and discrete replacements open on beat crossings (falling back to continuous allocation when no beat holds). `pace(k)` (default $1$, minimum $1/64$, live-patchable) scales ecological time relative to clock velocity $f$ (Hz) and opportunity ratio $r$ (switching to confirmed subdivision $r \in \{2, 3, 4\}$ when $k > 20$):
 
 $$ p = \frac{f}{2}\min\{k,\, 20r\}, \qquad \Delta t_{\mathrm{eco}} = p\,\Delta t $$
 
@@ -433,7 +441,7 @@ Every simulation hop executes one deterministic perception–action cycle:
 1. Rendered habitat audio flows to the **Analysis Thread**; presentation audio flows to the **Listener-Analysis Thread** (passing through `RoomBuses` when room acoustics are active).
 2. The **Analysis Thread** produces raw `Landscape` fields ($R_{01}, H_{01}$, subjective intensity, and conditional power/support data).
 3. The **Worker Thread** merges the snapshot, computes base Consonance representations, advances `HabituationField`, and publishes effective views.
-4. The **Worker Thread** advances the single habitat `MeterNetwork` strictly from habitat acoustic flux (`DorsalStream`) and publishes `MeterState` directly.
+4. The **Worker Thread** advances the single habitat `MeterNetwork` strictly from attacks heard in the habitat audio (`AttackListener`) and publishes `MeterState` directly.
 5. `Community` advances Voices (pitch search, `VoiceLife`, `PhonationEngine`, Voice actuator, respawn), Flora (biomass, resource, lanes), and Rain (Poisson impacts, `Sway`, resonant objects).
 6. When `[dcc]` coupling is nonzero, `ListenerTwin` `static_pull_level * coupling_strength` adds a bounded temperature bonus to Voice pitch search.
 7. `ScheduleRenderer` applies `PhonationBatch` commands against `TonePool`, renders block-major into habitat and presentation buses, and records completed receipts in `ExecutionLog`.
@@ -483,9 +491,9 @@ The bundled `samples/` directory demonstrates how simple local rules produce con
 
 # 8. Conclusion
 
-Conchordal replaces symbolic musical abstractions with continuous physiological models: `Log2Space` and ERB critical bands, causal filterbank roughness and Sibling Projection harmonicity, a single acoustic-flux emergent meter, and living populations of Voices, Flora, and Rain coupled solely through sound. Controlled experiments reported in *"Conchordal: Emergent Harmony via Direct Cognitive Coupling in a Psychoacoustic Landscape"* (arXiv:2603.25637) established self-organization, selection, synchronization, and hereditary accumulation on this terrain.
+Conchordal replaces symbolic musical abstractions with continuous physiological models: `Log2Space` and ERB critical bands, causal filterbank roughness and Sibling Projection harmonicity, a single emergent meter driven by heard attacks, and living populations of Voices, Flora, and Rain coupled solely through sound. Controlled experiments reported in *"Conchordal: Emergent Harmony via Direct Cognitive Coupling in a Psychoacoustic Landscape"* (arXiv:2603.25637) established self-organization, selection, synchronization, and hereditary accumulation on this terrain.
 
-The current v0.6.0 architecture unifies the temporal axis onto one acoustic-flux `MeterNetwork` and direct `MeterState`, consolidates voice execution into `VoiceLife`, the Voice actuator, recycled `TonePool`, and block-major rendering, adds stochastic `Rain` and measured room acoustics alongside `Flora`, and exposes composer-level cognitive memory and form controls with transparent evidentiary boundaries.
+The current v0.6.0 architecture unifies the temporal axis onto one `MeterNetwork` driven by heard attacks and direct `MeterState`, consolidates voice execution into `VoiceLife`, the Voice actuator, recycled `TonePool`, and block-major rendering, adds stochastic `Rain` and measured room acoustics alongside `Flora`, and exposes composer-level cognitive memory and form controls with transparent evidentiary boundaries.
 
 # 9. Manifesto Correspondence and Open Problems
 
@@ -497,7 +505,7 @@ This chapter summarizes which commitments of the Manifesto the running instrumen
 | :--- | :--- | :--- | :--- |
 | Generation without symbolic intermediaries | `Log2Space` + Landscape; no note names, scales, or time signatures in the engine | §2–4 | Implemented |
 | Frequency-axis terrain (cochlea/brainstem) | Causal filterbank, Roughness convolution, Sibling Projection Harmonicity, bilinear Consonance | §3 | Implemented |
-| Temporal-axis terrain (neural resonance) | Single acoustic-flux `MeterNetwork` (forced Hopf + onset recurrence; T2 recurrence in research builds) + direct `MeterState`; `metric()`, `entrained()`, `flow()` | §4, §5.4 | Partial (cross-condition persistence and opt-in measure accent remain active research) |
+| Temporal-axis terrain (neural resonance) | Single `MeterNetwork` driven by heard attacks (forced Hopf + onset recurrence; T2 recurrence in research builds) + direct `MeterState`; `metric()`, `entrained()`, `flow()` | §4, §5.4 | Partial (cross-condition persistence and opt-in measure accent remain active research) |
 | Landscape variability (culture, habituation) | Consonance kernel, `set_roughness_aversion`, `set_harmonicity_preference`, default-on `HabituationField` | §3.4–3.5 | Partial (cultural tuning systems open) |
 | Adaptation and expectation | `AdaptationContext`, `HabituationField`, recurrence/energy forecasts, PPM-Decay / AR(1) / IPEM / LBDM / temporal harmonic relations | §3.4–3.5, §5.5 | Partial (opt-in cognitive layers implemented; unified long-context phrase planning open) |
 | Acoustic life: perception, metabolism, autonomy | `VoiceLife`, `PitchController`, `PhonationEngine`, Voice actuator, viability & respawn | §5.1–5.3 | Implemented |

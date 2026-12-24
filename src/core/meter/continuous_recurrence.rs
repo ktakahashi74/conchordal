@@ -772,7 +772,7 @@ impl MeterNetwork {
         start: u64,
         end: u64,
         dt: f32,
-        drive: Option<f32>,
+        heard: Option<Heard>,
     ) -> MeterState {
         let state = self.continuous_mut().expect("continuous mode");
         assert!(start == state.fast_end && end > start);
@@ -786,7 +786,14 @@ impl MeterNetwork {
         state.predicted *= decay;
         state.observed *= decay;
         state.expire(end);
-        self.process_evidence(dt, drive, 0, 0, 1.0)
+        self.process_evidence(dt, heard, 0, 0, 1.0)
+    }
+
+    /// `continuous_fast` with a drive value in place of a listener.
+    #[cfg(test)]
+    pub(crate) fn continuous_drive(&mut self, start: u64, end: u64, dt: f32, drive: f32) {
+        let heard = self.hand_drive.hear(dt, Some(drive));
+        self.continuous_fast(start, end, dt, heard);
     }
 
     pub(crate) fn continuous_ingest(&mut self, p: Packet) -> Result<(), &'static str> {
@@ -803,7 +810,10 @@ impl MeterNetwork {
             self.beat_phi = 0.0;
             self.beat_omega = TAU * F_BEAT_INIT;
             self.beat_r = 0.1;
-            self.onset_detector = OnsetDetector::default();
+            #[cfg(test)]
+            {
+                self.hand_drive = OnsetDetector::default();
+            }
             self.onset_age = None;
             self.pending_period = None;
             self.seeded = false;
@@ -906,7 +916,12 @@ mod tests {
         }
     }
     fn step(m: &mut MeterNetwork, j: u64, value: f64) {
-        m.continuous_fast(j * 512, (j + 1) * 512, 512.0 / 48000.0, Some(0.0));
+        m.continuous_fast(
+            j * 512,
+            (j + 1) * 512,
+            512.0 / 48000.0,
+            Some(Heard::default()),
+        );
         m.continuous_ingest(packet(j, value)).unwrap();
         m.continuous_finish();
     }
@@ -1035,11 +1050,11 @@ mod tests {
         m.enable_continuous(48000, 512, false);
         let dt = 512.0 / 48000.0;
         for j in 0..512 {
-            m.continuous_fast(
+            m.continuous_drive(
                 j * 512,
                 (j + 1) * 512,
                 dt,
-                Some(if j % 47 == 0 { 1.0 } else { 0.0 }),
+                if j % 47 == 0 { 1.0 } else { 0.0 },
             );
             let value = if j % 47 == 0 { 1.0 } else { 0.0 };
             m.continuous_ingest(packet(j, value)).unwrap();

@@ -141,7 +141,7 @@ pub(super) fn update_meter(
     _: &mut WorkerState,
     _: &mut TemporalChannels,
     _: &WorkerConfig,
-    _: Option<f32>,
+    _: Option<crate::core::onset::Heard>,
 ) -> Option<(crate::core::meter::MeterState, bool)> {
     None
 }

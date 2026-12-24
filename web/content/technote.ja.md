@@ -6,7 +6,7 @@ template = "page.html"
 author = "Koichi Takahashi"
 last_updated = "2026-12-22"
 source_version = "0.6.0"
-revision_scope = "単一音響フラックス拍節推定器、直接 MeterState、VoiceLife・TonePool・Voice 実行部の構成、Rain および音響空間モデル、NSGT に代わるフィルタバンクのパワー、分割畳み込みの部屋への同期と現在形記述への再構成"
+revision_scope = "聴こえた打音で動く単一の拍節推定器、直接 MeterState、VoiceLife・TonePool・Voice 実行部の構成、Rain および音響空間モデル、NSGT に代わるフィルタバンクのパワー、分割畳み込みの部屋への同期と現在形記述への再構成"
 +++
 
 # 1. 導入：バイオアコースティック・パラダイム
@@ -19,7 +19,7 @@ Conchordal は、記号操作を前提とする従来の生成音楽や計算機
 
 1. **心理音響座標系**（§2）：線形 Hz や離散音高番号に代わる `Log2Space` と ERB 尺度。
 2. **周波数軸——聴覚ランドスケープ**（§3）：実音から粗さ（$R$）、調波性（$H$）、協和性（$C$）、順応減衰、調波支持を導く因果 DSP パイプライン。
-3. **時間軸——創発する拍節**（§4）：生息環境の音響フラックスのみから拍と階層的な拍節構造を推定する単一の拍節推定器（`MeterNetwork`）と `MeterState`。
+3. **時間軸——創発する拍節**（§4）：生息環境で聴こえた打音のみから拍と階層的な拍節構造を推定する単一の拍節推定器（`MeterNetwork`）と `MeterState`。
 4. **ライフエンジン**（§5）：Voice・Flora・Rain の挙動と合成、および任意有効化できる認知記憶・形式層。
 
 各機構はその根拠に応じて**原理**（既定で働く聴覚・心理音響モデル）、**候補**（公開済みの形式仮説を任意軸として採用したもの）、**作者規則**（楽器のために設計した作曲・生態規則）に区分する。設計判断の経緯、数値登録、検証記録はリポジトリの設計台帳（[`docs/design-notes/technote-ledger.ja.md`](https://github.com/ktakahashi74/conchordal/blob/main/docs/design-notes/technote-ledger.ja.md)）に集約する。
@@ -203,9 +203,17 @@ $$ h_i(t + \Delta t) = a\,h_i(t) + (1 - a)\,d_i, \qquad a = e^{-\Delta t/\tau} $
 
 音楽時間は三つの知覚層に分かれる。**リズム**は実際に鳴るオンセット列の表層であり、**パルス（拍・タクトゥス）**は聴取者が足踏みを合わせる規則的脈動の推論であり、**拍節**はその拍を分割と小節へ入れ子に構造化した知覚であって、楽譜上の命令である拍子記号とは異なる。Conchordal は中央メトロノームを置かず、生態系自身の放射音から拍節を知覚し、その知覚が生態系の時間行動を引き込む閉ループを構成する。
 
-## 4.1 単一音響フラックス `MeterNetwork`
+## 4.1 単一の `MeterNetwork`
 
-生息環境には**単一**の生成側拍節推定器 `MeterNetwork`（`core/meter.rs`）のみが存在し、`DorsalStream` による生息環境バスの音響フラックスのみを入力とする。内部コマンド由来のオンセット駆動や Flora 専用の二重の拍節推定器は存在しない。Voice・Flora・Rain のすべてがこの一つの `MeterNetwork` を共有し、`rhythm_role` は放射音の振幅強弱のみを通じて拍形成に寄与する。提示バス側には `ListenerTwin` 用の独立した別インスタンスが走る。
+生息環境には**単一**の生成側拍節推定器 `MeterNetwork`（`core/meter.rs`）のみが存在し、生息環境バスの音から聴き取った打音のみを入力とする。内部コマンド由来のオンセット駆動や Flora 専用の二重の拍節推定器は存在しない。Voice・Flora・Rain のすべてがこの一つの `MeterNetwork` を共有し、`rhythm_role` は放射音の振幅強弱のみを通じて拍形成に寄与する。提示バス側には `ListenerTwin` 用の独立した別インスタンスが走り、作曲者が決めたテンポの範囲と安定度を同じように使う。
+
+**打音の聴き取り。** `core/attack_listener.rs` は、30 Hz〜8 kHz に 1 ERB 間隔で並べた 1 ERB 幅の臨界帯域 32 本を、毎秒 200 回読む。帯域のパワー $P_b$ を Stevens のべき法則で大きさ $L_b$ に直し、聴こえていた大きさの跡 $M_b$ を、継時マスキングのように $\tau = 0.4\,\mathrm{s}$ で薄れさせる。
+
+$$ L_b = \left(\frac{P_b}{P_0} + 1\right)^{0.3} - 1, \qquad s = \frac{\sum_{40\,\mathrm{ms}} \sum_b \left[L_b - M_b\right]_+}{\max\!\left(\sum_b M_b,\,1\right)}. $$
+
+顕著性 $s$ は、聴こえている大きさのうち新しく加わった割合である。直前の打音から $60\,\mathrm{ms}$ 以上たち、$s$ が一度閾値の半分を下回ったあとで $0.15$ に達すると、打音とする。時刻は、大きさが増え始めた所に置く。これらの定数は工学的な値である。持続音とその揺れは大きさを増やさないので、打音に数えない。
+
+**拍に合わせて動く。** Voice の音は指令より遅れて聴こえ、雨粒の群れは最初の粒から聴こえる。聴こえた拍そのものに合わせて動くと、拍と演奏が互いを追い、テンポが範囲の端まで流れる。そこで、生息環境の拍を読むものは全て、学習した先行量 $\lambda$ だけ進めた拍に合わせて動く。$\lambda$ は打音ごとに $0.3\,c\,e$ だけ直す。$c$ は拍の確信度、$e$ は拍から打音までの時間である（$|\lambda|, |e| \le 60\,\mathrm{ms}$）。
 
 `MeterNetwork` は自律振動する強制 Hopf リミットサイクル振動子と音響反復照合を組み合わせる。オンセット検出の間、半径 $r$ と位相 $\varphi$ は次式で進む。
 
@@ -221,7 +229,7 @@ $$ T^+ = T^-\left(1 + \eta_p\,g\,\frac{\sin\epsilon_{j-1}}{2\pi}\right), \qquad 
 
 初回の確証ではそのオンセットへ $\varphi = 0$ を固定し、それ自身を確信度証拠には数えない。確立済みの拍は 2〜4 拍分の欠落を跨いでも維持される。分割位相は $2\varphi, 3\varphi, 4\varphi$ を追い、小節群（2・3・4 拍）は累積拍数上の強拍反復から検出する。
 
-研究ビルド専用の連続入力経路（`temporal_meter_t2 = true`、既定 false）を有効にすると、AMT 1.6 による $30 \times 4$ 変調帯域（§5.4）の正の立ち上がり重なりがこの同一の `MeterNetwork` へ周期候補を供給する。この場合も位相・強度更新は音響フラックスが担う。
+研究ビルド専用の連続入力経路（`temporal_meter_t2 = true`、既定 false）を有効にすると、AMT 1.6 による $30 \times 4$ 変調帯域（§5.4）の正の立ち上がり重なりがこの同一の `MeterNetwork` へ周期候補を供給する。この場合も位相・強度更新は聴こえた打音が担う。
 
 ## 4.2 拍確信度：位相同期とパターン反復
 
@@ -231,7 +239,7 @@ $$ T^+ = T^-\left(1 + \eta_p\,g\,\frac{\sin\epsilon_{j-1}}{2\pi}\right), \qquad 
 
 ## 4.3 直接 `MeterState` の参照
 
-`MeterNetwork` は中間的な神経帯域ラッパーを介さず、`MeterState` を直接公開する。`MeterState` は三つの `MeterBand`（`beat`, `subdivision`, `measure`、各々 `phase`, `freq_hz`, `confidence` を保持）、フラックス顕著性を確信度と切り分けて表す `attention_level`、および検出された整数比 `subdivision_ratio`・`measure_ratio`（各 $0, 2, 3, 4$）から成る。
+`MeterNetwork` は中間的な神経帯域ラッパーを介さず、`MeterState` を直接公開する。`MeterState` は三つの `MeterBand`（`beat`, `subdivision`, `measure`、各々 `phase`, `freq_hz`, `confidence` を保持）、打音の顕著性を確信度と切り分けて表す `attention_level`、および検出された整数比 `subdivision_ratio`・`measure_ratio`（各 $0, 2, 3, 4$）から成る。
 
 すべての時間消費者はこの `MeterState` を直接読む。
 
@@ -339,7 +347,7 @@ Voice は三つの時間関係から一つを選び、いずれも `PhonationEng
 
 $$ f_{\mathrm{eff}} = (1 - \ell)\,f_{\mathrm{int}} + \ell\,f_{\mathrm{beat}}, \qquad \dot\varphi = f_{\mathrm{eff}}\big(1 + \ell K\,\mathrm{err}(\varphi_{\mathrm{beat}} - \varphi)\big) $$
 
-ここで $\mathrm{err}(\cdot) \in [-0.5, 0.5]$ は周期折り返し位相誤差、$K$ は $\dot\varphi > 0$ を保つ固定利得である。各 Voice の `rhythm_role` は放射オンセット振幅を倍率調整する（`beat` $1.0$、`subdivision` $0.7$、`accent` $2.5$、`texture` $0.85$）ため、内部通信なしに強拍の反復が音響フラックス経由で小節を創発させる。任意の `measure_accent(amount)` は観測強拍の円平均位相に対し倍率 $1 + 0.35\cdot\mathrm{amount}\cdot c_{\mathrm{meas}}\cos\varphi_{\mathrm{meas}}$ を掛ける。
+ここで $\mathrm{err}(\cdot) \in [-0.5, 0.5]$ は周期折り返し位相誤差、$K$ は $\dot\varphi > 0$ を保つ固定利得である。各 Voice の `rhythm_role` は放射オンセット振幅を倍率調整する（`beat` $1.0$、`subdivision` $0.7$、`accent` $2.5$、`texture` $0.85$）ため、内部通信なしに強拍の反復が聴こえた打音を通じて小節を創発させる。任意の `measure_accent(amount)` は観測強拍の円平均位相に対し倍率 $1 + 0.35\cdot\mathrm{amount}\cdot c_{\mathrm{meas}}\cos\varphi_{\mathrm{meas}}$ を掛ける。
 
 ### 音響参加（`entrained()` と `flow()`）
 
@@ -392,7 +400,7 @@ Flora（`life/flora.rs`）は有界な `Log2Space` 帯域上に分布する連�
 
 生長・拡散・消費・資源回復は局所消費者–資源方程式に従い、Allee 半飽和密度はオクターブあたり $0.144$ 質量である。既定（`leave_self_out(true)`）では生息環境送出の Flora が自身の PCM を差し引いて外部資源消費（自身のフィルタバンクのパワー射影）と生長用基底 C/H の双方を算出する。`leave_self_out(false)` を選ぶと自身の倍音格子による自己維持が可能となる。ERB セルごとに生物量を追跡調波レーン（`sine()` / `resonant()`）と任意の拡散雑音（`residual(true)`）へ分解して合成する。
 
-すべての Flora は単一の生息環境音響フラックス拍節推定器を私的 `BeatClock`（結合強度 $0.95$、初期速度は `temporal_basin` 中心）経由で参照する。拍が確証されている間は拍跨ぎで新レーン誕生と離散置換を許可し、未確証時は連続配分へ移る。`pace(k)`（既定 $1$、下限 $1/64$、ライブ変更可）は時計速度 $f$（Hz）と機会比 $r$（$k > 20$ かつ分割確証時は $r \in \{2, 3, 4\}$）に対し次式で生態時間を駆動する。
+すべての Flora は生息環境の単一の拍節推定器を私的 `BeatClock`（結合強度 $0.95$、初期速度は `temporal_basin` 中心）経由で参照する。拍が確証されている間は拍跨ぎで新レーン誕生と離散置換を許可し、未確証時は連続配分へ移る。`pace(k)`（既定 $1$、下限 $1/64$、ライブ変更可）は時計速度 $f$（Hz）と機会比 $r$（$k > 20$ かつ分割確証時は $r \in \{2, 3, 4\}$）に対し次式で生態時間を駆動する。
 
 $$ p = \frac{f}{2}\min\{k,\, 20r\}, \qquad \Delta t_{\mathrm{eco}} = p\,\Delta t $$
 
@@ -433,7 +441,7 @@ Conchordal はリアルタイム音声合成と数値聴覚解析を両立する
 1. 合成済みの生息環境音は**解析スレッド**へ、提示音は（有効時は `RoomBuses` を経て）**聴取解析スレッド**へ送られる。
 2. **解析スレッド**が最新の生 `Landscape`（$R_{01}, H_{01}$、主観強度、必要時のパワー・支持場）を返す。
 3. **ワーカースレッド**がスナップショットを取り込み、基底協和表現と `HabituationField` を更新して実効場を公開する。
-4. **ワーカースレッド**が生息環境バスの音響フラックス（`DorsalStream`）のみから単一の `MeterNetwork` を進め、`MeterState` を直接公開する。
+4. **ワーカースレッド**が生息環境バスで聴こえた打音（`AttackListener`）のみから単一の `MeterNetwork` を進め、`MeterState` を直接公開する。
 5. `Community` が Voice（音高探索・`VoiceLife`・`PhonationEngine`・実行部・再生産）、Flora（生物量・資源・レーン）、Rain（ポアソン衝突・`Sway`・共鳴物体）を前進させる。
 6. `[dcc]` 結合が非ゼロのとき、`ListenerTwin` の `static_pull_level * coupling_strength` が有界な探索温度加算として Voice へ還流する。
 7. `ScheduleRenderer` が `PhonationBatch` を `TonePool` へ適用し、生息環境・提示両バスをブロック単位で合成しつつ確定記録を `ExecutionLog` へ蓄える。
@@ -483,9 +491,9 @@ Conductor は [Rhai](https://rhai.rs/) を組み込み、作曲者がマクロ�
 
 # 8. 結論
 
-Conchordal は音符や拍格子といった記号的抽象を、連続的な生理モデル——`Log2Space` と ERB 臨界帯域、因果フィルタバンク粗さと兄弟投影調波性、単一音響フラックスによる創発的拍節、そして放射音のみで結ばれた Voice・Flora・Rain の生態系——へ置き換える。論文 *"Conchordal: Emergent Harmony via Direct Cognitive Coupling in a Psychoacoustic Landscape"*（arXiv:2603.25637）の統制実験は、この知覚地形上での自己組織化、淘汰、同期、および遺伝的蓄積を実証した。
+Conchordal は音符や拍格子といった記号的抽象を、連続的な生理モデル——`Log2Space` と ERB 臨界帯域、因果フィルタバンク粗さと兄弟投影調波性、聴こえた打音による創発的拍節、そして放射音のみで結ばれた Voice・Flora・Rain の生態系——へ置き換える。論文 *"Conchordal: Emergent Harmony via Direct Cognitive Coupling in a Psychoacoustic Landscape"*（arXiv:2603.25637）の統制実験は、この知覚地形上での自己組織化、淘汰、同期、および遺伝的蓄積を実証した。
 
-現在の v0.6.0 構成は、時間軸を単一音響フラックス `MeterNetwork` と直接 `MeterState` へ統一し、Voice 実行を `VoiceLife`・Voice 実行部・再利用 `TonePool`・ブロック合成へ整理したうえで、確率的 `Rain`・実測音響空間・根拠区分を明示した任意認知記憶層を統合している。
+現在の v0.6.0 構成は、時間軸を、聴こえた打音で動く単一の `MeterNetwork` と直接 `MeterState` へ統一し、Voice 実行を `VoiceLife`・Voice 実行部・再利用 `TonePool`・ブロック合成へ整理したうえで、確率的 `Rain`・実測音響空間・根拠区分を明示した任意認知記憶層を統合している。
 
 # 9. Manifesto との対応および未解決課題
 
@@ -497,7 +505,7 @@ Conchordal は音符や拍格子といった記号的抽象を、連続的な生
 | :--- | :--- | :--- | :--- |
 | 記号中間表現を排した生成 | `Log2Space` と Landscape。エンジン内に音名・音階・拍子記号を持たない | §2–4 | 実装済み |
 | 周波数軸の地形（蝸牛・脳幹モデル） | 因果フィルタバンク、粗さ畳み込み、兄弟投影調波性、双線形協和カーネル | §3 | 実装済み |
-| 時間軸の地形（神経振動） | 単一音響フラックス `MeterNetwork`（強制 Hopf ＋ オンセット反復、T2 反復は研究ビルド）と直接 `MeterState`、`metric()`/`entrained()`/`flow()` | §4, §5.4 | 部分的（多様な条件での時間関係持続と小節強拍は継続課題） |
+| 時間軸の地形（神経振動） | 聴こえた打音で動く単一の `MeterNetwork`（強制 Hopf ＋ オンセット反復、T2 反復は研究ビルド）と直接 `MeterState`、`metric()`/`entrained()`/`flow()` | §4, §5.4 | 部分的（多様な条件での時間関係持続と小節強拍は継続課題） |
 | 地形の可変性（文化・順応） | 協和カーネル、`set_roughness_aversion`、`set_harmonicity_preference`、既定有効の `HabituationField` | §3.4–3.5 | 部分的（文化固有の音律体系は未統合） |
 | 順応と予測 | `AdaptationContext`、`HabituationField`、反復・エネルギー予測、PPM-Decay / AR(1) / IPEM / LBDM / 時間的調波関係 | §3.4–3.5, §5.5 | 部分的（任意認知層は実装済み、統合的長期フレーズ計画は未解決） |
 | 音響的生命：知覚・代謝・自律 | `VoiceLife`, `PitchController`, `PhonationEngine`, Voice 実行部, 生存適格と再生産 | §5.1–5.3 | 実装済み |

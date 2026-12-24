@@ -2149,6 +2149,7 @@ mod tests {
     fn prediction_and_observation_allocate_nothing_after_construction() {
         let mut model = TemporalExpectation::new(0.01);
         let mut acoustic = AcousticTemporalExpectation::new(48_000).unwrap();
+        let mut ear = crate::core::attack_listener::AttackListener::new(48_000);
         let audio = [0.125; 512];
         let mut own = OwnSoundHistory::new(&acoustic, 0);
         let mut matches = 0;
@@ -2160,7 +2161,8 @@ mod tests {
                 matches += 1;
                 std::hint::black_box(matched.issued_features.unwrap());
             });
-            acoustic.process(i * 512, &audio, |r| {
+            ear.process(i * 512, &audio);
+            acoustic.process_heard(i * 512, &audio, ear.attacks(), |r| {
                 std::hint::black_box(r);
             });
             std::hint::black_box(acoustic.predict_at_frame((i + 1) * 512));

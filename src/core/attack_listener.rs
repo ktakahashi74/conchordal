@@ -382,7 +382,7 @@ mod tests {
         let mut ear = AttackListener::new(fs);
         ear.rhythm();
         crate::runtime_profile::begin_allocations();
-        for (i, part) in pcm.chunks_exact(512).enumerate() {
+        for (i, part) in pcm.as_chunks::<512>().0.iter().enumerate() {
             ear.process(512 * i as u64, part);
         }
         let a = crate::runtime_profile::finish_allocations().unwrap();

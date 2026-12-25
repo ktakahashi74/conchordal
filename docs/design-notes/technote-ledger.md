@@ -12855,12 +12855,10 @@ The three sentences and their §9.1 status (check SIMP-M4-20261126):
 
 **English aligned with the Japanese (11-26, author adoption).** The last sentence of the temporal-axis section read "結びつけていく" (an ongoing aim) in Japanese and "the system links" (a present capability) in English. The English now reads "is meant to link".
 
-**Publication.** Publication is on 2026-12-25 (M5 of the directive), with the author's permission. Until then the draft stays off main, because a web/ change on main deploys to the site.
+**Publication.** The publication date is 2026-12-25 (M5 of the directive). The draft stayed on its branch until then, because a web/ change on main deploys to the site.
 
 <a id="sustained-colony-cfr1-20261129"></a>
 ### 9.3.144 2026-11-28 to 11-29: A sustained colony for the demo (CFR-1)
-
-Section 9.3.143 is the Manifesto anniversary record; it lives on its own branch and joins main with it.
 
 **Request.** For the demo the author asked for a sustained piece with a brisk harmonic progression, like the showcase of the ALIFE 2026 paper. Line and Rain do not show that.
 

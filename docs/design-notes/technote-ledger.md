@@ -12857,7 +12857,7 @@ The three sentences and their §9.1 status (check SIMP-M4-20261126):
 
 **The Individual phrase returns to the first edition (12-25, author adoption).** The temporal-axis section now names "neural rhythms in the brain", so the first edition's "synchronizes with neural rhythms along the time axis" has a referent in the text. The published edition differs from the first in two places, the temporal-axis section and the Scenario phrase. As with the three sentences, the §9.1 table holds the implementation status.
 
-**Publication.** The publication date is 2026-12-25 (M5 of the directive). The draft stayed on its branch until then, because a web/ change on main deploys to the site.
+**Publication.** The publication date is 2026-12-25 (M5 of the directive). The draft stayed on its branch until then, because a web/ change on main deploys to the site. The page keeps the first edition's date, 2025-12-25, and one line gives the revision date with a link to the first edition's PDF (author adoption).
 
 <a id="sustained-colony-cfr1-20261129"></a>
 ### 9.3.144 2026-11-28 to 11-29: A sustained colony for the demo (CFR-1)

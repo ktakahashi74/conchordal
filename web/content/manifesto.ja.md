@@ -9,6 +9,7 @@ author_email = "contact@conchordal.org"
 
 **著者:** 髙橋恒一  
 **日付:** 2025-12-25  
+**改訂:** 2026-12-25（[初版 PDF](/pdf/conchordal_manifesto_ja.pdf)）  
 **Email:** contact@conchordal.org
 
 **音楽とは、物理的な振動現象と、それを受け取る人間の認知システムとの間に生じる相互作用の劇である。**

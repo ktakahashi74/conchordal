@@ -9,6 +9,7 @@ author_email = "contact@conchordal.org"
 
 **Author:** Koichi Takahashi  
 **Date:** 2025-12-25  
+**Revised:** 2026-12-25 ([first edition, PDF](/pdf/conchordal_manifesto.pdf))  
 **Email:** contact@conchordal.org
 
 ***Music is the drama that unfolds between physical vibration and the human cognitive system that receives it.***

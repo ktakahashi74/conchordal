@@ -12855,6 +12855,8 @@ The three sentences and their §9.1 status (check SIMP-M4-20261126):
 
 **English aligned with the Japanese (11-26, author adoption).** The last sentence of the temporal-axis section read "結びつけていく" (an ongoing aim) in Japanese and "the system links" (a present capability) in English. The English now reads "is meant to link".
 
+**The Individual phrase returns to the first edition (12-25, author adoption).** The temporal-axis section now names "neural rhythms in the brain", so the first edition's "synchronizes with neural rhythms along the time axis" has a referent in the text. The published edition differs from the first in two places, the temporal-axis section and the Scenario phrase. As with the three sentences, the §9.1 table holds the implementation status.
+
 **Publication.** The publication date is 2026-12-25 (M5 of the directive). The draft stayed on its branch until then, because a web/ change on main deploys to the site.
 
 <a id="sustained-colony-cfr1-20261129"></a>

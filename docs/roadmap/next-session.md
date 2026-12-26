@@ -14,12 +14,12 @@
 
 ## 再開点（2026年12月26日）
 
-- 公開版は v0.6.6（2026年12月24日）。デモは Rain、Line、Colony、Entrances の四曲。
+- 公開版は v0.6.7（2026年12月26日）。デモは Rain、Line、Colony、Entrances の四曲。
   拍は打音から読む（台帳 §9.3.159）。公開後の作者の試聴と、iPhone・iPad での
   Entrances の通し再生は、記録がまだない。
 - Entrances の計算を軽くした（台帳 §9.3.160）。
   次に軽くする候補は `.orchestration/units/ENTRANCES-COST-20261226/report.md` にある。
-  `main` への push、リリース、デモの切り替えの状態は、そこと `status.md` で確かめる。
+  v0.6.7 に入り、公開デモもこの版を使う。
 - 発音時刻の共通の地形（`follow_rhythm`）と `move_on`、`tie_repeats` は `main` にある。
   それより前の時間の DCC の試作は、通常版に入れず、それぞれの研究ブランチに残している。
   単位ごとの結果と作者の返答は `status.md` の DCC の行から探す。

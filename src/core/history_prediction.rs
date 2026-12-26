@@ -1,6 +1,6 @@
 //! Matching-horizon energy regression from observed auditory history.
 
-use crate::core::compensated::Sum;
+use crate::core::compensated::{Sum, product_error};
 use std::cell::{Cell, RefCell};
 
 use crate::core::temporal_expectation::{ENERGY_PENDING_LEN, FORECAST_LEN, FORECAST_STRIDE};
@@ -155,7 +155,7 @@ impl Gram {
                     let mut r = Sum { hi: x[i], lo: 0.0 };
                     for (j, &p) in projected.iter().enumerate() {
                         let g = self.sum[i.max(j)][i.min(j)];
-                        // Independent TwoSum/FMA residual of the retained (hi, lo)
+                        // Independent error-free residual of the retained (hi, lo)
                         // Gram, rather than a rounded f64 reconstruction of G.
                         let two_sum = |a: f64, b: f64| {
                             let hi = a + b;
@@ -166,7 +166,7 @@ impl Gram {
                             }
                         };
                         let product = g.hi * -p;
-                        let low = g.hi.mul_add(-p, -product) + g.lo * -p;
+                        let low = product_error(g.hi, -p, product) + g.lo * -p;
                         let a = two_sum(r.hi, product);
                         let b = two_sum(r.lo, low);
                         let c = two_sum(a.hi, a.lo + b.hi);

@@ -8,7 +8,7 @@ use crate::core::landscape::LandscapeParams;
 use crate::core::log2space::Log2Space;
 use crate::core::roughness_kernel::erb_grid;
 use crate::core::utils::a_weighting_gain_pow;
-use fearless_simd::{Level, Simd, prelude::*};
+use fearless_simd::{Level, Simd, dispatch, prelude::*};
 use rustfft::num_complex::Complex32;
 use std::f32::consts::TAU;
 
@@ -27,11 +27,9 @@ pub(crate) use test_support::{
 #[path = "auditory_statistics.rs"]
 mod statistics;
 
-// Flush decayed filterbank states every 64 samples at -300 dBFS (1e-15). In the
-// production regime (48 kHz, beta = 0.25), the highest channel decays by at most ~6e-3
-// per 64 samples, keeping sustained decay states (>= 6e-18) and squared energy/correlation
-// terms (>= 3.6e-35) well above f32::MIN_POSITIVE (1.175e-38) while staying 24 orders
-// below floor_density (1e-6).
+// Flush decayed filterbank states every 64 samples at -300 dBFS (1e-15). A state above the
+// threshold decays so little in 64 samples that it and its squared energy/correlation terms
+// stay above f32::MIN_POSITIVE, while the threshold is 24 orders below floor_density (1e-6).
 const BANK_FLUSH_BLOCK: usize = 64;
 const BANK_STATE_FLUSH: f32 = 1e-15;
 const BANK_POWER_FLUSH: f32 = 1e-30;
@@ -64,19 +62,101 @@ pub(crate) fn validate_sample_rate(space: &Log2Space, sample_rate: u32) -> Resul
     Ok(())
 }
 
+// Every lane is one channel and shares nothing with its neighbors, so the width changes no
+// result. Four lanes keep the whole filter loop in the sixteen registers of SIMD128.
+#[cfg(target_arch = "wasm32")]
+use fearless_simd::f32x4 as BankLanes;
+#[cfg(not(target_arch = "wasm32"))]
+use fearless_simd::f32x16 as BankLanes;
+#[cfg(target_arch = "wasm32")]
+const BANK_LANES: usize = 4;
+#[cfg(not(target_arch = "wasm32"))]
+const BANK_LANES: usize = 16;
+
+/// Four stages `z[n] = p z[n - 1] + g u[n]` per channel, with `p = r e^(i theta)`. In a
+/// frame that turns with the channel, `w[n] = e^(-i theta n) z[n]`, a stage is
+/// `w[n] = r w[n - 1] + g u[n]`: two real filters. Only the input is turned, every sample,
+/// and the states once per flush block. `|z|^2` is `|w|^2`, and the lag-one product of
+/// `z` is the one of `w` turned by `theta`.
+struct Turns {
+    radius: [f32; BANK_LANES],
+    /// `g^4 e^(-i theta n)` for `n = 1..=BANK_FLUSH_BLOCK`, real and imaginary parts. The
+    /// input takes the gain of all four stages, so stage `k` holds `g^(3 - k)` times the
+    /// state of a stage-by-stage gain.
+    input: [[[f32; BANK_LANES]; 2]; BANK_FLUSH_BLOCK],
+    inverse_gain: [f32; BANK_LANES],
+    /// `BANK_STATE_FLUSH` at each stage's scale.
+    flush: [[f32; BANK_LANES]; 4],
+}
+
+impl Turns {
+    fn new(centers: &[f32], beta: f64, fs: f32) -> Self {
+        let mut turns = Self {
+            radius: [0.0; BANK_LANES],
+            input: [[[0.0; BANK_LANES]; 2]; BANK_FLUSH_BLOCK],
+            inverse_gain: [0.0; BANK_LANES],
+            flush: [[0.0; BANK_LANES]; 4],
+        };
+        for (k, &f) in centers.iter().enumerate() {
+            let (radius, phase) = pole(f, beta, fs);
+            let gain = 1.0 - radius;
+            turns.radius[k] = radius as f32;
+            for (n, input) in turns.input.iter_mut().enumerate() {
+                let (sin, cos) = (phase * (n + 1) as f64).sin_cos();
+                input[0][k] = (gain.powi(4) * cos) as f32;
+                input[1][k] = (-gain.powi(4) * sin) as f32;
+            }
+            turns.inverse_gain[k] = gain.powi(-4) as f32;
+            for (stage, flush) in turns.flush.iter_mut().enumerate() {
+                flush[k] = (f64::from(BANK_STATE_FLUSH) * gain.powi(3 - stage as i32)) as f32;
+            }
+        }
+        turns
+    }
+}
+
+/// Radius and angle of a channel's pole.
+fn pole(center: f32, beta: f64, fs: f32) -> (f64, f64) {
+    let (f, fs) = (f64::from(center), f64::from(fs));
+    let width = beta * 1.0186 * (24.7 + f / 9.265);
+    (
+        (-std::f64::consts::TAU * width / fs).exp(),
+        std::f64::consts::TAU * f / fs,
+    )
+}
+
+/// A sample that drives the bank. Sound is real; tests also drive it with complex signals.
+trait Drive: Copy {
+    fn turned<S: Simd>(
+        self,
+        simd: S,
+        turn: (BankLanes<S>, BankLanes<S>),
+    ) -> (BankLanes<S>, BankLanes<S>);
+}
+
+impl Drive for f32 {
+    #[inline(always)]
+    fn turned<S: Simd>(
+        self,
+        simd: S,
+        (re, im): (BankLanes<S>, BankLanes<S>),
+    ) -> (BankLanes<S>, BankLanes<S>) {
+        let x = BankLanes::splat(simd, self);
+        (x * re, x * im)
+    }
+}
+
 #[derive(Clone)]
 struct Bank {
     pub centers: Vec<f32>,
     poles: Vec<Complex32>,
     gains: Vec<f32>,
+    // One entry per `BANK_LANES` channels. Clones share it.
+    turns: std::sync::Arc<[Turns]>,
     // Stage-major storage keeps channels contiguous for vectorization.
     state: [Vec<Complex32>; 4],
-    previous: Vec<Complex32>,
-    // One hop of input, reused so the lane loop can run every sample per channel block.
-    input: Vec<Complex32>,
     pub energy: Vec<f32>,
     pub frequency: Vec<f32>,
-    pub coherence: Vec<f32>,
     correlation: Vec<Complex32>,
     statistics: Option<statistics::StatisticsWindow>,
     fs: f32,
@@ -104,11 +184,7 @@ impl Bank {
         let (poles, gains): (Vec<_>, Vec<_>) = centers
             .iter()
             .map(|&f| {
-                let radius =
-                    (-std::f64::consts::TAU * beta * 1.0186 * (24.7 + f64::from(f) / 9.265)
-                        / f64::from(fs))
-                    .exp();
-                let phase = std::f64::consts::TAU * f64::from(f) / f64::from(fs);
+                let (radius, phase) = pole(f, beta, fs);
                 (
                     Complex32::new((radius * phase.cos()) as f32, (radius * phase.sin()) as f32),
                     (1.0 - radius) as f32,
@@ -117,236 +193,103 @@ impl Bank {
             .unzip();
         let n = centers.len();
         Self {
+            turns: centers
+                .chunks(BANK_LANES)
+                .map(|centers| Turns::new(centers, beta, fs))
+                .collect(),
             centers,
             poles,
             gains,
             fs,
             state: std::array::from_fn(|_| vec![Complex32::default(); n]),
-            previous: vec![Complex32::default(); n],
             energy: vec![0.0; n],
             frequency: vec![0.0; n],
-            coherence: vec![0.0; n],
             correlation: vec![Complex32::default(); n],
-            input: Vec::new(),
             statistics: None,
         }
     }
 
-    fn one(&mut self, x: Complex32) {
-        for c in 0..self.centers.len() {
-            self.state[0][c] = self.poles[c] * self.state[0][c] + self.gains[c] * x;
-        }
-        for stage in 1..4 {
-            for c in 0..self.centers.len() {
-                self.state[stage][c] =
-                    self.poles[c] * self.state[stage][c] + self.gains[c] * self.state[stage - 1][c];
-            }
-        }
-    }
-
-    fn read_complex_hop(&mut self, input: impl ExactSizeIterator<Item = Complex32>) {
-        let samples = input.len();
+    fn read_hop(&mut self, input: &[impl Drive]) {
         self.read_boxcar(input);
-        self.finish_boxcar(samples);
+        self.finish_boxcar(input.len());
     }
 
-    fn read_boxcar(&mut self, input: impl ExactSizeIterator<Item = Complex32>) {
-        let samples = self.buffer_hop(input);
-        self.read_dispatched();
-        self.push_statistics(samples);
-    }
-
-    fn buffer_hop(&mut self, input: impl ExactSizeIterator<Item = Complex32>) -> usize {
-        let samples = input.len();
-        assert!(samples > 0);
-        self.input.clear();
-        self.input.extend(input);
-        samples
-    }
-
-    fn push_statistics(&mut self, samples: usize) {
+    fn read_boxcar(&mut self, input: &[impl Drive]) {
+        assert!(!input.is_empty());
+        dispatch!(Level::new(), simd => self.read_lanes(simd, input));
         if let Some(statistics) = &mut self.statistics {
-            statistics.push(&mut self.energy, &mut self.correlation, samples);
+            statistics.push(&mut self.energy, &mut self.correlation, input.len());
         }
     }
 
     fn finish_boxcar(&mut self, samples: usize) {
         for c in 0..self.centers.len() {
             self.frequency[c] = self.fs * self.correlation[c].arg() / TAU;
-            self.coherence[c] = if self.energy[c] > 0.0 {
-                self.correlation[c].norm() / self.energy[c]
-            } else {
-                0.0
-            };
             let hops = self.statistics.as_ref().map_or(1, |s| s.counts[c]);
             self.energy[c] *= 2.0 / (samples * hops) as f32;
         }
     }
 
-    // On x86, lanes pay off only with 256-bit or wider registers; on its narrower levels
-    // the per-sample channel loops below vectorize as well, with identical bits. Wasm
-    // SIMD128 and NEON have no wider level, and their lanes beat those loops.
-    fn read_dispatched(&mut self) {
-        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-        {
-            let level = Level::new();
-            if let Some(simd) = level.as_avx512() {
-                return simd.vectorize(|| self.read_lanes(simd));
-            }
-            if let Some(simd) = level.as_avx2() {
-                return simd.vectorize(|| self.read_lanes(simd));
-            }
-        }
-        #[cfg(target_arch = "aarch64")]
-        if let Some(simd) = Level::new().as_neon() {
-            return simd.vectorize(|| self.read_lanes(simd));
-        }
-        #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
-        if let Some(simd) = Level::new().as_wasm_simd128() {
-            return simd.vectorize(|| self.read_lanes(simd));
-        }
-        self.read_scalar();
-    }
-
-    // Per-sample loops; also the reference path.
-    fn read_scalar(&mut self) {
-        self.read_scalar_observing(|_| {});
-    }
-
-    pub(super) fn flush_tiny_state(&mut self) {
-        let flush = |z: &mut Complex32| {
-            if !(z.re.abs() >= BANK_STATE_FLUSH || z.im.abs() >= BANK_STATE_FLUSH) {
-                *z = Complex32::default();
-            }
-        };
-        for stage in &mut self.state {
-            for z in stage {
-                flush(z);
-            }
-        }
-        for z in &mut self.previous {
-            flush(z);
-        }
-    }
-
-    fn flush_tiny_accumulators(&mut self) {
-        for c in 0..self.centers.len() {
-            self.energy[c] = if self.energy[c] >= BANK_POWER_FLUSH {
-                self.energy[c]
-            } else {
-                0.0
-            };
-            let z = self.correlation[c];
-            if !(z.re.abs() >= BANK_POWER_FLUSH || z.im.abs() >= BANK_POWER_FLUSH) {
-                self.correlation[c] = Complex32::default();
-            }
-        }
-    }
-
+    /// Runs the hop for `BANK_LANES` channels at a time with all state in lanes. Every
+    /// SIMD level returns the same bits.
     #[inline(always)]
-    fn read_scalar_observing(&mut self, mut observe: impl FnMut(&[Complex32])) {
-        self.energy.fill(0.0);
-        self.correlation.fill(Complex32::default());
-        for i in 0..self.input.len() {
-            self.one(self.input[i]);
-            observe(&self.state[3]);
-            for c in 0..self.centers.len() {
-                let z = self.state[3][c];
-                self.energy[c] += z.norm_sqr();
-                self.correlation[c] += z * self.previous[c].conj();
-                self.previous[c] = z;
-            }
-            if (i + 1) % BANK_FLUSH_BLOCK == 0 || i + 1 == self.input.len() {
-                self.flush_tiny_state();
-            }
-        }
-        self.flush_tiny_accumulators();
-    }
-
-    /// Runs the hop for sixteen channels at a time with all state in lanes. Each lane
-    /// repeats `read_scalar`'s Complex32 arithmetic in the same order, so every SIMD
-    /// level returns the same bits as the scalar reference.
-    #[cfg(any(
-        target_arch = "x86",
-        target_arch = "x86_64",
-        target_arch = "aarch64",
-        all(target_arch = "wasm32", target_feature = "simd128")
-    ))]
-    #[inline(always)]
-    fn read_lanes<S: Simd>(&mut self, simd: S) {
-        use fearless_simd::f32x16;
-        let Self {
-            centers,
-            poles,
-            gains,
-            state,
-            previous,
-            energy,
-            correlation,
-            input,
-            ..
-        } = self;
-        for start in (0..centers.len()).step_by(16) {
-            let end = (start + 16).min(centers.len());
-            let real = |values: &[f32]| {
-                let mut lanes = [0.; 16];
-                lanes[..end - start].copy_from_slice(&values[start..end]);
-                f32x16::load_array(simd, lanes)
-            };
-            let split = |values: &[Complex32]| {
-                let (mut re, mut im) = ([0.; 16], [0.; 16]);
-                for (k, z) in values[start..end].iter().enumerate() {
+    fn read_lanes<S: Simd>(&mut self, simd: S, input: &[impl Drive]) {
+        let load = |lanes: &[f32; BANK_LANES]| BankLanes::load_array(simd, *lanes);
+        let zero = BankLanes::splat(simd, 0.0);
+        let power_flush = BankLanes::splat(simd, BANK_POWER_FLUSH);
+        for (block, turns) in self.turns.iter().enumerate() {
+            let start = block * BANK_LANES;
+            let end = (start + BANK_LANES).min(self.centers.len());
+            let radius = load(&turns.radius);
+            let inverse_gain = load(&turns.inverse_gain);
+            let mut s = [0, 1, 2, 3].map(|stage| {
+                let (mut re, mut im) = ([0.0; BANK_LANES], [0.0; BANK_LANES]);
+                for (k, z) in self.state[stage][start..end].iter().enumerate() {
                     (re[k], im[k]) = (z.re, z.im);
                 }
-                (f32x16::load_array(simd, re), f32x16::load_array(simd, im))
-            };
-            let (pr, pi) = split(poles);
-            let g = real(gains);
-            let mut s = [0, 1, 2, 3].map(|stage| split(&state[stage]));
-            let (mut qr, mut qi) = split(previous);
-            let zero = f32x16::splat(simd, 0.);
-            let state_flush = f32x16::splat(simd, BANK_STATE_FLUSH);
-            let power_flush = f32x16::splat(simd, BANK_POWER_FLUSH);
+                (load(&re), load(&im))
+            });
             let (mut e, mut cr, mut ci) = (zero, zero, zero);
             for chunk in input.chunks(BANK_FLUSH_BLOCK) {
-                for x in chunk {
-                    let (mut ur, mut ui) = (f32x16::splat(simd, x.re), f32x16::splat(simd, x.im));
+                for (x, [re, im]) in chunk.iter().zip(&turns.input) {
+                    let (mut ur, mut ui) = x.turned(simd, (load(re), load(im)));
+                    let (qr, qi) = s[3];
                     for (sr, si) in &mut s {
-                        let re = (pr * *sr - pi * *si) + g * ur;
-                        let im = (pr * *si + pi * *sr) + g * ui;
-                        (*sr, *si, ur, ui) = (re, im, re, im);
+                        ur = radius * *sr + ur;
+                        ui = radius * *si + ui;
+                        (*sr, *si) = (ur, ui);
                     }
                     e += ur * ur + ui * ui;
-                    let nqi = -qi;
-                    cr += ur * qr - ui * nqi;
-                    ci += ur * nqi + ui * qr;
-                    (qr, qi) = (ur, ui);
+                    cr += ur * qr + ui * qi;
+                    ci += ui * qr - ur * qi;
                 }
-                for (sr, si) in &mut s {
-                    let keep = sr.abs().simd_ge(state_flush) | si.abs().simd_ge(state_flush);
-                    *sr = keep.select(*sr, zero);
-                    *si = keep.select(*si, zero);
+                // Back to the standing frame, by the conjugate of the last turn.
+                let [re, im] = &turns.input[chunk.len() - 1];
+                let (re, im) = (load(re) * inverse_gain, load(im) * inverse_gain);
+                for ((sr, si), flush) in s.iter_mut().zip(&turns.flush) {
+                    let (zr, zi) = (*sr * re + *si * im, *si * re - *sr * im);
+                    let flush = load(flush);
+                    let keep = zr.abs().simd_ge(flush) | zi.abs().simd_ge(flush);
+                    (*sr, *si) = (keep.select(zr, zero), keep.select(zi, zero));
                 }
-                let keep_q = qr.abs().simd_ge(state_flush) | qi.abs().simd_ge(state_flush);
-                qr = keep_q.select(qr, zero);
-                qi = keep_q.select(qi, zero);
             }
+            let [re, im] = &turns.input[0];
+            let (re, im) = (load(re) * inverse_gain, load(im) * inverse_gain);
+            (cr, ci) = (cr * re + ci * im, ci * re - cr * im);
             e = e.simd_ge(power_flush).select(e, zero);
-            let keep_c = cr.abs().simd_ge(power_flush) | ci.abs().simd_ge(power_flush);
-            cr = keep_c.select(cr, zero);
-            ci = keep_c.select(ci, zero);
-            let store = |values: &mut [Complex32], (re, im): (f32x16<S>, f32x16<S>)| {
+            let keep = cr.abs().simd_ge(power_flush) | ci.abs().simd_ge(power_flush);
+            let correlation = (keep.select(cr, zero), keep.select(ci, zero));
+            let store = |values: &mut [Complex32], (re, im): (BankLanes<S>, BankLanes<S>)| {
                 let (re, im) = (re.to_array(), im.to_array());
                 for (k, z) in values[start..end].iter_mut().enumerate() {
                     *z = Complex32::new(re[k], im[k]);
                 }
             };
-            for (stage, lanes) in state.iter_mut().zip(s) {
+            for (stage, lanes) in self.state.iter_mut().zip(s) {
                 store(stage, lanes);
             }
-            store(previous, (qr, qi));
-            store(correlation, (cr, ci));
-            energy[start..end].copy_from_slice(&e.to_array()[..end - start]);
+            store(&mut self.correlation, correlation);
+            self.energy[start..end].copy_from_slice(&e.to_array()[..end - start]);
         }
     }
 
@@ -359,11 +302,9 @@ impl Bank {
         for stage in &mut self.state {
             stage.fill(Complex32::default());
         }
-        self.previous.fill(Complex32::default());
         self.energy.fill(0.0);
         self.correlation.fill(Complex32::default());
         self.frequency.fill(0.0);
-        self.coherence.fill(0.0);
         if let Some(statistics) = &mut self.statistics {
             statistics.clear();
         }
@@ -503,8 +444,7 @@ pub(crate) struct PowerObserver {
 
 impl PowerObserver {
     pub(crate) fn process(&mut self, pcm: &[f32]) {
-        self.bank
-            .read_complex_hop(pcm.iter().map(|&x| Complex32::new(x, 0.0)));
+        self.bank.read_hop(pcm);
         self.power.project(&self.bank, &mut self.power_scan);
         self.missing_samples = self.missing_samples.saturating_sub(pcm.len());
     }
@@ -547,8 +487,7 @@ impl CriticalBands {
 
     /// Mean-square power of every band over `pcm`.
     pub(crate) fn process(&mut self, pcm: &[f32]) -> &[f32] {
-        self.0
-            .read_complex_hop(pcm.iter().map(|&x| Complex32::new(x, 0.0)));
+        self.0.read_hop(pcm);
         &self.0.energy
     }
 
@@ -641,8 +580,7 @@ impl AuditoryFrontEnd {
         self.reassignment
             .space
             .assert_scan_len_named(&self.density_scan, "subjective_intensity_scan");
-        self.bank
-            .read_complex_hop(pcm.iter().map(|&x| Complex32::new(x, 0.0)));
+        self.bank.read_hop(pcm);
         let leak = self.reassignment.prepare(
             &self.bank,
             &mut self.density_scan,
@@ -752,8 +690,6 @@ impl Reassignment {
             bank.fs,
             hop,
         ));
-        // Full length up front: a clone's capacity is its length, so clones never grow.
-        bank.input = vec![Complex32::default(); hop];
         let channels = bank.centers.len();
         self.erb_context = erb_context.then(|| statistics::ErbContext::new(bank.fs, channels));
     }
@@ -786,8 +722,7 @@ impl Reassignment {
             };
         }
         if let Some(context) = &mut self.erb_context {
-            context.prepare(&bank.frequency, &self.deposit_power);
-            context.powers_into(&bank.frequency, &mut self.local_power);
+            context.powers_into(&bank.frequency, &self.deposit_power, &mut self.local_power);
         }
         leak
     }

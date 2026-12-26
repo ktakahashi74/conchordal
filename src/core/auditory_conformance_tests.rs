@@ -47,7 +47,7 @@ fn aud_m1_v3_onsets() {
             let mut landscapes = Vec::new();
             for (front, input) in fronts.iter_mut().zip(&inputs) {
                 if complex {
-                    front.bank.read_complex_hop(input.iter().copied());
+                    front.bank.read_hop(input);
                     front.reassign(&params, hop, hop as f32 / params.fs);
                 } else {
                     front.process(&input.iter().map(|z| z.re).collect::<Vec<_>>(), &params);

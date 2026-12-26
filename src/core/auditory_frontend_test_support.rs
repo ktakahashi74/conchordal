@@ -1,9 +1,65 @@
 //! Alternate auditory front ends and instrumentation for tests and research assays.
 
 use super::{
-    AuditoryFrontEnd as ProductionFrontEnd, BANK_FLUSH_BLOCK, Bank, Complex32, DENSITY_FLUSH,
-    LandscapeParams, Log2Space, PowerObserver, PowerProjection, Reassignment, TAU, bank_step, erbn,
+    AuditoryFrontEnd as ProductionFrontEnd, Bank, BankLanes, Complex32, DENSITY_FLUSH, Drive,
+    LandscapeParams, Log2Space, PowerObserver, PowerProjection, Reassignment, Simd, TAU, bank_step,
+    erbn, pole,
 };
+use fearless_simd::prelude::*;
+use rustfft::num_complex::Complex64;
+
+impl Drive for Complex32 {
+    #[inline(always)]
+    fn turned<S: Simd>(
+        self,
+        simd: S,
+        (re, im): (BankLanes<S>, BankLanes<S>),
+    ) -> (BankLanes<S>, BankLanes<S>) {
+        let (x, y) = (
+            BankLanes::splat(simd, self.re),
+            BankLanes::splat(simd, self.im),
+        );
+        (x * re - y * im, x * im + y * re)
+    }
+}
+
+/// The bank's four stages in f64, sample by sample in the standing frame, without flushes.
+pub(super) struct ReferenceBank {
+    channels: Vec<(Complex64, f64, [Complex64; 4])>,
+}
+
+impl ReferenceBank {
+    pub(super) fn new(centers: &[f32], beta: f64, fs: f32) -> Self {
+        let channels = centers
+            .iter()
+            .map(|&f| {
+                let (radius, phase) = pole(f, beta, fs);
+                let pole = Complex64::from_polar(radius, phase);
+                (pole, 1.0 - radius, [Complex64::default(); 4])
+            })
+            .collect();
+        Self { channels }
+    }
+
+    /// Summed power and lag-one product of every channel over the hop.
+    pub(super) fn read_hop(&mut self, input: &[Complex32]) -> Vec<(f64, Complex64)> {
+        let mut sums = vec![(0.0, Complex64::default()); self.channels.len()];
+        for ((pole, gain, state), (energy, correlation)) in self.channels.iter_mut().zip(&mut sums)
+        {
+            for x in input {
+                let previous = state[3];
+                let mut u = Complex64::new(f64::from(x.re), f64::from(x.im));
+                for z in state.iter_mut() {
+                    *z = *pole * *z + *gain * u;
+                    u = *z;
+                }
+                *energy += u.norm_sqr();
+                *correlation += u * previous.conj();
+            }
+        }
+        sums
+    }
+}
 
 thread_local! {
     static SELECTED_TEST_FRONTEND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -210,11 +266,12 @@ impl ShadowFrontEnd {
     }
 
     fn read_hop(&mut self, pcm: &[f32]) {
-        let pair = &mut self.pair;
-        let input = pcm
-            .iter()
-            .map(|&x| pair.as_mut().map_or(Complex32::new(x, 0.0), |p| p.one(x)));
-        self.bank.read_complex_hop(input);
+        if let Some(pair) = &mut self.pair {
+            let input: Vec<_> = pcm.iter().map(|&x| pair.one(x)).collect();
+            self.bank.read_hop(&input);
+        } else {
+            self.bank.read_hop(pcm);
+        }
     }
 
     pub(crate) fn reset(&mut self) {
@@ -236,22 +293,6 @@ impl ShadowFrontEnd {
     }
 
     pub(crate) fn skip(&mut self, pcm: &[f32]) {
-        if self.bank.statistics.is_none() {
-            let len = pcm.len();
-            for (i, &x) in pcm.iter().enumerate() {
-                self.bank.one(
-                    self.pair
-                        .as_mut()
-                        .map_or(Complex32::new(x, 0.0), |p| p.one(x)),
-                );
-                if (i + 1) % BANK_FLUSH_BLOCK == 0 || i + 1 == len {
-                    self.bank.previous.copy_from_slice(&self.bank.state[3]);
-                    self.bank.flush_tiny_state();
-                }
-            }
-            self.missing_samples = self.missing_samples.saturating_sub(len);
-            return;
-        }
         self.read_hop(pcm);
         self.missing_samples = self.missing_samples.saturating_sub(pcm.len());
     }
@@ -260,8 +301,7 @@ impl ShadowFrontEnd {
         #[cfg(all(feature = "native", feature = "loo-diagnostic"))]
         if let Some(oracle) = &mut self.oracle {
             assert!(self.pair.is_none());
-            self.bank
-                .read_boxcar(pcm.iter().map(|&x| Complex32::new(x, 0.0)));
+            self.bank.read_boxcar(pcm);
             oracle.subtract(&mut self.bank, pcm.len());
             self.bank.finish_boxcar(pcm.len());
             self.reassign(params, pcm.len(), pcm.len() as f32 / params.fs);
@@ -303,7 +343,7 @@ impl ShadowFrontEnd {
         let power_at = |j| self.bank.energy[j] / self.bank.gain_power(j, unit);
         self.reassignment.erb_context.as_ref().map_or_else(
             || (1.0 - w) * power_at(lower) + w * power_at(upper),
-            |context| {
+            |_| {
                 if self.reference_context {
                     let b = 1.0186 * (24.7 + f64::from(f) / 9.265);
                     return self
@@ -322,10 +362,6 @@ impl ShadowFrontEnd {
                         })
                         .sum::<f64>() as f32;
                 }
-                debug_assert_eq!(
-                    context.power_at(f).to_bits(),
-                    self.reassignment.local_power[c].to_bits()
-                );
                 self.reassignment.local_power[c]
             },
         )

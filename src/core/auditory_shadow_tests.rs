@@ -35,25 +35,23 @@ fn filter_response_matches_closed_form() {
             let center = f64::from(bank.centers[c]);
             let width = beta * 1.0186 * (24.7 + center / 9.265);
             for frequency in [center, center - 0.5 * width, center + width] {
-                let mut probe = bank.clone();
-                probe.centers = vec![bank.centers[c]];
-                probe.poles = vec![bank.poles[c]];
-                probe.gains = vec![bank.gains[c]];
-                probe.state = std::array::from_fn(|_| vec![Complex32::default()]);
+                let mut probe = Bank::with_centers(vec![bank.centers[c]], 48000.0, beta);
                 let radius = (-std::f64::consts::TAU * width / 48000.0).exp();
                 let angle = std::f64::consts::TAU * (frequency - center) / 48000.0;
                 let expected = ((1.0 - radius)
                     / ((1.0 - radius).powi(2) + 2.0 * radius * (1.0 - angle.cos())).sqrt())
                 .powi(4);
                 let count = (24.0 * 48000.0 / (std::f64::consts::TAU * width)).ceil() as usize;
-                let mut mean = 0.0_f64;
-                for n in 0..count + 512 {
-                    let phase = std::f64::consts::TAU * frequency * n as f64 / 48000.0;
-                    probe.one(Complex32::new(phase.cos() as f32, phase.sin() as f32));
-                    if n >= count {
-                        mean += f64::from(probe.state[3][0].norm()) / 512.0;
-                    }
-                }
+                let tone: Vec<_> = (0..count + 512)
+                    .map(|n| {
+                        let phase = std::f64::consts::TAU * frequency * n as f64 / 48000.0;
+                        Complex32::new(phase.cos() as f32, phase.sin() as f32)
+                    })
+                    .collect();
+                probe.read_hop(&tone[..count]);
+                probe.read_hop(&tone[count..]);
+                // `energy` is twice the mean square of the settled amplitude.
+                let mean = (0.5 * f64::from(probe.energy[0])).sqrt();
                 let error = (mean / expected - 1.0).abs();
                 worst = worst.max(error);
                 // Four resonant recurrences amplify f32 rounding by O(1/(1-r)).
@@ -244,7 +242,6 @@ fn skipped_body_hops_preserve_filter_history() {
                         );
                     }
                     assert_eq!(sparse.bank.state, every.bank.state);
-                    assert_eq!(sparse.bank.previous, every.bank.previous);
                     assert_eq!(sparse.bank.energy, every.bank.energy);
                     assert_eq!(sparse.bank.correlation, every.bank.correlation);
                     assert_eq!(sparse.channel_power, every.channel_power);
@@ -368,7 +365,7 @@ fn complex_onset_uses_existing_pcm_gate() {
             }
             let mut trace = Vec::new();
             for _ in 0..40 {
-                front.bank.read_complex_hop(pcm.iter().copied());
+                front.bank.read_hop(&pcm);
                 front.reassign(&params, hop, hop as f32 / params.fs);
                 let l = evaluate(&front.density_scan, &space, &params, &mut scratch, ref_peak);
                 trace.push((front.density_scan.clone(), l));
@@ -505,94 +502,88 @@ fn selected_frontend_hop_and_body_skip_allocate_nothing() {
     println!("AUD_M2_FRONTEND_ALLOC {counts:?}");
 }
 
-#[cfg(any(
-    target_arch = "x86",
-    target_arch = "x86_64",
-    target_arch = "aarch64",
-    all(target_arch = "wasm32", target_feature = "simd128")
-))]
-#[test]
-fn filterbank_lanes_match_scalar_bits_on_selected_simd_levels() {
-    use fearless_simd::{Level, Simd};
-    fn bits(bank: &Bank) -> Vec<u32> {
-        let complex = bank
-            .state
-            .iter()
-            .flatten()
-            .chain(&bank.previous)
-            .chain(&bank.correlation);
-        complex
-            .flat_map(|z| [z.re.to_bits(), z.im.to_bits()])
-            .chain(bank.energy.iter().map(|e| e.to_bits()))
+fn bank_bits(bank: &Bank) -> Vec<u32> {
+    bank.state
+        .iter()
+        .flatten()
+        .chain(&bank.correlation)
+        .flat_map(|z| [z.re.to_bits(), z.im.to_bits()])
+        .chain(bank.energy.iter().map(|e| e.to_bits()))
+        .collect()
+}
+
+/// Runs the raw lane loop at every SIMD level and returns the bits after each hop, once.
+fn bank_bits_on_every_level(initial: &Bank, hops: &[Vec<Complex32>]) -> Vec<Vec<u32>> {
+    let run = |step: &dyn Fn(&mut Bank, &[Complex32])| -> Vec<Vec<u32>> {
+        let mut bank = initial.clone();
+        hops.iter()
+            .map(|hop| {
+                step(&mut bank, hop);
+                bank_bits(&bank)
+            })
             .collect()
-    }
-    fn run<S: Simd>(simd: S, mut bank: Bank, hops: &[Vec<Complex32>]) -> Vec<u32> {
-        for hop in hops {
-            bank.input.clear();
-            bank.input.extend_from_slice(hop);
-            simd.vectorize(|| bank.read_lanes(simd));
-        }
-        bits(&bank)
-    }
-    let space = Log2Space::new(55., 8000., 96);
-    let bank = AuditoryFrontEnd::selected(space, 48_000., 512, 16_384).bank;
-    let hops: Vec<Vec<Complex32>> = (0..3)
-        .map(|h| {
-            (0..512)
-                .map(|i| {
-                    let t = (h * 512 + i) as f32 / 48_000.;
-                    match h {
-                        0 => Complex32::new((TAU * 440. * t).sin(), 0.3 * (TAU * 97. * t).cos()),
-                        1 => Complex32::new(0.2 * (TAU * 3_100. * t).sin(), 0.),
-                        _ => Complex32::default(),
-                    }
-                })
-                .collect()
-        })
-        .collect();
-    let mut reference = bank.clone();
-    for hop in &hops {
-        reference.input.clear();
-        reference.input.extend_from_slice(hop);
-        reference.read_scalar();
-    }
-    let expected = bits(&reference);
-    let level = Level::new();
-    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-    {
-        if let Some(simd) = level.as_avx2() {
-            assert!(run(simd, bank.clone(), &hops) == expected, "avx2");
-        }
-        if let Some(simd) = level.as_avx512() {
-            assert!(run(simd, bank.clone(), &hops) == expected, "avx512");
-        }
-        // 128-bit levels run the kernel at the register width of wasm SIMD128 and NEON.
-        if let Some(simd) = level.as_sse4_2() {
-            assert!(run(simd, bank.clone(), &hops) == expected, "sse4.2");
-        }
-        if let Some(simd) = level.as_sse2() {
-            assert!(run(simd, bank.clone(), &hops) == expected, "sse2");
-        }
-    }
-    #[cfg(target_arch = "aarch64")]
-    if let Some(simd) = level.as_neon() {
-        assert!(run(simd, bank.clone(), &hops) == expected, "neon");
-    }
-    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
-    if let Some(simd) = level.as_wasm_simd128() {
-        assert!(run(simd, bank.clone(), &hops) == expected, "wasm simd128");
-    }
-    let mut dispatched = bank.clone();
-    for hop in &hops {
-        dispatched.input.clear();
-        dispatched.input.extend_from_slice(hop);
-        dispatched.read_dispatched();
-    }
-    assert!(bits(&dispatched) == expected, "dispatch");
+    };
+    let dispatched = run(&|bank, hop| dispatch!(Level::new(), simd => bank.read_lanes(simd, hop)));
+    crate::core::for_each_simd_level!(|name, simd| {
+        let lanes = run(&|bank, hop| simd.vectorize(|| bank.read_lanes(simd, hop)));
+        assert!(lanes == dispatched, "{name}");
+    });
+    dispatched
 }
 
 #[test]
-fn pcb_occupied_scan_matches_full_scan_bits() {
+fn filterbank_matches_the_f64_recurrence_on_every_simd_level() {
+    let space = Log2Space::new(55., 8000., 96);
+    let bank = AuditoryFrontEnd::selected(space, 48_000., 512, 16_384).bank;
+    // A partial last lane block, and hops that end inside a flush block.
+    assert_ne!(bank.centers.len() % 16, 0);
+    for hop in [512, 70] {
+        let hops: Vec<Vec<Complex32>> = (0..12)
+            .map(|h| {
+                (0..hop)
+                    .map(|i| {
+                        let t = (h * hop + i) as f32 / 48_000.;
+                        match h / 4 {
+                            0 => {
+                                Complex32::new((TAU * 440. * t).sin(), 0.3 * (TAU * 97. * t).cos())
+                            }
+                            1 => Complex32::new(0.2 * (TAU * 3_100. * t).sin(), 0.),
+                            _ => Complex32::default(),
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+        bank_bits_on_every_level(&bank, &hops);
+        let mut raw = bank.clone();
+        raw.statistics = None;
+        let mut reference = test_support::ReferenceBank::new(&bank.centers, 0.25, 48_000.);
+        let mut peak = vec![0.0_f64; bank.centers.len()];
+        let mut worst = 0.0_f64;
+        for input in &hops {
+            raw.read_boxcar(input);
+            for (c, (energy, correlation)) in reference.read_hop(input).into_iter().enumerate() {
+                peak[c] = peak[c].max(energy);
+                let error = (f64::from(raw.energy[c]) - energy).abs().max(
+                    (f64::from(raw.correlation[c].re) - correlation.re)
+                        .hypot(f64::from(raw.correlation[c].im) - correlation.im),
+                );
+                // Twice the amplitude bound of the closed-form test.
+                let bound = 64. * f64::from(f32::EPSILON) / f64::from(bank.gains[c]);
+                assert!(
+                    error <= bound * peak[c],
+                    "hop={hop} channel={c} error={error} peak={} bound={bound}",
+                    peak[c]
+                );
+                worst = worst.max(error / (bound * peak[c]));
+            }
+        }
+        println!("BANK_F64_REFERENCE hop={hop} worst_error_over_bound={worst}");
+    }
+}
+
+#[test]
+fn critical_band_power_matches_the_direct_sum_in_any_order_on_every_simd_level() {
     let fs = 48_000.0;
     let mut reused = statistics::ErbContext::new(fs, 170);
     let mut seed = 0x2545_f491_u64;
@@ -601,7 +592,10 @@ fn pcb_occupied_scan_matches_full_scan_bits() {
         (seed >> 40) as f32 / (1u64 << 24) as f32
     };
     for trial in 0..12 {
-        let frequencies: Vec<f32> = (0..170).map(|_| 20.0 * 1_200.0f32.powf(next())).collect();
+        let mut frequencies: Vec<f32> = (0..170).map(|_| 20.0 * 1_200.0f32.powf(next())).collect();
+        // Equal frequencies, and ones beyond both ends.
+        (frequencies[3], frequencies[4]) = (frequencies[90], frequencies[90]);
+        (frequencies[5], frequencies[6]) = (-3.0, fs);
         let power: Vec<f32> = (0..170)
             .map(|c| {
                 if (c + trial) % 7 == 0 {
@@ -611,38 +605,38 @@ fn pcb_occupied_scan_matches_full_scan_bits() {
                 }
             })
             .collect();
-        reused.prepare(&frequencies, &power);
-        let mut fresh = statistics::ErbContext::new(fs, 170);
-        fresh.prepare(&frequencies, &power);
-        let queries = frequencies
-            .iter()
-            .copied()
-            .chain((0..400).map(|k| 0.5 + k as f32 * 60.0));
-        let queries: Vec<f32> = queries.collect();
-        let expected: Vec<u32> = queries
-            .iter()
-            .map(|&query| fresh.power_at(query).to_bits())
-            .collect();
-        let mut batched = vec![0.0; queries.len()];
-        reused.powers_into(&queries, &mut batched);
-        assert!(
-            batched
-                .iter()
-                .map(|p| p.to_bits())
-                .eq(expected.iter().copied()),
-            "{trial}"
-        );
+        let mut out = vec![0.0; 170];
+        reused.powers_into(&frequencies, &power, &mut out);
+        let mut fresh = vec![0.0; 170];
+        statistics::ErbContext::new(fs, 170).powers_into(&frequencies, &power, &mut fresh);
+        assert_eq!(out, fresh, "earlier hops leave no trace");
         crate::core::for_each_simd_level!(|name, simd| {
-            let mut lanes = vec![0.0; queries.len()];
-            simd.vectorize(|| reused.powers_lanes(simd, &queries, &mut lanes));
-            assert!(
-                lanes
-                    .iter()
-                    .map(|p| p.to_bits())
-                    .eq(expected.iter().copied()),
-                "{trial} {name}"
-            );
+            let mut lanes = vec![0.0; 170];
+            simd.vectorize(|| reused.powers_lanes(simd, &mut lanes));
+            assert_eq!(lanes, out, "{trial} {name}");
         });
+        let total: f64 = power.iter().map(|&d| f64::from(d)).sum();
+        let clamped = |f: f32| f64::from(f.clamp(1.0, fs / 2.0 - 1.0));
+        for (c, &f) in frequencies.iter().enumerate() {
+            if power[c] == 0.0 {
+                assert_eq!(out[c], 0.0);
+                continue;
+            }
+            let x = clamped(f);
+            let b = 1.0186 * (24.7 + x / 9.265);
+            let exact: f64 = frequencies
+                .iter()
+                .zip(&power)
+                .map(|(&y, &d)| f64::from(d) * (1.0 + ((clamped(y) - x) / b).powi(2)).powi(-4))
+                .sum();
+            let omitted = statistics::ErbContext::omitted_weight_bound(x as f32) * total;
+            let rounding = 32.0 * f64::from(f32::EPSILON) * exact;
+            assert!(
+                (f64::from(out[c]) - exact).abs() <= omitted + rounding,
+                "trial={trial} channel={c} f={f} got={} exact={exact}",
+                out[c]
+            );
+        }
     }
 }
 
@@ -659,22 +653,6 @@ fn hr2_records_production_band_settling() {
         frontend.band_hop_counts()[0],
         frontend.warmup_samples
     );
-}
-
-#[test]
-fn shadow_skip_without_statistics_matches_process_across_flush_boundary() {
-    // Regression for Astra review finding #1: ShadowFrontEnd::skip (no statistics) must
-    // apply the exact same BANK_FLUSH_BLOCK cutoff as Bank::read_scalar_observing.
-    let (params, geometry) = prototype_core(false);
-    let mut processed = ShadowFrontEnd::new(geometry.space.clone(), params.fs, 0.25, false, 1);
-    let mut skipped = processed.clone();
-    let sample = [1.360_118_5e-13_f32];
-    processed.process(&sample, &params);
-    processed.process(&sample, &params);
-    skipped.skip(&sample);
-    skipped.process(&sample, &params);
-    assert_eq!(skipped.bank.state, processed.bank.state);
-    assert_eq!(skipped.bank.previous, processed.bank.previous);
 }
 
 #[test]
@@ -799,7 +777,7 @@ fn s6_threshold_crossing_simultaneous_deposit_and_long_silence_stay_bounded() {
 }
 
 #[test]
-fn filterbank_and_density_decay_stay_subnormal_free_and_match_scalar_bits() {
+fn filterbank_and_density_decay_stay_subnormal_free_on_every_simd_level() {
     let (params, geometry) =
         crate::runtime::analysis_runtime_test_core(&crate::config::AppConfig::default(), 48_000);
     let hop = geometry.hop;
@@ -850,14 +828,6 @@ fn filterbank_and_density_decay_stay_subnormal_free_and_match_scalar_bits() {
                 "subnormal bank state at silent frame {frame}"
             );
         }
-        assert!(
-            frontend
-                .bank
-                .previous
-                .iter()
-                .all(|z| !z.re.is_subnormal() && !z.im.is_subnormal()),
-            "subnormal previous at silent frame {frame}"
-        );
         assert!(
             frontend.bank.energy.iter().all(|v| !v.is_subnormal()),
             "subnormal energy at silent frame {frame}"
@@ -930,108 +900,32 @@ fn filterbank_and_density_decay_stay_subnormal_free_and_match_scalar_bits() {
         "density_scan must reach exact zero after 10 s of silence"
     );
 
-    // Check pre-flush per-sample states and squared intermediates across the production
-    // decay tail (48 kHz, beta = 0.25) so in-block subnormals cannot hide behind hop-end flush.
-    let mut scalar_probe =
-        AuditoryFrontEnd::selected(geometry.space.clone(), params.fs, hop, geometry.window).bank;
-    let complex_burst: Vec<Complex32> = burst.iter().map(|&x| Complex32::new(x, 0.0)).collect();
-    let complex_silence = vec![Complex32::default(); hop];
-    scalar_probe.input.clear();
-    scalar_probe.input.extend_from_slice(&complex_burst);
-    scalar_probe.read_scalar();
-    let mut prev_z = scalar_probe.previous.clone();
-    let mut isolated_quad_subnormals = 0usize;
-    for frame in 0..400 {
-        scalar_probe.input.clear();
-        scalar_probe.input.extend_from_slice(&complex_silence);
-        let mut sample_in_hop = 0usize;
-        scalar_probe.read_scalar_observing(|stage3| {
-            for (c, &z) in stage3.iter().enumerate() {
-                assert!(
-                    !z.re.is_subnormal() && !z.im.is_subnormal(),
-                    "pre-flush stage3 subnormal at frame {frame} ch {c}"
-                );
-                assert!(
-                    !z.norm_sqr().is_subnormal(),
-                    "pre-flush norm_sqr subnormal at frame {frame} ch {c}"
-                );
-                let p = prev_z[c];
-                isolated_quad_subnormals += usize::from((z.re * z.re).is_subnormal())
-                    + usize::from((z.im * z.im).is_subnormal())
-                    + usize::from((z.re * p.re).is_subnormal())
-                    + usize::from((z.im * p.im).is_subnormal())
-                    + usize::from((z.re * (-p.im)).is_subnormal())
-                    + usize::from((z.im * p.re).is_subnormal());
-                prev_z[c] = z;
-            }
-            sample_in_hop += 1;
-            if sample_in_hop.is_multiple_of(BANK_FLUSH_BLOCK) || sample_in_hop == hop {
-                for z in &mut prev_z {
-                    if !(z.re.abs() >= BANK_STATE_FLUSH || z.im.abs() >= BANK_STATE_FLUSH) {
-                        *z = Complex32::default();
-                    }
+    // Inside a block nothing is flushed. A state that survived the last flush still has to
+    // leave normal products at the block's end, at every stage's own scale.
+    for bank in [&frontend.bank, &CriticalBands::new(params.fs).0] {
+        for turns in bank.turns.iter() {
+            for (k, &radius) in turns.radius.iter().enumerate().filter(|(_, r)| **r > 0.0) {
+                let decay = radius.powi(BANK_FLUSH_BLOCK as i32);
+                for flush in &turns.flush {
+                    assert!((flush[k] * decay).is_normal());
                 }
+                let output = turns.flush[3][k] * decay;
+                assert!((output * output).is_normal(), "{output:e}");
+                assert!((0.5..2.0).contains(&(turns.flush[3][k] / BANK_STATE_FLUSH)));
             }
-        });
-        prev_z.copy_from_slice(&scalar_probe.previous);
+        }
     }
-    // Isolated phase-crossing component products near zero are permitted, but sustained
-    // quadratic subnormal exposure must not occur (< 100 across ~35M sample-channels).
-    assert!(
-        isolated_quad_subnormals < 100,
-        "sustained pre-flush quadratic subnormals: {isolated_quad_subnormals}"
-    );
 
-    // Verify SIMD lanes stay bit-identical to scalar on EVERY transition hop (not only
-    // after full decay), for both 512-sample and non-64-multiple (70-sample) hops, with a
-    // non-16-multiple channel count.
+    // Every hop of the decay repeats its bits at every level, for hops that are and are not
+    // whole flush blocks.
     let space = Log2Space::new(55., 8000., 96);
-    assert_ne!(
-        Bank::new(&space, 48_000., bank_step(0.25), 0.25)
-            .centers
-            .len()
-            % 16,
-        0
-    );
-    let bits = |bank: &Bank| -> Vec<u32> {
-        bank.state
-            .iter()
-            .flatten()
-            .chain(&bank.previous)
-            .chain(&bank.correlation)
-            .flat_map(|z| [z.re.to_bits(), z.im.to_bits()])
-            .chain(bank.energy.iter().map(|e| e.to_bits()))
-            .collect()
-    };
     for test_hop in [hop, 70] {
         let initial =
             AuditoryFrontEnd::selected(space.clone(), 48_000., test_hop, geometry.window).bank;
-        let hop_burst: Vec<Complex32> = (0..test_hop)
-            .map(|i| Complex32::new(burst[i % burst.len()], 0.0))
-            .collect();
-        let hop_silence = vec![Complex32::default(); test_hop];
-        let mut scalar = initial.clone();
-        let mut per_hop_expected = Vec::with_capacity(40);
-        for frame in 0..40 {
-            let input = if frame == 0 { &hop_burst } else { &hop_silence };
-            scalar.input.clear();
-            scalar.input.extend_from_slice(input);
-            scalar.read_scalar();
-            per_hop_expected.push(bits(&scalar));
+        let mut hops = vec![vec![Complex32::default(); test_hop]; 40];
+        for (i, x) in hops[0].iter_mut().enumerate() {
+            x.re = burst[i % burst.len()];
         }
-        crate::core::for_each_simd_level!(|name, simd| {
-            let mut bank = initial.clone();
-            for (frame, expected) in per_hop_expected.iter().enumerate() {
-                let input = if frame == 0 { &hop_burst } else { &hop_silence };
-                bank.input.clear();
-                bank.input.extend_from_slice(input);
-                simd.vectorize(|| bank.read_lanes(simd));
-                assert_eq!(
-                    bits(&bank),
-                    *expected,
-                    "flush transition mismatch on {name} hop={test_hop} frame={frame}"
-                );
-            }
-        });
+        bank_bits_on_every_level(&initial, &hops);
     }
 }

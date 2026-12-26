@@ -289,8 +289,6 @@ pub struct AcousticField {
     pub(crate) roughness_suppress_sigma_erb: f32,
     /// Runtime roughness kernel parameters for behavior-side crowding compensation.
     pub(crate) roughness_kernel_params: crate::core::roughness_kernel::KernelParams,
-    /// perc_potential_R over log2 frequency.
-    pub roughness: Vec<f32>,
     /// Raw shape for perc_potential_R normalization.
     pub roughness_shape_raw: Vec<f32>,
     /// Normalized perc_state_R in [0, 1].
@@ -493,7 +491,6 @@ impl Landscape {
                 space,
                 roughness_suppress_sigma_erb: 0.06,
                 roughness_kernel_params: crate::core::roughness_kernel::KernelParams::default(),
-                roughness: vec![0.0; n],
                 roughness_shape_raw: vec![0.0; n],
                 roughness01: vec![0.0; n],
                 harmonicity: vec![0.0; n],
@@ -544,7 +541,6 @@ impl Landscape {
         }
         let n = space.n_bins();
         acoustic.space = space;
-        acoustic.roughness.resize(n, 0.0);
         acoustic.roughness_shape_raw.resize(n, 0.0);
         acoustic.roughness01.resize(n, 0.0);
         acoustic.harmonicity.resize(n, 0.0);
@@ -564,9 +560,6 @@ impl Landscape {
 
     fn assert_scan_lengths(&self) {
         let acoustic = &self.acoustic;
-        acoustic
-            .space
-            .assert_scan_len_named(&acoustic.roughness, "roughness");
         acoustic
             .space
             .assert_scan_len_named(&acoustic.roughness_shape_raw, "roughness_shape_raw");
@@ -1045,7 +1038,6 @@ mod tests {
         let mut landscape = Landscape::new(space);
         let n = landscape.acoustic.roughness01.len();
         landscape.acoustic.harmonicity = vec![0.25; n];
-        landscape.acoustic.roughness = vec![0.0; n];
         landscape.acoustic.roughness01 = vec![0.4; n];
         landscape.recompute_consonance(&params);
 
@@ -1368,8 +1360,6 @@ mod tests {
         let mut landscape = Landscape::new(space);
         let n = landscape.acoustic.roughness01.len();
         landscape.acoustic.harmonicity = vec![1.0; n];
-        landscape.acoustic.roughness = vec![0.0; n];
-
         landscape.acoustic.roughness01 = vec![0.0; n];
         landscape.recompute_consonance(&params);
         let c0 = landscape.acoustic.consonance_field_score[0];
@@ -1682,7 +1672,6 @@ mod tests {
 
         landscape.resize_to_space(space_b.clone());
         let n = space_b.n_bins();
-        assert_eq!(landscape.acoustic.roughness.len(), n);
         assert_eq!(landscape.acoustic.roughness01.len(), n);
         assert_eq!(landscape.acoustic.harmonicity.len(), n);
         assert_eq!(landscape.acoustic.harmonicity01.len(), n);

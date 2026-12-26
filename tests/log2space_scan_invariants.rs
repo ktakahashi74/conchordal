@@ -17,7 +17,7 @@ fn landscape_scans_match_space_bins() {
     let n = space.n_bins();
     let landscape = Landscape::new(space.clone());
 
-    let scans: [(&str, &[f32]); 16] = [
+    let scans: [(&str, &[f32]); 15] = [
         (
             "consonance_field_score_eff",
             &landscape.acoustic.consonance_field_score_eff,
@@ -34,7 +34,6 @@ fn landscape_scans_match_space_bins() {
             "perc_habituation_state_scan",
             &landscape.acoustic.perc_habituation_state_scan,
         ),
-        ("roughness", &landscape.acoustic.roughness),
         (
             "roughness_shape_raw",
             &landscape.acoustic.roughness_shape_raw,

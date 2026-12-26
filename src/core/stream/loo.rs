@@ -703,7 +703,7 @@ mod tests {
             rows.push(serde_json::json!({"step":step,"elapsed_us":elapsed.map(|t|t*1e6),
                 "density_subnormal":flora.last().acoustic.subjective_intensity.iter().filter(|x|x.is_subnormal()).count(),
                 "h_subnormal":flora.last().acoustic.harmonicity.iter().filter(|x|x.is_subnormal()).count(),
-                "r_subnormal":flora.last().acoustic.roughness.iter().filter(|x|x.is_subnormal()).count()}));
+                "r_subnormal":flora.last().acoustic.roughness_shape_raw.iter().filter(|x|x.is_subnormal()).count()}));
             if capture.is_some() || step >= 64 {
                 measured += 1;
                 for (total, elapsed) in times.iter_mut().zip(elapsed) {

@@ -117,12 +117,6 @@ impl SynchronousAnalysis {
             &mut self.landscape.acoustic.roughness01,
         );
         if full {
-            self.potentials.geometry.potential_r_into(
-                density,
-                space,
-                &self.du,
-                &mut self.landscape.acoustic.roughness,
-            );
             self.landscape.acoustic.loudness_exp = params.loudness_exp.max(0.01);
             self.landscape
                 .acoustic
@@ -157,9 +151,6 @@ impl SynchronousAnalysis {
         to.acoustic
             .roughness01
             .copy_from_slice(&from.acoustic.roughness01);
-        to.acoustic
-            .roughness
-            .copy_from_slice(&from.acoustic.roughness);
         to.acoustic
             .subjective_intensity
             .copy_from_slice(&from.acoustic.subjective_intensity);
@@ -301,10 +292,6 @@ mod tests {
                 (
                     &actual.acoustic.harmonicity,
                     &body.landscape.acoustic.harmonicity,
-                ),
-                (
-                    &actual.acoustic.roughness,
-                    &body.landscape.acoustic.roughness,
                 ),
                 (
                     &actual.acoustic.roughness_shape_raw,
@@ -475,14 +462,14 @@ mod tests {
                         }
                         let reference = crate::life::body_fitness::evaluate(
                             &full.landscape.acoustic.space,
-                            &full.potentials.normalized,
+                            &full.potentials.mass,
                             &full.du,
                             &full.landscape.acoustic.consonance_field_score_eff,
                             &params.consonance_representation,
                         );
                         let actual = crate::life::body_fitness::evaluate(
                             &body.landscape.acoustic.space,
-                            &body.potentials.normalized,
+                            &body.potentials.mass,
                             &body.du,
                             &body.landscape.acoustic.consonance_field_score_eff,
                             &params.consonance_representation,

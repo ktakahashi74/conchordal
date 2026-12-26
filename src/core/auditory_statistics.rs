@@ -1,6 +1,6 @@
 //! Hop boxcars and bounded critical-band power queries.
 use super::*;
-use fearless_simd::{dispatch, f64x8};
+use fearless_simd::f32x8;
 use rustfft::num_complex::Complex64;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -74,183 +74,89 @@ impl StatisticsWindow {
     }
 }
 
-/// (1 + (q + x)^2)^-4 = r^4 sum c[n] x^n with r = 1 / (1 + q^2): c[0] = 1,
-/// c[1] = -8 q r, and c[n + 1] = -(A q c[n] + B c[n - 1]) r for n = 1..=5, where
-/// (A, B) = (2 (n + 4) / (n + 1), (n + 7) / (n + 1)) is entry n - 1. Reciprocals
-/// replace the per-term divisions.
-const RECURRENCE: [(f64, f64); 5] = [(5.0, 4.0), (4.0, 3.0), (3.5, 2.5), (3.2, 2.2), (3.0, 2.0)];
-
+/// The critical-band power around each deposit: every deposit within four ERB-number units
+/// of it, weighted by the fourth-order response (1 + q^2)^-4 of the filter centered there.
 #[derive(Clone)]
 pub(super) struct ErbContext {
-    first: f64,
-    step: f64,
-    centers: Vec<f64>,
-    moments: Vec<[f64; 7]>,
-    // The first `occupied_len` entries are the ascending buckets that received a deposit
-    // this hop; all other buckets are zero. Sized once per channel so clones never grow.
-    occupied: Vec<usize>,
-    occupied_len: usize,
-    fs: f32,
+    top: f32,
+    // Channels by ascending frequency, with their deposits. Frequencies barely move between
+    // hops, so the order of the last hop is nearly the next one. Zero deposits pad the
+    // last vector.
+    order: Vec<usize>,
+    frequency: Vec<f32>,
+    power: Vec<f32>,
 }
 
 impl ErbContext {
+    const LANES: usize = 8;
+
     pub fn new(fs: f32, channels: usize) -> Self {
-        let first = erbn(1.0);
-        let step = 1.0 / 32.0;
-        let bins = ((erbn(f64::from(fs / 2.0 - 1.0)) - first) / step).floor() as usize + 1;
         Self {
-            first,
-            step,
-            centers: (0..bins)
-                .map(|i| inv_erbn(first + (i as f64 + 0.5) * step))
-                .collect(),
-            moments: vec![[0.0; 7]; bins],
-            occupied: vec![0; channels],
-            occupied_len: 0,
-            fs,
+            top: fs / 2.0 - 1.0,
+            order: (0..channels).collect(),
+            frequency: vec![0.0; channels + Self::LANES],
+            power: vec![0.0; channels + Self::LANES],
         }
     }
 
-    pub fn prepare(&mut self, frequencies: &[f32], power: &[f32]) {
-        for &i in &self.occupied[..self.occupied_len] {
-            self.moments[i] = [0.0; 7];
-        }
-        let mut len = 0;
-        for (&f, &d) in frequencies.iter().zip(power) {
-            let f = f64::from(f.clamp(1.0, self.fs / 2.0 - 1.0));
-            let i =
-                (((erbn(f) - self.first) / self.step).floor() as usize).min(self.moments.len() - 1);
-            self.occupied[len] = i;
-            len += 1;
-            let delta = f - self.centers[i];
-            let mut value = f64::from(d);
-            for m in &mut self.moments[i] {
-                *m += value;
-                value *= delta;
+    /// A channel without a deposit gets no power.
+    pub fn powers_into(&mut self, frequencies: &[f32], power: &[f32], out: &mut [f32]) {
+        self.sort(frequencies, power);
+        dispatch!(Level::new(), simd => self.powers_lanes(simd, out));
+    }
+
+    fn sort(&mut self, frequencies: &[f32], power: &[f32]) {
+        assert_eq!(frequencies.len(), self.order.len());
+        // Ties go by channel, so the result does not depend on earlier hops.
+        let key = |c: usize| (frequencies[c].clamp(1.0, self.top), c);
+        for i in 1..self.order.len() {
+            let channel = self.order[i];
+            let mut j = i;
+            while j > 0 && key(channel) < key(self.order[j - 1]) {
+                self.order[j] = self.order[j - 1];
+                j -= 1;
             }
+            self.order[j] = channel;
         }
-        let occupied = &mut self.occupied[..len];
-        occupied.sort_unstable();
-        self.occupied_len = 0;
-        for k in 0..len {
-            if k == 0 || occupied[k] != occupied[self.occupied_len - 1] {
-                occupied[self.occupied_len] = occupied[k];
-                self.occupied_len += 1;
-            }
+        for (i, &c) in self.order.iter().enumerate() {
+            self.frequency[i] = key(c).0;
+            self.power[i] = power[c];
         }
     }
 
-    /// Critical-band power at every frequency, one query per lane. Each lane visits its
-    /// occupied buckets in the ascending order of a full scan and repeats the scalar
-    /// f64 operations of the per-query reference (`power_at`, a test-only full scan), so
-    /// the result is bit-identical. Exhausted lanes add zero terms, which leave a sum
-    /// that started at +0 unchanged.
-    pub fn powers_into(&self, frequencies: &[f32], out: &mut [f32]) {
-        assert_eq!(frequencies.len(), out.len());
-        dispatch!(Level::new(), simd => self.powers_lanes(simd, frequencies, out));
-    }
-
+    /// Every SIMD level returns the same bits.
     #[inline(always)]
-    pub(super) fn powers_lanes<S: Simd>(&self, simd: S, frequencies: &[f32], out: &mut [f32]) {
-        let splat = |value: f64| f64x8::splat(simd, value);
-        for (queries, out) in frequencies.chunks(8).zip(out.chunks_mut(8)) {
-            let (mut f, mut inverse_b) = ([1.0; 8], [1.0; 8]);
-            let mut scales = [[1.0; 8]; 7];
-            let mut ranges = [(0, 0); 8];
-            for (k, &frequency) in queries.iter().enumerate() {
-                f[k] = f64::from(frequency.clamp(1.0, self.fs / 2.0 - 1.0));
-                let e = erbn(f[k]);
-                let low = (((e - 4.0 - self.first) / self.step).floor() as isize).max(0) as usize;
-                let high = (((e + 4.0 - self.first) / self.step).floor() as usize)
-                    .min(self.moments.len() - 1);
-                inverse_b[k] = 1.0 / (1.0186 * (24.7 + f[k] / 9.265));
-                for n in 1..7 {
-                    scales[n][k] = scales[n - 1][k] * inverse_b[k];
-                }
-                let occupied = &self.occupied[..self.occupied_len];
-                ranges[k] = (
-                    occupied.partition_point(|&i| i < low),
-                    occupied.partition_point(|&i| i <= high),
-                );
+    pub(super) fn powers_lanes<S: Simd>(&self, simd: S, out: &mut [f32]) {
+        let load = |values: &[f32], j: usize| f32x8::from_slice(simd, &values[j..j + Self::LANES]);
+        // `erbn` is a logarithm of 1 + 0.00437 f, so a step of four units scales that term.
+        let origin = (1.0 / 0.00437_f64) as f32;
+        let span = (4.0 / 9.2645_f64).exp() as f32;
+        let (mut first, mut end) = (0, 0);
+        for (i, &channel) in self.order.iter().enumerate() {
+            let f = self.frequency[i];
+            while self.frequency[first] < (f + origin) / span - origin {
+                first += 1;
             }
-            let steps = ranges
-                .iter()
-                .map(|&(start, end)| end - start)
-                .max()
-                .unwrap_or(0);
-            let fv = f64x8::load_array(simd, f);
-            let bv = f64x8::load_array(simd, inverse_b);
-            let sv = scales.map(|lanes| f64x8::load_array(simd, lanes));
-            let mut power = splat(0.0);
-            for j in 0..steps {
-                // Exhausted or empty lanes sit at their own frequency with zero moments.
-                let mut center = f;
-                let mut moments = [[0.0; 8]; 7];
-                for (k, &(start, end)) in ranges.iter().enumerate() {
-                    if start + j < end {
-                        let i = self.occupied[start + j];
-                        if self.moments[i][0] != 0.0 {
-                            center[k] = self.centers[i];
-                            for n in 0..7 {
-                                moments[n][k] = self.moments[i][n];
-                            }
-                        }
-                    }
-                }
-                let q = (f64x8::load_array(simd, center) - fv) * bv;
-                let r = splat(1.0) / (splat(1.0) + q * q);
-                let mut coefficients = [splat(0.0); 7];
-                coefficients[0] = splat(1.0);
-                coefficients[1] = -(splat(8.0) * q) * r;
-                for (n, &(a, b)) in (1..6).zip(&RECURRENCE) {
-                    coefficients[n + 1] =
-                        -(splat(a) * q * coefficients[n] + splat(b) * coefficients[n - 1]) * r;
-                }
-                let mut sum = splat(0.0);
-                for n in 0..7 {
-                    sum += coefficients[n] * f64x8::load_array(simd, moments[n]) * sv[n];
-                }
-                let r2 = r * r;
-                power += sum * (r2 * r2);
+            while end < self.order.len() && self.frequency[end] <= (f + origin) * span - origin {
+                end += 1;
             }
-            for (out, power) in out.iter_mut().zip(power.to_array()) {
-                *out = power.max(0.0) as f32;
-            }
-        }
-    }
-
-    #[cfg(test)]
-    pub fn power_at(&self, frequency: f32) -> f32 {
-        let f = f64::from(frequency.clamp(1.0, self.fs / 2.0 - 1.0));
-        let e = erbn(f);
-        // Boundary buckets are retained whole, so every omitted deposit is
-        // strictly more than four ERB-number units away.
-        let low = (((e - 4.0 - self.first) / self.step).floor() as isize).max(0) as usize;
-        let high =
-            (((e + 4.0 - self.first) / self.step).floor() as usize).min(self.moments.len() - 1);
-        let inverse_b = 1.0 / (1.0186 * (24.7 + f / 9.265));
-        let mut power = 0.0_f64;
-        for i in low..=high {
-            if self.moments[i][0] == 0.0 {
+            out[channel] = 0.0;
+            if self.power[i] == 0.0 {
                 continue;
             }
-            let q = (self.centers[i] - f) * inverse_b;
-            let r = 1.0 / (1.0 + q * q);
-            let mut coefficients = [0.0; 7];
-            coefficients[0] = 1.0;
-            coefficients[1] = -(8.0 * q) * r;
-            for (n, &(a, b)) in (1..6).zip(&RECURRENCE) {
-                coefficients[n + 1] = -(a * q * coefficients[n] + b * coefficients[n - 1]) * r;
+            let center = f32x8::splat(simd, f);
+            let inverse_b = f32x8::splat(simd, 1.0 / (1.0186 * (24.7 + f / 9.265)));
+            let one = f32x8::splat(simd, 1.0);
+            let mut sum = f32x8::splat(simd, 0.0);
+            // The last vector may reach past the four units, which only adds true terms.
+            for j in (first..end).step_by(Self::LANES) {
+                let q = (load(&self.frequency, j) - center) * inverse_b;
+                let r = one + q * q;
+                let r2 = r * r;
+                sum += load(&self.power, j) / (r2 * r2);
             }
-            let (mut scale, mut sum) = (1.0, 0.0);
-            for (coefficient, moment) in coefficients.iter().zip(&self.moments[i]) {
-                sum += coefficient * moment * scale;
-                scale *= inverse_b;
-            }
-            let r2 = r * r;
-            power += sum * (r2 * r2);
+            out[channel] = sum.to_array().iter().sum();
         }
-        power.max(0.0) as f32
     }
 
     #[cfg(test)]
@@ -270,10 +176,11 @@ fn erb_context_matches_direct_sum_and_isolated_power() {
         .map(|i| inv_erbn(erbn(1.0) + i as f64 / 136.0 * (erbn(23999.0) - erbn(1.0))) as f32)
         .collect();
     let power: Vec<_> = (0..137).map(|i| 0.01 / (1 + i % 7) as f32).collect();
-    context.prepare(&frequencies, &power);
+    let mut out = [0.0; 137];
+    context.powers_into(&frequencies, &power, &mut out);
     let total = power.iter().map(|&d| f64::from(d)).sum::<f64>();
     let mut maximum = 0.0_f64;
-    for &x in &frequencies {
+    for (&x, &actual) in frequencies.iter().zip(&out) {
         let b = 1.0186 * (24.7 + f64::from(x) / 9.265);
         let exact = frequencies
             .iter()
@@ -282,18 +189,19 @@ fn erb_context_matches_direct_sum_and_isolated_power() {
                 f64::from(d) * (1.0 + ((f64::from(y) - f64::from(x)) / b).powi(2)).powi(-4)
             })
             .sum::<f64>();
-        let error = (f64::from(context.power_at(x)) - exact).abs();
+        let error = (f64::from(actual) - exact).abs();
         maximum = maximum.max(error / total);
-        // The sixth-order moment tail is <3e-8 times total power. f32 output
-        // rounding adds one epsilon; omitted deposits use the analytic tail bound.
+        // f32 rounding of the sum, and the analytic tail bound of the omitted deposits.
         assert!(
-            error / total <= ErbContext::omitted_weight_bound(x) + 3e-8 + f64::from(f32::EPSILON)
+            error / total <= ErbContext::omitted_weight_bound(x) + 2.0 * f64::from(f32::EPSILON)
         );
     }
     for f in [55.0, 110.0, 1000.0, 8000.0] {
-        context.prepare(&[f; 5], &[0.001; 5]);
+        let mut out = [0.0; 5];
+        ErbContext::new(48000.0, 5).powers_into(&[f; 5], &[0.001; 5], &mut out);
         assert!(
-            (context.power_at(f) / 0.005 - 1.0).abs() <= 2.0 * f32::EPSILON,
+            out.iter()
+                .all(|p| (p / 0.005 - 1.0).abs() <= 2.0 * f32::EPSILON),
             "isolated component power"
         );
     }

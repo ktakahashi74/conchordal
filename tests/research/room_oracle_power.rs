@@ -13,9 +13,7 @@ impl AuditoryFrontEnd {
             Box::new(PowerOracle { own, guard })
         });
         assert_eq!(oracle.guard, guard);
-        oracle
-            .own
-            .read_boxcar(pcm.iter().map(|&x| Complex32::new(x, 0.0)));
+        oracle.own.read_boxcar(pcm);
     }
 }
 

@@ -550,8 +550,106 @@ impl TemporalExpectation {
         if self.recent_onsets < 1.0 || self.step_index < (3 * self.min_delay + 2) as u64 {
             [self.energy_at(history, 0); FORECAST_LEN]
         } else {
-            std::array::from_fn(|lead| self.energy_at(history, lead * FORECAST_STRIDE))
+            self.energy_ahead(history)
         }
+    }
+
+    /// `energy_at` for every forecast lead, with the same sums in the same order.
+    fn energy_ahead(&self, history: &BandEnergyHistory) -> [[f32; 3]; FORECAST_LEN] {
+        let heard = in_time_order(&history.history, self.step_index);
+        let [low, mid, high] = history.mean;
+        let mean = [low, mid, high, 0.0];
+        let retention = self.retention_ahead();
+        let far = retention.map(|r| mean.map(|m| (1.0 - r) * m));
+        let near = mean.map(|m| 0.1 * m);
+        let mut energy = [mean.map(|m| self.weights[0] * m); FORECAST_LEN];
+        for lag in self.min_delay..=self.max_delay {
+            let weight = self.weights[lag];
+            if self.step_index < (3 * lag + 2) as u64 {
+                let unheard = mean.map(|m| weight * m);
+                for energy in &mut energy {
+                    for k in 0..4 {
+                        energy[k] += unheard[k];
+                    }
+                }
+                continue;
+            }
+            each_cycle(lag, |lead, [a, b, c]| {
+                let (a, b, c) = (&heard[a], &heard[b], &heard[c]);
+                for k in 0..4 {
+                    let short = 0.9 * (0.6 * a[k] + 0.3 * b[k] + 0.1 * c[k]) + near[k];
+                    energy[lead][k] += weight * (retention[lead] * short + far[lead][k]);
+                }
+            });
+        }
+        energy.map(|[low, mid, high, _]| [low, mid, high])
+    }
+
+    /// The band probabilities of `predict_at` for every forecast lead, and their shared
+    /// null, with the same sums in the same order.
+    fn bands_ahead(&self) -> ([[f32; 3]; FORECAST_LEN], [f32; 3]) {
+        let count: f32 = self.counts.iter().sum();
+        let [_, low, mid, high] = self.counts.map(|v| (v + 0.01) / (count + 0.04));
+        let null = [low, mid, high, 0.0];
+        let heard = in_time_order(&self.history, self.step_index);
+        let retention = self.retention_ahead();
+        let far = retention.map(|r| null.map(|p| (1.0 - r) * p));
+        let near = null.map(|p| 0.1 * p);
+        let mut bands = [null.map(|p| self.weights[0] * p); FORECAST_LEN];
+        for lag in self.min_delay..=self.max_delay {
+            let weight = self.weights[lag];
+            if self.step_index < (3 * lag + 2) as u64 || self.recent_onsets < 1.0 {
+                let unheard = null.map(|p| weight * p);
+                for bands in &mut bands {
+                    for k in 0..4 {
+                        bands[k] += unheard[k];
+                    }
+                }
+                continue;
+            }
+            each_cycle(lag, |lead, [a, b, c]| {
+                let (a, b, c) = (&heard[a], &heard[b], &heard[c]);
+                let mass: [f32; 4] = std::array::from_fn(|k| 0.6 * a[k] + 0.3 * b[k] + 0.1 * c[k]);
+                let scale = (mass[0] + mass[1] + mass[2]).max(1.0);
+                for k in 0..4 {
+                    let short = 0.9 * (mass[k] / scale) + near[k];
+                    bands[lead][k] += weight * (retention[lead] * short + far[lead][k]);
+                }
+            });
+        }
+        (
+            bands.map(|[low, mid, high, _]| [low, mid, high]),
+            [low, mid, high],
+        )
+    }
+
+    fn retention_ahead(&self) -> [f32; FORECAST_LEN] {
+        std::array::from_fn(|lead| (-((lead * FORECAST_STRIDE) as f32) * self.step_sec / 6.0).exp())
+    }
+}
+
+/// A ring in time order: slot `k` holds step `step - HISTORY + k`. The last lane is padding.
+fn in_time_order(ring: &[[f32; 3]; HISTORY], step: u64) -> [[f32; 4]; HISTORY] {
+    let oldest = (step % HISTORY as u64) as usize;
+    std::array::from_fn(|k| {
+        let [low, mid, high] = ring[(oldest + k) % HISTORY];
+        [low, mid, high, 0.0]
+    })
+}
+
+/// For every forecast lead, the slots of `in_time_order` one, two and three cycles of
+/// `lag` back, wrapped into the latest fully observed cycle as in `predict_at`.
+#[inline(always)]
+fn each_cycle(lag: usize, mut visit: impl FnMut(usize, [usize; 3])) {
+    let (mut latest, mut wrap) = (HISTORY - lag, lag);
+    for lead in 0..FORECAST_LEN {
+        let ahead = lead * FORECAST_STRIDE;
+        if ahead + 2 >= wrap {
+            latest -= lag;
+            wrap += lag;
+        }
+        let a = latest + ahead;
+        visit(lead, [a, a - lag, a - 2 * lag]);
     }
 }
 
@@ -1009,15 +1107,14 @@ impl AcousticTemporalExpectation {
             return None;
         }
         forecast.energy_recurrence_weight = issued.weight;
+        let (bands, null) = self.model.bands_ahead();
         for (ahead, row) in forecast.contrast[..forecast.len].iter_mut().enumerate() {
-            let prediction = self.model.predict_at(ahead * FORECAST_STRIDE);
             forecast.band_energy[ahead] = std::array::from_fn(|band| {
                 let weight = issued.weight[ahead][band];
                 weight * issued.recurrence[ahead][band] + (1.0 - weight) * issued.persistence[band]
             });
             for (k, value) in row.iter_mut().enumerate() {
-                let p = prediction.probability[k + 1];
-                let base = prediction.null_probability[k + 1];
+                let (p, base) = (bands[ahead][k], null[k]);
                 *value = (p - base) / (p + base + 0.01);
             }
         }
@@ -1207,6 +1304,36 @@ mod tests {
                     }
                     if step >= ready && recent >= 1. {
                         assert!(actual.windows(2).any(|w| w[0] != w[1]));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn bands_ahead_repeat_every_single_prediction_bit_for_bit() {
+        for dt in [0.005, 0.01, 0.02] {
+            let mut model = TemporalExpectation::new(dt);
+            for (i, bands) in model.history.iter_mut().enumerate() {
+                *bands = [
+                    0.3 * (i % 3) as f32,
+                    0.1 * (i % 11) as f32,
+                    f32::from(i % 13 == 0),
+                ];
+            }
+            model.counts = [5., 0.4, 0.2, 1.];
+            let ready = (3 * model.min_delay + 2) as u64;
+            for step in [0, ready, (3 * model.max_delay + 1) as u64, 100_003] {
+                model.step_index = step;
+                for recent in [0.5, 1.] {
+                    model.recent_onsets = recent;
+                    let (bands, null) = model.bands_ahead();
+                    for (lead, bands) in bands.iter().enumerate() {
+                        let one = model.predict_at(lead * FORECAST_STRIDE);
+                        for k in 0..3 {
+                            assert_eq!(bands[k].to_bits(), one.probability[k + 1].to_bits());
+                            assert_eq!(null[k].to_bits(), one.null_probability[k + 1].to_bits());
+                        }
                     }
                 }
             }

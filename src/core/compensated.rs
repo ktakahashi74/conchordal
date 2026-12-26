@@ -6,6 +6,21 @@ pub(crate) struct Sum {
     pub(crate) lo: f64,
 }
 
+/// The rounding error of `product = a * b`, exact unless the error itself is subnormal.
+/// `mul_add` returns the same value, but it is a slow library call wherever the build
+/// target lacks the instruction (WebAssembly and baseline x86-64).
+#[inline]
+pub(crate) fn product_error(a: f64, b: f64, product: f64) -> f64 {
+    // Veltkamp's split into halves whose products are exact.
+    let split = |x: f64| {
+        let scaled = 134_217_729.0 * x;
+        let high = scaled - (scaled - x);
+        (high, x - high)
+    };
+    let ((ah, al), (bh, bl)) = (split(a), split(b));
+    ((ah * bh - product) + ah * bl + al * bh) + al * bl
+}
+
 impl Sum {
     pub(crate) const ZERO: Self = Self { hi: 0.0, lo: 0.0 };
 
@@ -69,7 +84,7 @@ impl Sum {
         let a = two_sum(left[0] as f64, -(left[1] as f64));
         let b = two_sum(right[0] as f64, -(right[1] as f64));
         let product = a.hi * b.hi;
-        let error = a.hi.mul_add(b.hi, -product);
+        let error = product_error(a.hi, b.hi, product);
         let p = two_sum(product, error + (a.hi * b.lo + a.lo * b.hi));
         let p = two_sum(p.hi, p.lo + a.lo * b.lo);
         // Renormalize both retained parts at every step, not just their total.
@@ -91,5 +106,31 @@ impl Sum {
             }
         }
         expansion.into_iter().rev().sum()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn product_error_is_the_fused_residual() {
+        let mut seed = 0x9e37_79b9_u64;
+        let mut next = || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            let mantissa = (seed >> 12) as f64 / (1u64 << 52) as f64 - 0.5;
+            mantissa * 2.0_f64.powi((seed % 400) as i32 - 200)
+        };
+        for (a, b) in [(0.0, 3.0), (1.0, -1.0), (f64::from(f32::MAX), 0.1)]
+            .into_iter()
+            .chain(std::iter::repeat_with(|| (next(), next())).take(10_000))
+        {
+            let product = a * b;
+            assert_eq!(
+                product_error(a, b, product),
+                a.mul_add(b, -product),
+                "{a} {b}"
+            );
+        }
     }
 }

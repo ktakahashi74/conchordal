@@ -190,51 +190,35 @@ pub struct RoughnessKernel {
     pub hw: usize,
 }
 
-/// One row of `density[j] * weights[j - lo] * du[j]` terms, skipping `j == skip`.
-/// Products keep their left-associated order. Partial sums use eight lanes fixed by
-/// the row offset and a fixed reduction tree, so every SIMD level returns the same
-/// bits. A zero in the skipped lane leaves each lane sum as skipping would.
+/// One row of `mass[j] * weights[j - lo]` terms. The probed bin weighs zero. Partial
+/// sums use eight lanes fixed by the row offset and a fixed reduction tree, so every
+/// SIMD level returns the same bits.
 struct Row<'a> {
-    density: &'a [f32],
-    du: &'a [f32],
+    mass: &'a [f32],
     weights: &'a [f32],
-    skip: usize,
 }
 
 impl<'a> Row<'a> {
-    fn new(density: &'a [f32], du: &'a [f32], weights: &'a [f32], lo: usize, skip: usize) -> Self {
+    fn new(mass: &'a [f32], weights: &'a [f32], lo: usize) -> Self {
         Self {
-            density: &density[lo..lo + weights.len()],
-            du: &du[lo..lo + weights.len()],
+            mass: &mass[lo..lo + weights.len()],
             weights,
-            skip: skip.wrapping_sub(lo),
         }
     }
 
     #[inline(always)]
     fn chunk<S: Simd>(&self, simd: S, start: usize) -> f32x8<S> {
         let end = (start + 8).min(self.weights.len());
+        let (mass, weights) = (&self.mass[start..end], &self.weights[start..end]);
         if end - start == 8 {
-            let terms = f32x8::from_slice(simd, &self.density[start..end])
-                * f32x8::from_slice(simd, &self.weights[start..end])
-                * f32x8::from_slice(simd, &self.du[start..end]);
-            if (start..end).contains(&self.skip) {
-                let lane = f32x8::load_array(simd, [0., 1., 2., 3., 4., 5., 6., 7.]);
-                lane.simd_eq(f32x8::splat(simd, (self.skip - start) as f32))
-                    .select(f32x8::splat(simd, 0.), terms)
-            } else {
-                terms
-            }
+            f32x8::from_slice(simd, mass) * f32x8::from_slice(simd, weights)
         } else {
-            let mut lanes = [[0.; 8]; 3];
-            for (lane, values) in lanes.iter_mut().zip([self.density, self.weights, self.du]) {
-                lane[..end - start].copy_from_slice(&values[start..end]);
-                if (start..end).contains(&self.skip) {
-                    lane[self.skip - start] = 0.;
-                }
-            }
-            let [d, w, u] = lanes.map(|lane| f32x8::load_array(simd, lane));
-            d * w * u
+            let [m, w] = [mass, weights].map(|values| {
+                let mut lanes = [0.; 8];
+                lanes[..values.len()].copy_from_slice(values);
+                f32x8::load_array(simd, lanes)
+            });
+            m * w
         }
     }
 }
@@ -308,12 +292,12 @@ impl RoughnessGeometry {
 
     pub(crate) fn potential_r_into(
         &self,
-        density_scan: &[f32],
+        mass_scan: &[f32],
         space: &Log2Space,
         du: &[f32],
         r: &mut [f32],
     ) -> f32 {
-        space.assert_scan_len_named(density_scan, "r_input_scan");
+        space.assert_scan_len_named(mass_scan, "r_input_scan");
         space.assert_scan_len_named(r, "r_pot_scan");
         space.assert_scan_len_named(du, "du_scan");
         assert_eq!(
@@ -321,21 +305,15 @@ impl RoughnessGeometry {
             space.n_bins(),
             "roughness geometry bin count"
         );
-        dispatch!(Level::new(), simd => self.rows_into(simd, density_scan, du, r));
+        dispatch!(Level::new(), simd => self.rows_into(simd, mass_scan, r));
         density::density_to_mass(r, du)
     }
 
     #[inline(always)]
-    fn rows_into<S: Simd>(&self, simd: S, density_scan: &[f32], du: &[f32], r: &mut [f32]) {
+    fn rows_into<S: Simd>(&self, simd: S, mass_scan: &[f32], r: &mut [f32]) {
         let row = |i: usize| {
             let (lo, hi, offset) = self.rows[i];
-            Row::new(
-                density_scan,
-                du,
-                &self.weights[offset..=offset + hi - lo],
-                lo,
-                i,
-            )
+            Row::new(mass_scan, &self.weights[offset..=offset + hi - lo], lo)
         };
         for i in (0..self.rows.len()).step_by(2) {
             if i + 1 < self.rows.len() {
@@ -478,6 +456,7 @@ impl RoughnessKernel {
         )
         .max(0.0);
 
+        let mass: Vec<f32> = amps_density.iter().zip(du).map(|(d, du)| d * du).collect();
         let mut weights = Vec::new();
         dispatch!(Level::new(), simd => {
             for i in 0..n {
@@ -493,7 +472,7 @@ impl RoughnessKernel {
                         lut_interp(&self.lut, self.erb_step, self.hw, fi_erb - erb[j])
                     }
                 }));
-                r[i] = row_sum(simd, &Row::new(amps_density, du, &weights, j_lo, i));
+                r[i] = row_sum(simd, &Row::new(&mass, &weights, j_lo));
             }
         });
 
@@ -558,7 +537,8 @@ mod tests {
                         })
                         .collect();
                     let a = kernel.potential_r_into(&input, &space, &erb, &du, &mut reference);
-                    let b = geometry.potential_r_into(&input, &space, &du, &mut actual);
+                    let mass: Vec<_> = input.iter().zip(&du).map(|(d, du)| d * du).collect();
+                    let b = geometry.potential_r_into(&mass, &space, &du, &mut actual);
                     assert_eq!(a.to_bits(), b.to_bits());
                     assert_eq!(
                         reference.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
@@ -573,21 +553,21 @@ mod tests {
         let (erb, du) = erb_grid(space);
         let erb: Arc<[f32]> = erb.into();
         let geometry = make_kernel().prepare_geometry(space, &erb);
-        let input = (0..space.n_bins())
-            .map(|i| ((i * 37) % 101) as f32 * 0.013 - 0.2)
+        let mass = (0..space.n_bins())
+            .map(|i| (((i * 37) % 101) as f32 * 0.013 - 0.2) * du[i])
             .collect();
-        (geometry, input, du)
+        (geometry, mass, du)
     }
 
     #[test]
     fn row_sums_match_bits_on_every_simd_level() {
-        fn rows<S: Simd>(simd: S, geometry: &RoughnessGeometry, d: &[f32], du: &[f32]) -> Vec<u32> {
-            let mut r = vec![0.; d.len()];
-            simd.vectorize(|| geometry.rows_into(simd, d, du, &mut r));
+        fn rows<S: Simd>(simd: S, geometry: &RoughnessGeometry, mass: &[f32]) -> Vec<u32> {
+            let mut r = vec![0.; mass.len()];
+            simd.vectorize(|| geometry.rows_into(simd, mass, &mut r));
             r.iter().map(|v| v.to_bits()).collect()
         }
         let space = Log2Space::new(55., 8000., 96);
-        let (geometry, input, du) = simd_test_input(&space);
+        let (geometry, mass, _) = simd_test_input(&space);
         let expected: Vec<u32> = geometry
             .rows
             .iter()
@@ -595,14 +575,14 @@ mod tests {
             .map(|(i, &(lo, hi, offset))| {
                 let mut a = [0f32; 8];
                 for j in (lo..=hi).filter(|&j| j != i) {
-                    a[(j - lo) % 8] += input[j] * geometry.weights[offset + j - lo] * du[j];
+                    a[(j - lo) % 8] += mass[j] * geometry.weights[offset + j - lo];
                 }
                 (((a[0] + a[4]) + (a[2] + a[6])) + ((a[1] + a[5]) + (a[3] + a[7]))).to_bits()
             })
             .collect();
         let mut checked = 0;
         crate::core::for_each_simd_level!(|name, simd| {
-            assert_eq!(rows(simd, &geometry, &input, &du), expected, "{name}");
+            assert_eq!(rows(simd, &geometry, &mass), expected, "{name}");
             checked += 1;
         });
         assert!(checked > 0);
@@ -611,13 +591,13 @@ mod tests {
     #[test]
     fn row_sums_stay_within_the_reordered_summation_bound() {
         let space = Log2Space::new(55., 8000., 96);
-        let (geometry, input, du) = simd_test_input(&space);
+        let (geometry, mass, du) = simd_test_input(&space);
         let mut actual = vec![0.; space.n_bins()];
-        geometry.potential_r_into(&input, &space, &du, &mut actual);
+        geometry.potential_r_into(&mass, &space, &du, &mut actual);
         for (i, &(lo, hi, offset)) in geometry.rows.iter().enumerate() {
             let terms: Vec<f32> = (lo..=hi)
                 .filter(|&j| j != i)
-                .map(|j| input[j] * geometry.weights[offset + j - lo] * du[j])
+                .map(|j| mass[j] * geometry.weights[offset + j - lo])
                 .collect();
             let sequential = terms.iter().fold(0f32, |sum, &t| sum + t);
             // Both orders are recursive sums of the same products, each within

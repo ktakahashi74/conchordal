@@ -11,7 +11,8 @@ pub(crate) struct PotentialScratch {
     erb: Arc<[f32]>,
     pub(crate) du: Arc<[f32]>,
     pub(super) geometry: Arc<RoughnessGeometry>,
-    pub(super) normalized: Vec<f32>,
+    /// Loudness per bin as a share of the whole.
+    pub(super) mass: Vec<f32>,
     smeared: Vec<f32>,
     roots: Vec<f32>,
     pub(super) support_roots: Option<Vec<f32>>,
@@ -30,7 +31,7 @@ impl PotentialScratch {
             geometry: Arc::new(roughness.prepare_geometry(space, &erb)),
             erb,
             du: du.into(),
-            normalized: vec![0.; space.n_bins()],
+            mass: vec![0.; space.n_bins()],
             smeared: vec![0.; space.n_bins()],
             roots: vec![0.; harmonicity.root_buffer_len(space)],
             support_roots: None,
@@ -51,7 +52,7 @@ impl PotentialScratch {
         space.assert_scan_len_named(roughness_shape, "r_shape_scan");
         space.assert_scan_len_named(harmonicity, "h_pot_scan");
         let (h, r) = kernels;
-        let mass = normalize_density_into(density, &self.du, eps, &mut self.normalized);
+        let mass = normalize_density_into(density, &self.du, eps, &mut self.mass);
         // Apply the existing density-normalization floor to both potentials.
         if !mass.is_finite() || mass <= eps {
             if self.support_active {
@@ -84,7 +85,10 @@ impl PotentialScratch {
         if !self.geometry.matches(r, space, &self.erb) {
             self.geometry = Arc::new(r.prepare_geometry(space, &self.erb));
         }
+        for (mass, &du) in self.mass.iter_mut().zip(self.du.iter()) {
+            *mass *= du;
+        }
         self.geometry
-            .potential_r_into(&self.normalized, space, &self.du, roughness_shape)
+            .potential_r_into(&self.mass, space, &self.du, roughness_shape)
     }
 }

@@ -454,7 +454,6 @@ fn rendered_loo_conformance() {
                     let mut frame_field_error = 0.0_f32;
                     for (a, b) in [
                         (&actual.acoustic.harmonicity, &oracle.acoustic.harmonicity),
-                        (&actual.acoustic.roughness, &oracle.acoustic.roughness),
                         (
                             &actual.acoustic.roughness_shape_raw,
                             &oracle.acoustic.roughness_shape_raw,
@@ -493,7 +492,13 @@ fn rendered_loo_conformance() {
                                 .all(|x| *x == 0.0)
                         );
                         assert!(actual.acoustic.harmonicity.iter().all(|x| *x == 0.0));
-                        assert!(actual.acoustic.roughness.iter().all(|x| *x == 0.0));
+                        assert!(
+                            actual
+                                .acoustic
+                                .roughness_shape_raw
+                                .iter()
+                                .all(|x| *x == 0.0)
+                        );
                     }
                 }
                 let mut mix = mixed_stream.last().clone();

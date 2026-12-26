@@ -658,7 +658,6 @@ mod tests {
                     &expected.acoustic.subjective_intensity,
                 ),
                 (&actual.acoustic.harmonicity, &expected.acoustic.harmonicity),
-                (&actual.acoustic.roughness, &expected.acoustic.roughness),
                 (&actual.acoustic.roughness01, &expected.acoustic.roughness01),
                 (
                     &actual.acoustic.consonance_field_score,

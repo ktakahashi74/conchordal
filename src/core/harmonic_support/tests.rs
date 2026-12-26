@@ -501,7 +501,10 @@ mod research {
             let before = baseline.process(&pcm);
             let after = active.process(&pcm);
             assert_eq!(before.acoustic.harmonicity, after.acoustic.harmonicity);
-            assert_eq!(before.acoustic.roughness, after.acoustic.roughness);
+            assert_eq!(
+                before.acoustic.roughness_shape_raw,
+                after.acoustic.roughness_shape_raw
+            );
             assert_eq!(
                 before.acoustic.subjective_intensity,
                 after.acoustic.subjective_intensity

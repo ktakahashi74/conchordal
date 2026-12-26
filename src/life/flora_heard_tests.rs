@@ -426,8 +426,8 @@ fn growth_and_seed_follow_recorded_pcm_reference() {
                                 &expected.acoustic.harmonicity,
                             ),
                             (
-                                &observers[i].last().acoustic.roughness,
-                                &expected.acoustic.roughness,
+                                &observers[i].last().acoustic.roughness_shape_raw,
+                                &expected.acoustic.roughness_shape_raw,
                             ),
                         ] {
                             for (&a, &b) in actual.iter().zip(reference) {

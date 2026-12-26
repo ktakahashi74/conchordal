@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.7 — 2026-12-26
 
 - Compute the auditory analysis with fewer operations. In the browser engine a hop
   of Entrances takes 40% less time, and one of Rain 37% less. Only rounding changes,

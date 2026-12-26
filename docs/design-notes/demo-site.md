@@ -253,7 +253,7 @@ AudioContext は最初の操作で一つだけ作り、くり返しと曲の切�
 ### 5.7 build と配信
 
 **asset の組み立て（WP-5 の `web/scripts/build-demo.mjs` を改める）。**
-1. `crates/conchordal-web/build.sh` で、engine と GUI の wasm と JS の glue を作る（既存の手順と版。wasm-bindgen-cli 0.2.130、`+simd128`）。
+1. `crates/conchordal-web/build.sh` で、engine と GUI の wasm と JS の glue を作る（既存の手順と版。wasm-bindgen-cli は `Cargo.lock` と同じ版、`+simd128`）。
 2. wasm の name 区画を除く（WP-5 の方法）。
 3. `demo-assets/<tag>-<commit8>/` に、wasm、glue、共通の JS（`player.js`、`engine-worker.js`、`audio-worklet.js`）、`samples/demo/` の目録と台本と設定、`build.json`（tag、commit、engine の版）を置く。
 4. 第三者の license の一覧を作り、同じ場所の `licenses.txt` に置く。wasm に含まれる crate の MIT／Apache の通知を配るためである。道具は実装の段で選ぶ。
@@ -261,7 +261,7 @@ AudioContext は最初の操作で一つだけ作り、くり返しと曲の切�
 
 **Release への添付（新しい workflow `.github/workflows/demo_assets.yml`）。**
 - 起動：release の公開（`release: published`）と手動（`workflow_dispatch`、tag を指定）。
-- 手順：tag の checkout、Rust（WP-5 の 1.99.0）、`wasm32-unknown-unknown`、wasm-bindgen-cli 0.2.130、Node、asset の組み立てと smoke、`conchordal-demo-<tag>.tar.gz` を Release に添付。main の `demo-release.json` がその tag を指す時だけ、`web_deploy.yml` を起動する。
+- 手順：tag の checkout、Rust（`rust-toolchain.toml` の指定、2026-12-26 から `stable`）、`wasm32-unknown-unknown`、wasm-bindgen-cli（`Cargo.lock` と同じ版）、Node、asset の組み立てと smoke、`conchordal-demo-<tag>.tar.gz` を Release に添付。main の `demo-release.json` がその tag を指す時だけ、`web_deploy.yml` を起動する。
 - 秘密は要らない（`GITHUB_TOKEN` の `contents: write` と `actions: write`）。
 
 **org の配備での取り込み（`web_deploy.yml` を改める）。**

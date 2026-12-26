@@ -28,7 +28,7 @@ impl ThetaGrid {
             "candidates must be sorted by tick"
         );
         self.boundaries.clear();
-        let mut last_gate = None;
+        let mut last_gate: Option<u64> = None;
         let mut last_tick = None;
         for candidate in candidates {
             if let Some(prev_gate) = last_gate {

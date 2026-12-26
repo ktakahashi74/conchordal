@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Build with the current stable Rust instead of a fixed version, and refresh the
+  dependencies.
+
 ## 0.6.7 — 2026-12-26
 
 - Compute the auditory analysis with fewer operations. In the browser engine a hop

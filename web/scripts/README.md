@@ -8,8 +8,8 @@ builds as before: no demo route, navigation link or sitemap entry.
 
 ## Local build
 
-From the repository root, with Rust's `wasm32-unknown-unknown` target and
-`wasm-bindgen-cli 0.2.130` installed:
+From the repository root, with Rust's `wasm32-unknown-unknown` target and the
+`wasm-bindgen-cli` version named in `crates/conchordal-web/Cargo.lock` installed:
 
 ```sh
 node web/scripts/build-demo.mjs

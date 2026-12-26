@@ -12,7 +12,8 @@ endless と追加の解析 thread を必要とする台本・設定は入口で�
 
 ## Build
 
-Rust、`wasm32-unknown-unknown` target、wasm-bindgen-cli **0.2.130** が必要。
+Rust、`wasm32-unknown-unknown` target、wasm-bindgen-cli が必要。
+wasm-bindgen-cli の版は `Cargo.lock` の `wasm-bindgen` に合わせる。
 `build.sh` は両 wasm と JS glue を生成する。link stack は検証済みの 8 MiB、
 `+simd128` と wasm target 専用の rustfft `wasm_simd` を使う。native の FFT
 feature 選択は変えない。固定乱数 backend の build flag は使わない。

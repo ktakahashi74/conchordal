@@ -41,7 +41,7 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master as of 2026-12-07
         with:
-          toolchain: '1.100.1'
+          toolchain: stable
           components: clippy, rustfmt
 
       - name: Cache cargo
@@ -89,7 +89,7 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master as of 2026-12-07
         with:
-          toolchain: '1.100.1'
+          toolchain: stable
           components: clippy
 
       - name: Cache cargo
@@ -112,7 +112,7 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master as of 2026-12-07
         with:
-          toolchain: '1.100.1'
+          toolchain: stable
 
       - name: Cache cargo
         uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

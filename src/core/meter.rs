@@ -688,7 +688,7 @@ impl MeterNetwork {
         hop: usize,
         fs: f32,
     ) -> (Option<f32>, bool) {
-        let beat_period = self.seeded.then(|| TAU / self.beat_omega);
+        let beat_period = self.seeded.then_some(TAU / self.beat_omega);
         let confirmed_period = self
             .recurrence
             .confirm(dt, onset, start, hop, fs, beat_period);

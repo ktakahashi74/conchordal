@@ -27,6 +27,6 @@ impl ControlForecast {
             .chain(self.steps())
             .flatten()
             .any(|at| from < at.saturating_add(settle) && to > at)
-            .then(|| (0.1 / (2. * lambda)) as u64)
+            .then_some((0.1 / (2. * lambda)) as u64)
     }
 }

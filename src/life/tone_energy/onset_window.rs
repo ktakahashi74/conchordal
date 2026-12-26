@@ -88,7 +88,7 @@ impl ToneEnergy {
         let lambda = f64::from(envelope.decay_lambda);
         let inside = |[a, b]: [u64; 2]| from < b && to > a;
         [
-            (inside([begin, end]) && lambda > 0.).then(|| (0.1 / (2. * lambda)) as u64),
+            (inside([begin, end]) && lambda > 0.).then_some((0.1 / (2. * lambda)) as u64),
             inside([envelope.onset, begin]).then_some(attack / 32),
             // Cross terms with a free burst also resolve the carrier's linear release.
             (self.bank.is_some_and(|b| b.burst.is_some())

@@ -484,7 +484,7 @@ impl Community {
                     }
                     let mut shadow = rng.clone();
                     let baseline = WeightedIndex::new(weights.iter().map(|(w, _)| *w))
-                        .map_or_else(|_| 0, |d| d.sample(&mut shadow));
+                        .map_or(0, |d| d.sample(&mut shadow));
                     self.research.spawn_support.relations.as_ref().unwrap().mix(
                         conditioned,
                         baseline,

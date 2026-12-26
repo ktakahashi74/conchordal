@@ -49,7 +49,7 @@ impl Mean {
     }
 
     fn value(&self) -> Option<f64> {
-        (self.weight != 0).then(|| self.weighted_sum / self.weight as f64)
+        (self.weight != 0).then_some(self.weighted_sum / self.weight as f64)
     }
 }
 

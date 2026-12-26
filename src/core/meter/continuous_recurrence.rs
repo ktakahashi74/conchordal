@@ -894,6 +894,29 @@ impl MeterNetwork {
     }
 }
 
+#[derive(Clone, Copy, Debug, Serialize)]
+pub(crate) struct Diagnostics {
+    pub source_known: bool,
+    pub known_coordinates: usize,
+    pub seeded: bool,
+    pub seed_cut: Option<u64>,
+    pub pending: Option<Proposal>,
+    pub matched: f64,
+    pub predicted: f64,
+    pub observed: f64,
+    pub recurrence_support: Option<f32>,
+    pub issued: u64,
+    pub scored: u64,
+    pub unknown_targets: u64,
+    pub duplicates: u64,
+    pub raw_gaps: u64,
+    pub resets: u64,
+    pub expired_rows: u64,
+    pub expired_pending: u64,
+    pub expired_forecasts: u64,
+    pub work: Work,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1128,27 +1151,4 @@ mod tests {
             );
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, Serialize)]
-pub(crate) struct Diagnostics {
-    pub source_known: bool,
-    pub known_coordinates: usize,
-    pub seeded: bool,
-    pub seed_cut: Option<u64>,
-    pub pending: Option<Proposal>,
-    pub matched: f64,
-    pub predicted: f64,
-    pub observed: f64,
-    pub recurrence_support: Option<f32>,
-    pub issued: u64,
-    pub scored: u64,
-    pub unknown_targets: u64,
-    pub duplicates: u64,
-    pub raw_gaps: u64,
-    pub resets: u64,
-    pub expired_rows: u64,
-    pub expired_pending: u64,
-    pub expired_forecasts: u64,
-    pub work: Work,
 }

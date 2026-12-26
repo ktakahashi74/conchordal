@@ -74,7 +74,7 @@ impl Assignment {
                 total += row.weights.iter().sum::<f64>();
             }
         }
-        (total > 0.0).then(|| residual / total)
+        (total > 0.0).then_some(residual / total)
     }
 }
 

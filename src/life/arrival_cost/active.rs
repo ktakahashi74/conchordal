@@ -312,6 +312,67 @@ pub(crate) fn self_group(
     Ok(group)
 }
 
+#[derive(Default)]
+pub(crate) struct ArrivalSources<'a> {
+    pub(crate) snapshot: Option<&'a Snapshot>,
+    pub(crate) body: Option<&'a crate::temporal_cognition::body::Snapshot>,
+    pub(crate) capture: Option<&'a crate::temporal_cognition::body::Capture>,
+}
+
+impl<'a> ArrivalSources<'a> {
+    pub(crate) fn for_voice(&self, voice: &Voice, now: u64) -> Option<ArrivalContext<'a>> {
+        self.snapshot.map(|snapshot| {
+            let binding = self.body.and_then(|body| {
+                crate::temporal_cognition::body_model::bindings(body).find(|binding| {
+                    binding.source_id == voice.id()
+                        && binding.source_generation == voice.metadata.generation
+                        && binding.bus == 0
+                })
+            });
+            let body_generation = self
+                .capture
+                .and_then(|capture| capture.token(voice.id(), voice.metadata.generation))
+                .map(|(_, generation)| generation);
+            let body_record = self.body.and_then(|body| {
+                body.records.iter().copied().find(|record| {
+                    record.source_id == voice.id()
+                        && record.source_generation == voice.metadata.generation
+                        && record.bus == 0
+                })
+            });
+            let habitat_routed = voice.effective_control.body.routing.to_habitat;
+            let self_group = self_group(
+                snapshot,
+                binding,
+                habitat_routed,
+                body_record,
+                (voice.id(), voice.metadata.generation, body_generation),
+                now,
+            );
+            ArrivalContext::new(ArrivalEvidence {
+                snapshot,
+                self_group_state: self_group
+                    .as_ref()
+                    .map_or_else(|reason| *reason, |_| "known"),
+                self_group: self_group.ok(),
+                binding,
+                habitat_routed,
+                body_record,
+                owner: (voice.id(), voice.metadata.generation, body_generation),
+            })
+        })
+    }
+}
+
+impl<'a> ArrivalContext<'a> {
+    pub(crate) fn new(evidence: ArrivalEvidence<'a>) -> Self {
+        Self {
+            evidence,
+            lifetime: std::marker::PhantomData,
+        }
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -753,66 +814,5 @@ pub(crate) mod tests {
             ),
             Err("body_record_future")
         );
-    }
-}
-
-#[derive(Default)]
-pub(crate) struct ArrivalSources<'a> {
-    pub(crate) snapshot: Option<&'a Snapshot>,
-    pub(crate) body: Option<&'a crate::temporal_cognition::body::Snapshot>,
-    pub(crate) capture: Option<&'a crate::temporal_cognition::body::Capture>,
-}
-
-impl<'a> ArrivalSources<'a> {
-    pub(crate) fn for_voice(&self, voice: &Voice, now: u64) -> Option<ArrivalContext<'a>> {
-        self.snapshot.map(|snapshot| {
-            let binding = self.body.and_then(|body| {
-                crate::temporal_cognition::body_model::bindings(body).find(|binding| {
-                    binding.source_id == voice.id()
-                        && binding.source_generation == voice.metadata.generation
-                        && binding.bus == 0
-                })
-            });
-            let body_generation = self
-                .capture
-                .and_then(|capture| capture.token(voice.id(), voice.metadata.generation))
-                .map(|(_, generation)| generation);
-            let body_record = self.body.and_then(|body| {
-                body.records.iter().copied().find(|record| {
-                    record.source_id == voice.id()
-                        && record.source_generation == voice.metadata.generation
-                        && record.bus == 0
-                })
-            });
-            let habitat_routed = voice.effective_control.body.routing.to_habitat;
-            let self_group = self_group(
-                snapshot,
-                binding,
-                habitat_routed,
-                body_record,
-                (voice.id(), voice.metadata.generation, body_generation),
-                now,
-            );
-            ArrivalContext::new(ArrivalEvidence {
-                snapshot,
-                self_group_state: self_group
-                    .as_ref()
-                    .map_or_else(|reason| *reason, |_| "known"),
-                self_group: self_group.ok(),
-                binding,
-                habitat_routed,
-                body_record,
-                owner: (voice.id(), voice.metadata.generation, body_generation),
-            })
-        })
-    }
-}
-
-impl<'a> ArrivalContext<'a> {
-    pub(crate) fn new(evidence: ArrivalEvidence<'a>) -> Self {
-        Self {
-            evidence,
-            lifetime: std::marker::PhantomData,
-        }
     }
 }

@@ -13,6 +13,196 @@ pub(crate) struct DeferredPitch {
     pub(super) recorded_end: Option<Tick>,
 }
 
+#[derive(Debug)]
+pub(super) struct PitchStep {
+    pub(super) at: Tick,
+    pub(super) current_freq: f32,
+    pub(super) rhythms: MeterState,
+    pub(super) dt: f32,
+    pub(super) pitch: PitchControl,
+    pub(super) neighbors: Vec<f32>,
+    pub(super) salience: Vec<f32>,
+    pub(super) pressure: ListenerPressure,
+}
+
+impl DeferredPitch {
+    pub(crate) fn reserve(&mut self, capacity: usize) {
+        self.steps.resize_with(capacity, || PitchStep {
+            at: 0,
+            current_freq: 440.0,
+            rhythms: MeterState::default(),
+            dt: 0.0,
+            pitch: PitchControl::default(),
+            neighbors: Vec::with_capacity(16),
+            salience: Vec::with_capacity(16),
+            pressure: ListenerPressure::default(),
+        });
+        self.events.reserve(2 * capacity + 8);
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn push(
+        &mut self,
+        at: Option<Tick>,
+        current_freq: f32,
+        rhythms: &MeterState,
+        dt: f32,
+        pitch: &PitchControl,
+        neighbors: &[f32],
+        salience: &[f32],
+        pressure: ListenerPressure,
+    ) {
+        let Some(at) = at else {
+            self.missing = true;
+            return;
+        };
+        if self.used == self.steps.len() {
+            self.steps.push(PitchStep {
+                at,
+                current_freq,
+                rhythms: *rhythms,
+                dt,
+                pitch: pitch.clone(),
+                neighbors: Vec::new(),
+                salience: Vec::new(),
+                pressure,
+            });
+        }
+        let step = &mut self.steps[self.used];
+        step.at = at;
+        step.current_freq = current_freq;
+        step.rhythms = *rhythms;
+        step.dt = dt;
+        step.pitch.clone_from(pitch);
+        step.pressure = pressure;
+        step.neighbors.clear();
+        step.neighbors.extend_from_slice(neighbors);
+        step.salience.clear();
+        step.salience.extend_from_slice(salience);
+        self.used += 1;
+    }
+}
+
+impl Voice {
+    pub(super) fn flush_sequence_controls(&mut self, field: Option<&Landscape>) {
+        let Some(mut deferred) = self.research.sequence_control.take() else {
+            return;
+        };
+        for step in &deferred.steps[..deferred.used] {
+            if let Some(field) = field {
+                self.control_tick = Some(step.at);
+                self.pitch_ctl.apply_control(&step.pitch);
+                self.decide_pitch_from_frequency(
+                    step.current_freq,
+                    &step.rhythms,
+                    step.dt,
+                    field,
+                    &step.neighbors,
+                    &step.salience,
+                    step.pressure,
+                );
+            }
+        }
+        deferred.used = 0;
+        self.research.sequence_control = Some(deferred);
+    }
+
+    pub(crate) fn finish_sequence_execution(&mut self, out: &PhonationBatch, end: Tick) {
+        let Some(mut deferred) = self.research.sequence_control.take() else {
+            return;
+        };
+        if deferred.recorded_end != Some(end) {
+            self.consume_sequence_execution(&mut deferred, out, &mut 0, &mut 0, end);
+            deferred.recorded_end = Some(end);
+        }
+        self.research.sequence_control = Some(deferred);
+    }
+
+    pub(super) fn consume_sequence_execution(
+        &mut self,
+        deferred: &mut DeferredPitch,
+        out: &PhonationBatch,
+        commands: &mut usize,
+        tones: &mut usize,
+        through_exclusive: Tick,
+    ) {
+        for command in &out.cmds[*commands..] {
+            let (kind, tone_id, sample, frequency_hz) = match command {
+                ToneCmd::Off { tone_id, off_tick } => {
+                    (ExecutionKind::Off, *tone_id, *off_tick, None)
+                }
+                ToneCmd::Update {
+                    tone_id,
+                    at_tick,
+                    update,
+                } if update.target_freq_hz.is_some() => (
+                    if at_tick.is_some() {
+                        ExecutionKind::PitchUpdate
+                    } else {
+                        ExecutionKind::Missing
+                    },
+                    *tone_id,
+                    at_tick.unwrap_or(through_exclusive.saturating_sub(1)),
+                    update.target_freq_hz,
+                ),
+                _ => continue,
+            };
+            deferred.events.push(ExecutionRecord {
+                voice_id: self.id,
+                generation: self.metadata.generation,
+                tone_id,
+                kind,
+                sample,
+                available_at: sample,
+                execution_sequence: 0,
+                frequency_hz,
+                strength: None,
+            });
+        }
+        *commands = out.cmds.len();
+        for tone in &out.tones[*tones..] {
+            deferred.events.push(ExecutionRecord {
+                voice_id: self.id,
+                generation: self.metadata.generation,
+                tone_id: tone.tone_id,
+                kind: ExecutionKind::On,
+                sample: tone.onset,
+                available_at: tone.onset,
+                execution_sequence: 0,
+                frequency_hz: Some(tone.freq_hz),
+                strength: out
+                    .onsets
+                    .iter()
+                    .find(|on| on.onset_tick == tone.onset)
+                    .map(|on| on.strength),
+            });
+        }
+        *tones = out.tones.len();
+        deferred.events.sort_by_key(|e| {
+            (
+                e.sample,
+                match e.kind {
+                    ExecutionKind::Off => 0,
+                    ExecutionKind::PitchUpdate | ExecutionKind::Missing => 1,
+                    ExecutionKind::On => 2,
+                },
+            )
+        });
+        let count = deferred
+            .events
+            .partition_point(|e| e.sample < through_exclusive);
+        for mut record in deferred.events.drain(..count) {
+            record.execution_sequence = deferred.next_execution;
+            deferred.next_execution += 1;
+            if let Some(me) = &mut self.pitch_ctl.research.melodic {
+                me.observe(&record);
+            }
+            if let Some(sequence) = &mut self.pitch_ctl.research.own_sequence {
+                sequence.observe(record);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -656,195 +846,5 @@ mod tests {
         }
         assert!(same_hop > 0, "same-hop causal witness required");
         println!("SQ same-hop prior onset decisions={same_hop}");
-    }
-}
-
-#[derive(Debug)]
-pub(super) struct PitchStep {
-    pub(super) at: Tick,
-    pub(super) current_freq: f32,
-    pub(super) rhythms: MeterState,
-    pub(super) dt: f32,
-    pub(super) pitch: PitchControl,
-    pub(super) neighbors: Vec<f32>,
-    pub(super) salience: Vec<f32>,
-    pub(super) pressure: ListenerPressure,
-}
-
-impl DeferredPitch {
-    pub(crate) fn reserve(&mut self, capacity: usize) {
-        self.steps.resize_with(capacity, || PitchStep {
-            at: 0,
-            current_freq: 440.0,
-            rhythms: MeterState::default(),
-            dt: 0.0,
-            pitch: PitchControl::default(),
-            neighbors: Vec::with_capacity(16),
-            salience: Vec::with_capacity(16),
-            pressure: ListenerPressure::default(),
-        });
-        self.events.reserve(2 * capacity + 8);
-    }
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn push(
-        &mut self,
-        at: Option<Tick>,
-        current_freq: f32,
-        rhythms: &MeterState,
-        dt: f32,
-        pitch: &PitchControl,
-        neighbors: &[f32],
-        salience: &[f32],
-        pressure: ListenerPressure,
-    ) {
-        let Some(at) = at else {
-            self.missing = true;
-            return;
-        };
-        if self.used == self.steps.len() {
-            self.steps.push(PitchStep {
-                at,
-                current_freq,
-                rhythms: *rhythms,
-                dt,
-                pitch: pitch.clone(),
-                neighbors: Vec::new(),
-                salience: Vec::new(),
-                pressure,
-            });
-        }
-        let step = &mut self.steps[self.used];
-        step.at = at;
-        step.current_freq = current_freq;
-        step.rhythms = *rhythms;
-        step.dt = dt;
-        step.pitch.clone_from(pitch);
-        step.pressure = pressure;
-        step.neighbors.clear();
-        step.neighbors.extend_from_slice(neighbors);
-        step.salience.clear();
-        step.salience.extend_from_slice(salience);
-        self.used += 1;
-    }
-}
-
-impl Voice {
-    pub(super) fn flush_sequence_controls(&mut self, field: Option<&Landscape>) {
-        let Some(mut deferred) = self.research.sequence_control.take() else {
-            return;
-        };
-        for step in &deferred.steps[..deferred.used] {
-            if let Some(field) = field {
-                self.control_tick = Some(step.at);
-                self.pitch_ctl.apply_control(&step.pitch);
-                self.decide_pitch_from_frequency(
-                    step.current_freq,
-                    &step.rhythms,
-                    step.dt,
-                    field,
-                    &step.neighbors,
-                    &step.salience,
-                    step.pressure,
-                );
-            }
-        }
-        deferred.used = 0;
-        self.research.sequence_control = Some(deferred);
-    }
-
-    pub(crate) fn finish_sequence_execution(&mut self, out: &PhonationBatch, end: Tick) {
-        let Some(mut deferred) = self.research.sequence_control.take() else {
-            return;
-        };
-        if deferred.recorded_end != Some(end) {
-            self.consume_sequence_execution(&mut deferred, out, &mut 0, &mut 0, end);
-            deferred.recorded_end = Some(end);
-        }
-        self.research.sequence_control = Some(deferred);
-    }
-
-    pub(super) fn consume_sequence_execution(
-        &mut self,
-        deferred: &mut DeferredPitch,
-        out: &PhonationBatch,
-        commands: &mut usize,
-        tones: &mut usize,
-        through_exclusive: Tick,
-    ) {
-        for command in &out.cmds[*commands..] {
-            let (kind, tone_id, sample, frequency_hz) = match command {
-                ToneCmd::Off { tone_id, off_tick } => {
-                    (ExecutionKind::Off, *tone_id, *off_tick, None)
-                }
-                ToneCmd::Update {
-                    tone_id,
-                    at_tick,
-                    update,
-                } if update.target_freq_hz.is_some() => (
-                    if at_tick.is_some() {
-                        ExecutionKind::PitchUpdate
-                    } else {
-                        ExecutionKind::Missing
-                    },
-                    *tone_id,
-                    at_tick.unwrap_or(through_exclusive.saturating_sub(1)),
-                    update.target_freq_hz,
-                ),
-                _ => continue,
-            };
-            deferred.events.push(ExecutionRecord {
-                voice_id: self.id,
-                generation: self.metadata.generation,
-                tone_id,
-                kind,
-                sample,
-                available_at: sample,
-                execution_sequence: 0,
-                frequency_hz,
-                strength: None,
-            });
-        }
-        *commands = out.cmds.len();
-        for tone in &out.tones[*tones..] {
-            deferred.events.push(ExecutionRecord {
-                voice_id: self.id,
-                generation: self.metadata.generation,
-                tone_id: tone.tone_id,
-                kind: ExecutionKind::On,
-                sample: tone.onset,
-                available_at: tone.onset,
-                execution_sequence: 0,
-                frequency_hz: Some(tone.freq_hz),
-                strength: out
-                    .onsets
-                    .iter()
-                    .find(|on| on.onset_tick == tone.onset)
-                    .map(|on| on.strength),
-            });
-        }
-        *tones = out.tones.len();
-        deferred.events.sort_by_key(|e| {
-            (
-                e.sample,
-                match e.kind {
-                    ExecutionKind::Off => 0,
-                    ExecutionKind::PitchUpdate | ExecutionKind::Missing => 1,
-                    ExecutionKind::On => 2,
-                },
-            )
-        });
-        let count = deferred
-            .events
-            .partition_point(|e| e.sample < through_exclusive);
-        for mut record in deferred.events.drain(..count) {
-            record.execution_sequence = deferred.next_execution;
-            deferred.next_execution += 1;
-            if let Some(me) = &mut self.pitch_ctl.research.melodic {
-                me.observe(&record);
-            }
-            if let Some(sequence) = &mut self.pitch_ctl.research.own_sequence {
-                sequence.observe(record);
-            }
-        }
     }
 }

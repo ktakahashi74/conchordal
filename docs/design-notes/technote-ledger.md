@@ -13256,3 +13256,35 @@ Line, Colony, 08 and 09 almost never show a beat, so their BPM in the table rare
 - An even 4 Hz series without accents, read as a beat of 2 Hz, has a confidence of about 0.05 and shows no beat. This was so before.
 - Onsets hidden by louder sounds, and sounds that enter slowly, are not attacks. Slow, deep beating between partials is counted.
 - Two attacks closer than 60 ms are heard as one.
+
+### 9.3.160 2026-12-26: The same analysis for less computation (ENTRANCES-COST-20261226)
+
+A hop of Entrances takes 40% less time in the browser engine. No score, default or meaning of a composer's word was changed, and no perceived quantity was redefined. The results differ only by rounding.
+
+**Occasion.** Entrances was the heaviest demo piece, at about one and a half times the cost of Rain. Each Voice hears the habitat without its own sound, so the auditory analysis runs once per Voice and took 42% of a hop.
+
+**Changes.**
+- **Auditory filter bank.** Each stage was a complex one-pole filter with its own gain. In a frame that turns at the channel's center frequency, a stage is two real filters. The input is turned every sample, and the states are turned back every 64 samples, where they are also checked against the flush threshold. The gain of all four stages is applied to the input. A channel-sample takes 30 operations instead of 53.
+- **Critical-band power.** The power within four ERB-number units of each channel came from a sixth-order moment series over buckets, in f64. It is now the sum itself, in f32 over the channels in order of frequency. The series had an error of its own, so the new values are closer to the definition.
+- **Roughness.** A second pass computed the roughness of the density before normalization, which only tests read. It was removed. The density is multiplied by the bin width once, not once per row.
+- **Forecasts of a Voice.** The energy and the attack probability ahead are summed over lags in time order, without a division per step. The values are bit-identical.
+- **Exact products.** The rounding error of a product came from `mul_add`, a slow library call in WebAssembly. An error-free split returns the same value.
+
+**Cost.** The table gives the mean time of a hop in ms over the whole piece. Old and new engines ran at the same time in both orders, in Node on blanche (10.67 ms are available).
+
+| Piece | Before | After | Ratio |
+| --- | --- | --- | --- |
+| Entrances | 3.16 | 1.91 | 0.60 |
+| Rain | 2.04 | 1.29 | 0.63 |
+| Line | 1.55 | 1.05 | 0.68 |
+| Colony | 0.96 | 0.58 | 0.61 |
+
+The heaviest 10 seconds of Entrances average 2.5 ms, against 4.1 before. In the native renderer the median hop of seven other pieces is 9 to 31% shorter.
+
+This estimate used 463 anonymous records of earlier plays of the demo. The speed of a device was its mean hop divided by the one on blanche for the same piece. The heaviest 10 seconds of Entrances would have exceeded the time available in 28% of the plays, and would now do so in 13%. For iPhones the share falls from 19% to 2%, and for Android from 98% to 68%. No device has played the new engine yet.
+
+**The performances.** Old and new were compared on the same seeds, for 90 s each, with a full report. On eight seeds, Colony and samples 07, 08, 09 and 11 have the same onsets, pitches and beat. In Entrances, Rain and Line a rounding difference grows into another course of the same piece. On 24 seeds of Entrances the number of onsets differs by 1%, the consonance by less than 0.01 and the mean level by 0.3 dB, all within the spread between seeds.
+
+**Checks.** The filter bank was compared with an f64 recurrence, and the critical-band power with an f64 sum. Both return the same bits on every SIMD level. The five fingerprints in `tests/fixtures/flora_invariance_hashes.txt` did not change in either feature group.
+
+**Limits.** Slow Android phones will still drop out in the dense part of Entrances. The analysis of each Voice remains the largest cost.

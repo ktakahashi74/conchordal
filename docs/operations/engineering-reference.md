@@ -386,11 +386,11 @@ CI selects these tests by name (`alloc`, `reuse`), so give a new allocation test
   exception: rustfft (also inside realfft) picks AVX, SSE or scalar per CPU, and FFT
   results can differ in their low bits between them. Flora resource power, which
   differed this way through the NSGT, no longer uses an FFT (2026-12-05); other FFT
-  users have not been checked across levels, and this is open. Test each level a kernel runs on
-  against a scalar reference (`core::roughness_kernel` row sums,
-  `core::auditory_frontend` lanes, which run on AVX2/AVX-512, NEON and wasm SIMD128
-  and are also tested at x86's 128-bit levels). A kernel may run only on the levels
-  where it is faster if the other levels keep a bit-identical path. Kernels called per sample
+  users have not been checked across levels, and this is open. Test that every level
+  returns the same bits, and test the result against a scalar reference
+  (`core::roughness_kernel` row sums) or an f64 one (`core::auditory_frontend` lanes and
+  the critical-band power of `core::auditory_statistics`). A kernel may run only on the
+  levels where it is faster if the other levels keep a bit-identical path. Kernels called per sample
   (synthesis) use `Level::baseline()`, the compile-time level, so they inline without
   runtime dispatch. On blanche, `~/.cargo/config.toml` builds with
   `target-cpu=native` (AVX-512, FMA), so its baseline level and `cfg!(target_feature)`
@@ -405,11 +405,10 @@ subnormal regressions.
 
 Audited hot recursive `f32` decay paths and their declared contracts:
 - `core::auditory_frontend::Bank` (`BANK_FLUSH_BLOCK = 64`, `BANK_STATE_FLUSH = 1e-15`,
-  `BANK_POWER_FLUSH = 1e-30`): flushes complex state pairs `(re, im)` every 64
-  samples and hop-end energy/correlation identically across `read_lanes`,
-  `read_scalar_observing`, `PowerObserver` and `ShadowFrontEnd::skip` (without
-  statistics), preserving SIMD bit-identity and preventing subnormals in
-  pre-flush quadratic terms at supported sample rates/bandwidths.
+  `BANK_POWER_FLUSH = 1e-30`): `read_lanes` flushes complex state pairs `(re, im)`
+  every 64 samples, at each stage's own scale, and energy/correlation at the hop's end.
+  Every SIMD level returns the same bits, and a state that survives a flush leaves
+  normal squares at the block's end at supported sample rates/bandwidths.
 - `core::auditory_frontend::Reassignment` and `core::psycho_state::normalize_density_into`
   (`DENSITY_FLUSH = 1e-28`): applies a single post-deposit flush (never a
   pre-deposit flush before accumulation, so same-bin contributions sum first),

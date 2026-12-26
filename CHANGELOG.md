@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compute the auditory analysis with fewer operations. In the browser engine a hop
+  of Entrances takes 40% less time, and one of Rain 37% less. Only rounding changes,
+  but in long pieces it can lead a seed to another course.
 - Count an iPad as iOS in the performance counters. Safari on an iPad names
   itself a Mac, so the demo page sends one flag for it and lists the flag among
   the counters.

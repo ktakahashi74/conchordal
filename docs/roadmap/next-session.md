@@ -12,12 +12,18 @@
    終了記録を確認する。[運用手順](../operations/orchestration.md)に従い、
    既存の取得を自動で再起動しない。実機の PipeWire を停止・再起動する V5 は別途承認が要る。
 
-## 研究の再開点（2026年12月14日）
+## 再開点（2026年12月26日）
 
-- 時間の DCC は `work/temporal-dcc-20261214` の `79683867` まで。
-  `.orchestration/units/DCC-FORM-20261214/report.md` に実装と検査の記録がある。
-  この時点で試聴準備まで完了。作者の回答があるかは最新の記録を確認する。
-- `V070-PLAN-20261213` は終了。Trace の試聴と作品への採用は研究の完了と分けて扱う。
+- 公開版は v0.6.6（2026年12月24日）。デモは Rain、Line、Colony、Entrances の四曲。
+  拍は打音から読む（台帳 §9.3.159）。公開後の作者の試聴と、iPhone・iPad での
+  Entrances の通し再生は、記録がまだない。
+- Entrances の計算を軽くした（台帳 §9.3.160）。
+  次に軽くする候補は `.orchestration/units/ENTRANCES-COST-20261226/report.md` にある。
+  `main` への push、リリース、デモの切り替えの状態は、そこと `status.md` で確かめる。
+- 発音時刻の共通の地形（`follow_rhythm`）と `move_on`、`tie_repeats` は `main` にある。
+  それより前の時間の DCC の試作は、通常版に入れず、それぞれの研究ブランチに残している。
+  単位ごとの結果と作者の返答は `status.md` の DCC の行から探す。
+- Trace（`V070-PLAN-20261213`）の試聴と作品への採用は、研究の完了と分けて扱う。
   試聴前に順序の鍵や比較画面を開かない。
 - [旧再開手順](next-session-history-20261207.md)には当時の判断と証拠の所在を残した。
   [過去の取得物の扱い](../operations/evidence-locations.md)も必要な箇所だけ参照する。

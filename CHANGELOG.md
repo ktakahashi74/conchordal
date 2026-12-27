@@ -4,6 +4,9 @@
 
 - Build with the current stable Rust instead of a fixed version, and refresh the
   dependencies.
+- Keep a shown beat on the display, dimmed, while the listener still holds it. It
+  appears from a confidence of 0.3 as before and now stays down to 0.08, so it
+  drops out less often.
 
 ## 0.6.7 — 2026-12-26
 

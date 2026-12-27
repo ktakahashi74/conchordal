@@ -13288,3 +13288,33 @@ This estimate used 463 anonymous records of earlier plays of the demo. The speed
 **Checks.** The filter bank was compared with an f64 recurrence, and the critical-band power with an f64 sum. Both return the same bits on every SIMD level. The five fingerprints in `tests/fixtures/flora_invariance_hashes.txt` did not change in either feature group.
 
 **Limits.** Slow Android phones will still drop out in the dense part of Entrances. The analysis of each Voice remains the largest cost.
+
+### 9.3.161 2026-12-28: A shown beat stays, dimmed, while the listener holds it (BEAT-DISPLAY-20261228)
+
+The display keeps a beat that it has shown for as long as the listener's meter holds it. Only the drawing changed. The meter, the beat that Voices read and the data handed to the GUI are the same.
+
+**Occasion.** After §9.3.159 the author found that the displayed beat dropped out often. A beat was drawn only while its confidence was 0.3 or more. The meter keeps its period as a state, and its confidence fades with a time constant of 2.5 s. The beat that the listener still carried therefore left the screen each time the confidence fell below 0.3.
+
+**Author rule.**
+- **Display.** A beat appears when its confidence reaches 0.3, as before. Once shown, it stays until the confidence falls below 0.08, the lower bound that the meter bands already used. Below 0.3 it is drawn weak. The readout and the BPM take the weak text color. The marks of the strobe, the hand of the clock and the tempo trace are drawn at half opacity, and the clock is labeled `beat held`.
+
+No threshold or time constant was added. The half opacity is a drawing value. The state is recomputed from the 30 s of history that the GUI keeps, so the native and the browser GUI agree and nothing new is stored.
+
+**Effect (eight seeds, 90 s, means).**
+
+| Piece | Shown before | Shown now | Of which weak | Appearances a minute before | Appearances a minute now |
+| --- | --- | --- | --- | --- | --- |
+| Entrances | 44% | 62% | 18% | 13.9 | 6.0 |
+| Rain | 67% | 74% | 8% | 5.7 | 2.4 |
+| Line | 5% | 9% | 4% | 3.0 | 2.0 |
+| Colony | 0% | 1% | 0% | 0.2 | 0.2 |
+
+A weak span lasts 3.4 s at most. A piece that gives no pulse does not gain a beat on the screen.
+
+**Checks.** The tests of `ui::` cover the three states, the strobe rows and playhead of a held beat, the readout and the clock. A headless browser played Entrances from this build. Of 27 stills taken during the piece, 8 showed a held beat with the weak readout, hand and BPM.
+
+**Limits.**
+- Entrances still loses the beat six times a minute, because the confidence itself falls below 0.08. The display does not hide that the piece gives a weak pulse.
+- Strong and weak drawing still switch at 0.3.
+- A hold ends when its last supported hop leaves the 30 s of history. The measured holds are far shorter.
+- The author has not yet seen it.

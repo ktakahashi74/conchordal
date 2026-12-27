@@ -1,9 +1,9 @@
 use super::model::amp_to_db;
 use crate::ui::plots::{
-    BEAT_DISPLAY_CONFIDENCE_MIN, METER_DISPLAY_CONFIDENCE_MIN, beat_strobe_legend,
-    beat_strobe_plot, draw_harmony_circle, draw_meter_circle, draw_roughness_harmonicity,
-    habitat_color, log2_plot_hz, plot_habitat, rhythm_slow_plots, spectrum_time_freq_axes,
-    time_plot,
+    BEAT_DISPLAY_CONFIDENCE_MIN, BeatDisplay, METER_DISPLAY_CONFIDENCE_MIN, beat_strobe_legend,
+    beat_strobe_plot, current_beat_display, draw_harmony_circle, draw_meter_circle,
+    draw_roughness_harmonicity, habitat_color, log2_plot_hz, plot_habitat, rhythm_slow_plots,
+    spectrum_time_freq_axes, time_plot,
 };
 use crate::viewdata::{PlaybackState, UiFrame};
 use egui::{CentralPanel, Color32, Panel, Vec2};
@@ -805,15 +805,23 @@ fn draw_listener_dashboard(
                         if frame.listener.has_fast_state {
                             let meter = frame.listener.meter;
                             let (sub_label, measure_label) = meter_ratio_labels(&meter);
+                            // A held beat keeps its readout, in the weak text color.
+                            let (beat_floor, beat_color) =
+                                match current_beat_display(rhythm_history, meter.beat) {
+                                    BeatDisplay::Held => (
+                                        METER_DISPLAY_CONFIDENCE_MIN,
+                                        ui.visuals().weak_text_color(),
+                                    ),
+                                    _ => (
+                                        BEAT_DISPLAY_CONFIDENCE_MIN,
+                                        egui::Color32::from_rgb(80, 180, 255),
+                                    ),
+                                };
                             ui.separator();
                             fixed_rhythm_label(
                                 ui,
-                                meter_band_label(
-                                    "Beat",
-                                    meter.beat,
-                                    BEAT_DISPLAY_CONFIDENCE_MIN,
-                                ),
-                                egui::Color32::from_rgb(80, 180, 255),
+                                meter_band_label("Beat", meter.beat, beat_floor),
+                                beat_color,
                             );
                             fixed_rhythm_label(
                                 ui,

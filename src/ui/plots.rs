@@ -204,25 +204,96 @@ pub(super) const METER_DISPLAY_CONFIDENCE_MIN: f32 = 0.08;
 // at the median. A beat is shown from here on.
 pub(super) const BEAT_DISPLAY_CONFIDENCE_MIN: f32 = 0.3;
 
+// Opacity of the marks of a held beat, relative to a supported one. Drawing only.
+const HELD_BEAT_OPACITY: f32 = 0.5;
+
 pub(super) fn supported_beat(beat: super::model::MeterBand) -> bool {
     beat.confidence >= BEAT_DISPLAY_CONFIDENCE_MIN && supported_band(beat)
+}
+
+/// How the displays treat the heard beat at one hop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum BeatDisplay {
+    /// Not shown.
+    None,
+    /// Shown weak: the beat was shown, its confidence has fallen below
+    /// `BEAT_DISPLAY_CONFIDENCE_MIN`, and the listener still holds it.
+    Held,
+    /// Shown.
+    Supported,
+}
+
+impl BeatDisplay {
+    fn shown(self) -> bool {
+        self != Self::None
+    }
+
+    fn held(self) -> bool {
+        self == Self::Held
+    }
+
+    /// State at the hop after `self`. Two thresholds: a beat appears from
+    /// `BEAT_DISPLAY_CONFIDENCE_MIN` and, once shown, stays while its band keeps
+    /// `METER_DISPLAY_CONFIDENCE_MIN`. An unusable band shows nothing.
+    fn next(self, beat: super::model::MeterBand) -> Self {
+        if supported_beat(beat) {
+            Self::Supported
+        } else if self.shown() && supported_band(beat) {
+            Self::Held
+        } else {
+            Self::None
+        }
+    }
+}
+
+/// Every retained hop with the display state of its beat, in time order. Nothing is
+/// known before the oldest hop, so the fold starts with no beat shown.
+fn beat_display_hops(
+    history: &VecDeque<crate::viewdata::ListenerRhythmHop>,
+) -> impl Iterator<Item = (&crate::viewdata::ListenerRhythmHop, BeatDisplay)> {
+    history.iter().scan(BeatDisplay::None, |state, hop| {
+        *state = state.next(hop.meter.beat);
+        Some((hop, *state))
+    })
+}
+
+/// Display state of `beat`, the listener's current beat, after the retained history.
+pub(super) fn current_beat_display(
+    history: &VecDeque<crate::viewdata::ListenerRhythmHop>,
+    beat: super::model::MeterBand,
+) -> BeatDisplay {
+    beat_display_hops(history)
+        .last()
+        .map_or(BeatDisplay::None, |(_, state)| state)
+        .next(beat)
+}
+
+/// A mark of a held beat keeps its color at reduced opacity.
+fn beat_mark_color(color: Color32, held: bool) -> Color32 {
+    if held {
+        color.gamma_multiply(HELD_BEAT_OPACITY)
+    } else {
+        color
+    }
 }
 
 struct StrobeRow {
     start_sec: f64,
     unknown: bool,
+    /// The beat was held, not supported, at some hop of this row.
+    held: bool,
     salience: [Option<f32>; STROBE_BINS],
     subdivision_ratio: Option<u8>,
 }
 
-fn supported_subdivision(meter: &super::model::MeterState) -> Option<u8> {
-    (supported_beat(meter.beat)
+fn supported_subdivision(meter: &super::model::MeterState, beat: BeatDisplay) -> Option<u8> {
+    (beat.shown()
         && meter.subdivision.confidence >= METER_DISPLAY_CONFIDENCE_MIN
         && matches!(meter.subdivision_ratio, 2..=4))
     .then_some(meter.subdivision_ratio)
 }
 
-/// Fold observed phases only. Unsupported spans occupy one unknown row without
+/// Fold observed phases only. Spans with no beat shown occupy one unknown row without
 /// inventing beat boundaries; reacquisition starts a new, possibly partial beat.
 fn strobe_rows(
     history: &VecDeque<crate::viewdata::ListenerRhythmHop>,
@@ -231,18 +302,19 @@ fn strobe_rows(
 ) -> VecDeque<StrobeRow> {
     let mut rows: VecDeque<StrobeRow> = VecDeque::new();
     let mut previous_phase = None;
-    for hop in history.iter().filter(|hop| {
+    for (hop, state) in beat_display_hops(history).filter(|(hop, _)| {
         hop.time_sec >= window_end - crate::viewdata::RHYTHM_HISTORY_SEC
             && hop.time_sec <= window_end
     }) {
-        let supported = supported_beat(hop.meter.beat);
+        let shown = state.shown();
         let phase = hop.meter.beat.phase.rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU;
         let wrap = previous_phase.is_some_and(|prev| phase - prev < -0.5);
-        let new_row = rows.back().is_none_or(|row| row.unknown == supported) || (supported && wrap);
+        let new_row = rows.back().is_none_or(|row| row.unknown == shown) || (shown && wrap);
         if new_row {
             rows.push_back(StrobeRow {
                 start_sec: hop.time_sec,
-                unknown: !supported,
+                unknown: !shown,
+                held: false,
                 salience: [None; STROBE_BINS],
                 subdivision_ratio: None,
             });
@@ -250,33 +322,33 @@ fn strobe_rows(
                 rows.pop_front();
             }
         }
-        if supported && let Some(row) = rows.back_mut() {
+        if shown && let Some(row) = rows.back_mut() {
+            row.held |= state.held();
             let bin = ((phase * STROBE_BINS as f32) as usize).min(STROBE_BINS - 1);
             if hop.attention.salience.is_finite() {
                 let salience = hop.attention.salience.max(0.0);
                 row.salience[bin] =
                     Some(row.salience[bin].map_or(salience, |prev| prev.max(salience)));
             }
-            row.subdivision_ratio = supported_subdivision(&hop.meter);
+            row.subdivision_ratio = supported_subdivision(&hop.meter, state);
         }
-        previous_phase = supported.then_some(phase);
+        previous_phase = shown.then_some(phase);
     }
     rows
 }
 
-/// Display-only extrapolation of the latest supported beat phase to the display
+/// Display-only extrapolation of the latest shown beat phase to the display
 /// time, so the newest row shows where "now" falls inside the current beat. The
 /// listener itself is not advanced; this only spans the gap to the last hop.
 fn strobe_playhead(
     history: &VecDeque<crate::viewdata::ListenerRhythmHop>,
     window_end: f64,
 ) -> Option<f32> {
-    let hop = history
-        .iter()
-        .rev()
-        .find(|hop| hop.time_sec <= window_end)?;
+    let (hop, state) = beat_display_hops(history)
+        .filter(|(hop, _)| hop.time_sec <= window_end)
+        .last()?;
     let beat = hop.meter.beat;
-    supported_beat(beat).then(|| {
+    state.shown().then(|| {
         let observed = beat.phase.rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU;
         (observed + beat.freq_hz * (window_end - hop.time_sec) as f32).rem_euclid(1.0)
     })
@@ -339,12 +411,13 @@ pub(crate) fn beat_strobe_plot(
         Vec2::new(ui.available_width(), height),
         egui::Sense::hover(),
     );
-    response.on_hover_text("Each row is one observed beat; newest below. Blue: share of the loudness that is new. Gray: unknown phase or unobserved bin. Unsupported spans are not divided into guessed beats.");
+    response.on_hover_text("Each row is one observed beat; newest below. Blue: share of the loudness that is new. Dim row: a shown beat the listener still holds on weak support. Gray: unknown phase or unobserved bin. Spans with no beat are not divided into guessed beats.");
     let painter = ui.painter_at(rect);
     let left = rect.left() + 36.0;
     let width = (rect.right() - left - 8.0).max(1.0);
     let x = |phase: f32| left + width * phase;
     let font = egui::FontId::monospace(10.0);
+    let newest_held = rows.back().is_some_and(|row| row.held);
     let counts: &[&str] = match rows.back().and_then(|row| row.subdivision_ratio) {
         Some(2) => &["0", "½"],
         Some(3) => &["0", "⅓", "⅔"],
@@ -361,7 +434,8 @@ pub(crate) fn beat_strobe_plot(
             },
             *count,
             font.clone(),
-            Color32::LIGHT_GRAY,
+            // The origin label is always there; the fractions belong to the beat.
+            beat_mark_color(Color32::LIGHT_GRAY, tick > 0 && newest_held),
         );
     }
     for (index, row) in rows.iter().enumerate() {
@@ -387,7 +461,10 @@ pub(crate) fn beat_strobe_plot(
                 painter.rect_filled(
                     cell,
                     0.0,
-                    Color32::from_rgb(80, 180, 255).gamma_multiply(0.12 + 0.88 * intensity),
+                    beat_mark_color(
+                        Color32::from_rgb(80, 180, 255).gamma_multiply(0.12 + 0.88 * intensity),
+                        row.held,
+                    ),
                 );
             }
         }
@@ -396,7 +473,10 @@ pub(crate) fn beat_strobe_plot(
                 let x = x(tick as f32 / ratio as f32);
                 painter.line_segment(
                     [egui::pos2(x, y), egui::pos2(x, row_rect.bottom())],
-                    Stroke::new(0.6, Color32::from_rgb(70, 225, 135)),
+                    Stroke::new(
+                        0.6,
+                        beat_mark_color(Color32::from_rgb(70, 225, 135), row.held),
+                    ),
                 );
             }
         }
@@ -410,7 +490,7 @@ pub(crate) fn beat_strobe_plot(
                 egui::pos2(x(phase), y - 2.0),
                 egui::pos2(x(phase), y + STROBE_ROW_HEIGHT + 1.0),
             ],
-            Stroke::new(1.5, Color32::WHITE),
+            Stroke::new(1.5, beat_mark_color(Color32::WHITE, newest.held)),
         );
     }
     if let Some(row) = rows.front() {
@@ -442,6 +522,7 @@ pub(crate) fn rhythm_slow_plots(
     let green = Color32::from_rgb(70, 225, 135);
     let yellow = Color32::from_rgb(255, 215, 60);
     let red = Color32::from_rgb(255, 110, 90);
+    let weak = ui.visuals().weak_text_color();
     for (panel, (id, axis, height, upper)) in [
         ("rhythm_tempo", "Tempo", 38.0, 240.0),
         ("rhythm_ratio", "Subdivision", 32.0, 4.0),
@@ -486,39 +567,65 @@ pub(crate) fn rhythm_slow_plots(
                 let mut current = egui::text::LayoutJob::default();
                 for (trace, &(color, name)) in traces.iter().enumerate() {
                     let mut points = Vec::new();
+                    // Whether the open run of points belongs to a held beat.
+                    let mut run_held = false;
                     let mut now = None;
-                    for hop in history.iter().filter(|hop| hop.time_sec <= window_end) {
+                    let mut draw_run = |points: &mut Vec<[f64; 2]>, held| {
+                        plot_ui.line(
+                            Line::new(name, std::mem::take(points))
+                                .color(beat_mark_color(color, held)),
+                        );
+                    };
+                    for (hop, state) in
+                        beat_display_hops(history).filter(|(hop, _)| hop.time_sec <= window_end)
+                    {
                         let meter = hop.meter;
                         let value = match panel {
-                            0 => supported_beat(meter.beat)
-                                .then_some(meter.beat.freq_hz as f64 * 60.0),
-                            1 => supported_subdivision(&meter).map(f64::from),
+                            0 => state.shown().then_some(meter.beat.freq_hz as f64 * 60.0),
+                            1 => supported_subdivision(&meter, state).map(f64::from),
                             _ => Some(match trace {
                                 0 => meter.beat.confidence,
                                 1 => meter.subdivision.confidence,
                                 _ => meter.measure.confidence,
                             } as f64),
                         };
-                        now = value.filter(|value| value.is_finite());
-                        if let Some(value) = now {
-                            points.push([hop.time_sec - window_end, value]);
+                        // The traces that need a shown beat are weak while it is held.
+                        now = value
+                            .filter(|value| value.is_finite())
+                            .map(|value| (value, panel < 2 && state.held()));
+                        if let Some((value, held)) = now {
+                            let point = [hop.time_sec - window_end, value];
+                            if held != run_held && !points.is_empty() {
+                                // The run ends on this point, so the two styles meet.
+                                points.push(point);
+                                draw_run(&mut points, run_held);
+                            }
+                            run_held = held;
+                            points.push(point);
                         } else if !points.is_empty() {
-                            plot_ui.line(Line::new(name, std::mem::take(&mut points)).color(color));
+                            draw_run(&mut points, run_held);
                         }
                     }
                     if !points.is_empty() {
-                        plot_ui.line(Line::new(name, points).color(color));
+                        draw_run(&mut points, run_held);
                     }
                     let text = match (panel, now) {
                         (_, None) => "–".to_owned(),
-                        (0, Some(bpm)) => format!("{bpm:.0} BPM"),
-                        (1, Some(ratio)) => format!("x{ratio:.0}"),
-                        (_, Some(confidence)) => format!("{confidence:.2}"),
+                        (0, Some((bpm, _))) => format!("{bpm:.0} BPM"),
+                        (1, Some((ratio, _))) => format!("x{ratio:.0}"),
+                        (_, Some((confidence, _))) => format!("{confidence:.2}"),
                     };
                     current.append(
                         &text,
                         if trace == 0 { 0.0 } else { 6.0 },
-                        egui::TextFormat::simple(egui::FontId::proportional(11.0), color),
+                        egui::TextFormat::simple(
+                            egui::FontId::proportional(11.0),
+                            if now.is_some_and(|(_, held)| held) {
+                                weak
+                            } else {
+                                color
+                            },
+                        ),
                     );
                 }
                 plot_ui.text(
@@ -888,6 +995,8 @@ struct MeasureMarks {
 }
 
 struct MeterCircle {
+    /// The beat is held, not supported, at the latest hop.
+    held: bool,
     /// Current beat phase in [0, 1); one turn of the hand is one beat.
     phase: f32,
     subdivision: Option<u8>,
@@ -900,13 +1009,10 @@ fn meter_circle(
     history: &VecDeque<crate::viewdata::ListenerRhythmHop>,
     window_end: f64,
 ) -> Option<MeterCircle> {
-    let latest = history
-        .iter()
-        .rev()
-        .find(|hop| hop.time_sec <= window_end)?;
-    if latest.time_sec < window_end - crate::viewdata::RHYTHM_HISTORY_SEC
-        || !supported_beat(latest.meter.beat)
-    {
+    let (latest, latest_state) = beat_display_hops(history)
+        .filter(|(hop, _)| hop.time_sec <= window_end)
+        .last()?;
+    if latest.time_sec < window_end - crate::viewdata::RHYTHM_HISTORY_SEC || !latest_state.shown() {
         return None;
     }
     // Display-only extrapolation from the latest observation to the display time.
@@ -926,18 +1032,19 @@ fn meter_circle(
         }
     });
     let mut circle = MeterCircle {
+        held: latest_state.held(),
         phase: beat_now.rem_euclid(1.0),
-        subdivision: supported_subdivision(&latest.meter),
+        subdivision: supported_subdivision(&latest.meter, latest_state),
         measure,
         current: [0.0; STROBE_BINS],
         earlier: [0.0; STROBE_BINS],
     };
     let mut previous = None;
-    for hop in history.iter().filter(|hop| {
+    for (hop, state) in beat_display_hops(history).filter(|(hop, _)| {
         hop.time_sec >= window_end - crate::viewdata::RHYTHM_HISTORY_SEC
             && hop.time_sec <= window_end
     }) {
-        if !supported_beat(hop.meter.beat) {
+        if !state.shown() {
             // A lost beat cannot locate earlier salience in the current beat.
             circle.current.fill(0.0);
             circle.earlier.fill(0.0);
@@ -977,7 +1084,7 @@ pub(crate) fn draw_meter_circle(
     side: f32,
 ) {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), egui::Sense::hover());
-    response.on_hover_text("Presentation meter. One turn of the hand is one beat. Inner marks: subdivision. Bright blue: share of the loudness that is new in the current beat; dim blue: earlier beats in the retained 30 s. Outer segments: the beats of the listener's measure, the current one lit, opacity from measure confidence; gray when no measure is supported. A changing segment count shows the listener wavering between measure lengths.");
+    response.on_hover_text("Presentation meter. One turn of the hand is one beat. Inner marks: subdivision. Bright blue: share of the loudness that is new in the current beat; dim blue: earlier beats in the retained 30 s. Outer segments: the beats of the listener's measure, the current one lit, opacity from measure confidence; gray when no measure is supported. A changing segment count shows the listener wavering between measure lengths. The whole clock dims while the listener holds a shown beat on weak support.");
     let painter = ui.painter_at(rect);
     // The title sits in the square's corner, outside the ring, to save a row.
     painter.text(
@@ -996,6 +1103,7 @@ pub(crate) fn draw_meter_circle(
     let red = Color32::from_rgb(255, 110, 90);
     painter.circle_stroke(center, radius, Stroke::new(1.0, gray));
     let circle = meter_circle(history, window_end);
+    let held = circle.as_ref().is_some_and(|c| c.held);
     if let Some(circle) = &circle {
         let subdivisions = circle.subdivision.unwrap_or(1) as usize;
         for i in 0..subdivisions {
@@ -1005,13 +1113,14 @@ pub(crate) fn draw_meter_circle(
                     center + direction * radius,
                     center + direction * (radius - if i == 0 { 7.0 } else { 4.0 }),
                 ],
-                Stroke::new(if i == 0 { 3.0 } else { 1.0 }, gray),
+                Stroke::new(if i == 0 { 3.0 } else { 1.0 }, beat_mark_color(gray, held)),
             );
         }
         for (values, color, width) in [
             (&circle.earlier, blue.gamma_multiply(0.3), 1.0),
             (&circle.current, blue, 2.0),
         ] {
+            let color = beat_mark_color(color, held);
             for (i, salience) in values
                 .iter()
                 .enumerate()
@@ -1051,6 +1160,7 @@ pub(crate) fn draw_meter_circle(
             ),
             None => (gray.gamma_multiply(0.5), 2.0),
         };
+        let color = beat_mark_color(color, held);
         let gap = if segments > 1 { 0.03 } else { 0.0 };
         let steps = 24;
         let points: Vec<egui::Pos2> = (0..=steps)
@@ -1068,7 +1178,7 @@ pub(crate) fn draw_meter_circle(
         Stroke::new(
             1.5,
             if circle.is_some() {
-                Color32::WHITE
+                beat_mark_color(Color32::WHITE, held)
             } else {
                 gray
             },
@@ -1079,6 +1189,7 @@ pub(crate) fn draw_meter_circle(
         egui::Align2::CENTER_CENTER,
         match (&circle, measure) {
             (None, _) => "beat lost",
+            (Some(_), _) if held => "beat held",
             (Some(_), None) => "measure ?",
             (Some(_), Some(_)) => "1 turn = 1 beat",
         },
@@ -1353,9 +1464,17 @@ mod rhythm_tests {
         history.back_mut().unwrap().meter.measure.confidence = 1.0;
         history.back_mut().unwrap().meter.measure_ratio = 0;
         assert!(meter_circle(&history, 0.2).unwrap().measure.is_none());
-        // A lost beat draws no clock; hops outside the retained window are ignored.
+        // A beat held after it was shown keeps the clock, marked as held.
+        assert!(!meter_circle(&history, 0.2).unwrap().held);
         history.back_mut().unwrap().meter.beat.confidence = 0.29;
+        let held = meter_circle(&history, 0.2).unwrap();
+        assert!(held.held);
+        assert_eq!(held.current[24], 0.8);
+        // A lost beat draws no clock.
+        history.back_mut().unwrap().meter.beat.confidence = 0.079;
         assert!(meter_circle(&history, 0.2).is_none());
+        // Hops outside the retained window are ignored, also for a shown beat.
+        history.back_mut().unwrap().meter.beat.confidence = 0.29;
         assert!(meter_circle(&history, -32.0).is_none());
         assert!(meter_circle(&history, 31.0).is_none());
     }
@@ -1537,18 +1656,157 @@ mod rhythm_tests {
 
     #[test]
     fn subdivision_marks_require_supported_beat_and_ratio() {
+        // The beat of a single hop: nothing was shown before it.
+        let subdivision = |sample: &ListenerRhythmHop| {
+            supported_subdivision(&sample.meter, BeatDisplay::None.next(sample.meter.beat))
+        };
         let mut sample = hop(0.0, 0.0, 0.5, 1.0);
         sample.meter.subdivision_ratio = 3;
-        assert_eq!(supported_subdivision(&sample.meter), None);
+        assert_eq!(subdivision(&sample), None);
         sample.meter.subdivision.confidence = 0.079;
-        assert_eq!(supported_subdivision(&sample.meter), None);
+        assert_eq!(subdivision(&sample), None);
         sample.meter.subdivision.confidence = 0.4;
-        assert_eq!(supported_subdivision(&sample.meter), Some(3));
+        assert_eq!(subdivision(&sample), Some(3));
         sample.meter.beat.confidence = 0.0;
-        assert_eq!(supported_subdivision(&sample.meter), None);
+        assert_eq!(subdivision(&sample), None);
+        // Below the display floor the marks need a beat that was already shown.
+        sample.meter.beat.confidence = 0.2;
+        assert_eq!(subdivision(&sample), None);
+        assert_eq!(
+            supported_subdivision(&sample.meter, BeatDisplay::Held),
+            Some(3)
+        );
         sample.meter.beat.confidence = 1.0;
         sample.meter.subdivision_ratio = 0;
-        assert_eq!(supported_subdivision(&sample.meter), None);
+        assert_eq!(subdivision(&sample), None);
+    }
+
+    fn display_states(confidences: &[f32]) -> Vec<BeatDisplay> {
+        let history: VecDeque<_> = confidences
+            .iter()
+            .enumerate()
+            .map(|(i, &confidence)| hop(i as f64 * 0.1, 0.0, 0.5, confidence))
+            .collect();
+        beat_display_hops(&history)
+            .map(|(_, state)| state)
+            .collect()
+    }
+
+    #[test]
+    fn a_shown_beat_is_held_between_the_two_display_floors() {
+        use BeatDisplay::{Held, Supported};
+        let none = BeatDisplay::None;
+        // Never held without having been supported first.
+        assert_eq!(display_states(&[0.29, 0.2, 0.08]), [none; 3]);
+        // Shown from the upper floor, held down to the lower one, then lost; a
+        // lost beat needs the upper floor again.
+        assert_eq!(
+            display_states(&[
+                0.29,
+                BEAT_DISPLAY_CONFIDENCE_MIN,
+                0.29,
+                METER_DISPLAY_CONFIDENCE_MIN,
+                0.079,
+                0.29,
+                0.3,
+                0.2,
+                0.9,
+            ]),
+            [
+                none, Supported, Held, Held, none, none, Supported, Held, Supported
+            ]
+        );
+    }
+
+    #[test]
+    fn an_unknown_hop_ends_the_hold() {
+        use BeatDisplay::{Held, Supported};
+        let none = BeatDisplay::None;
+        let states = |history: &VecDeque<ListenerRhythmHop>| -> Vec<BeatDisplay> {
+            beat_display_hops(history).map(|(_, state)| state).collect()
+        };
+        let mut history = VecDeque::from([
+            hop(0.0, 0.0, 0.5, 1.0),
+            hop(0.1, 0.25, 0.5, 0.2),
+            hop(0.2, 0.5, 0.5, 0.2),
+            hop(0.3, 0.75, 0.5, 0.2),
+        ]);
+        assert_eq!(states(&history), [Supported, Held, Held, Held]);
+        // A hop whose beat band cannot be read, whatever confidence it reports.
+        for unknown in [
+            |sample: &mut ListenerRhythmHop| sample.meter.beat.phase = f32::NAN,
+            |sample: &mut ListenerRhythmHop| sample.meter.beat.freq_hz = f32::NAN,
+            |sample: &mut ListenerRhythmHop| sample.meter.beat.freq_hz = 0.0,
+            |sample: &mut ListenerRhythmHop| sample.meter.beat.confidence = f32::NAN,
+        ] {
+            let mut broken = history.clone();
+            unknown(&mut broken[2]);
+            assert_eq!(states(&broken), [Supported, Held, none, none]);
+            broken[2].meter.beat.confidence = 1.0;
+            unknown(&mut broken[2]);
+            assert_eq!(states(&broken), [Supported, Held, none, none]);
+        }
+        // The hops before the retained history are unknown as well.
+        history.pop_front();
+        assert_eq!(states(&history), [none; 3]);
+    }
+
+    #[test]
+    fn the_readout_state_follows_the_history_and_the_current_beat() {
+        let band = |confidence| hop(0.0, 0.0, 0.0, confidence).meter.beat;
+        let shown = VecDeque::from([hop(0.0, 0.0, 0.5, 1.0), hop(0.1, 0.25, 0.5, 0.2)]);
+        assert_eq!(current_beat_display(&shown, band(0.2)), BeatDisplay::Held);
+        assert_eq!(
+            current_beat_display(&shown, band(0.3)),
+            BeatDisplay::Supported
+        );
+        assert_eq!(current_beat_display(&shown, band(0.079)), BeatDisplay::None);
+        // Without a shown beat in the history only the upper floor shows one.
+        let unshown = VecDeque::from([hop(0.0, 0.0, 0.5, 0.2)]);
+        assert_eq!(current_beat_display(&unshown, band(0.2)), BeatDisplay::None);
+        assert_eq!(
+            current_beat_display(&VecDeque::new(), band(0.2)),
+            BeatDisplay::None
+        );
+        assert_eq!(
+            current_beat_display(&VecDeque::new(), band(0.3)),
+            BeatDisplay::Supported
+        );
+    }
+
+    #[test]
+    fn a_held_beat_keeps_its_strobe_rows_and_playhead_and_marks_them_held() {
+        let mut history = VecDeque::from([
+            hop(0.0, 0.5, 0.4, 1.0),
+            hop(0.1, 0.75, 0.6, 0.2),
+            hop(0.2, 0.0, 0.7, 0.2),
+            hop(0.3, 0.75, 0.8, 1.0),
+            hop(0.4, 0.0, 0.9, 1.0),
+            hop(0.5, 0.25, 1.0, 0.079),
+            hop(0.6, 0.5, 1.0, 0.2),
+        ]);
+        for sample in &mut history {
+            sample.meter.subdivision_ratio = 2;
+            sample.meter.subdivision.confidence = 1.0;
+        }
+        let rows = strobe_rows(&history, 0.6, 10);
+        // One row per observed beat; the hold neither splits nor hides a row.
+        assert_eq!(rows.len(), 4);
+        assert!(rows.iter().take(3).all(|row| !row.unknown));
+        assert_eq!(
+            rows.iter().map(|row| row.held).collect::<Vec<_>>(),
+            [true, true, false, false]
+        );
+        assert_eq!(rows[0].salience[72], Some(0.6));
+        assert_eq!(rows[1].salience[0], Some(0.7));
+        assert_eq!(rows[1].subdivision_ratio, Some(2));
+        // The lost span stays unknown: 0.2 after a lost beat is not held.
+        assert!(rows[3].unknown);
+        assert!(rows[3].salience.iter().all(Option::is_none));
+        assert_eq!(strobe_playhead(&history, 0.6), None);
+        // The playhead runs on through the hold (hop() uses a 3.7 Hz beat).
+        let ahead = strobe_playhead(&history, 0.25).unwrap();
+        assert!((ahead - 0.185).abs() < 1e-4, "{ahead}");
     }
 
     #[test]
@@ -1562,6 +1820,45 @@ mod rhythm_tests {
         assert!(rows[0].unknown);
         assert!(rows[0].salience.iter().all(Option::is_none));
         assert!(!rows[1].unknown);
+    }
+
+    #[test]
+    fn a_held_beat_is_drawn_dim_and_named_on_the_clock() {
+        let history = VecDeque::from([hop(0.0, 0.25, 1.0, 1.0), hop(0.1, 0.5, 1.0, 0.2)]);
+        let draw = |window_end: f64| {
+            let mut output = egui::Context::default().run_ui(Default::default(), |ui| {
+                draw_meter_circle(ui, &history, window_end, 108.0);
+                beat_strobe_plot(ui, &history, 128.0, window_end);
+                rhythm_slow_plots(ui, &history, window_end);
+            });
+            output.textures_delta.clear();
+            output.shapes
+        };
+        let has_text = |shapes: &[egui::epaint::ClippedShape], label: &str| {
+            shapes.iter().any(|shape| {
+                matches!(&shape.shape,
+                egui::epaint::Shape::Text(text) if text.galley.text() == label)
+            })
+        };
+        let has_fill = |shapes: &[egui::epaint::ClippedShape], color: Color32| {
+            shapes.iter().any(|shape| {
+                matches!(&shape.shape,
+                egui::epaint::Shape::Rect(rect) if rect.fill == color)
+            })
+        };
+        // The strobe cell of a full salience, as the strobe computes it.
+        let cell = Color32::from_rgb(80, 180, 255).gamma_multiply(0.12 + 0.88 * 1.0_f32);
+        let supported = draw(0.0);
+        assert!(!has_text(&supported, "beat held"));
+        assert!(has_fill(&supported, cell));
+        assert!(!has_fill(
+            &supported,
+            cell.gamma_multiply(HELD_BEAT_OPACITY)
+        ));
+        let held = draw(0.1);
+        assert!(has_text(&held, "beat held"));
+        assert!(has_fill(&held, cell.gamma_multiply(HELD_BEAT_OPACITY)));
+        assert!(!has_fill(&held, cell));
     }
 
     #[test]

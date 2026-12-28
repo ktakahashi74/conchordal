@@ -399,6 +399,12 @@ pub struct PhonationControl {
     pub(crate) tie_repeats: bool,
     /// Author rule: weight of the rhythm heard from all of them (0 = off).
     pub(crate) follow_rhythm: f32,
+    /// Candidate: a moving body of a trunk and limbs gives the Voice its turns. The
+    /// value is how much that body keeps moving on its own.
+    pub(crate) move_along: Option<f32>,
+    /// Candidate: how surely the Voice keeps a moved pitch for a turn at which more
+    /// of that body arrives.
+    pub(crate) gather_moves: f32,
     #[cfg(test)]
     pub(crate) force_tie_attack: bool,
     #[cfg(test)]

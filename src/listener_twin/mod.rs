@@ -79,6 +79,14 @@ pub(crate) struct ListenerTwin {
     fast_stream: DorsalStream,
     attacks: AttackListener,
     meter: MeterNetwork,
+    /// Research candidate that only observes. Nothing reads it but the report.
+    #[cfg(feature = "research")]
+    body: crate::core::body_meter::BodyMeter,
+    #[cfg(feature = "research")]
+    body_attack: bool,
+    /// The latest attack whose size the body took in.
+    #[cfg(feature = "research")]
+    body_sized: Option<u64>,
     fast_state: ListenerFastState,
     sample_rate: f32,
     last_tick: Tick,
@@ -107,6 +115,15 @@ impl ListenerTwin {
             fast_stream,
             attacks: AttackListener::new(fs as usize),
             meter: MeterNetwork::new(),
+            #[cfg(feature = "research")]
+            body: crate::core::body_meter::BodyMeter::new(
+                fs as usize,
+                crate::core::body_meter::Body::human(),
+            ),
+            #[cfg(feature = "research")]
+            body_attack: false,
+            #[cfg(feature = "research")]
+            body_sized: None,
             fast_state: ListenerFastState::default(),
             sample_rate: fs,
             last_tick: 0,
@@ -123,6 +140,13 @@ impl ListenerTwin {
     /// The tempo range and the depth that the composer gives the modeled listener.
     pub(crate) fn set_meter_shaping(&mut self, shaping: MeterShaping) {
         self.meter.set_shaping(shaping);
+    }
+
+    /// Whether the latest hop brought an attack, and the parts of the listener's
+    /// body from slow to fast.
+    #[cfg(feature = "research")]
+    pub(crate) fn body_state(&self) -> (bool, &[crate::core::body_meter::Moving]) {
+        (self.body_attack, self.body.parts())
     }
 
     pub(crate) fn enable_contour_reporting(&mut self, fs: f32) -> bool {
@@ -154,6 +178,20 @@ impl ListenerTwin {
         let start = generated_frame_id * audio.len() as u64;
         self.attacks.process(start, audio);
         let heard = self.attacks.heard(audio.len());
+        #[cfg(feature = "research")]
+        {
+            self.body_attack = heard.onset.fired;
+            if heard.onset.fired {
+                let at = start as f64 + f64::from(heard.onset.frac) * audio.len() as f64;
+                self.body.observe(at.max(0.0).round() as u64);
+            }
+            if let Some((attack, size)) = self.attacks.sized()
+                && self.body_sized.replace(attack) != Some(attack)
+            {
+                self.body.weigh_attack(attack, f64::from(size));
+            }
+            self.body.advance(start + audio.len() as u64);
+        }
         let dt_sec = if self.fast_state.has_state {
             tick.saturating_sub(self.last_tick) as f32 / self.sample_rate
         } else {

@@ -203,6 +203,17 @@ pub const FOLLOW_RHYTHM: &[EvidenceDoc] = &[
     },
 ];
 
+pub const MOVING_BODY: &[EvidenceDoc] = &[
+    EvidenceDoc {
+        en: "Candidate: levels of a rhythm are carried by parts of the body of different mass, the slow ones by the trunk and the fast ones by the limbs (Toiviainen, Luck and Thompson 2010). Burger et al. (2014) found the levels divided by the direction of movement more than by the part, and body size relates only weakly to preferred tempo in people (MacDougall and Moore 2005; Dahl et al. 2014).",
+        ja: "候補：リズムの層は、重さの違う身体の部位が担う。遅い層は胴、速い層は四肢（Toiviainen・Luck・Thompson 2010）。Burgerほか（2014）は、層が部位より動きの向きで分かれるとした。人では、体格と好むテンポの関係は弱い（MacDougall・Moore 2005、Dahlほか 2014）。",
+    },
+    EvidenceDoc {
+        en: "Author rule: five parts with the segment mass ratios of Dempster's table as given by Winter (2009) and a whole body near the rate of standing sway (Soames and Atha 1982), grouping in twos and threes, three cycles of persistence, an own sway of eight cycles, the reading of bigger attacks as the head of a group, and the keeping of a moved pitch by the share of the body that arrives. Without the words the Voice has no such body.",
+        ja: "作者規則：Winter（2009）が示すDempsterの表の体節の質量比を持つ五つの部位、立位の揺れ（Soames・Atha 1982）に近い全身の速さ、二つ組と三つ組のまとまり、三周期の持続、八周期の自分の揺れ、大きい打音を組の頭と読むこと、身体の着く割合で動いた音程を持ち越すこと。語を使わなければ、声はこの身体を持たない。",
+    },
+];
+
 pub const MOVE_ON: &[EvidenceDoc] = &[
     EvidenceDoc {
         en: "Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).",

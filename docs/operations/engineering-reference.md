@@ -28,6 +28,11 @@ corresponding subsystem.
       derive onsets from the three `DorsalStream` energies: their ripple is not an attack.
       Give every new reader of the habitat beat the state after `BeatLead`
       (`runtime/phases.rs`), so that beat and players do not chase each other.
+    - `body_meter.rs`: A body of parts from slow to fast that moves with the heard
+      attacks (Candidate). Parts take levels a ratio of two or three apart, and the
+      felt movement lies mostly in the heaviest moving part. A Voice has one with
+      `move_along()` (`temporal_participation.rs`) and reads only the shared attacks
+      and their sizes. The listener of the research build observes with another.
     - `attack_rhythm.rs`: Resonators graded in rate and the landscape of coming attack
       times. The worker lends it to the Voices for one hop and takes it back before
       listening again.
@@ -253,7 +258,9 @@ Vec/BTreeMap construction if no new death exists. `dying_ids` in
 Preserve reused `Community` buffers (`advance_scratch`, `gate_open_scratch`,
 `dead_id_scratch`), pitch proposal scratch (`src/life/pitch_core.rs`), and
 `PhonationEngine` buffers (`scratch_candidates`, `scratch_merged`, `scratch_grid`
-in `src/life/phonation_engine.rs`). Clear and refill them.
+in `src/life/phonation_engine.rs`). Clear and refill them. A Voice's moving body
+(`BodyMeter`, `src/core/body_meter.rs`) allocates once, when the Voice's participation
+policy is created. Hearing an attack, fitting the levels and advancing do not allocate.
 
 Flora's own advance/render/capture has zero steady-state allocations, including lane births and retirements; placement, reconfiguration, and reporting may allocate.
 Flora capture allocates one hop buffer at placement and one recycled packet entry

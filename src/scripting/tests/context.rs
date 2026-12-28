@@ -1296,6 +1296,45 @@ fn tie_repeats_selects_one_policy_for_the_fully_resolved_voice() {
 }
 
 #[test]
+fn a_moving_body_needs_a_followed_rhythm_and_gathering_needs_the_body() {
+    let voice = "harmonic().sustain().entrained()";
+    let s = first_spawn_spec_for_script(&format!(
+        "place({voice}.follow_rhythm(1).move_along(0.5).gather_moves(0.75),at(220)); wait(1);"
+    ));
+    assert_eq!(s.control.phonation.move_along, Some(0.5));
+    assert_eq!(s.control.phonation.gather_moves, 0.75);
+    let s = first_spawn_spec_for_script(&format!("place({voice},at(220)); wait(1);"));
+    assert_eq!(s.control.phonation.move_along, None);
+    assert_eq!(s.control.phonation.gather_moves, 0.0);
+    for (voice, chain, word) in [
+        (voice, "move_along(1).gather_moves(1)", "move_along"),
+        (voice, "follow_rhythm(1).gather_moves(1)", "gather_moves"),
+        (
+            "harmonic().sustain().flow()",
+            "follow_rhythm(1).move_along(1)",
+            "move_along",
+        ),
+    ] {
+        let (s, warnings) = run_script(&format!("place({voice}.{chain},at(220)); wait(1);"));
+        assert!(
+            (warnings.lock().unwrap().iter()).any(|w| w.message.contains(word)),
+            "{chain}"
+        );
+        for a in s.events.iter().flat_map(|e| &e.actions) {
+            if let Action::Spawn { spec, .. } = a {
+                assert_eq!(spec.control.phonation.move_along, None);
+                assert_eq!(spec.control.phonation.gather_moves, 0.0);
+            }
+        }
+    }
+    let s = first_spawn_spec_for_script(&format!(
+        "place({voice}.follow_rhythm(1).move_along(1.5).gather_moves(2),at(220)); wait(1);"
+    ));
+    assert_eq!(s.control.phonation.move_along, Some(1.0));
+    assert_eq!(s.control.phonation.gather_moves, 1.0);
+}
+
+#[test]
 fn ignored_controls_are_collected_with_their_input_positions() {
     for (expression, label) in [
         ("sine().tie(0.5)", "tie()"),

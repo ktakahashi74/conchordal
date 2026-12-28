@@ -135,6 +135,8 @@ impl NumberCheck<'_> {
             | "tie"
             | "tie_repeats"
             | "follow_rhythm"
+            | "move_along"
+            | "gather_moves"
             | "articulation_persistence"
             | "entrainment"
             | "measure_accent"

@@ -74,8 +74,39 @@ struct DecisionFootprint {
     overlap_norm: f32,
 }
 
+/// Candidate (research words `move_along` and `gather_moves`): the moving body that
+/// the composer gives a Voice.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct MovingBody {
+    /// How much the body keeps moving on its own, from 0 to 1.
+    pub(crate) sway: f32,
+    /// How surely the Voice keeps a moved pitch for a turn at which more of the body
+    /// arrives, from 0 to 1. At zero every turn sounds a moved pitch.
+    pub(crate) gather: f32,
+}
+
+/// A Voice's own moving body. Every such Voice has the same kind of body and attacks
+/// with the part that moves nearest its own pace.
+struct OwnBody {
+    meter: crate::core::body_meter::BodyMeter,
+    /// The part it attacks with.
+    part: usize,
+    /// Whether that part moves and gives the Voice its turns.
+    leads: bool,
+    /// The latest shared attack that it took in, and the latest whose size it took in.
+    heard: Option<u64>,
+    sized: Option<u64>,
+    /// How surely it keeps a moved pitch for a turn at which more of it arrives.
+    gather: f64,
+    /// Draws for keeping a moved pitch for a later turn.
+    rng: SmallRng,
+    /// When the Voice last took or skipped a turn.
+    turned: Option<f64>,
+}
+
 pub(crate) struct TemporalParticipation {
     pub(super) rhythm: super::rhythm_follower::RhythmFollower,
+    body: Option<OwnBody>,
     steady: bool,
     fs: f64,
     intrinsic_period_frames: f64,
@@ -133,6 +164,7 @@ impl TemporalParticipation {
         let mut rng = SmallRng::seed_from_u64(seed);
         Self {
             rhythm: Default::default(),
+            body: None,
             steady: false,
             fs: fs as f64,
             intrinsic_period_frames: period,
@@ -158,9 +190,64 @@ impl TemporalParticipation {
 
     /// How far around the body's own time an attack may be chosen.
     fn reach(&self) -> f64 {
-        self.rhythm
-            .reach(self.period_frames)
-            .unwrap_or_else(|| (0.2 * self.period_frames).min(0.06 * self.fs))
+        let near = (0.2 * self.period_frames).min(0.06 * self.fs);
+        // A part that moves has already been placed by the heard attacks.
+        if self.body.as_ref().is_some_and(|b| b.leads) {
+            return near;
+        }
+        self.rhythm.reach(self.period_frames).unwrap_or(near)
+    }
+
+    /// Give the Voice a moving body, or take it away.
+    pub(crate) fn set_body(&mut self, body: Option<MovingBody>, seed: u64) {
+        use crate::core::body_meter::{Body, BodyMeter};
+        self.body = body.map(|body| {
+            let sway = f64::from(body.sway);
+            let meter = BodyMeter::new(self.fs as usize, Body::human()).swaying(sway);
+            OwnBody {
+                part: meter.part_near(self.fs / self.intrinsic_period_frames),
+                meter,
+                leads: false,
+                heard: None,
+                sized: None,
+                gather: f64::from(body.gather).clamp(0.0, 1.0),
+                // Domain separation is reproducibility bookkeeping, not a musical weight.
+                rng: SmallRng::seed_from_u64(seed ^ 0xB0D7_4D4F_5645_5321),
+                turned: None,
+            }
+        });
+    }
+
+    /// Whether the Voice keeps a moved pitch for a later turn: the less of its body
+    /// arrives with this one, the more often. Never without a body.
+    pub(crate) fn body_holds(&mut self, tick: u64) -> bool {
+        let heard = tick as f64 + self.rhythm.lag();
+        let Some(body) = (self.body.as_mut()).filter(|b| b.gather > 0.0 && b.leads) else {
+            return false;
+        };
+        let with = body.meter.arriving(body.part, heard).min(1.0);
+        body.rng.random::<f64>() < body.gather * (1.0 - with)
+    }
+
+    /// While the part it attacks with moves, the Voice's turn comes when that part
+    /// arrives, and its cycle is that part's.
+    fn turn_with_body(&mut self, now: u64) {
+        if self.steady || self.flow_depth > 0.0 {
+            return;
+        }
+        let Some(body) = &mut self.body else { return };
+        body.meter.advance(now);
+        // The Voice is heard later than it acts, and the body moves with what is heard.
+        let lag = self.rhythm.lag();
+        let free = (body.turned).map_or(now as f64, |t| t + 0.5 * self.period_frames);
+        let after = free.max(now as f64) + lag;
+        let arrival = body.meter.next_arrival(body.part, after);
+        body.leads = arrival.is_some();
+        if let Some((arrives, period)) = arrival {
+            let shortest = self.fs / crate::life::phonation_engine::MAX_ONSET_RATE_HZ as f64;
+            self.period_frames = period.max(shortest);
+            self.due_frame = arrives - lag;
+        }
     }
 
     pub(crate) fn needs_forecast(&self, now: u64, end: u64) -> bool {
@@ -497,6 +584,7 @@ impl TemporalParticipation {
                 let missed = ((now as f64 - self.due_frame) / self.period_frames).ceil();
                 self.due_frame += missed * self.period_frames;
             }
+            self.turn_with_body(now);
             let width = self.reach();
             if self.due_frame - end as f64 >= width {
                 return None;
@@ -621,6 +709,9 @@ impl TemporalParticipation {
                     shape.propose(super::shape_policy::Shape::Connect, now, false);
                 }
                 self.skipped_cycles = self.skipped_cycles.saturating_add(1);
+                if let Some(body) = &mut self.body {
+                    body.turned = Some(self.due_frame);
+                }
                 self.due_frame += self.next_interval();
                 continue;
             }
@@ -690,6 +781,18 @@ impl TemporalParticipation {
         heard: Option<&super::rhythm_follower::HeardRhythm>,
     ) {
         self.rhythm.listen(heard, self.last_onset, self.fs);
+        if let (Some(body), Some(attack)) = (&mut self.body, self.rhythm.heard())
+            && body.heard != Some(attack)
+        {
+            body.heard = Some(attack);
+            body.meter.observe(attack);
+        }
+        if let (Some(body), Some((attack, size))) = (&mut self.body, self.rhythm.sized())
+            && body.sized != Some(attack)
+        {
+            body.sized = Some(attack);
+            body.meter.weigh_attack(attack, f64::from(size));
+        }
     }
 
     pub(crate) fn set_steady(&mut self, enabled: bool) {
@@ -711,6 +814,9 @@ impl TemporalParticipation {
             "resolve must match the selected onset"
         );
         let onset = tick;
+        if let Some(body) = &mut self.body {
+            body.turned = Some(planned);
+        }
         if sounded {
             self.skipped_cycles = 0;
             // A chosen delay changes participation, not the body's tempo prior.

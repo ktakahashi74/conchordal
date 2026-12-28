@@ -15,33 +15,42 @@ const LOW_HZ: f64 = 0.5;
 const PER_OCTAVE: usize = 24;
 const RATES: usize = 4 * PER_OCTAVE + 1;
 /// Each resonator forgets over this many of its own cycles.
-const MEMORY_CYCLES: f64 = 8.0;
+pub(super) const MEMORY_CYCLES: f64 = 8.0;
 /// Four seconds on the scene clock, beyond half a cycle of a 0.125 Hz body.
 const AHEAD: usize = 4 * HZ;
 
 #[derive(Debug, Clone, Copy, Default)]
-struct Resonator {
+pub(super) struct Resonator {
     /// Decayed sum of unit phasors, with the latest attack at phase zero.
-    z: [f64; 2],
+    pub(super) z: [f64; 2],
     mass: f64,
     square: f64,
 }
 
 impl Resonator {
-    fn observe(&mut self, hz: f64, gap: f64) {
+    pub(super) fn observe(&mut self, hz: f64, gap: f64) {
+        self.observe_weighted(hz, gap, 1.0);
+    }
+
+    /// An attack that counts `weight` times. A negative weight speaks against its place.
+    pub(super) fn observe_weighted(&mut self, hz: f64, gap: f64, weight: f64) {
         let keep = (-gap * hz / MEMORY_CYCLES).exp();
         let (s, c) = (TURN * hz * gap).sin_cos();
         let [re, im] = self.z;
-        self.z = [keep * (re * c + im * s) + 1.0, keep * (im * c - re * s)];
-        self.mass = keep * self.mass + 1.0;
-        self.square = keep * keep * self.square + 1.0;
+        self.z = [keep * (re * c + im * s) + weight, keep * (im * c - re * s)];
+        self.mass = keep * self.mass + weight.abs();
+        self.square = keep * keep * self.square + weight * weight;
     }
 
     /// Phase agreement over distinct pairs. Leaving out the self pairs keeps a
     /// few unrelated attacks from looking regular.
-    fn support(&self) -> f64 {
+    pub(super) fn support(&self) -> f64 {
         let power = self.z[0].powi(2) + self.z[1].powi(2);
-        ((power - self.square) / self.mass.powi(2)).max(0.0)
+        if self.mass > 0.0 {
+            ((power - self.square) / self.mass.powi(2)).max(0.0)
+        } else {
+            0.0
+        }
     }
 }
 
@@ -52,6 +61,8 @@ pub(crate) struct AttackRhythm {
     resonators: [(f64, Resonator); RATES],
     /// Expected fit from the latest attack onward, read by every Voice.
     ahead: Vec<f32>,
+    /// The latest attack whose size is known, and that size.
+    sized: Option<(u64, f32)>,
 }
 
 impl AttackRhythm {
@@ -64,11 +75,13 @@ impl AttackRhythm {
                 (hz, Resonator::default())
             }),
             ahead: vec![0.0; AHEAD],
+            sized: None,
         }
     }
 
     pub(super) fn clear(&mut self) {
         self.last = None;
+        self.sized = None;
         for (_, r) in &mut self.resonators {
             *r = Resonator::default();
         }
@@ -106,6 +119,15 @@ impl AttackRhythm {
 
     pub(crate) fn last(&self) -> Option<u64> {
         self.last
+    }
+
+    /// The attack at `tick` grew to `size`, a share of the heard loudness.
+    pub(super) fn set_sized(&mut self, tick: u64, size: f32) {
+        self.sized = Some((tick, size));
+    }
+
+    pub(crate) fn sized(&self) -> Option<(u64, f32)> {
+        self.sized
     }
 
     /// Frames between neighboring points of the landscape.

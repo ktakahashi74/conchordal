@@ -42,6 +42,11 @@ Modifiers refine any timing choice independent of builder order
   `0`): moves each attack toward a moment that fits the rhythm heard from all
   sounds in the habitat. See
   [Voices of different speeds in one time](#voices-of-different-speeds-in-one-time).
+- `move_along(amount)` — for `entrained()` with `follow_rhythm()` (`[0, 1]`,
+  default: no body): gives the Voice a moving body that takes a slow level of the
+  heard rhythm. `gather_moves(weight)` (`[0, 1]`, default `0`) then sounds a moved
+  pitch where more of that body arrives. See
+  [A slow grouping from a moving body](#a-slow-grouping-from-a-moving-body).
 - `sway(octaves)` — lets a Population's participation density drift slowly with
   a shared 1/f fluctuation (`[0, 4]` octaves, default `0`), thinning
   opportunities without shifting their timing.
@@ -88,6 +93,42 @@ Give the Voices different rates. Voices of one rate tend to strike together as
 chords. A Voice that enters later needs a few seconds to join. Rain in the
 habitat adds many attacks and loosens the shared time; send it to
 `presentation_bus` when only the audience should hear it.
+
+### A slow grouping from a moving body
+
+A shared pulse does not say which attack begins a group. `move_along()` gives
+each Voice a body of five parts, from the whole body near 0.4 Hz to a finger near
+6.4 Hz, each twice as fast and far lighter than the one before. The heard attacks
+set the parts that fit them moving, and the heavy parts group the light ones in
+twos or threes. While the part nearest a Voice's `intrinsic_rate()` moves, the
+Voice attacks when that part arrives. The value is how much the body keeps moving
+on its own: at `0` it waits for the sound, at `1` its heaviest moving part sways
+on between sounds.
+
+`gather_moves()` makes the slow level audible. A Voice that has moved to a new
+pitch keeps it for a turn at which more of its body arrives, so the pitch changes
+of the Voices gather a few seconds apart, where the whole body arrives. Each
+Voice then attacks less often. Raise `move_on()` when the texture should stay
+dense.
+
+```rhai
+let voice = harmonic()
+    .amp(0.045).sustain().entrained()
+    .reattack_above(50).glide(0.03).tie_repeats(1.0)
+    .seek_consonance().leave_self_out().temperature(0.05).move_on(5.2)
+    .proposal_interval(0.12)
+    .follow_rhythm(1.0).move_along(1.0).gather_moves(1.0);
+
+place(voice.intrinsic_rate(0.6), consonance(110.0, 220.0));
+place(voice.intrinsic_rate(1.1), consonance(220.0, 440.0).peak());
+place(voice.intrinsic_rate(1.9), consonance(440.0, 880.0).peak());
+place(voice.intrinsic_rate(2.4), consonance(440.0, 880.0).peak());
+wait(24.0);
+```
+
+The grouping needs several Voices and some seconds to form, and it does not form
+in every performance. Both controls are candidates, and the rates and weights of
+the body are provisional values.
 
 ## 2. Actions: turning opportunities into notes
 

@@ -59,6 +59,21 @@ impl RhythmFollower {
         self.field = None;
     }
 
+    /// The latest attack that all Voices heard.
+    pub(crate) fn heard(&self) -> Option<u64> {
+        self.field.as_ref().and_then(|f| f.shared.last())
+    }
+
+    /// The latest attack that all Voices heard whose size is known, and that size.
+    pub(crate) fn sized(&self) -> Option<(u64, f32)> {
+        self.field.as_ref().and_then(|f| f.shared.sized())
+    }
+
+    /// Frames by which this Voice is heard after its command, as far as learned.
+    pub(crate) fn lag(&self) -> f64 {
+        self.lag.unwrap_or(0.0)
+    }
+
     pub(crate) fn value(&self, at: f64) -> f32 {
         let heard = at + self.lag.unwrap_or(0.0);
         self.field
@@ -96,6 +111,7 @@ impl RhythmFollower {
 mod tests {
     use super::*;
     use crate::core::attack_rhythm::tests::heard;
+    use crate::life::temporal_participation::MovingBody;
     use crate::life::temporal_participation::TemporalParticipation;
 
     const FS: f64 = 48_000.0;
@@ -169,6 +185,119 @@ mod tests {
         follower.listen(Some(&more), None, FS);
         assert!(follower.reconsiders(1e6, 0, FS));
         assert!(!follower.reconsiders(1e6, 1_000_000 - 2000, FS));
+    }
+
+    /// Attack times of a Voice with a 1.3 s cycle while a pulse of 0.5 s is heard as
+    /// it comes, with a body of its own that sways by `sway` or without one.
+    fn attacks_with_body(sway: Option<f64>, sec: u64) -> Vec<f64> {
+        let mut shared = Arc::new(heard([]));
+        let mut voice = TemporalParticipation::new(FS as u32, 1.0 / 1.3, 1.0, 0, 3, HOP);
+        voice.set_body(
+            sway.map(|sway| MovingBody {
+                sway: sway as f32,
+                gather: 0.0,
+            }),
+            3,
+        );
+        let mut out = vec![];
+        for now in (0..sec * FS as u64).step_by(HOP as usize) {
+            if now % 24_000 < HOP {
+                Arc::get_mut(&mut shared)
+                    .unwrap()
+                    .observe(now - now % 24_000);
+            }
+            voice.listen_for_rhythm(Some(&HeardRhythm {
+                shared: shared.clone(),
+                weight: 1.0,
+            }));
+            while let Some(at) = voice.candidate(now, now + HOP, true, None, None) {
+                voice.resolve(at, true);
+                out.push(at as f64 / FS);
+            }
+            voice.rhythm.forget();
+        }
+        out
+    }
+
+    /// The turns after 12 s of the same Voice with a swaying body, and whether it
+    /// would keep a moved pitch for a later turn at each, gathering by `depth`.
+    fn holds_with_body(depth: f32, sec: u64) -> Vec<bool> {
+        let mut shared = Arc::new(heard([]));
+        let mut voice = TemporalParticipation::new(FS as u32, 1.0 / 1.3, 1.0, 0, 3, HOP);
+        voice.set_body(
+            Some(MovingBody {
+                sway: 1.0,
+                gather: depth,
+            }),
+            3,
+        );
+        let mut out = vec![];
+        for now in (0..sec * FS as u64).step_by(HOP as usize) {
+            if now % 24_000 < HOP {
+                Arc::get_mut(&mut shared)
+                    .unwrap()
+                    .observe(now - now % 24_000);
+            }
+            voice.listen_for_rhythm(Some(&HeardRhythm {
+                shared: shared.clone(),
+                weight: 1.0,
+            }));
+            while let Some(at) = voice.candidate(now, now + HOP, true, None, None) {
+                if at > 12 * FS as u64 {
+                    out.push(voice.body_holds(at));
+                }
+                voice.resolve(at, true);
+            }
+            voice.rhythm.forget();
+        }
+        out
+    }
+
+    #[test]
+    fn a_voice_keeps_a_moved_pitch_for_the_turn_at_which_its_whole_body_arrives() {
+        // The Voice attacks with its leg on every second pulse, and its whole body
+        // arrives with every second of those turns.
+        let holds = holds_with_body(1.0, 60);
+        assert!(holds.len() >= 40, "{holds:?}");
+        let kept = |parity: usize| {
+            let turns = holds.iter().skip(parity).step_by(2);
+            turns.filter(|h| **h).count() as f64 / (holds.len() / 2) as f64
+        };
+        let (with, without) = if kept(0) < kept(1) {
+            (kept(0), kept(1))
+        } else {
+            (kept(1), kept(0))
+        };
+        assert!(with == 0.0 && without > 0.5, "{with} {without} {holds:?}");
+        // At depth zero every turn sounds a moved pitch.
+        assert!(holds_with_body(0.0, 30).iter().all(|h| !h));
+    }
+
+    #[test]
+    fn a_voice_with_a_body_takes_a_level_of_the_pulse_and_keeps_to_it() {
+        // Without a body the Voice joins the pulse turn by turn: two pulses, then three.
+        let own = attacks_with_body(None, 24);
+        let gaps = |at: &[f64]| -> Vec<f64> {
+            let late: Vec<f64> = at.iter().copied().filter(|t| *t > 12.0).collect();
+            late.windows(2).map(|w| w[1] - w[0]).collect()
+        };
+        assert!(gaps(&own).iter().any(|g| (g - 1.5).abs() < 0.05), "{own:?}");
+        // With one, the part nearest its pace takes two pulses and it attacks on every
+        // second.
+        for sway in [0.0, 1.0] {
+            let with = attacks_with_body(Some(sway), 24);
+            let gaps = gaps(&with);
+            assert!(gaps.len() >= 10, "{sway}: {with:?}");
+            assert!(
+                gaps.iter().all(|g| (g - 1.0).abs() < 0.03),
+                "{sway}: {with:?}"
+            );
+            assert!(
+                with.iter()
+                    .filter(|t| **t > 12.0)
+                    .all(|t| off_beat(*t) < 0.03)
+            );
+        }
     }
 
     #[cfg(feature = "profile-alloc")]

@@ -51,6 +51,11 @@ pub(crate) struct AttackListener {
     /// Attacks found by the latest `process`.
     attacks: Vec<Attack>,
     rhythm: Option<Arc<AttackRhythm>>,
+    /// The attack that is still growing, with the largest share so far.
+    growing: Option<(u64, f32)>,
+    /// The latest attack whose size is known.
+    #[cfg(feature = "research")]
+    sized: Option<(u64, f32)>,
 }
 
 impl AttackListener {
@@ -76,6 +81,9 @@ impl AttackListener {
             salience: 0.0,
             attacks: Vec::with_capacity(16),
             rhythm: None,
+            growing: None,
+            #[cfg(feature = "research")]
+            sized: None,
         }
     }
 
@@ -103,6 +111,11 @@ impl AttackListener {
         self.share = 0.0;
         self.armed = true;
         self.wait = 0;
+        self.growing = None;
+        #[cfg(feature = "research")]
+        {
+            self.sized = None;
+        }
     }
 
     pub(crate) fn process(&mut self, start: u64, mut samples: &[f32]) {
@@ -165,6 +178,19 @@ impl AttackListener {
         self.share = self.gains.iter().sum::<f32>() / total.max(1.0);
         self.salience = self.salience.max(self.share.min(1.0));
         self.wait = self.wait.saturating_sub(1);
+        // An attack has its size once no new one could begin: the largest share it reached.
+        if let Some((tick, size)) = self.growing {
+            let size = size.max(self.share.min(1.0));
+            self.growing = Some((tick, size));
+            if self.wait == 0 {
+                self.growing = None;
+                #[cfg(feature = "research")]
+                {
+                    self.sized = Some((tick, size));
+                }
+                self.with_rhythm(|rhythm| rhythm.set_sized(tick, size));
+            }
+        }
         self.armed |= self.share < 0.5 * SHARE;
         if self.armed && self.wait == 0 && self.share >= SHARE {
             self.armed = false;
@@ -181,11 +207,19 @@ impl AttackListener {
             let known = self.end;
             self.attacks.push(Attack { tick, known });
             self.with_rhythm(|rhythm| rhythm.observe(tick));
+            self.growing = Some((tick, self.share.min(1.0)));
         }
     }
 
     pub(crate) fn attacks(&self) -> &[Attack] {
         &self.attacks
+    }
+
+    /// The latest attack whose size is known, and that size: the largest share of the
+    /// heard loudness that it added.
+    #[cfg(feature = "research")]
+    pub(crate) fn sized(&self) -> Option<(u64, f32)> {
+        self.sized
     }
 
     /// The latest `process` as evidence for a meter that advances by the same hop.

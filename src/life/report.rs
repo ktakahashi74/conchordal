@@ -190,6 +190,13 @@ pub(crate) struct ParticipationOutcomeSample {
 #[serde(tag = "type", rename_all = "snake_case")]
 enum ReportRecord<'a> {
     #[cfg(feature = "research")]
+    BodyState {
+        time_sec: f64,
+        /// An attack was heard in this hop.
+        attack: bool,
+        parts: &'a [crate::core::body_meter::Moving],
+    },
+    #[cfg(feature = "research")]
     PhraseBoundary {
         #[serde(flatten)]
         boundary: &'a crate::life::phrase_boundary::Boundary,
@@ -865,6 +872,21 @@ impl JsonlReporter {
                 .push((state.time_sec, state.beat_confidence));
         }
         Ok(())
+    }
+
+    /// The listener's body, a research candidate that only observes.
+    #[cfg(feature = "research")]
+    pub(crate) fn write_body_state(
+        &mut self,
+        time_sec: f64,
+        attack: bool,
+        parts: &[crate::core::body_meter::Moving],
+    ) -> Result<(), String> {
+        self.write_record(&ReportRecord::BodyState {
+            time_sec,
+            attack,
+            parts,
+        })
     }
 
     pub(crate) fn write_listener_contour(

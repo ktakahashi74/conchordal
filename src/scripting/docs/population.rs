@@ -1,7 +1,7 @@
 use super::{
-    BODY, ECOLOGY, FOLLOW_RHYTHM, FnDoc, METER, MOVE_ON, Owner, PARTICIPATION, PHONATION, PITCH,
-    PITCH_APPLICATION, Patch, RESPOND_ONSETS_VOICE, REST_HABITUATION, ROUTING, SEEK,
-    SELF_EXCLUSION, SWAY, Style,
+    BODY, ECOLOGY, FOLLOW_RHYTHM, FnDoc, METER, MOVE_ON, MOVING_BODY, Owner, PARTICIPATION,
+    PHONATION, PITCH, PITCH_APPLICATION, Patch, RESPOND_ONSETS_VOICE, REST_HABITUATION, ROUTING,
+    SEEK, SELF_EXCLUSION, SWAY, Style,
 };
 #[cfg(feature = "research")]
 use super::{DWELL, MELODIC_CONTINUITY, PHRASE_BOUNDARY, SEQUENCE, TAIL_ROUGHNESS, TONAL_CONTEXT};
@@ -449,6 +449,28 @@ Explicit `glide()`, `gate_snap()`, `reattack_above()` and `pitch_core()` choices
         usage: &["follow_rhythm(w)"],
         summary: "Move attacks toward moments that fit the rhythm heard from all sounds in the habitat (default 0).",
         details: "Initial-only weight in [0,1] for `entrained()` or `flow()`. Resonators from 0.5 to 8 Hz follow every attack heard in the habitat and predict how well each coming moment fits; no single beat or meter is chosen. The Voice adds this value to its timing decision and may move an attack by up to half of its own cycle. Its own clock and rate stay as they are, so Voices of different `intrinsic_rate()` settle into layers of one rhythm, while Voices of one rate tend to strike together. It learns how late its own attack is heard and revises a plan until 60 ms before it sounds. The rhythm is heard from the moment the first such Voice enters.",
+    },
+    FnDoc {
+        name: "move_along",
+        evidence: MOVING_BODY,
+        owner: Owner::Population,
+        category: "phonation",
+        style: Style::Method,
+        patch: Patch::Initial,
+        usage: &["move_along(w)"],
+        summary: "Move along with the heard rhythm in a body of a trunk and limbs (default: no such body).",
+        details: "Initial-only value in [0,1]; needs `entrained()` with `follow_rhythm()`. The Voice gets a body of five parts, from the whole body near 0.4 Hz to the finger near 6.4 Hz, each twice as fast and far lighter than the one before. Heard attacks move the parts that they fit, and the heavy parts group the light ones in twos or threes. While the part nearest the Voice's `intrinsic_rate()` moves, the Voice's turn comes when that part arrives. The value is how much the body keeps moving on its own: at 0 it waits for the sound, at 1 its heaviest moving part sways on. Attacks bigger than the usual mark the head of a group.",
+    },
+    FnDoc {
+        name: "gather_moves",
+        evidence: MOVING_BODY,
+        owner: Owner::Population,
+        category: "phonation",
+        style: Style::Method,
+        patch: Patch::Initial,
+        usage: &["gather_moves(w)"],
+        summary: "Sound a moved pitch where more of the body arrives (default 0).",
+        details: "Initial-only value in [0,1]; needs `move_along()`. At a turn with a moved pitch waiting, the Voice compares how much of its body arrives with this turn to the average over its turns. With as much as the average or more it sounds the pitch. With less it keeps the pitch for a later turn with a probability of this value times the missing share, so at 1 the moves gather where the whole body arrives. A first attack is never kept back. Voices then attack less often; `move_on()` supplies more moves.",
     },
     FnDoc {
         name: "articulation_persistence",

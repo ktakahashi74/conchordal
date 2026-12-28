@@ -350,6 +350,11 @@ impl PhonationEngine {
         generation: u32,
     ) {
         self.felt = FeltVoice::new(control, seed, id, generation);
+        if let PhonationClock::Participation(clock) = &mut self.clock {
+            let gather = control.gather_moves;
+            clock.moving_body = (control.move_along)
+                .map(|sway| crate::life::temporal_participation::MovingBody { sway, gather });
+        }
     }
 
     pub(crate) fn prepare_synchronized_hop(&mut self, ctx: &CoreTickCtx) {
@@ -1015,6 +1020,18 @@ impl PhonationEngine {
                 .is_some_and(|rng| rng.random::<f32>() >= self.participation_activity)
     }
 
+    /// A Voice with a moving body keeps a moved pitch for a later turn when little
+    /// of its body arrives with this one. A first attack is never kept back.
+    fn body_holds(&mut self, tick: Tick) -> bool {
+        let sounding = self.hold.tone_id.is_some();
+        match &mut self.clock {
+            PhonationClock::Participation(clock) if sounding => {
+                (clock.policy.as_mut()).is_some_and(|policy| policy.body_holds(tick))
+            }
+            _ => false,
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn emit_candidate(
         &mut self,
@@ -1175,6 +1192,7 @@ impl PhonationEngine {
                 && !intentional
                 && state.onset_allowed
                 && !self.sway_skips()
+                && !self.body_holds(c.tick)
                 && let Some(kick) = self.onset_rule.on_candidate(&input, state)
             {
                 #[cfg(not(feature = "research"))]

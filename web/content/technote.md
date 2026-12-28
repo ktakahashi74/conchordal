@@ -367,6 +367,22 @@ $$ L(t) = \max_k s_k \cdot \frac{\sum_k s_k\,e^{-\tau_k(t)/8}\cos\theta_k(t)}{\s
 
 No single beat or meter is chosen. The reading of rhythm with resonators graded in rate follows Large, Herrera and Velasco (2015); their nonlinear oscillators and connected layers are not implemented. All Voices share one $L$. A Voice subtracts $w\,L$ from its timing cost and considers times up to half of its own cycle around its due time, including the peaks of $L$. The due time itself advances by the body's own period, so $L$ moves attacks and leaves rates alone. The Voice learns how late its own attack is heard and revises its plan as new attacks arrive, until $60\,\mathrm{ms}$ before it sounds.
 
+### A Moving Body (`move_along()` and `gather_moves()`)
+
+The shared rhythm gives Voices a common pulse, but an even pulse does not say which attack begins a group. `move_along(s)` (Candidate, default: no body) gives an `entrained()` Voice that follows the shared rhythm a body that moves with the heard attacks. `gather_moves(g)` (Candidate, default $0$) lets the slow movement of that body decide when a moved pitch sounds.
+
+The body has five parts from slow to fast: whole body, leg, arm, hand and finger, with natural rates of $0.4$, $0.8$, $1.6$, $3.2$ and $6.4\,\mathrm{Hz}$ and weights of $1$, $0.16$, $0.05$, $0.006$ and $0.001$. The weights are the shares of the body mass in Dempster's segment table as given by Winter (2009), and the rate of the whole body is that of standing sway (Soames and Atha 1982). The other rates are engineering values. Each body follows the attacks of the shared rhythm with 145 resonators of the same kind from $0.125$ to $8\,\mathrm{Hz}$. At every attack the parts take rates on one ladder whose neighboring levels are a ratio of two or three apart. A part can be tuned within $0.6$ octave of its natural rate and rests when no level lies within that reach. The ladder chosen maximizes, over the parts, the support $s_k$ of each rate weighted by the ease of moving the part $d$ octaves from its natural rate, $(s_k + 0.05)\,e^{-d^2 / (2 \cdot 0.4^2)}$. A step of three costs $0.05$, so the body groups in twos unless the sound says three, and a part that the sound already moves resists a change of level.
+
+Each part keeps a phase and a motion $m \in [0, 1]$. An attack adds to the motion of a part that expected it, because the earlier attacks placed its level or placed a faster part that arrives at the same time. Motion fades over three of the part's cycles, and a part takes up half of the motion of a neighbor that moves more. An even pulse therefore moves the part at its rate and, unheard, the slower parts that group it. The felt movement of a part is its weight times its motion, so most of it lies in the heaviest part that moves, far below the rate of the pulse. That part keeps its place in the group, and a lighter part that starts again falls in with it. The size of an attack is the largest share of new loudness that it adds. Where attacks bigger than the usual keep one place in the cycle of a part, that place becomes the head of its group, so bodies that hear the same sound come to the same head. With $s > 0$ the heaviest moving part keeps the share $s$ of its movement up without sound for as long as the attacks are remembered, eight of its cycles.
+
+The Voice takes the part nearest its `intrinsic_rate()`. While that part moves, the Voice's turn comes when the part arrives, earlier by the delay with which its own attacks are heard, and its cycle is the part's. With `gather_moves(g)`, a Voice that has moved to a new pitch compares the felt movement $a$ that arrives with a turn to its mean over the arrivals of its part, and keeps the pitch for a later turn with probability
+
+$$ P_{\mathrm{keep}} = g\,\bigl(1 - \min(1, a)\bigr) $$
+
+Moved pitches then sound where much of the body arrives, so the slow level of the bodies becomes audible as a grouping of the pitch changes. A first attack is never kept back. Each Voice attacks less often, and `move_on()` supplies more moves when the texture should stay dense.
+
+Slow levels of a meter in the heavier parts of the body is the hypothesis of Toiviainen, Luck and Thompson (2010). Burger et al. (2014) found the levels divided by the direction of movement more than by the part, and in people body size relates only weakly to preferred tempo (MacDougall and Moore 2005; Dahl et al. 2014). The ladder, the thresholds and every rate and constant here are author rules with provisional values.
+
 ### Duration, Rest, Dwell, and Onset Response
 
 Note length is configured independently of timing: `sustain()` (held until release or replacement) or `cycles(n)` (multiples of the intrinsic period). Combining `sustain()` + `entrained()`/`flow()` + finite duration + `rest(periods)` lets each note complete its full release tail, then wait `periods` intrinsic cycles before reopening participation.
@@ -549,6 +565,8 @@ This chapter summarizes which commitments of the Manifesto the running instrumen
 | `microtiming` | `CoupledTimingSpec` | cycles | Signed beat-phase offset for `metric()` Voices. |
 | `intrinsic_rate` | `CoupledTimingSpec` | Hz | Fixed bodily rate for `entrained()`/`flow()` (default $2.0$). |
 | `follow_rhythm` | `PhonationControl` | $[0, 1]$ | Weight of the shared rhythm in the attack times of `entrained()`/`flow()` Voices (default $0$). |
+| `move_along` | `PhonationControl` | $[0, 1]$ | Gives an `entrained()` Voice with `follow_rhythm()` a moving body; the value is how much the body keeps moving on its own (default: no body). |
+| `gather_moves` | `PhonationControl` | $[0, 1]$ | How surely a Voice with a moving body keeps a moved pitch for a turn at which more of the body arrives (default $0$). |
 | `temperature` | `PitchCore` | Float $\ge 0$ | Pitch-search stochasticity ($0$ greedy; higher explores). |
 | `move_on` | `PitchCore` | $\mathrm{s}^{-1} \ge 0$ | Rate of leaving a settled pitch for another peak of the score (default $0$). |
 | `crowding_strength` / `sigma` | `PitchCore` | Float / cents | Fundamental-occupancy repulsion strength and Gaussian width (default $60\,\mathrm{cents}$). |

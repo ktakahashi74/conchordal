@@ -936,6 +936,17 @@ pub(super) fn process_hop(
             state.frame_idx,
             presentation_chunk.as_ref(),
         ));
+    #[cfg(feature = "research")]
+    {
+        let (attack, parts) = state.listener.listener_twin.body_state();
+        // Every fourth hop is enough to draw the movement.
+        if attack || state.frame_idx.is_multiple_of(4) {
+            let time_sec = state.timebase.tick_to_sec(now_tick + cfg.hop as Tick);
+            report_try(&mut state.reporter, "body state", |writer| {
+                writer.write_body_state(time_sec, attack, parts)
+            });
+        }
+    }
     state.listener.listener_twin.observe_contour_audio(
         state.timebase.frame_start_tick(state.frame_idx),
         presentation_chunk.as_ref(),

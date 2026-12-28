@@ -212,6 +212,8 @@ pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
             ("tie", PopulationSpec::set_tie),
             ("tie_repeats", PopulationSpec::set_tie_repeats),
             ("follow_rhythm", PopulationSpec::set_follow_rhythm),
+            ("move_along", PopulationSpec::set_move_along),
+            ("gather_moves", PopulationSpec::set_gather_moves),
             ("move_on", PopulationSpec::set_move_on),
             (
                 "articulation_persistence",

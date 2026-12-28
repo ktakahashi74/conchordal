@@ -427,6 +427,14 @@ impl PopulationSpec {
         self.control.phonation.follow_rhythm = value;
     }
 
+    pub(super) fn set_move_along(&mut self, value: f32) {
+        self.control.phonation.move_along = Some(value);
+    }
+
+    pub(super) fn set_gather_moves(&mut self, value: f32) {
+        self.control.phonation.gather_moves = value;
+    }
+
     pub(super) fn set_move_on(&mut self, value: f32) {
         self.control.pitch.move_on = value;
     }

@@ -895,6 +895,30 @@ Extend a living Tone with probability p at an opportunity without pending pitch.
 
 **Evidence:** Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.
 
+#### `move_along`
+
+```rhai,ignore
+move_along(w)
+```
+
+Applies to: `PopulationSpec` only. Initial-only: configure the `PopulationSpec` before `place()`.
+
+Move along with the heard rhythm in a body of a trunk and limbs (default: no such body). Initial-only value in [0,1]; needs `entrained()` with `follow_rhythm()`. The Voice gets a body of five parts, from the whole body near 0.4 Hz to the finger near 6.4 Hz, each twice as fast and far lighter than the one before. Heard attacks move the parts that they fit, and the heavy parts group the light ones in twos or threes. While the part nearest the Voice's `intrinsic_rate()` moves, the Voice's turn comes when that part arrives. The value is how much the body keeps moving on its own: at 0 it waits for the sound, at 1 its heaviest moving part sways on. Attacks bigger than the usual mark the head of a group.
+
+**Evidence:** Candidate: levels of a rhythm are carried by parts of the body of different mass, the slow ones by the trunk and the fast ones by the limbs (Toiviainen, Luck and Thompson 2010). Burger et al. (2014) found the levels divided by the direction of movement more than by the part, and body size relates only weakly to preferred tempo in people (MacDougall and Moore 2005; Dahl et al. 2014).<br>Author rule: five parts with the segment mass ratios of Dempster's table as given by Winter (2009) and a whole body near the rate of standing sway (Soames and Atha 1982), grouping in twos and threes, three cycles of persistence, an own sway of eight cycles, the reading of bigger attacks as the head of a group, and the keeping of a moved pitch by the share of the body that arrives. Without the words the Voice has no such body.
+
+#### `gather_moves`
+
+```rhai,ignore
+gather_moves(w)
+```
+
+Applies to: `PopulationSpec` only. Initial-only: configure the `PopulationSpec` before `place()`.
+
+Sound a moved pitch where more of the body arrives (default 0). Initial-only value in [0,1]; needs `move_along()`. At a turn with a moved pitch waiting, the Voice compares how much of its body arrives with this turn to the average over its turns. With as much as the average or more it sounds the pitch. With less it keeps the pitch for a later turn with a probability of this value times the missing share, so at 1 the moves gather where the whole body arrives. A first attack is never kept back. Voices then attack less often; `move_on()` supplies more moves.
+
+**Evidence:** Candidate: levels of a rhythm are carried by parts of the body of different mass, the slow ones by the trunk and the fast ones by the limbs (Toiviainen, Luck and Thompson 2010). Burger et al. (2014) found the levels divided by the direction of movement more than by the part, and body size relates only weakly to preferred tempo in people (MacDougall and Moore 2005; Dahl et al. 2014).<br>Author rule: five parts with the segment mass ratios of Dempster's table as given by Winter (2009) and a whole body near the rate of standing sway (Soames and Atha 1982), grouping in twos and threes, three cycles of persistence, an own sway of eight cycles, the reading of bigger attacks as the head of a group, and the keeping of a moved pitch by the share of the body that arrives. Without the words the Voice has no such body.
+
 #### `articulation_persistence`
 
 ```rhai,ignore

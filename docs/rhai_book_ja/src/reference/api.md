@@ -895,6 +895,30 @@ Extend a living Tone with probability p at an opportunity without pending pitch.
 
 **根拠:** 作者規則：発声、参加、持続、再発音の方策（§9.3.57）。既存の基本動作の既定値は維持。
 
+#### `move_along`
+
+```rhai,ignore
+move_along(w)
+```
+
+適用対象：`PopulationSpec`のみ。 初期設定専用：`place()`より前に`PopulationSpec`へ設定する。
+
+Move along with the heard rhythm in a body of a trunk and limbs (default: no such body). Initial-only value in [0,1]; needs `entrained()` with `follow_rhythm()`. The Voice gets a body of five parts, from the whole body near 0.4 Hz to the finger near 6.4 Hz, each twice as fast and far lighter than the one before. Heard attacks move the parts that they fit, and the heavy parts group the light ones in twos or threes. While the part nearest the Voice's `intrinsic_rate()` moves, the Voice's turn comes when that part arrives. The value is how much the body keeps moving on its own: at 0 it waits for the sound, at 1 its heaviest moving part sways on. Attacks bigger than the usual mark the head of a group.
+
+**根拠:** 候補：リズムの層は、重さの違う身体の部位が担う。遅い層は胴、速い層は四肢（Toiviainen・Luck・Thompson 2010）。Burgerほか（2014）は、層が部位より動きの向きで分かれるとした。人では、体格と好むテンポの関係は弱い（MacDougall・Moore 2005、Dahlほか 2014）。<br>作者規則：Winter（2009）が示すDempsterの表の体節の質量比を持つ五つの部位、立位の揺れ（Soames・Atha 1982）に近い全身の速さ、二つ組と三つ組のまとまり、三周期の持続、八周期の自分の揺れ、大きい打音を組の頭と読むこと、身体の着く割合で動いた音程を持ち越すこと。語を使わなければ、声はこの身体を持たない。
+
+#### `gather_moves`
+
+```rhai,ignore
+gather_moves(w)
+```
+
+適用対象：`PopulationSpec`のみ。 初期設定専用：`place()`より前に`PopulationSpec`へ設定する。
+
+Sound a moved pitch where more of the body arrives (default 0). Initial-only value in [0,1]; needs `move_along()`. At a turn with a moved pitch waiting, the Voice compares how much of its body arrives with this turn to the average over its turns. With as much as the average or more it sounds the pitch. With less it keeps the pitch for a later turn with a probability of this value times the missing share, so at 1 the moves gather where the whole body arrives. A first attack is never kept back. Voices then attack less often; `move_on()` supplies more moves.
+
+**根拠:** 候補：リズムの層は、重さの違う身体の部位が担う。遅い層は胴、速い層は四肢（Toiviainen・Luck・Thompson 2010）。Burgerほか（2014）は、層が部位より動きの向きで分かれるとした。人では、体格と好むテンポの関係は弱い（MacDougall・Moore 2005、Dahlほか 2014）。<br>作者規則：Winter（2009）が示すDempsterの表の体節の質量比を持つ五つの部位、立位の揺れ（Soames・Atha 1982）に近い全身の速さ、二つ組と三つ組のまとまり、三周期の持続、八周期の自分の揺れ、大きい打音を組の頭と読むこと、身体の着く割合で動いた音程を持ち越すこと。語を使わなければ、声はこの身体を持たない。
+
 #### `articulation_persistence`
 
 ```rhai,ignore

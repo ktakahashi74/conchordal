@@ -223,6 +223,9 @@ pub struct ParticipationClock {
     pub(crate) hop_frames: u64,
     pub(super) steady: bool,
     pub(super) seed: u64,
+    /// Candidate (research words `move_along` and `gather_moves`): the moving body
+    /// that the composer gives the Voice.
+    pub(crate) moving_body: Option<crate::life::temporal_participation::MovingBody>,
     pub(crate) policy: Option<TemporalParticipation>,
     pub(super) forecast: Option<TemporalForecast>,
     pub(super) outcome_forecast: Option<TemporalForecast>,
@@ -262,6 +265,7 @@ impl ParticipationClock {
             );
             policy.set_flow_depth(self.flow_depth);
             policy.set_steady(self.steady);
+            policy.set_body(self.moving_body, self.seed);
             policy
         });
         if let Some(at) = self.initial_hold_on.take() {
@@ -434,6 +438,7 @@ impl PhonationClock {
                 flow_depth: sanitize01(*flow_depth),
                 steady: *steady && *flow_depth == 0.0,
                 seed,
+                moving_body: None,
                 policy: None,
                 forecast: None,
                 own_profile: [0.0; 3],

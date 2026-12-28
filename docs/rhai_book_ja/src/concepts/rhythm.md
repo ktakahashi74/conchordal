@@ -20,6 +20,7 @@ Conchordal のリズムは、あらかじめ並べた発音時刻表ではない
 - `microtiming(offset)` — `metric()` の符号付き拍位相ずれ（`-0.5..0.5`、`0.5` で裏拍を狙う）。
 - `measure_accent(amount)` — 拍節推定器が小節構造を検出したときだけ働く弱い強弱（`0..1`、既定 `0`）。均一な入力に対して勝手に拍子を作り出すことはない。
 - `follow_rhythm(weight)` — `entrained()` と `flow()` に使う（`0..1`、既定 `0`）。`habitat_bus` のすべての音から聴こえるリズムに合う時刻へ、発音を寄せる。[速さの違う Voice を一つの時間に置く](#速さの違う-voice-を一つの時間に置く)を参照。
+- `move_along(amount)` — `follow_rhythm()` を使う `entrained()` に使う（`0..1`、既定は身体なし）。聴こえるリズムの遅い層を取る、動く身体を Voice に持たせる。`gather_moves(weight)`（`0..1`、既定 `0`）は、動いた音程を、その身体の多くが着く時に鳴らす。[動く身体が作る遅いまとまり](#動く身体が作る遅いまとまり)を参照。
 - `sway(octaves)` — Population 全体で共有する 1/f 揺らぎ（`0..4` オクターブ、既定 `0`）により発音機会を確率的に間引き、密度をゆっくり呼吸させる。
 
 ```rhai
@@ -56,6 +57,29 @@ wait(24.0);
 ```
 
 速さは Voice ごとに変える。同じ速さの Voice は、同時に鳴って和音にまとまりやすい。後から入る Voice が合うまでには数秒かかる。`habitat_bus` に雨を送ると打音が増え、共有した時間が緩む。聴衆だけに聴かせる雨は `presentation_bus` へ送る。
+
+### 動く身体が作る遅いまとまり
+
+共有された拍は、どの発音が組の頭かを言わない。`move_along()` は、Voice ごとに五つの部位からなる身体を持たせる。0.4 Hz 前後の全身から 6.4 Hz 前後の指まで、部位は順に 2 倍速く、ずっと軽い。聴こえた打音は、それに合う部位を動かす。重い部位は、軽い部位を二つか三つずつ括る。Voice の `intrinsic_rate()` に最も近い部位が動いている間、Voice はその部位が着く時に発音する。値は身体が自分でも動き続ける量で、`0` では音を待ち、`1` では動いている最も重い部位が音の合間も揺れ続ける。
+
+`gather_moves()` は、この遅い層を聴こえるようにする。新しい音程へ動いた Voice は、身体の多くが着く番までその音程を持つ。Voice たちの音程の変化は、全身が着く数秒おきの時刻に集まる。Voice ごとの発音は減る。密度を保つときは `move_on()` を上げる。
+
+```rhai
+let voice = harmonic()
+    .amp(0.045).sustain().entrained()
+    .reattack_above(50).glide(0.03).tie_repeats(1.0)
+    .seek_consonance().leave_self_out().temperature(0.05).move_on(5.2)
+    .proposal_interval(0.12)
+    .follow_rhythm(1.0).move_along(1.0).gather_moves(1.0);
+
+place(voice.intrinsic_rate(0.6), consonance(110.0, 220.0));
+place(voice.intrinsic_rate(1.1), consonance(220.0, 440.0).peak());
+place(voice.intrinsic_rate(1.9), consonance(440.0, 880.0).peak());
+place(voice.intrinsic_rate(2.4), consonance(440.0, 880.0).peak());
+wait(24.0);
+```
+
+まとまりができるには、いくつかの Voice と数秒が要る。演奏によってはできない。二つの語は候補で、身体の速さと重さは暫定の値である。
 
 ## 2. 行為：発音機会を音にする
 

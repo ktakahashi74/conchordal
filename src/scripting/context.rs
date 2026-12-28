@@ -1421,6 +1421,22 @@ impl ScriptContext {
             );
             control.phonation.follow_rhythm = 0.0;
         }
+        // The body gives turns to a clock that keeps a cycle, which `flow()` does not.
+        let keeps_a_cycle = matches!(control.phonation.spec.timing, PhonationTiming::Coupled(timing)
+            if timing.flow_depth == 0.0);
+        if control.phonation.move_along.is_some()
+            && !(control.phonation.follow_rhythm > 0.0 && keeps_a_cycle)
+        {
+            warn_at(
+                "move_along",
+                "move_along() needs entrained() with follow_rhythm(); ignored",
+            );
+            control.phonation.move_along = None;
+        }
+        if control.phonation.gather_moves > 0.0 && control.phonation.move_along.is_none() {
+            warn_at("gather_moves", "gather_moves() needs move_along(); ignored");
+            control.phonation.gather_moves = 0.0;
+        }
         let pitch = &control.pitch;
         let chooses_by_field = population_spec.spec.consonance_movement
             && pitch.mode == PitchMode::Free

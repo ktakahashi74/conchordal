@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.8 — 2026-12-29
 
 - Build with the current stable Rust instead of a fixed version, and refresh the
   dependencies.

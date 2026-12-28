@@ -124,7 +124,8 @@ The four pieces performed on the [demo page](https://www.conchordal.org/demo/):
 controls the numbered samples leave out: measured rooms, Flora that rests and
 answers onsets, Rain that leans toward the heard beat, replacements paced by
 `harmonic_rhythm()`, and Voices of different speeds that share one time with
-`follow_rhythm()`. `demo/pieces.json` states for each piece what the score
+`follow_rhythm()` and gather their pitch changes with a moving body
+(`move_along()`, `gather_moves()`). `demo/pieces.json` states for each piece what the score
 specifies and what the performance generates.
 
 ## Running

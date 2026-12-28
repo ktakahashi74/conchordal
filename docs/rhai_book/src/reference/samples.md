@@ -96,7 +96,8 @@ Colony, Line, Rain, and Entrances. They are compositions and use controls the
 numbered samples leave out: measured rooms, Flora that rests and answers
 onsets, Rain that leans toward the heard beat, replacements paced by
 `harmonic_rhythm()`, and Voices of different speeds that share one time with
-`follow_rhythm()`. `samples/research/` holds pinned comparison assays outside
+`follow_rhythm()` and gather their pitch changes with a moving body
+(`move_along()`, `gather_moves()`). `samples/research/` holds pinned comparison assays outside
 the path.
 
 The 11 numbered samples and the demo pieces omit `seed(...)` so each

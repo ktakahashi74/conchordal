@@ -7,6 +7,13 @@
 - Keep a shown beat on the display, dimmed, while the listener still holds it. It
   appears from a confidence of 0.3 as before and now stays down to 0.08, so it
   drops out less often.
+- Give Voices a moving body. With `move_along(w)` an `entrained()` Voice that
+  follows the shared rhythm moves a body of heavy and light parts with the attacks
+  it hears and takes its turns when a part arrives. With `gather_moves(w)` it keeps
+  a moved pitch until more of that body arrives, so pitch changes gather every few
+  seconds. Both are candidates and do nothing unless a score calls them.
+- Entrances uses both and a higher `move_on()`, so the piece plays differently
+  from 0.6.7. Its Voices attack about as often as before.
 
 ## 0.6.7 — 2026-12-26
 

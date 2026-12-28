@@ -13318,3 +13318,47 @@ A weak span lasts 3.4 s at most. A piece that gives no pulse does not gain a bea
 - Strong and weak drawing still switch at 0.3.
 - A hold ends when its last supported hop leaves the 30 s of history. The measured holds are far shorter.
 - The author has not yet seen it.
+
+### 9.3.162 2026-12-29: A moving body gives Voices a slow grouping (BODY-METER-20261228, MOVING-BODY-20261229)
+
+Two Candidate controls, `move_along()` and `gather_moves()`, give an `entrained()` Voice that follows the shared rhythm a body of heavy and light parts, and let the slow movement of that body decide when a moved pitch sounds. Neither does anything unless a score calls it. *Entrances* calls both, so its performance changes from this revision.
+
+**Occasion.** The author reported that sparse sustained sound is first felt as a very slow rhythm, which the meter did not find, and proposed that the side of the body was missing: parts of the body with their own weights are moved, or imagined to move, and rhythm lies between that movement and neural rhythm, as the Manifesto says. Tapping along the opening of *Entrances*, the author kept cycles of 2.0 to 3.3 s, every fourth onset from 11 s on, and went on through silence. The author also found a subdivision of that cycle by faster levels fitting.
+
+**Candidate.**
+- **Body.** Five parts from slow to fast (whole body, leg, arm, hand, finger) with natural rates an octave apart from 0.4 Hz and weights of 1, 0.16, 0.05, 0.006 and 0.001. The weights are the shares of the body mass in Dempster's segment table as given by Winter (2009). The rate of the whole body is that of standing sway (Soames and Atha 1982). Slower levels of a meter in heavier parts follows Toiviainen, Luck and Thompson (2010). Burger et al. (2014) found the levels divided by the direction of movement more than by the part, and body size relates only weakly to preferred tempo in people (MacDougall and Moore 2005; Dahl et al. 2014).
+
+**Author rule.**
+- **Levels.** Each body follows the shared attacks with 145 resonators from 0.125 to 8 Hz. The parts take rates on one ladder whose neighboring levels are a ratio of two or three apart, within 0.6 octave of their natural rates. A step of three carries a small cost.
+- **Movement.** An attack adds to the motion of a part that expected it. Motion fades over three cycles, and neighbors carry a part along. The felt movement of a part is its weight times its motion. The part that carries most of it keeps its place in the group, and lighter parts fall in with it.
+- **Size.** The attack listener gives each attack a size, the largest share of new loudness that it adds. Where attacks bigger than the usual keep one place in a part's cycle, that place becomes the head of the group.
+- **Stance.** The value of `move_along()` is the share of its movement that the heaviest moving part keeps up without sound while the attacks are remembered.
+- **Turns.** The Voice takes the part nearest its `intrinsic_rate()` and attacks when that part arrives.
+- **Gathering.** With `gather_moves(g)` a Voice keeps a moved pitch for a later turn with probability g(1 − min(1, a)), where a is the felt movement that arrives with the turn over its mean at the arrivals of the part.
+
+**Effect in *Entrances* (eight seeds, 90 s, from 15 s).** The piece now sets `move_along(1)`, `gather_moves(1)` and `move_on(5.2)` in place of `move_on(1.3)`.
+
+| | Attacks a minute | Windows with a slow cycle above chance | Attacks that return to the pitch two before |
+| --- | --- | --- | --- |
+| Before | 78.2 | 3% | 15.3% |
+| `move_on(5.2)` alone | 96.6 | 6% | 22.1% |
+| With the body | 74.3 | 31% | 22.6% |
+
+A window is 15 s. It counts when the attacks keep one place in a cycle of 1.8 to 3.6 s better than 95% of draws that shift every attack by whole pulses. The slow cycle stands in four or five of eight seeds while four or five Voices sound (22 to 60 s) and has a length of 2.0 to 2.7 s. It does not stand in the opening or after three Voices leave. With the body alone, at `move_on(1.3)`, attacks fall from 85 to 65 a minute (15 to 60 s). The supply of pitch moves sets the density, so the piece raises `move_on()`.
+
+**Listener side.** The same body on the attacks heard in *Entrances* (seed 1), waiting for the sound, arrives with its whole body within 0.16 s of all eight taps of the author after 11 s. Its felt movement is 0.3 or more in 25% of the time for the piece, against 4% for the same attacks with shuffled intervals or at random times (eight seeds). This body runs only in the research build, as an observation.
+
+**Listening.** With the body alone the author heard the slow grouping and found the result somewhat sparse. A form that took up kept pitches by gliding without an attack was rejected for its sudden glissandi and removed. Of the piece as it was and the form with the body and `move_on(5.2)`, the author found the grouping audible and the second better (30 s, seed 6), and approved it for *Entrances*.
+
+**Cost.** In the browser engine under Node, a hop of *Entrances* takes 1.82 ms against 1.92 ms before, and the heaviest ten seconds 2.58 ms against 2.71 ms (four seeds, both orders at once, without `wasm-opt`). The native render takes no longer.
+
+**Checks.** Unit tests cover the levels a body takes for a sparse sound, an even pulse and a pulse in threes, the movement that goes on through silence, the head kept when a lighter part starts again, attacks bigger than the others, and the turns and kept pitches of a Voice with a body. Script tests cover the two controls and their warnings. The rewritten piece gives the same onsets in the default build as in the research runs that were measured.
+
+**Limits.**
+- The slow cycle stands in about half of the performances, and only while several Voices sound.
+- The effect was measured in one piece. The author's taps are one listener, two pieces and one or two takes each.
+- With weights by mass the whole body always leads. This has not been tried on percussive music.
+- Every rate and threshold of the body is a provisional value.
+- `flow()` Voices cannot use the body.
+- Raising `move_on()` brings more moves that go back to the pitch before.
+- No phone or tablet has played the piece.

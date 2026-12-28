@@ -10,8 +10,8 @@ let voice = harmonic()
     .modes(harmonic_modes().count(6)).brightness(0.28).amp(0.046).motion(0.5)
     .sustain().entrained().reattack_above(50).glide(0.03).tie_repeats(1.0)
     .seek_consonance().leave_self_out()
-    .temperature(0.05).move_on(1.3).move_cost(0.05).avoid_neighbors(1.2, 65.0)
-    .follow_rhythm(1.0)
+    .temperature(0.05).move_on(5.2).move_cost(0.05).avoid_neighbors(1.2, 65.0)
+    .follow_rhythm(1.0).move_along(1.0).gather_moves(1.0)
     .adsr(0.08, 10.0, 0.25, 1.0);
 let enter = |rate, where| place(voice.intrinsic_rate(rate).proposal_interval(0.12), where);
 

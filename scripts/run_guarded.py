@@ -22,7 +22,7 @@ def save(path, record):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--min-available-gib", type=int, default=12)
+    parser.add_argument("--min-available-gib", type=int, default=20)
     parser.add_argument("--inside", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
@@ -56,8 +56,8 @@ def main():
         print(f"resource guard: {path}", file=sys.stderr, flush=True)
         invocation = [
             "systemd-run", "--user", "--scope", "--collect", f"--unit={unit}",
-            f"--slice={SLICE}", "--property=MemoryHigh=4G",
-            "--property=MemoryMax=8G", "--property=MemorySwapMax=0",
+            f"--slice={SLICE}", "--property=MemoryHigh=8G",
+            "--property=MemoryMax=16G", "--property=MemorySwapMax=0",
             "--property=OOMPolicy=continue", "--",
             sys.executable, str(Path(__file__).resolve()),
             "--min-available-gib", str(args.min_available_gib),
@@ -87,7 +87,7 @@ def main():
         group = Path("/sys/fs/cgroup") / relative.lstrip("/")
         limits = {name: (group / name).read_text().strip()
                   for name in ("memory.high", "memory.max", "memory.swap.max")}
-        if limits != {"memory.high": str(4 * GIB), "memory.max": str(8 * GIB),
+        if limits != {"memory.high": str(8 * GIB), "memory.max": str(16 * GIB),
                       "memory.swap.max": "0"}:
             raise ValueError(f"unexpected job limits: {limits}")
         parent = next(p for p in group.parents if p.name == SLICE)

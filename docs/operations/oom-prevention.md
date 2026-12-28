@@ -25,7 +25,9 @@ python3 scripts/run_guarded.py -- python3 analysis.py
 python3 scripts/run_guarded.py -- cargo test -- --nocapture
 ```
 
-`scripts/run_guarded.py` の2026-10-13のジョブ用配置は、全 worker の合計上限40 GiBの `agent-workers.slice` と、その子で合計16 GiB・swap禁止の `agent-workers-guarded.slice` である。ジョブ全体は後者の子 scope に置く。個別の `MemoryHigh=4G`、`MemoryMax=8G`、`MemorySwapMax=0` と、直上 slice の合計16 GiB・swap禁止を実際の cgroup ファイルで確認してからコマンドを実行する。ホストの `MemAvailable` が12 GiB未満なら開始しない。Cargo のビルド並列数は2、Rust のテスト並列数は1に固定する。
+`scripts/run_guarded.py` の2026-10-13のジョブ用配置は、全 worker の合計上限80 GiB（2026-11-27のRAM増設までは40 GiB）の `agent-workers.slice` と、その子で合計16 GiB・swap禁止の `agent-workers-guarded.slice` である。ジョブ全体は後者の子 scope に置く。個別の `MemoryHigh=8G`、`MemoryMax=16G`、`MemorySwapMax=0` と、直上 slice の合計16 GiB・swap禁止を実際の cgroup ファイルで確認してからコマンドを実行する。ホストの `MemAvailable` が20 GiB未満なら開始しない。Cargo のビルド並列数は2、Rust のテスト並列数は1に固定する。
+
+個別の上限は2026-12-29に4/8 GiBから8/16 GiBへ、開始条件は12 GiBから20 GiBへ上げた。直近32日の1,745件のうち68件が `MemoryHigh=4G` に達して回収と減速を受け、8 GiBに達したものと OOM は0件だった。合計16 GiBの slice は変えていない。各 worktree の `run_guarded.py` がこの値の一致を検査するので、slice だけを変えると全てのジョブが開始を拒否される。
 
 PID、コマンド、作業ディレクトリ、実効上限、終了コード、メモリピーク、OOM 回数は `~/.local/state/resource-guard/<run-id>/run.json` に保存する。`XDG_STATE_HOME` を指定している場合はその下に保存する。開始拒否は終了コード75または78、コマンドの失敗は元の終了コードで返す。
 

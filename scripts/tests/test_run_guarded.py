@@ -58,7 +58,7 @@ class LiveRunGuardedTests(unittest.TestCase):
             inherited = json.loads(marker.read_text())
             record = json.loads(next(Path(directory).glob("resource-guard/*/run.json")).read_text())
             self.assertEqual(inherited["cgroup"], record["cgroup"])
-            self.assertEqual(inherited["max"], str(8 * GIB))
+            self.assertEqual(inherited["max"], str(16 * GIB))
             self.assertEqual(inherited["swap"], "0")
             self.assertEqual((inherited["jobs"], inherited["threads"]), ("2", "1"))
             self.assertEqual(record["command_exit"], 7)
@@ -66,7 +66,7 @@ class LiveRunGuardedTests(unittest.TestCase):
             self.assertEqual(record["memory_events"]["oom_kill"], 0)
 
     def test_missing_parent_and_wrong_job_limit_refuse_before_execution(self):
-        for parent, maximum in [("app.slice", "8G"), ("agent-workers-guarded.slice", "256M")]:
+        for parent, maximum in [("app.slice", "16G"), ("agent-workers-guarded.slice", "256M")]:
             with self.subTest(parent=parent, maximum=maximum), tempfile.TemporaryDirectory() as directory:
                 path = Path(directory) / "run.json"
                 path.write_text(json.dumps({"status": "launching"}))
@@ -74,7 +74,7 @@ class LiveRunGuardedTests(unittest.TestCase):
                 command = [
                     "systemd-run", "--user", "--scope", "--collect",
                     f"--unit=resource-negative-{uuid.uuid4().hex}.scope", f"--slice={parent}",
-                    "--property=MemoryHigh=4G", f"--property=MemoryMax={maximum}",
+                    "--property=MemoryHigh=8G", f"--property=MemoryMax={maximum}",
                     "--property=MemorySwapMax=0", "--", sys.executable, str(SCRIPT),
                     "--inside", str(path), "--", sys.executable, "-c",
                     f"from pathlib import Path; Path({str(marker)!r}).touch()",

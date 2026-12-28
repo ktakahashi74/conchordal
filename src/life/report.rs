@@ -48,6 +48,9 @@ pub struct JsonlReporter {
     flora_samples: u64,
     rhythm_summary_written: bool,
     spectral_history: bool,
+    /// Research builds add a record only on request; this one answers `CONCHORDAL_REPORT_BODY`.
+    #[cfg(feature = "research")]
+    body_state: bool,
     pub(crate) failure: Option<String>,
 }
 
@@ -578,6 +581,8 @@ impl JsonlReporter {
             flora_samples: 0,
             rhythm_summary_written: false,
             spectral_history: false,
+            #[cfg(feature = "research")]
+            body_state: std::env::var_os("CONCHORDAL_REPORT_BODY").is_some(),
             failure: None,
         }
     }
@@ -874,7 +879,8 @@ impl JsonlReporter {
         Ok(())
     }
 
-    /// The listener's body, a research candidate that only observes.
+    /// The listener's body, a research candidate that only observes. Written only when
+    /// `CONCHORDAL_REPORT_BODY` is set.
     #[cfg(feature = "research")]
     pub(crate) fn write_body_state(
         &mut self,
@@ -882,6 +888,9 @@ impl JsonlReporter {
         attack: bool,
         parts: &[crate::core::body_meter::Moving],
     ) -> Result<(), String> {
+        if !self.body_state {
+            return Ok(());
+        }
         self.write_record(&ReportRecord::BodyState {
             time_sec,
             attack,

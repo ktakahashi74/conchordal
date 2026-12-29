@@ -1237,6 +1237,7 @@ impl ScriptContext {
                 specified.get(label).copied().unwrap_or(position),
             );
         };
+        #[cfg(not(feature = "research"))]
         if control.phonation.listen_first > 0.0
             && population_spec.spec.timing != Some(TimingAxis::Metric)
         {
@@ -1438,6 +1439,28 @@ impl ScriptContext {
                 "move_along() needs entrained() with follow_rhythm(); ignored",
             );
             control.phonation.move_along = None;
+        }
+        #[cfg(feature = "research")]
+        if control.phonation.listen_first > 0.0
+            && population_spec.spec.timing != Some(TimingAxis::Metric)
+        {
+            if population_spec.spec.timing != Some(TimingAxis::Entrained)
+                || control.phonation.move_along.is_none()
+            {
+                warn_at(
+                    "listen_first",
+                    "listen_first() needs metric() or entrained() with follow_rhythm() and move_along(); ignored",
+                );
+                control.phonation.listen_first = 0.0;
+            } else if 1.0 - f64::from(control.phonation.listen_first)
+                >= crate::core::body_meter::STILL
+            {
+                warn_at(
+                    "listen_first",
+                    "listen_first() on entrained() supports only the endpoints 0 and 1; using 0",
+                );
+                control.phonation.listen_first = 0.0;
+            }
         }
         if control.phonation.gather_moves > 0.0 && control.phonation.move_along.is_none() {
             warn_at("gather_moves", "gather_moves() needs move_along(); ignored");

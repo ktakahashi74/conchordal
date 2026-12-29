@@ -44,6 +44,9 @@ use std::f64::consts::TAU as TURN;
 
 /// Rates of whole cycles from 8 s down to 125 ms.
 const LOW_HZ: f64 = 0.125;
+const WHOLE_BODY_HZ: f64 = 0.4;
+#[cfg(feature = "research")]
+pub(crate) const MEMORY_SEC: f64 = MEMORY_CYCLES / WHOLE_BODY_HZ;
 const PER_OCTAVE: usize = 24;
 const RATES: usize = 6 * PER_OCTAVE + 1;
 /// A rate counts once attacks have been heard between these numbers of its cycles apart.
@@ -109,7 +112,7 @@ impl Body {
     pub(crate) fn human() -> Self {
         Self {
             parts: [
-                (0.4, 1.0),
+                (WHOLE_BODY_HZ, 1.0),
                 (0.8, 0.16),
                 (1.6, 0.05),
                 (3.2, 0.006),

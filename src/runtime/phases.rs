@@ -571,7 +571,11 @@ pub(super) fn emit_hop_reports(
         writer.write_population_steps(&population_steps)
     });
     report_try(&mut state.reporter, "rhythm observation", |writer| {
-        writer.write_rhythm_observation(rhythm_observation)
+        writer.write_rhythm_observation(
+            rhythm_observation,
+            #[cfg(feature = "research")]
+            &state.pop.voices,
+        )
     });
     let hstate = &state.current_landscape.acoustic.perc_habituation_state_scan;
     let n = hstate.len().max(1);

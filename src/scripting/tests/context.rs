@@ -2597,7 +2597,40 @@ fn parallel_branch_emits_outer_handle_actions_at_its_own_end() {
 }
 
 #[test]
-fn listen_first_is_initial_only_and_requires_metric() {
+fn listen_first_on_a_moving_voice_is_research_only() {
+    let script = |w: f32| {
+        format!(
+            "place(harmonic().listen_first({w}).entrained().follow_rhythm(1).move_along(1),at(220)); wait(1);"
+        )
+    };
+    let (scenario, warnings) = run_script(&script(1.0));
+    let expected = if cfg!(feature = "research") { 1.0 } else { 0.0 };
+    assert_eq!(warnings.lock().unwrap().is_empty(), expected == 1.0);
+    assert!(scenario.events.iter().flat_map(|e| &e.actions).any(|a| {
+        matches!(a, Action::Spawn { spec, .. } if spec.control.phonation.listen_first == expected)
+    }));
+    for w in [0.5, 0.9] {
+        let (scenario, warnings) = run_script(&script(w));
+        let warning = if cfg!(feature = "research") {
+            "endpoints"
+        } else {
+            "requires metric()"
+        };
+        assert!(
+            warnings
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|w| w.message.contains(warning))
+        );
+        assert!(scenario.events.iter().flat_map(|e| &e.actions).any(|a| {
+            matches!(a, Action::Spawn { spec, .. } if spec.control.phonation.listen_first == 0.0)
+        }));
+    }
+}
+
+#[test]
+fn listen_first_is_initial_only_and_requires_metric_without_a_body() {
     for (chain, weight) in [
         ("metric()", 0.0),
         ("listen_first(1).metric().microtiming(0.5)", 1.0),

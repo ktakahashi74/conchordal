@@ -25,6 +25,10 @@ const SHARE: f32 = 0.15;
 const BEGIN: f32 = 0.3;
 const REFRACTORY: usize = (REFRACTORY_SEC * HZ as f32) as usize;
 
+/// A habitat attack may still be growing when a Voice arrives.
+#[cfg(feature = "research")]
+pub(crate) type RecentAttacks = std::collections::VecDeque<(u64, Option<f32>)>;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Attack {
     pub(crate) tick: u64,
@@ -51,6 +55,9 @@ pub(crate) struct AttackListener {
     /// Attacks found by the latest `process`.
     attacks: Vec<Attack>,
     rhythm: Option<Arc<AttackRhythm>>,
+    /// Before the first follower, only the habitat ear keeps the attack history.
+    #[cfg(feature = "research")]
+    recent: RecentAttacks,
     /// The attack that is still growing, with the largest share so far.
     growing: Option<(u64, f32)>,
     /// The latest attack whose size is known.
@@ -81,17 +88,43 @@ impl AttackListener {
             salience: 0.0,
             attacks: Vec::with_capacity(16),
             rhythm: None,
+            #[cfg(feature = "research")]
+            recent: Default::default(),
             growing: None,
             #[cfg(feature = "research")]
             sized: None,
         }
     }
 
+    #[cfg(feature = "research")]
+    pub(crate) fn for_habitat(fs: usize) -> Self {
+        let mut ear = Self::new(fs);
+        // The refractory period bounds detections. Allow for backdating the onset.
+        let updates = (super::body_meter::MEMORY_SEC * HZ as f64).ceil() as usize;
+        ear.recent = RecentAttacks::with_capacity((updates + GATHER).div_ceil(REFRACTORY) + 1);
+        ear
+    }
+
+    #[cfg(feature = "research")]
+    fn recent_mut(&mut self) -> &mut RecentAttacks {
+        if let Some(rhythm) = &mut self.rhythm {
+            &mut Arc::get_mut(rhythm)
+                .expect("rhythm returned before listening")
+                .recent
+        } else {
+            &mut self.recent
+        }
+    }
+
     /// The rhythm of the attacks from the first call on. Voices may hold it while they
     /// decide. They must let go before the next `process`.
     pub(crate) fn rhythm(&mut self) -> &Arc<AttackRhythm> {
-        self.rhythm
-            .get_or_insert_with(|| Arc::new(AttackRhythm::new(self.fs)))
+        self.rhythm.get_or_insert_with(|| {
+            let rhythm = AttackRhythm::new(self.fs);
+            #[cfg(feature = "research")]
+            let rhythm = rhythm.with_recent(std::mem::take(&mut self.recent));
+            Arc::new(rhythm)
+        })
     }
 
     fn with_rhythm(&mut self, change: impl FnOnce(&mut AttackRhythm)) {
@@ -115,6 +148,7 @@ impl AttackListener {
         #[cfg(feature = "research")]
         {
             self.sized = None;
+            self.recent_mut().clear();
         }
     }
 
@@ -187,6 +221,9 @@ impl AttackListener {
                 #[cfg(feature = "research")]
                 {
                     self.sized = Some((tick, size));
+                    if let Some((_, value)) = self.recent_mut().back_mut() {
+                        *value = Some(size);
+                    }
                 }
                 self.with_rhythm(|rhythm| rhythm.set_sized(tick, size));
             }
@@ -206,6 +243,16 @@ impl AttackListener {
             let tick = self.end.saturating_sub(back as u64);
             let known = self.end;
             self.attacks.push(Attack { tick, known });
+            #[cfg(feature = "research")]
+            {
+                let recent = self.recent_mut();
+                if recent.capacity() > 0 {
+                    if recent.len() == recent.capacity() {
+                        recent.pop_front();
+                    }
+                    recent.push_back((tick, None));
+                }
+            }
             self.with_rhythm(|rhythm| rhythm.observe(tick));
             self.growing = Some((tick, self.share.min(1.0)));
         }
@@ -387,6 +434,32 @@ mod tests {
         let [equal, scaled, louder] = [[1.0, 1.0], [0.25, 0.25], [1.0, 2.0]].map(salience);
         assert!((equal - scaled).abs() < 0.05, "{equal} {scaled}");
         assert!(louder > equal + 0.05, "{louder} {equal}");
+    }
+
+    #[cfg(feature = "research")]
+    #[test]
+    fn a_late_follower_can_rehear_attacks_without_changing_the_shared_rhythm() {
+        let fs = 48_000;
+        let mut ear = AttackListener::for_habitat(fs);
+        let pcm = strikes(fs, &[0.2, 0.6, 1.0], 1.5);
+        ear.process(0, &pcm);
+        let shared = ear.rhythm();
+        assert_eq!(shared.last(), None);
+        assert_eq!(shared.recent.len(), 3);
+        assert!(
+            shared
+                .recent
+                .iter()
+                .all(|(_, size)| size.is_some_and(|s| s > 0.0))
+        );
+        let cap = shared.recent.capacity();
+        for i in 1..=cap / 3 {
+            ear.process((i * pcm.len()) as u64, &pcm);
+        }
+        assert_eq!(ear.rhythm().recent.len(), cap);
+        assert!(ear.rhythm().recent.front().unwrap().0 > 0);
+        ear.process(0, &[0.0; 512]);
+        assert!(ear.rhythm().recent.is_empty());
     }
 
     #[test]

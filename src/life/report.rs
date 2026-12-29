@@ -360,6 +360,9 @@ enum ReportRecord<'a> {
         measure_phase: f32,
         measure_confidence: f32,
         measure_ratio: u8,
+        #[cfg(feature = "research")]
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        voice_bodies: Vec<super::temporal_participation::VoiceBodySample>,
     },
     ListenerState(&'a ListenerStateSample),
     ListenerContour(&'a ListenerContourSample),
@@ -847,6 +850,7 @@ impl JsonlReporter {
     pub fn write_rhythm_observation(
         &mut self,
         observation: RhythmObservation,
+        #[cfg(feature = "research")] voices: &[Voice],
     ) -> Result<(), String> {
         self.write_record(&ReportRecord::RhythmObservation {
             time_sec: observation.time_sec,
@@ -861,6 +865,26 @@ impl JsonlReporter {
             measure_phase: observation.measure_phase,
             measure_confidence: observation.measure_confidence,
             measure_ratio: observation.measure_ratio,
+            #[cfg(feature = "research")]
+            voice_bodies: if self.body_state {
+                voices
+                    .iter()
+                    .filter_map(|voice| {
+                        let super::phonation_engine::PhonationClock::Participation(clock) =
+                            &voice.phonation_engine.clock
+                        else {
+                            return None;
+                        };
+                        clock.policy.as_ref()?.body_sample(
+                            voice.id(),
+                            clock.gate_index,
+                            observation.time_sec,
+                        )
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
         })?;
         self.rhythm_observations.push(observation);
         self.rhythm_summary_written = false;

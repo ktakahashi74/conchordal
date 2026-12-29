@@ -414,6 +414,9 @@ impl WorkerState {
                 hab_listener,
             },
             temporal: TemporalState {
+                #[cfg(feature = "research")]
+                attacks: crate::core::attack_listener::AttackListener::for_habitat(cfg.fs as usize),
+                #[cfg(not(feature = "research"))]
                 attacks: crate::core::attack_listener::AttackListener::new(cfg.fs as usize),
                 observation: Default::default(),
                 #[cfg(feature = "native")]

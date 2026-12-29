@@ -354,6 +354,10 @@ impl PhonationEngine {
             clock.listen_first(control.listen_first);
         }
         if let PhonationClock::Participation(clock) = &mut self.clock {
+            #[cfg(feature = "research")]
+            {
+                clock.listen_first = control.listen_first > 0.0 && control.move_along.is_some();
+            }
             let gather = control.gather_moves;
             clock.moving_body = (control.move_along)
                 .map(|sway| crate::life::temporal_participation::MovingBody { sway, gather });
@@ -674,6 +678,13 @@ impl PhonationEngine {
         {
             self.pending_off.clear();
             rest.phase = RestPhase::Finished;
+        }
+        // A waiting Voice starts its hold through the same candidate as a reattack.
+        #[cfg(feature = "research")]
+        if matches!(&self.clock, PhonationClock::Participation(c) if c.listen_first)
+            && state.is_alive
+        {
+            return;
         }
         self.tick_hold(ctx, state, None, cmds, events, onsets);
         if onsets.len() > before
@@ -1024,15 +1035,19 @@ impl PhonationEngine {
     }
 
     /// A Voice with a moving body keeps a moved pitch for a later turn when little
-    /// of its body arrives with this one. A first attack is never kept back.
+    /// of its body arrives with this one. Only a listening Voice gathers its entry.
     fn body_holds(&mut self, tick: Tick) -> bool {
         let sounding = self.hold.tone_id.is_some();
-        match &mut self.clock {
-            PhonationClock::Participation(clock) if sounding => {
-                (clock.policy.as_mut()).is_some_and(|policy| policy.body_holds(tick))
-            }
-            _ => false,
-        }
+        let PhonationClock::Participation(clock) = &mut self.clock else {
+            return false;
+        };
+        #[cfg(feature = "research")]
+        let sounding = sounding || clock.listen_first;
+        sounding
+            && clock
+                .policy
+                .as_mut()
+                .is_some_and(|policy| policy.body_holds(tick))
     }
 
     #[allow(clippy::too_many_arguments)]

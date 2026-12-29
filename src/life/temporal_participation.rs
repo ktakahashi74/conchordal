@@ -104,6 +104,20 @@ struct OwnBody {
     turned: Option<f64>,
 }
 
+/// An offline observation of the part that gives a Voice its turns.
+#[cfg(feature = "research")]
+#[derive(Debug, serde::Serialize)]
+pub(crate) struct VoiceBodySample {
+    voice_id: u64,
+    part: usize,
+    hz: f64,
+    moving: bool,
+    turns: u64,
+    due_frame: f64,
+    last_onset: Option<u64>,
+    arriving: Option<f64>,
+}
+
 pub(crate) struct TemporalParticipation {
     pub(super) rhythm: super::rhythm_follower::RhythmFollower,
     body: Option<OwnBody>,
@@ -216,6 +230,106 @@ impl TemporalParticipation {
                 turned: None,
             }
         });
+    }
+
+    #[cfg(feature = "research")]
+    pub(crate) fn body_sample(
+        &self,
+        voice_id: u64,
+        turns: u64,
+        now_sec: f64,
+    ) -> Option<VoiceBodySample> {
+        let body = self.body.as_ref()?;
+        let part = body.meter.parts()[body.part];
+        Some(VoiceBodySample {
+            voice_id,
+            part: body.part,
+            hz: part.hz,
+            moving: part.tuned() && part.motion >= crate::core::body_meter::STILL,
+            turns,
+            due_frame: self.due_frame,
+            last_onset: self.last_onset,
+            arriving: self
+                .last_onset
+                .filter(|&at| at >= (now_sec * self.fs).round() as u64)
+                .map(|tick| {
+                    body.meter
+                        .arriving(body.part, tick as f64 + self.rhythm.lag())
+                }),
+        })
+    }
+
+    #[cfg(feature = "research")]
+    pub(crate) fn recall_attacks(
+        &mut self,
+        shared: &crate::core::attack_rhythm::AttackRhythm,
+        start: u64,
+        hop: u64,
+    ) {
+        let Some(body) = &mut self.body else { return };
+        let span = (crate::core::body_meter::MEMORY_SEC * self.fs).round() as u64;
+        let mut attacks = shared
+            .recent
+            .iter()
+            .copied()
+            .skip_while(|(tick, _)| *tick < start.saturating_sub(span))
+            .peekable();
+        if let Some(&(first, _)) = attacks.peek().filter(|(tick, _)| *tick < start) {
+            // Between attacks the parts carry one another at the ordinary hop rate.
+            for remaining in (0..=(start - first) / hop).rev() {
+                let now = start - remaining * hop;
+                while let Some((tick, size)) = attacks.next_if(|(tick, _)| *tick < now) {
+                    body.meter.observe(tick);
+                    if let Some(size) = size {
+                        body.meter.weigh_attack(tick, f64::from(size));
+                    }
+                }
+                body.meter.advance(now);
+            }
+        }
+        // Resume the live stream without counting its latest observations twice.
+        body.heard = shared.last();
+        body.sized = shared.sized().map(|(tick, _)| tick);
+    }
+
+    /// The first attack belongs to the arrival itself. Later attacks retain the
+    /// usual choice among nearby times. A stopped part cancels even a pending plan.
+    #[cfg(feature = "research")]
+    pub(crate) fn prepare_body_turn(&mut self, now: u64, end: u64) -> bool {
+        if !self.body_moves(now) {
+            return false;
+        }
+        if self.last_onset.is_none() && self.planned.is_none() {
+            self.turn_with_body(now);
+            if self.due_frame >= end as f64 {
+                return false;
+            }
+            self.planned = Some((self.due_frame, None));
+            self.rhythm.planned();
+        }
+        true
+    }
+
+    #[cfg(feature = "research")]
+    fn body_moves(&mut self, now: u64) -> bool {
+        let Some(body) = &mut self.body else {
+            return false;
+        };
+        body.meter.advance(now);
+        if body.meter.next_arrival(body.part, now as f64).is_some() {
+            return true;
+        }
+        body.leads = false;
+        self.planned = None;
+        self.advance_past_missed_turns(now);
+        false
+    }
+
+    fn advance_past_missed_turns(&mut self, now: u64) {
+        if self.due_frame < now as f64 {
+            let missed = ((now as f64 - self.due_frame) / self.period_frames).ceil();
+            self.due_frame += missed * self.period_frames;
+        }
     }
 
     /// Whether the Voice keeps a moved pitch for a later turn: the less of its body
@@ -580,10 +694,7 @@ impl TemporalParticipation {
             self.planned = None;
         }
         while self.planned.is_none() {
-            if self.due_frame < now as f64 {
-                let missed = ((now as f64 - self.due_frame) / self.period_frames).ceil();
-                self.due_frame += missed * self.period_frames;
-            }
+            self.advance_past_missed_turns(now);
             self.turn_with_body(now);
             let width = self.reach();
             if self.due_frame - end as f64 >= width {
@@ -922,6 +1033,40 @@ impl TemporalParticipation {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "research")]
+    #[test]
+    fn only_recent_attacks_can_start_a_new_body() {
+        let mut shared = crate::core::attack_rhythm::tests::heard([]);
+        shared
+            .recent
+            .extend((0..16).map(|i| (i * 24_000, Some(0.5))));
+        let mut voice = TemporalParticipation::new(48_000, 0.8, 0.5, 0, 3, 512);
+        let moving = |voice: &mut TemporalParticipation, seconds| {
+            voice.set_body(
+                Some(MovingBody {
+                    sway: 1.0,
+                    gather: 1.0,
+                }),
+                3,
+            );
+            let now = seconds * 48_000_u64;
+            voice.recall_attacks(&shared, now, 512);
+            voice.body_moves(now)
+        };
+        assert!(moving(&mut voice, 8_u64));
+        assert!(!moving(&mut voice, 30_u64));
+        assert!(
+            voice
+                .body
+                .as_ref()
+                .unwrap()
+                .meter
+                .parts()
+                .iter()
+                .all(|p| !p.tuned())
+        );
+    }
+
     #[cfg(feature = "research")]
     mod research {
         use super::*;

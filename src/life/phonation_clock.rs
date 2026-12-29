@@ -288,6 +288,8 @@ pub struct ParticipationClock {
     pub(crate) rhythm: Option<crate::life::rhythm_follower::HeardRhythm>,
     pub(super) adoption_candidate: Option<Tick>,
     pub(super) initial_hold_on: Option<Tick>,
+    #[cfg(feature = "research")]
+    pub(super) listen_first: bool,
     pub(super) base_rate_hz: f32,
     pub(super) coupling: f32,
     pub(super) flow_depth: f32,
@@ -306,7 +308,7 @@ pub struct ParticipationClock {
     pub(super) hold_theta: f32,
     pub(super) adsr: Option<crate::life::sound::ToneAdsr>,
     pub(super) comparison: clock_onset::ClockOnset,
-    pub(super) gate_index: u64,
+    pub(crate) gate_index: u64,
 }
 
 impl ParticipationClock {
@@ -337,6 +339,12 @@ impl ParticipationClock {
             policy.set_flow_depth(self.flow_depth);
             policy.set_steady(self.steady);
             policy.set_body(self.moving_body, self.seed);
+            #[cfg(feature = "research")]
+            if self.listen_first
+                && let Some(heard) = &self.rhythm
+            {
+                policy.recall_attacks(&heard.shared, ctx.now_tick, self.hop_frames);
+            }
             policy
         });
         if let Some(at) = self.initial_hold_on.take() {
@@ -350,6 +358,10 @@ impl ParticipationClock {
         policy.set_sound_duration(self.hold_theta / self.base_rate_hz, self.adsr);
         self.comparison.apply(policy);
         let extra = self.adoption_candidate.take();
+        #[cfg(feature = "research")]
+        if self.listen_first && !policy.prepare_body_turn(cursor, ctx.frame_end) {
+            return None;
+        }
         let tick = policy.candidate_with_shape(
             cursor,
             ctx.frame_end,
@@ -500,6 +512,8 @@ impl PhonationClock {
                 hop_frames: 0,
                 adoption_candidate: None,
                 initial_hold_on: None,
+                #[cfg(feature = "research")]
+                listen_first: false,
                 base_rate_hz: if base_rate_hz.is_finite() {
                     base_rate_hz.clamp(0.01, MAX_ONSET_RATE_HZ)
                 } else {

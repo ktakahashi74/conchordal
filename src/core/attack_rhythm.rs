@@ -63,6 +63,8 @@ pub(crate) struct AttackRhythm {
     ahead: Vec<f32>,
     /// The latest attack whose size is known, and that size.
     sized: Option<(u64, f32)>,
+    #[cfg(feature = "research")]
+    pub(crate) recent: super::attack_listener::RecentAttacks,
 }
 
 impl AttackRhythm {
@@ -76,7 +78,15 @@ impl AttackRhythm {
             }),
             ahead: vec![0.0; AHEAD],
             sized: None,
+            #[cfg(feature = "research")]
+            recent: Default::default(),
         }
+    }
+
+    #[cfg(feature = "research")]
+    pub(super) fn with_recent(mut self, recent: super::attack_listener::RecentAttacks) -> Self {
+        self.recent = recent;
+        self
     }
 
     pub(super) fn clear(&mut self) {

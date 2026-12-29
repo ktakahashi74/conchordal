@@ -1861,6 +1861,74 @@ fn span_gap_ready_veto_keeps_target_and_initial_hold_obeys_the_block() {
     assert_eq!(engine.span.habituation.as_ref().unwrap().phase, Phase::Span);
 }
 
+#[cfg(feature = "research")]
+#[test]
+fn listening_starts_a_hold_on_a_body_turn_and_keeps_it_through_stillness() {
+    use crate::core::attack_rhythm::tests::heard;
+    use crate::life::rhythm_follower::HeardRhythm;
+    use std::sync::Arc;
+
+    let fs = 48_000;
+    let mut engine = PhonationEngine::from_config(
+        &PhonationConfig {
+            mode: PhonationMode::Hold,
+            clock: PhonationClockConfig::Participation {
+                coupling: 0.5,
+                base_rate_hz: 0.8,
+                flow_depth: 0.0,
+                steady: false,
+            },
+            onset: OnsetConfig::Always { strength: 1.0 },
+            ..Default::default()
+        },
+        21,
+    );
+    let control = crate::scenario::control::PhonationControl {
+        move_along: Some(0.0),
+        listen_first: 1.0,
+        follow_rhythm: 1.0,
+        ..Default::default()
+    };
+    engine.configure_felt_voice(&control, 21, 1, 0);
+    let mut shared = Arc::new(heard([]));
+    let state = CoreState {
+        is_alive: true,
+        onset_allowed: true,
+    };
+    let (mut cmds, mut events, mut onsets) = (Vec::new(), Vec::new(), Vec::new());
+    let mut held = None;
+    for now in (0..60 * fs).step_by(512) {
+        let ctx = CoreTickCtx {
+            now_tick: now,
+            frame_end: now + 512,
+            fs: fs as f32,
+            rhythms: MeterState::default(),
+        };
+        if (4 * fs..16 * fs).contains(&now) || now >= 48 * fs {
+            let elapsed = now % (fs / 2);
+            if elapsed < 512 {
+                Arc::get_mut(&mut shared).unwrap().observe(now - elapsed);
+            }
+        }
+        engine.set_heard_rhythm(Some(HeardRhythm {
+            shared: shared.clone(),
+            weight: 1.0,
+        }));
+        engine.initial_participating_hold(&ctx, &state, &mut cmds, &mut events, &mut onsets);
+        engine.tick(&ctx, &state, None, &mut cmds, &mut events, &mut onsets);
+        engine.set_heard_rhythm(None);
+        if now < 4 * fs {
+            assert!(onsets.is_empty());
+        }
+        if (40 * fs..48 * fs).contains(&now) {
+            let tone = engine.hold.tone_id.expect("a sounding hold");
+            assert_eq!(tone, *held.get_or_insert(tone));
+        }
+    }
+    assert!(onsets.iter().any(|o| o.onset_tick < 16 * fs));
+    assert!(onsets.iter().any(|o| o.onset_tick >= 48 * fs));
+}
+
 #[test]
 fn sway_activity_thins_participation_opportunities() {
     let fs = 48_000u64;

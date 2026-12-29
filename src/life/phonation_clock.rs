@@ -288,7 +288,6 @@ pub struct ParticipationClock {
     pub(crate) rhythm: Option<crate::life::rhythm_follower::HeardRhythm>,
     pub(super) adoption_candidate: Option<Tick>,
     pub(super) initial_hold_on: Option<Tick>,
-    #[cfg(feature = "research")]
     pub(super) listen_first: bool,
     pub(super) base_rate_hz: f32,
     pub(super) coupling: f32,
@@ -339,7 +338,6 @@ impl ParticipationClock {
             policy.set_flow_depth(self.flow_depth);
             policy.set_steady(self.steady);
             policy.set_body(self.moving_body, self.seed);
-            #[cfg(feature = "research")]
             if self.listen_first
                 && let Some(heard) = &self.rhythm
             {
@@ -358,8 +356,9 @@ impl ParticipationClock {
         policy.set_sound_duration(self.hold_theta / self.base_rate_hz, self.adsr);
         self.comparison.apply(policy);
         let extra = self.adoption_candidate.take();
-        #[cfg(feature = "research")]
-        if self.listen_first && !policy.prepare_body_entry(cursor, ctx.frame_end) {
+        if self.listen_first
+            && !policy.prepare_body_entry(cursor, ctx.frame_end, self.gate_index > 0)
+        {
             return None;
         }
         let tick = policy.candidate_with_shape(
@@ -393,8 +392,7 @@ impl ParticipationClock {
             .as_mut()
             .expect("selected participation candidate")
             .resolve(tick, sounded);
-        // Gathering can defer entry. Only an actual onset releases the clock.
-        #[cfg(feature = "research")]
+        // Keep gathering and suppress the automatic hold until an attack sounds.
         if sounded {
             self.listen_first = false;
         }
@@ -517,7 +515,6 @@ impl PhonationClock {
                 hop_frames: 0,
                 adoption_candidate: None,
                 initial_hold_on: None,
-                #[cfg(feature = "research")]
                 listen_first: false,
                 base_rate_hz: if base_rate_hz.is_finite() {
                     base_rate_hz.clamp(0.01, MAX_ONSET_RATE_HZ)

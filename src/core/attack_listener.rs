@@ -26,7 +26,6 @@ const BEGIN: f32 = 0.3;
 const REFRACTORY: usize = (REFRACTORY_SEC * HZ as f32) as usize;
 
 /// A habitat attack may still be growing when a Voice arrives.
-#[cfg(feature = "research")]
 pub(crate) type RecentAttacks = std::collections::VecDeque<(u64, Option<f32>)>;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,7 +55,6 @@ pub(crate) struct AttackListener {
     attacks: Vec<Attack>,
     rhythm: Option<Arc<AttackRhythm>>,
     /// Before the first follower, only the habitat ear keeps the attack history.
-    #[cfg(feature = "research")]
     recent: RecentAttacks,
     /// The attack that is still growing, with the largest share so far.
     growing: Option<(u64, f32)>,
@@ -88,7 +86,6 @@ impl AttackListener {
             salience: 0.0,
             attacks: Vec::with_capacity(16),
             rhythm: None,
-            #[cfg(feature = "research")]
             recent: Default::default(),
             growing: None,
             #[cfg(feature = "research")]
@@ -96,7 +93,6 @@ impl AttackListener {
         }
     }
 
-    #[cfg(feature = "research")]
     pub(crate) fn for_habitat(fs: usize) -> Self {
         let mut ear = Self::new(fs);
         // The refractory period bounds detections. Allow for backdating the onset.
@@ -105,7 +101,6 @@ impl AttackListener {
         ear
     }
 
-    #[cfg(feature = "research")]
     fn recent_mut(&mut self) -> &mut RecentAttacks {
         if let Some(rhythm) = &mut self.rhythm {
             &mut Arc::get_mut(rhythm)
@@ -121,7 +116,6 @@ impl AttackListener {
     pub(crate) fn rhythm(&mut self) -> &Arc<AttackRhythm> {
         self.rhythm.get_or_insert_with(|| {
             let rhythm = AttackRhythm::new(self.fs);
-            #[cfg(feature = "research")]
             let rhythm = rhythm.with_recent(std::mem::take(&mut self.recent));
             Arc::new(rhythm)
         })
@@ -148,8 +142,8 @@ impl AttackListener {
         #[cfg(feature = "research")]
         {
             self.sized = None;
-            self.recent_mut().clear();
         }
+        self.recent_mut().clear();
     }
 
     pub(crate) fn process(&mut self, start: u64, mut samples: &[f32]) {
@@ -221,9 +215,9 @@ impl AttackListener {
                 #[cfg(feature = "research")]
                 {
                     self.sized = Some((tick, size));
-                    if let Some((_, value)) = self.recent_mut().back_mut() {
-                        *value = Some(size);
-                    }
+                }
+                if let Some((_, value)) = self.recent_mut().back_mut() {
+                    *value = Some(size);
                 }
                 self.with_rhythm(|rhythm| rhythm.set_sized(tick, size));
             }
@@ -243,7 +237,6 @@ impl AttackListener {
             let tick = self.end.saturating_sub(back as u64);
             let known = self.end;
             self.attacks.push(Attack { tick, known });
-            #[cfg(feature = "research")]
             {
                 let recent = self.recent_mut();
                 if recent.capacity() > 0 {
@@ -436,7 +429,6 @@ mod tests {
         assert!(louder > equal + 0.05, "{louder} {equal}");
     }
 
-    #[cfg(feature = "research")]
     #[test]
     fn a_late_follower_can_rehear_attacks_without_changing_the_shared_rhythm() {
         let fs = 48_000;
@@ -486,14 +478,17 @@ mod tests {
     fn listening_allocates_nothing() {
         let fs = 48_000;
         let pcm = strikes(fs, &[0.2, 0.6, 1.0, 1.4], 2.0);
-        let mut ear = AttackListener::new(fs);
-        ear.rhythm();
+        let mut ear = AttackListener::for_habitat(fs);
+        let cap = ear.rhythm().recent.capacity();
+        assert_eq!(cap, 335);
+        ear.recent_mut().resize(cap, (0, None));
         crate::runtime_profile::begin_allocations();
         for (i, part) in pcm.as_chunks::<512>().0.iter().enumerate() {
             ear.process(512 * i as u64, part);
         }
         let a = crate::runtime_profile::finish_allocations().unwrap();
         assert!(ear.rhythm().last().is_some());
+        assert_eq!(ear.rhythm().recent.len(), cap);
         assert_eq!((a.count, a.bytes), (0, 0));
     }
 }

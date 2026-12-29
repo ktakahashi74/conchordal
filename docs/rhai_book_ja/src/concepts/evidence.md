@@ -22,6 +22,7 @@ Conchordal は既定動作と任意拡張を三段階で分けている。
 
 1. **既定動作** — 感覚原理と楽器の基盤となる生態則（移動費用、音域引力、協和評価、慣れ、代謝、生存過程）が既定で動く。
 2. **任意の拡張軸は既定 `0`（中立）** — `follow_own_sequence()`、`melodic_continuity()`、`phrase_boundary()`、`follow_tonal_context()`、`dwell()`、`rest_on_habituation()`、`respond_to_onsets()`、`remember_pitch_set()`、`harmonic_rhythm()`、`listen_first()`、`follow_rhythm()`、`move_along()`、`gather_moves()`、`move_on()` などは、明示的に選ぶまで音を変えない。
+   たとえば、`listen_first(1)` は Voice の入り方を決める候補である。拍時計は打音が聴こえるまで待ち、動く身体を持つ `entrained()` の Voice は発音に使う部位が初めて着くまで待つ。[リズム](rhythm.md)を参照。
 3. **聴き手プロファイル** — `listener_profile("tonal")` は対応する構成員へ試聴用の重み一式（`follow_own_sequence(0.05)`、`melodic_continuity(0.00076066292)`、`phrase_boundary(1.0)`、および条件を満たす最終 `section()` への `1.0 / 1.0` アーチ・減速）を一括適用し、既定の `listener_profile("sensory")` はすべて無効のまま保つ。個別の `PopulationSpec` や `expressive_section()` に書いた明示値（`0` を含む）は常にプロファイルより優先される。
 
 | `"tonal"` プロファイルの項目 | 重み | 根拠 |

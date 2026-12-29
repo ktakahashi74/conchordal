@@ -349,7 +349,7 @@ $$ f_{\mathrm{eff}} = (1 - \ell)\,f_{\mathrm{int}} + \ell\,f_{\mathrm{beat}}, \q
 
 where $\mathrm{err}(\cdot) \in [-0.5, 0.5]$ is wrapped phase error in cycles and $K$ keeps $\dot\varphi > 0$. Each Voice's `rhythm_role` scales its radiated onset amplitude—`beat` ($1.0$), `subdivision` ($0.7$), `accent` ($2.5$), `texture` ($0.85$)—so recurring accents naturally lead the meter to induce a measure without internal signaling. Optional `measure_accent(amount)` multiplies onset strength by $1 + 0.35\cdot\mathrm{amount}\cdot c_{\mathrm{meas}}\cos\varphi_{\mathrm{meas}}$ relative to the observed accent circular mean.
 
-`listen_first(w)` (Candidate, set at creation, default $0$) starts the clock with motion $1-w$. Zero leaves the clock unchanged. Below $0.1$ motion the clock offers no onset opportunities. At $w=1$ someone must start with a sound the habitat can detect as an attack. If everyone waits, the group stays silent. The initial held note of `sustain()` starts independently of this clock.
+`listen_first(w)` (Candidate, set at creation, default $0$) starts a metric clock with motion $1-w$. Zero leaves the clock unchanged. Below $0.1$ motion the clock offers no onset opportunities. At $w=1$ someone must start with a sound the habitat can detect as an attack. If everyone waits, the group stays silent. The initial held note of `sustain()` starts independently of this clock.
 
 The clock takes only phase from the attack. Its starting rate comes from the center of `temporal_basin()`. Beat confidence draws the attack phase toward the estimated beat before the `microtiming()` offset is added. The less motion the clock has, the more it adjusts its phase. Attacks in agreement reinforce motion. If the next beat passes without an attack, motion decays toward its initial value with a time constant of three cycles.
 
@@ -383,7 +383,11 @@ The Voice takes the part nearest its `intrinsic_rate()`. While that part moves, 
 
 $$ P_{\mathrm{keep}} = g\,\bigl(1 - \min(1, a)\bigr) $$
 
-Moved pitches then sound where much of the body arrives, so the slow level of the bodies becomes audible as a grouping of the pitch changes. A first attack is never kept back. Each Voice attacks less often, and `move_on()` supplies more moves when the texture should stay dense.
+Moved pitches then sound where much of the body arrives, so the slow level of the bodies becomes audible as a grouping of the pitch changes. By default the first attack sounds without this delay. Each Voice attacks less often, and `move_on()` supplies more moves when the texture should stay dense.
+
+On `entrained()` with `follow_rhythm()` and `move_along()`, `listen_first()` takes the endpoints $0$ and $1$. Zero leaves entry unchanged. At $1$ the Voice starts with the attacks heard in the habitat over the previous 20 seconds. Even a held note waits for the first arrival of its part. A Voice whose part never arrives stays silent.
+
+If `gather_moves()` defers the first note, the Voice keeps taking turns at the exact arrival while its part moves. Once it has had a turn, it can use its own next turn if the part stops. Movement returning before that turn gives the lead back to the part. After the first note the ordinary timing rules apply.
 
 Slow levels of a meter in the heavier parts of the body is the hypothesis of Toiviainen, Luck and Thompson (2010). Burger et al. (2014) found the levels divided by the direction of movement more than by the part, and in people body size relates only weakly to preferred tempo (MacDougall and Moore 2005; Dahl et al. 2014). The ladder, the thresholds and every rate and constant here are author rules with provisional values.
 
@@ -569,7 +573,7 @@ This chapter summarizes which commitments of the Manifesto the running instrumen
 | `microtiming` | `CoupledTimingSpec` | cycles | Signed beat-phase offset for `metric()` Voices. |
 | `intrinsic_rate` | `CoupledTimingSpec` | Hz | Fixed bodily rate for `entrained()`/`flow()` (default $2.0$). |
 | `follow_rhythm` | `PhonationControl` | $[0, 1]$ | Weight of the shared rhythm in the attack times of `entrained()`/`flow()` Voices (default $0$). |
-| `listen_first` | `PhonationControl` | $[0, 1]$ | Fraction of initial motion a `metric()` clock gives up (default $0$). |
+| `listen_first` | `PhonationControl` | $[0, 1]$ | Gives up initial motion on `metric()`. With `entrained()`, `follow_rhythm()` and `move_along()`, use $1$ to wait for a body turn. Default $0$. |
 | `move_along` | `PhonationControl` | $[0, 1]$ | Gives an `entrained()` Voice with `follow_rhythm()` a moving body; the value is how much the body keeps moving on its own (default: no body). |
 | `gather_moves` | `PhonationControl` | $[0, 1]$ | How surely a Voice with a moving body keeps a moved pitch for a turn at which more of the body arrives (default $0$). |
 | `temperature` | `PitchCore` | Float $\ge 0$ | Pitch-search stochasticity ($0$ greedy; higher explores). |

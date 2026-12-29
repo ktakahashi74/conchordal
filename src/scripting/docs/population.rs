@@ -286,8 +286,8 @@ pub(super) const CONTROLS: &[FnDoc] = &[
         style: Style::Method,
         patch: Patch::Initial,
         usage: &["listen_first(w)"],
-        summary: "Start a metric Voice with 1 - w of its own motion (default w = 0).",
-        details: "Set before placement in [0,1] on `metric()`. At 1 the clock waits for a detectable habitat attack. Give at least one Voice a way to start, or the group stays silent. The attack sets phase only. The starting rate comes from the center of `temporal_basin()`. At 0 the clock starts as usual. Other timing presets warn and ignore positive weights.",
+        summary: "Wait for a heard beat or a moving body part before entering (default 0).",
+        details: "Set before placement. Zero leaves entry unchanged. On `metric()`, a weight in [0,1] leaves 1 - w of the clock's initial motion. At 1 the clock takes phase from a heard attack and starts at the center of `temporal_basin()`. On `entrained()`, use `follow_rhythm()` and `move_along()` and choose 0 or 1. At 1 the Voice hears up to 20 seconds of recent attacks and waits for its part to arrive, even with `sustain()`. If the part never arrives, the Voice stays silent. After `gather_moves()` defers entry, a still part lets the Voice enter on its next own turn. If motion returns first, the Voice waits for the arrival again. Give at least one player a way to start.",
     },
     FnDoc {
         name: "entrainment",
@@ -481,7 +481,7 @@ Explicit `glide()`, `gate_snap()`, `reattack_above()` and `pitch_core()` choices
         patch: Patch::Initial,
         usage: &["gather_moves(w)"],
         summary: "Sound a moved pitch where more of the body arrives (default 0).",
-        details: "Initial-only value in [0,1]; needs `move_along()`. At a turn with a moved pitch waiting, the Voice compares how much of its body arrives with this turn to the average over its turns. With as much as the average or more it sounds the pitch. With less it keeps the pitch for a later turn with a probability of this value times the missing share, so at 1 the moves gather where the whole body arrives. A first attack is never kept back. Voices then attack less often; `move_on()` supplies more moves.",
+        details: "Initial-only value in [0,1]; needs `move_along()`. At a turn with a moved pitch waiting, the Voice compares how much of its body arrives with this turn to the average over its turns. With as much as the average or more it sounds the pitch. With less it keeps the pitch for a later turn with a probability of this value times the missing share, so at 1 the moves gather where the whole body arrives. On an `entrained()` Voice with `listen_first(1)`, this can also defer the first attack while its part leads. Voices then attack less often. `move_on()` supplies more moves.",
     },
     FnDoc {
         name: "articulation_persistence",

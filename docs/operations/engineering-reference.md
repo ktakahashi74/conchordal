@@ -31,6 +31,16 @@ corresponding subsystem.
       With `listen_first()`, a metric Voice reads the last confirmed attack and
       the led beat at the same hop boundary. This adjusts phase only. The clock
       keeps the basin's starting rate and withholds gates while still.
+      An entrained Voice with `follow_rhythm()`, `move_along()` and
+      `listen_first(1)` replays up to 20 seconds of habitat attacks into its
+      own body. Only the habitat ear reserves the 335-entry deque. Move it to
+      `AttackRhythm` when the first follower arrives and pop before pushing
+      at capacity. Never pass another Voice's clock or phase.
+      Before the first onset, keep the exact arrival across hop boundaries
+      and deferred turns. A stopped part permits the ordinary private clock
+      only after a first turn. Discard a pending private plan if motion
+      returns before it fires. The first onset ends the entry rule. The
+      per-Voice body report remains opt-in and research-only.
     - `body_meter.rs`: A body of parts from slow to fast that moves with the heard
       attacks (Candidate). Parts take levels a ratio of two or three apart, and the
       felt movement lies mostly in the heaviest moving part. A Voice has one with

@@ -831,9 +831,9 @@ listen_first(w)
 
 Applies to: `PopulationSpec` only. Initial-only: configure the `PopulationSpec` before `place()`.
 
-Start a metric Voice with 1 - w of its own motion (default w = 0). Set before placement in [0,1] on `metric()`. At 1 the clock waits for a detectable habitat attack. Give at least one Voice a way to start, or the group stays silent. The attack sets phase only. The starting rate comes from the center of `temporal_basin()`. At 0 the clock starts as usual. Other timing presets warn and ignore positive weights.
+Wait for a heard beat or a moving body part before entering (default 0). Set before placement. Zero leaves entry unchanged. On `metric()`, a weight in [0,1] leaves 1 - w of the clock's initial motion. At 1 the clock takes phase from a heard attack and starts at the center of `temporal_basin()`. On `entrained()`, use `follow_rhythm()` and `move_along()` and choose 0 or 1. At 1 the Voice hears up to 20 seconds of recent attacks and waits for its part to arrive, even with `sustain()`. If the part never arrives, the Voice stays silent. After `gather_moves()` defers entry, a still part lets the Voice enter on its next own turn. If motion returns first, the Voice waits for the arrival again. Give at least one player a way to start.
 
-**Evidence:** Candidate: heard attacks give a still metric clock its phase and reinforce its motion (§9.3.163).<br>Author rule: the initial motion is one minus the weight. The clock uses the body's threshold, push and three-cycle decay. Zero leaves the clock unchanged.
+**Evidence:** Candidate: a heard attack sets a still metric clock's phase (§9.3.163). An entrained Voice waits for its own part to arrive (§9.3.164).<br>Author rule: a metric clock starts with one minus the weight and uses the body's threshold, push and three-cycle decay. On entrained Voices, use the endpoints. A deferred entry can use the Voice's own clock if the part stops. Zero leaves both unchanged.
 
 #### `entrainment`
 
@@ -927,7 +927,7 @@ gather_moves(w)
 
 Applies to: `PopulationSpec` only. Initial-only: configure the `PopulationSpec` before `place()`.
 
-Sound a moved pitch where more of the body arrives (default 0). Initial-only value in [0,1]; needs `move_along()`. At a turn with a moved pitch waiting, the Voice compares how much of its body arrives with this turn to the average over its turns. With as much as the average or more it sounds the pitch. With less it keeps the pitch for a later turn with a probability of this value times the missing share, so at 1 the moves gather where the whole body arrives. A first attack is never kept back. Voices then attack less often; `move_on()` supplies more moves.
+Sound a moved pitch where more of the body arrives (default 0). Initial-only value in [0,1]; needs `move_along()`. At a turn with a moved pitch waiting, the Voice compares how much of its body arrives with this turn to the average over its turns. With as much as the average or more it sounds the pitch. With less it keeps the pitch for a later turn with a probability of this value times the missing share, so at 1 the moves gather where the whole body arrives. On an `entrained()` Voice with `listen_first(1)`, this can also defer the first attack while its part leads. Voices then attack less often. `move_on()` supplies more moves.
 
 **Evidence:** Candidate: levels of a rhythm are carried by parts of the body of different mass, the slow ones by the trunk and the fast ones by the limbs (Toiviainen, Luck and Thompson 2010). Burger et al. (2014) found the levels divided by the direction of movement more than by the part, and body size relates only weakly to preferred tempo in people (MacDougall and Moore 2005; Dahl et al. 2014).<br>Author rule: five parts with the segment mass ratios of Dempster's table as given by Winter (2009) and a whole body near the rate of standing sway (Soames and Atha 1982), grouping in twos and threes, three cycles of persistence, an own sway of eight cycles, the reading of bigger attacks as the head of a group, and the keeping of a moved pitch by the share of the body that arrives. Without the words the Voice has no such body.
 

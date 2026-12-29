@@ -205,12 +205,12 @@ pub const FOLLOW_RHYTHM: &[EvidenceDoc] = &[
 
 pub const LISTEN_FIRST: &[EvidenceDoc] = &[
     EvidenceDoc {
-        en: "Candidate: heard attacks give a still metric clock its phase and reinforce its motion (§9.3.163).",
-        ja: "候補：聴こえた打音で、止まっていた拍時計の位相が決まり、動きが強まる（§9.3.163）。",
+        en: "Candidate: a heard attack sets a still metric clock's phase (§9.3.163). An entrained Voice waits for its own part to arrive (§9.3.164).",
+        ja: "候補：聴こえた打音で、止まっていた拍時計の位相が決まる（§9.3.163）。entrained() の Voice は、自分の身体の発音に使う部位が着くまで待つ（§9.3.164）。",
     },
     EvidenceDoc {
-        en: "Author rule: the initial motion is one minus the weight. The clock uses the body's threshold, push and three-cycle decay. Zero leaves the clock unchanged.",
-        ja: "作者規則：初めの動きは1から重みを引いた値とし、動き出す閾値、ひと打ちの強さ、3周期での減衰には身体と同じ定数を使う。重み0で中立。",
+        en: "Author rule: a metric clock starts with one minus the weight and uses the body's threshold, push and three-cycle decay. On entrained Voices, use the endpoints. A deferred entry can use the Voice's own clock if the part stops. Zero leaves both unchanged.",
+        ja: "作者規則：拍時計の初めの動きは1から重みを引いた値とし、動き出す閾値、ひと打ちの強さ、3周期での減衰には身体と同じ定数を使う。entrained() では両端だけを使う。初音を持ち越した後に部位が止まれば、自分の時計で入れる。どちらも0で中立。",
     },
 ];
 

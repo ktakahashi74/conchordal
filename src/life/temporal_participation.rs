@@ -259,7 +259,6 @@ impl TemporalParticipation {
         })
     }
 
-    #[cfg(feature = "research")]
     pub(crate) fn recall_attacks(
         &mut self,
         shared: &crate::core::attack_rhythm::AttackRhythm,
@@ -292,11 +291,14 @@ impl TemporalParticipation {
         body.sized = shared.sized().map(|(tick, _)| tick);
     }
 
-    /// Wait for the part's arrival, keeping a rounded entry across a hop boundary.
-    #[cfg(feature = "research")]
-    pub(crate) fn prepare_body_entry(&mut self, now: u64, end: u64) -> bool {
+    /// While moving, enter on the arrival itself, even after a deferred turn.
+    /// A still part may yield to the private clock only after the first turn.
+    pub(crate) fn prepare_body_entry(&mut self, now: u64, end: u64, had_turn: bool) -> bool {
         if !self.body_moves(now) {
-            return false;
+            if !had_turn {
+                self.advance_past_missed_turns(now);
+            }
+            return had_turn;
         }
         if self.planned.is_none() {
             self.turn_with_body(now);
@@ -309,19 +311,20 @@ impl TemporalParticipation {
         true
     }
 
-    #[cfg(feature = "research")]
     fn body_moves(&mut self, now: u64) -> bool {
         let Some(body) = &mut self.body else {
             return false;
         };
         body.meter.advance(now);
-        if body.meter.next_arrival(body.part, now as f64).is_some() {
-            return true;
+        let moving = body.meter.next_arrival(body.part, now as f64).is_some();
+        // Drop the other clock's plan on a switch, not a rounded arrival at the hop edge.
+        if moving != body.leads {
+            self.planned = None;
         }
-        body.leads = false;
-        self.planned = None;
-        self.advance_past_missed_turns(now);
-        false
+        if !moving {
+            body.leads = false;
+        }
+        moving
     }
 
     fn advance_past_missed_turns(&mut self, now: u64) {
@@ -1032,7 +1035,34 @@ impl TemporalParticipation {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(feature = "research")]
+    #[test]
+    fn listening_returns_to_an_arrival_before_the_private_turn() {
+        let mut shared = crate::core::attack_rhythm::tests::heard([]);
+        shared
+            .recent
+            .extend((0..16).map(|i| (i * 24_000, Some(0.5))));
+        let mut voice = TemporalParticipation::new(48_000, 0.8, 0.5, 0, 3, 512);
+        voice.set_body(
+            Some(MovingBody {
+                sway: 1.0,
+                gather: 1.0,
+            }),
+            3,
+        );
+        let now = 8 * 48_000;
+        voice.recall_attacks(&shared, now, 512);
+        // The part is moving again before the previously planned private turn.
+        let pending = now + 100;
+        voice.planned = Some((pending as f64, None));
+        let end = now + 2 * 48_000;
+        assert!(voice.prepare_body_entry(now, end, true));
+        let entry = voice.candidate(now, end, true, None, None).unwrap();
+        assert_ne!(entry, pending);
+        let body = voice.body.as_ref().unwrap();
+        let (arrival, _) = body.meter.next_arrival(body.part, now as f64).unwrap();
+        assert_eq!(entry, arrival.round() as u64);
+    }
+
     #[test]
     fn only_recent_attacks_can_start_a_new_body() {
         let mut shared = crate::core::attack_rhythm::tests::heard([]);

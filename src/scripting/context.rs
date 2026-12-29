@@ -1237,13 +1237,6 @@ impl ScriptContext {
                 specified.get(label).copied().unwrap_or(position),
             );
         };
-        #[cfg(not(feature = "research"))]
-        if control.phonation.listen_first > 0.0
-            && population_spec.spec.timing != Some(TimingAxis::Metric)
-        {
-            warn_at("listen_first", "listen_first() requires metric(); ignored");
-            control.phonation.listen_first = 0.0;
-        }
         #[cfg(feature = "research")]
         {
             if control.phonation.research.syncopate > 0.0
@@ -1440,7 +1433,6 @@ impl ScriptContext {
             );
             control.phonation.move_along = None;
         }
-        #[cfg(feature = "research")]
         if control.phonation.listen_first > 0.0
             && population_spec.spec.timing != Some(TimingAxis::Metric)
         {

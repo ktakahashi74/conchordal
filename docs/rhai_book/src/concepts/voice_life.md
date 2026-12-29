@@ -70,7 +70,7 @@ exclusive choices on the same axis (for example `.metric().flow()` or
 | Question | Main controls | Meaning |
 |---|---|---|
 | What sounds? | `sine()`, `harmonic()`, `modal()`, `brightness()`, `modes()`, `adsr()`, `attack_noise()`, `motion()`, `unison()`, `spread()` | The founder Voice body, spectrum, and envelope. |
-| When and how long does it sound? | `sustain()`, `metric()`, `entrained()`, `flow()`, `cycles()`, `rest()`, `tie()`, `tie_repeats()`, `listen_first()`, `follow_rhythm()`, `move_along()`, `gather_moves()` | Onset opportunities, held vs finite duration, and rests. |
+| When and how long does it sound? | `sustain()`, `metric()`, `entrained()`, `flow()`, `cycles()`, `rest()`, `tie()`, `tie_repeats()`, `listen_first()`, `follow_rhythm()`, `move_along()`, `gather_moves()` | Entry on a heard beat or a body turn, onset opportunities, held vs finite duration, and rests. |
 | Where does pitch go? | Placement, `anchor()`, `seek_consonance()`, `glide()`, `reattack_above()`, `gate_snap()`, `temperature()`, `move_on()` | Entry position, field movement, and how pitch changes land. |
 | How does the population persist? | `endurance()`, `recovery()`, `consonance_viability()`, `attack_cost_fraction()`, `respawn_*()` | Energy economy, mortality, and turnover across generations. |
 

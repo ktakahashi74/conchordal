@@ -45,7 +45,6 @@ use std::f64::consts::TAU as TURN;
 /// Rates of whole cycles from 8 s down to 125 ms.
 const LOW_HZ: f64 = 0.125;
 const WHOLE_BODY_HZ: f64 = 0.4;
-#[cfg(feature = "research")]
 pub(crate) const MEMORY_SEC: f64 = MEMORY_CYCLES / WHOLE_BODY_HZ;
 const PER_OCTAVE: usize = 24;
 const RATES: usize = 6 * PER_OCTAVE + 1;

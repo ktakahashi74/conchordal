@@ -1861,14 +1861,23 @@ fn span_gap_ready_veto_keeps_target_and_initial_hold_obeys_the_block() {
     assert_eq!(engine.span.habituation.as_ref().unwrap().phase, Phase::Span);
 }
 
-#[cfg(feature = "research")]
 #[test]
 fn listening_starts_a_hold_on_a_body_turn_then_plays_through_stillness() {
+    check_listening_hold(0);
+}
+
+#[test]
+fn listening_allows_a_first_attack_in_stillness_after_a_body_turn() {
+    check_listening_hold(40);
+}
+
+fn check_listening_hold(allow_after_sec: u64) {
     use crate::core::attack_rhythm::tests::heard;
     use crate::life::rhythm_follower::HeardRhythm;
     use std::sync::Arc;
 
     let fs = 48_000;
+    let allow_after = allow_after_sec * fs;
     let mut engine = PhonationEngine::from_config(
         &PhonationConfig {
             mode: PhonationMode::Hold,
@@ -1891,12 +1900,13 @@ fn listening_starts_a_hold_on_a_body_turn_then_plays_through_stillness() {
     };
     engine.configure_felt_voice(&control, 21, 1, 0);
     let mut shared = Arc::new(heard([]));
-    let state = CoreState {
+    let mut state = CoreState {
         is_alive: true,
         onset_allowed: true,
     };
     let (mut cmds, mut events, mut onsets) = (Vec::new(), Vec::new(), Vec::new());
     for now in (0..60 * fs).step_by(512) {
+        state.onset_allowed = now >= allow_after;
         let ctx = CoreTickCtx {
             now_tick: now,
             frame_end: now + 512,
@@ -1916,12 +1926,15 @@ fn listening_starts_a_hold_on_a_body_turn_then_plays_through_stillness() {
         engine.initial_participating_hold(&ctx, &state, &mut cmds, &mut events, &mut onsets);
         engine.tick(&ctx, &state, None, &mut cmds, &mut events, &mut onsets);
         engine.set_heard_rhythm(None);
-        if now < 4 * fs {
+        if now < (4 * fs).max(allow_after) {
             assert!(onsets.is_empty());
         }
     }
-    assert!(onsets.iter().any(|o| o.onset_tick < 16 * fs));
-    // The part has stopped by now, but the Voice can still take its own turns.
+    if allow_after == 0 {
+        assert!(onsets.iter().any(|o| o.onset_tick < 16 * fs));
+    }
+    // Once a body turn has passed, even a still Voice can use its own clock
+    // for the first attack or a reattack.
     assert!(
         onsets
             .iter()

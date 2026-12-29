@@ -40,6 +40,9 @@ Modifiers refine any timing choice independent of builder order
   in the habitat and take only its phase. Their starting rate comes from
   the center of `temporal_basin()`. If everyone waits, the group stays
   silent. The initial held note of `sustain()` starts independently of the beat.
+  On `entrained()`, use `follow_rhythm()` and `move_along()` and choose
+  `0` or `1`. At `0` entry is unchanged. At `1` even a held note waits
+  for the first arrival of the part that gives the Voice its turns.
 - `microtiming(offset)` — signed beat-phase offset in `[-0.5, 0.5]` for
   `metric()` (`0.5` targets the half-beat).
 - `measure_accent(amount)` — weak onset emphasis (`[0, 1]`, default `0`)
@@ -111,6 +114,19 @@ twos or threes. While the part nearest a Voice's `intrinsic_rate()` moves, the
 Voice attacks when that part arrives. The value is how much the body keeps moving
 on its own: at `0` it waits for the sound, at `1` its heaviest moving part sways
 on between sounds.
+
+To let a new Voice listen before it joins, write
+`.entrained().follow_rhythm(1).move_along(1).listen_first(1)` before placement.
+Its body starts with the attacks heard in the habitat over the preceding
+20 seconds. If its part never moves enough to arrive, the Voice stays silent.
+Leave someone free to start.
+
+With `gather_moves()`, an arrival can pass without the first note sounding.
+While the part moves, the Voice still waits for an arrival. If the part stops
+after giving the Voice a turn, the Voice can enter on its own next turn.
+If movement resumes sooner, the part leads again. After the first note the
+Voice takes turns as usual. `move_along()` controls how long the body keeps
+moving between sounds. `listen_first()` governs entry.
 
 `gather_moves()` makes the slow level audible. A Voice that has moved to a new
 pitch keeps it for a turn at which more of its body arrives, so the pitch changes

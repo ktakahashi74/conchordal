@@ -39,6 +39,9 @@ Conchordal separates defaults from opt-in choices:
    `rest_on_habituation()`, `respond_to_onsets()`, `remember_pitch_set()`, and
    `harmonic_rhythm()`, `listen_first()`, `follow_rhythm()`, `move_along()`, `gather_moves()`, and
    `move_on()` — have zero effect until you ask for them.
+   For example, `listen_first(1)` is a Candidate for entry. A metric clock
+   waits for a heard attack and an entrained Voice with a moving body waits
+   for its part's first arrival. See [Rhythm](rhythm.md).
 3. **Profiles**: `listener_profile("tonal")` enables a ready-made audition
    bundle (`follow_own_sequence(0.05)`, `melodic_continuity(0.00076066292)`,
    `phrase_boundary(1.0)`, and final-section `1.0 / 1.0` arch and ritard where

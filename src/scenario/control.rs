@@ -397,6 +397,8 @@ pub struct PhonationControl {
     /// Whether `tie` compares the sounding and intended frequencies instead of
     /// asking for a pending pitch change.
     pub(crate) tie_repeats: bool,
+    /// Candidate: fraction of initial clock motion given up to heard attacks.
+    pub(crate) listen_first: f32,
     /// Author rule: weight of the rhythm heard from all of them (0 = off).
     pub(crate) follow_rhythm: f32,
     /// Candidate: a moving body of a trunk and limbs gives the Voice its turns. The
@@ -416,7 +418,6 @@ pub struct PhonationControl {
 #[cfg(feature = "research")]
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ResearchPhonationControl {
-    pub(crate) listen_first: f32,
     pub(crate) syncopate: f32,
     pub(crate) phrase_boundary: f64,
 }

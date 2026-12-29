@@ -349,6 +349,10 @@ $$ f_{\mathrm{eff}} = (1 - \ell)\,f_{\mathrm{int}} + \ell\,f_{\mathrm{beat}}, \q
 
 ここで $\mathrm{err}(\cdot) \in [-0.5, 0.5]$ は周期折り返し位相誤差、$K$ は $\dot\varphi > 0$ を保つ固定利得である。各 Voice の `rhythm_role` は放射オンセット振幅を倍率調整する（`beat` $1.0$、`subdivision` $0.7$、`accent` $2.5$、`texture` $0.85$）ため、内部通信なしに強拍の反復が聴こえた打音を通じて小節を創発させる。任意の `measure_accent(amount)` は観測強拍の円平均位相に対し倍率 $1 + 0.35\cdot\mathrm{amount}\cdot c_{\mathrm{meas}}\cos\varphi_{\mathrm{meas}}$ を掛ける。
 
+`listen_first(w)`（候補、配置時のみ、既定 $0$）で、拍時計が初めに自分から動く分を $1-w$ と決める。$w=0$ では従来どおり自走する。動きが $0.1$ 未満の間、時計は発音の機会を出さない。たとえば $w=1$ の Voice は、ほかの誰かが鳴らし、生息環境で打音として聴き取れるまで待つ。全員が待つと無音のままになる。`sustain()` で初めに鳴る持続音は、この時計を介さない。
+
+打音から取るのは位相だけで、初めの速さは `temporal_basin()` の中心で決まる。拍の確信度が高いほど打音の位相を拍に寄せ、`microtiming()` のずれを加える。時計の動きが弱いほど位相を大きく補正する。打音と動きが合えば動きは強まり、次の拍を過ぎても打音が来なければ、3 周期を時定数として初めの強さへ戻る。
+
 ### 音響参加（`entrained()` と `flow()`）
 
 音響参加は因果観測と身体的予定時刻を分離する。混合音から自己 PCM を除いた外部履歴をもとに、反復周期投影と 57 特徴リッジ回帰エネルギー予測（§6.5）で約 $4\,\mathrm{s}$ 先まで $20\,\mathrm{ms}$ 刻みの見通しを立てる。候補コストは参加周期単位の時刻ずれ二乗、発音後 2 窓×3 帯域の既経験外部エネルギー文脈との距離、および自身の音長・ADSR 包絡（または 16 ビン身体フットプリント）との 3 帯域重なり積分の和で決まる。自発見送りにはコスト $1 + n_{\mathrm{skips}}$ を課し、恒久的な沈黙への陥没を防ぐ。
@@ -565,6 +569,7 @@ Conchordal は音符や拍格子といった記号的抽象を、連続的な生
 | `microtiming` | `CoupledTimingSpec` | 周期 | `metric()` Voice の符号付き拍位相オフセット。 |
 | `intrinsic_rate` | `CoupledTimingSpec` | Hz | `entrained()`/`flow()` の固定身体速度（既定 $2.0$）。 |
 | `follow_rhythm` | `PhonationControl` | $[0, 1]$ | `entrained()`/`flow()` の Voice の発音時刻における、共有リズムの重み（既定 $0$）。 |
+| `listen_first` | `PhonationControl` | $[0, 1]$ | `metric()` の拍時計が初めに自分から動く分を減らす割合（既定 $0$）。 |
 | `move_along` | `PhonationControl` | $[0, 1]$ | `follow_rhythm()` を使う `entrained()` の Voice に動く身体を持たせる。値は身体が自分でも動き続ける量（既定は身体なし）。 |
 | `gather_moves` | `PhonationControl` | $[0, 1]$ | 動く身体を持つ Voice が、動いた音程を身体の多くが着く番まで持つ確かさ（既定 $0$）。 |
 | `temperature` | `PitchCore` | 浮動小数 $\ge 0$ | 音高探索の確率性（$0$ で貪欲収束、大きいほど探索的）。 |

@@ -13362,3 +13362,11 @@ A window is 15 s. It counts when the attacks keep one place in a cycle of 1.8 to
 - `flow()` Voices cannot use the body.
 - Raising `move_on()` brings more moves that go back to the pitch before.
 - No phone or tablet has played the piece.
+
+### 9.3.163 2026-12-29: Listening before entering on the beat (ACTIVE-BEAT-20261229, LISTEN-FIRST-20261229)
+
+With `metric().cycles(2)`, a Voice normally starts at its own phase and takes several beats to join. `listen_first(w)` (Candidate, set before placement, default 0) gives its clock initial motion $1-w$. At 1 it waits for a habitat attack and can enter on the next beat. This takes phase only. The starting tempo still comes from the center of `temporal_basin()`. The clock needs a detectable attack, so someone must start. The initial held note of `sustain()` is independent of the clock.
+
+Each heard attack corrects the fraction of phase error left free by the current motion. Beat confidence sets how far the target moves from the attack toward the estimated beat. The Voice keeps its `microtiming()` offset. The threshold (0.1), push (0.5) and decay time (three cycles) come from the moving body. Waiting one cycle plus the attack detector's refractory time before decay limits the effect of intervening attacks. These choices are provisional.
+
+In five entry conditions across eight seeds, six joining Voices with weight 1 first met the criterion on beat two in all 40 runs. For six beats running, at least five attacks had to fall within half a cycle of the leading Voice's attack and all of those attacks within 30 ms. No joining Voice entered before the first beat's window. With the word omitted or at zero, onsets and WAV files matched the research baseline in all 40 runs and eight runs of *Heartbeat*. In *Heartbeat* the author heard the ensemble enter on the beat. The bundled score and defaults are unchanged.

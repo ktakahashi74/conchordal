@@ -136,8 +136,6 @@ const RESEARCH_FNS: &[&str] = &[
     "observe_harmonic_relations",
     #[cfg(feature = "research")]
     "tail_roughness_aversion",
-    #[cfg(feature = "research")]
-    "listen_first",
     "syncopate",
     "observe_felt_beat",
     "temporal_mode",

@@ -28,6 +28,9 @@ corresponding subsystem.
       derive onsets from the three `DorsalStream` energies: their ripple is not an attack.
       Give every new reader of the habitat beat the state after `BeatLead`
       (`runtime/phases.rs`), so that beat and players do not chase each other.
+      With `listen_first()`, a metric Voice reads the last confirmed attack and
+      the led beat at the same hop boundary. This adjusts phase only. The clock
+      keeps the basin's starting rate and withholds gates while still.
     - `body_meter.rs`: A body of parts from slow to fast that moves with the heard
       attacks (Candidate). Parts take levels a ratio of two or three apart, and the
       felt movement lies mostly in the heaviest moving part. A Voice has one with

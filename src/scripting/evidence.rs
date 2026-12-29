@@ -203,6 +203,17 @@ pub const FOLLOW_RHYTHM: &[EvidenceDoc] = &[
     },
 ];
 
+pub const LISTEN_FIRST: &[EvidenceDoc] = &[
+    EvidenceDoc {
+        en: "Candidate: heard attacks give a still metric clock its phase and reinforce its motion (§9.3.163).",
+        ja: "候補：聴こえた打音で、止まっていた拍時計の位相が決まり、動きが強まる（§9.3.163）。",
+    },
+    EvidenceDoc {
+        en: "Author rule: the initial motion is one minus the weight. The clock uses the body's threshold, push and three-cycle decay. Zero leaves the clock unchanged.",
+        ja: "作者規則：初めの動きは1から重みを引いた値とし、動き出す閾値、ひと打ちの強さ、3周期での減衰には身体と同じ定数を使う。重み0で中立。",
+    },
+];
+
 pub const MOVING_BODY: &[EvidenceDoc] = &[
     EvidenceDoc {
         en: "Candidate: levels of a rhythm are carried by parts of the body of different mass, the slow ones by the trunk and the fast ones by the limbs (Toiviainen, Luck and Thompson 2010). Burger et al. (2014) found the levels divided by the direction of movement more than by the part, and body size relates only weakly to preferred tempo in people (MacDougall and Moore 2005; Dahl et al. 2014).",

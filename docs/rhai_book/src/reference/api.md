@@ -823,6 +823,18 @@ Set the intrinsic bodily rate at creation for entrained()/flow(), in Hz. Initial
 
 **Evidence:** Not a mechanism (initial body): synthesis traits and initial conditions; see the selected body and behavior terms (§9.3.56).
 
+#### `listen_first`
+
+```rhai,ignore
+listen_first(w)
+```
+
+Applies to: `PopulationSpec` only. Initial-only: configure the `PopulationSpec` before `place()`.
+
+Start a metric Voice with 1 - w of its own motion (default w = 0). Set before placement in [0,1] on `metric()`. At 1 the clock waits for a detectable habitat attack. Give at least one Voice a way to start, or the group stays silent. The attack sets phase only. The starting rate comes from the center of `temporal_basin()`. At 0 the clock starts as usual. Other timing presets warn and ignore positive weights.
+
+**Evidence:** Candidate: heard attacks give a still metric clock its phase and reinforce its motion (§9.3.163).<br>Author rule: the initial motion is one minus the weight. The clock uses the body's threshold, push and three-cycle decay. Zero leaves the clock unchanged.
+
 #### `entrainment`
 
 ```rhai,ignore

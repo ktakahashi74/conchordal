@@ -33,6 +33,13 @@ Modifiers refine any timing choice independent of builder order
   Voice's metrical role on `metric()`. `accent` radiates a stronger onset so a
   recurring downbeat can organically seed an emergent measure through real
   sound.
+- `listen_first(w)` — on `metric()`, set how much of the clock's initial
+  motion the Voice gives up before placement (range `[0, 1]`, default `0`).
+  Leave the first player as it is and give the others
+  `.metric().cycles(2).listen_first(1)`. They wait for a detectable attack
+  in the habitat and take only its phase. Their starting rate comes from
+  the center of `temporal_basin()`. If everyone waits, the group stays
+  silent. The initial held note of `sustain()` starts independently of the beat.
 - `microtiming(offset)` — signed beat-phase offset in `[-0.5, 0.5]` for
   `metric()` (`0.5` targets the half-beat).
 - `measure_accent(amount)` — weak onset emphasis (`[0, 1]`, default `0`)

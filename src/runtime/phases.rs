@@ -1140,7 +1140,6 @@ pub(super) fn drive_habitat_meter(
             .learn(&state.temporal.meter, confidence);
     }
     let meter = state.temporal.beat_lead.applied_to(meter);
-    #[cfg(feature = "research")]
     if known && let Some(attack) = state.temporal.attacks.attacks().last() {
         let age = end.saturating_sub(attack.tick) as f64 / f64::from(cfg.fs)
             + f64::from(state.temporal.beat_lead.0);

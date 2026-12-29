@@ -278,20 +278,16 @@ pub(super) const CONTROLS: &[FnDoc] = &[
         summary: "Set the intrinsic bodily rate at creation for entrained()/flow(), in Hz.",
         details: "Initial-only body rate for `entrained()` and `flow()`, in Hz. Default 2 Hz; finite range 0.01..=200 Hz protects execution. Either builder order works. It scales `cycles()`, finite durations and `rest()` together; ADSR release stays in seconds. Replacements start from the Population template. Other timing forms warn and ignore it. This sets a body scale, not a required onset rate.",
     },
-    #[cfg(feature = "research")]
     FnDoc {
         name: "listen_first",
-        evidence: &[super::EvidenceDoc {
-            en: "Candidate: heard attacks set the phase of a still Voice and reinforce its motion.",
-            ja: "候補：聴こえた打音が静止した声の位相を決め、動きを強める。",
-        }],
+        evidence: super::LISTEN_FIRST,
         owner: Owner::Population,
         category: "phonation",
         style: Style::Method,
         patch: Patch::Initial,
         usage: &["listen_first(w)"],
         summary: "Start a metric Voice with 1 - w of its own motion (default w = 0).",
-        details: "Research only. Set before placement in 0..=1. At 1 the Voice waits for a habitat attack. A group of such Voices stays silent until it hears one. Other timing presets warn and ignore positive weights.",
+        details: "Set before placement in [0,1] on `metric()`. At 1 the clock waits for a detectable habitat attack. Give at least one Voice a way to start, or the group stays silent. The attack sets phase only. The starting rate comes from the center of `temporal_basin()`. At 0 the clock starts as usual. Other timing presets warn and ignore positive weights.",
     },
     FnDoc {
         name: "entrainment",

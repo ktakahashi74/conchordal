@@ -17,6 +17,7 @@ Conchordal のリズムは、あらかじめ並べた発音時刻表ではない
 - `entrainment(strength)` — `0..1` の重み。`metric()` では拍への速度・位相引力を、`entrained()` と `flow()` では音響参加費用の強さを調整する。`0` にすると音響によるタイミング影響が外れる（`flow()` の不規則間隔は残る）。
 - `intrinsic_rate(hz)` — `entrained()` と `flow()` の身体尺度（`0.01..=200` Hz、既定 `2` Hz）。この身体周期（`1/hz`）が有限音長（`cycles()`）と `rest(periods)` を連動して伸縮させる（ADSR のリリース時間は物理秒のまま保つ）。
 - `rhythm_role("beat" | "subdivision" | "accent" | "texture")` — `metric()` における拍上の役割。`accent` はより強い音を放射することで、実際の音圧を通じて共有の拍節推定器に小節の芽生えを促す。
+- `listen_first(w)` — `metric()` の Voice が、初めに自分から動く分をどれだけ減らすかを、配置前に決める（`0..1`、既定 `0`）。たとえば、先に鳴る Voice はそのままにして、後から入る方に `.metric().cycles(2).listen_first(1)` と書く。打音が聴こえるまで待ち、そこから拍の位相を取る。初めの速さは `temporal_basin()` の中心で決まる。全員が待てば無音のままで、音が鳴っても打音として聴き取れなければ入り始めない。`sustain()` で初めに鳴らす持続音は拍を待たない。
 - `microtiming(offset)` — `metric()` の符号付き拍位相ずれ（`-0.5..0.5`、`0.5` で裏拍を狙う）。
 - `measure_accent(amount)` — 拍節推定器が小節構造を検出したときだけ働く弱い強弱（`0..1`、既定 `0`）。均一な入力に対して勝手に拍子を作り出すことはない。
 - `follow_rhythm(weight)` — `entrained()` と `flow()` に使う（`0..1`、既定 `0`）。`habitat_bus` のすべての音から聴こえるリズムに合う時刻へ、発音を寄せる。[速さの違う Voice を一つの時間に置く](#速さの違う-voice-を一つの時間に置く)を参照。

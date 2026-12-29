@@ -37,7 +37,7 @@ Conchordal separates defaults from opt-in choices:
    such as `follow_own_sequence()`, `melodic_continuity()`,
    `phrase_boundary()`, `follow_tonal_context()`, `dwell()`,
    `rest_on_habituation()`, `respond_to_onsets()`, `remember_pitch_set()`, and
-   `harmonic_rhythm()`, `follow_rhythm()`, `move_along()`, `gather_moves()`, and
+   `harmonic_rhythm()`, `listen_first()`, `follow_rhythm()`, `move_along()`, `gather_moves()`, and
    `move_on()` — have zero effect until you ask for them.
 3. **Profiles**: `listener_profile("tonal")` enables a ready-made audition
    bundle (`follow_own_sequence(0.05)`, `melodic_continuity(0.00076066292)`,

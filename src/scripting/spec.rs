@@ -423,6 +423,10 @@ impl PopulationSpec {
         self.control.phonation.tie_repeats = true;
     }
 
+    pub(super) fn set_listen_first(&mut self, weight: f32) {
+        self.control.phonation.listen_first = weight;
+    }
+
     pub(super) fn set_follow_rhythm(&mut self, value: f32) {
         self.control.phonation.follow_rhythm = value;
     }
@@ -736,10 +740,6 @@ impl PopulationSpec {
             self.warn("tail_roughness_aversion() expects a finite weight in [0, 1]; clamped (infinities saturate, NaN becomes 0)".into());
         }
         self.control.pitch.research.tail_roughness_aversion = crate::core::float::sanitize01(value);
-    }
-
-    pub(super) fn set_listen_first(&mut self, weight: f32) {
-        self.control.phonation.research.listen_first = weight;
     }
 
     pub(super) fn set_syncopate(&mut self, amount: f32) {

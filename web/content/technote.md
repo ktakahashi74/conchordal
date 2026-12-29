@@ -349,6 +349,10 @@ $$ f_{\mathrm{eff}} = (1 - \ell)\,f_{\mathrm{int}} + \ell\,f_{\mathrm{beat}}, \q
 
 where $\mathrm{err}(\cdot) \in [-0.5, 0.5]$ is wrapped phase error in cycles and $K$ keeps $\dot\varphi > 0$. Each Voice's `rhythm_role` scales its radiated onset amplitude—`beat` ($1.0$), `subdivision` ($0.7$), `accent` ($2.5$), `texture` ($0.85$)—so recurring accents naturally lead the meter to induce a measure without internal signaling. Optional `measure_accent(amount)` multiplies onset strength by $1 + 0.35\cdot\mathrm{amount}\cdot c_{\mathrm{meas}}\cos\varphi_{\mathrm{meas}}$ relative to the observed accent circular mean.
 
+`listen_first(w)` (Candidate, set at creation, default $0$) starts the clock with motion $1-w$. Zero leaves the clock unchanged. Below $0.1$ motion the clock offers no onset opportunities. At $w=1$ someone must start with a sound the habitat can detect as an attack. If everyone waits, the group stays silent. The initial held note of `sustain()` starts independently of this clock.
+
+The clock takes only phase from the attack. Its starting rate comes from the center of `temporal_basin()`. Beat confidence draws the attack phase toward the estimated beat before the `microtiming()` offset is added. The less motion the clock has, the more it adjusts its phase. Attacks in agreement reinforce motion. If the next beat passes without an attack, motion decays toward its initial value with a time constant of three cycles.
+
 ### Acoustic Participation (`entrained()` and `flow()`)
 
 Participation separates causal habitat observation from bodily due time. Subtracting known self PCM from the habitat mix, the observer projects recurrence cycles and a 57-feature cumulative regression energy forecast (§6.5) across a ~4-second horizon at $20\,\mathrm{ms}$ resolution. Candidate timing cost combines squared displacement in participation periods, distance from experienced external 3-band energy contexts in two post-onset windows, and a 3-band overlap integral against the Voice's duration/ADSR envelope proxy (or 16-bin body footprint). Voluntary omission incurs cost $1 + n_{\mathrm{skips}}$, preventing bounded acoustic costs from silencing a Voice permanently.
@@ -565,6 +569,7 @@ This chapter summarizes which commitments of the Manifesto the running instrumen
 | `microtiming` | `CoupledTimingSpec` | cycles | Signed beat-phase offset for `metric()` Voices. |
 | `intrinsic_rate` | `CoupledTimingSpec` | Hz | Fixed bodily rate for `entrained()`/`flow()` (default $2.0$). |
 | `follow_rhythm` | `PhonationControl` | $[0, 1]$ | Weight of the shared rhythm in the attack times of `entrained()`/`flow()` Voices (default $0$). |
+| `listen_first` | `PhonationControl` | $[0, 1]$ | Fraction of initial motion a `metric()` clock gives up (default $0$). |
 | `move_along` | `PhonationControl` | $[0, 1]$ | Gives an `entrained()` Voice with `follow_rhythm()` a moving body; the value is how much the body keeps moving on its own (default: no body). |
 | `gather_moves` | `PhonationControl` | $[0, 1]$ | How surely a Voice with a moving body keeps a moved pitch for a turn at which more of the body arrives (default $0$). |
 | `temperature` | `PitchCore` | Float $\ge 0$ | Pitch-search stochasticity ($0$ greedy; higher explores). |

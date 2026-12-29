@@ -785,6 +785,17 @@ fn line(start_hz: i64, end_hz: i64) -> Placement;
 /// Evidence: Not a mechanism (macro form): scenario timing, placement or release; input mechanisms retain their own labels.
 fn linear(ramp: Ramp) -> Ramp;
 
+/// Start a metric Voice with 1 - w of its own motion (default w = 0).
+/// Set before placement in [0,1] on `metric()`. At 1 the clock waits for a detectable habitat attack. Give at least one Voice a way to start, or the group stays silent. The attack sets phase only. The starting rate comes from the center of `temporal_basin()`. At 0 the clock starts as usual. Other timing presets warn and ignore positive weights.
+/// Evidence: Candidate: heard attacks give a still metric clock its phase and reinforce its motion (§9.3.163).
+/// Evidence: Author rule: the initial motion is one minus the weight. The clock uses the body's threshold, push and three-cycle decay. Zero leaves the clock unchanged.
+fn listen_first(population_spec: PopulationSpec, w: f64) -> PopulationSpec;
+/// Start a metric Voice with 1 - w of its own motion (default w = 0).
+/// Set before placement in [0,1] on `metric()`. At 1 the clock waits for a detectable habitat attack. Give at least one Voice a way to start, or the group stays silent. The attack sets phase only. The starting rate comes from the center of `temporal_basin()`. At 0 the clock starts as usual. Other timing presets warn and ignore positive weights.
+/// Evidence: Candidate: heard attacks give a still metric clock its phase and reinforce its motion (§9.3.163).
+/// Evidence: Author rule: the initial motion is one minus the weight. The clock uses the body's threshold, push and three-cycle decay. Zero leaves the clock unchanged.
+fn listen_first(population_spec: PopulationSpec, w: i64) -> PopulationSpec;
+
 /// Weak onset emphasis following the emergent measure, amount 0-1 (default 0).
 /// Scales onset strength by 1 + 0.35 * amount * measure confidence * cos(measure phase). Zero phase follows observed accents. With no detected measure, strength stays unchanged. Does not schedule onsets or impose a grouping. Order-independent with metric/entrained/flow presets.
 /// Evidence: Author rule: phonation, participation, duration or articulation policy (§9.3.57); existing base defaults remain active.

@@ -2597,10 +2597,22 @@ fn parallel_branch_emits_outer_handle_actions_at_its_own_end() {
 }
 
 #[test]
-#[cfg(not(feature = "research"))]
-fn listen_first_is_absent_without_research() {
+fn listen_first_is_initial_only_and_requires_metric() {
+    for (chain, weight) in [
+        ("metric()", 0.0),
+        ("listen_first(1).metric().microtiming(0.5)", 1.0),
+        ("metric().listen_first(0.5)", 0.5),
+        ("metric().listen_first(2)", 1.0),
+        ("metric().listen_first(-1)", 0.0),
+        ("entrained().listen_first(1)", 0.0),
+        ("flow().listen_first(1)", 0.0),
+    ] {
+        let spec =
+            first_spawn_spec_for_script(&format!("place(harmonic().{chain},at(220)); wait(1);"));
+        assert_eq!(spec.control.phonation.listen_first, weight, "{chain}");
+    }
     assert!(
-        run_script_err("let s=harmonic().metric().listen_first(0);")
+        run_script_err("let p=place(harmonic().metric(),at(220)); p.listen_first(1);")
             .to_string()
             .contains("listen_first")
     );
@@ -3299,32 +3311,6 @@ mod research {
                     .any(|w| w.message.contains("tail_roughness_aversion"))
             );
         }
-    }
-
-    #[test]
-    fn listen_first_is_initial_only_and_requires_metric() {
-        for (chain, weight) in [
-            ("metric()", 0.0),
-            ("listen_first(1).metric().microtiming(0.5)", 1.0),
-            ("metric().listen_first(0.5)", 0.5),
-            ("metric().listen_first(2)", 1.0),
-            ("metric().listen_first(-1)", 0.0),
-            ("entrained().listen_first(1)", 0.0),
-            ("flow().listen_first(1)", 0.0),
-        ] {
-            let spec = first_spawn_spec_for_script(&format!(
-                "place(harmonic().{chain},at(220)); wait(1);"
-            ));
-            assert_eq!(
-                spec.control.phonation.research.listen_first, weight,
-                "{chain}"
-            );
-        }
-        assert!(
-            run_script_err("let p=place(harmonic().metric(),at(220)); p.listen_first(1);")
-                .to_string()
-                .contains("listen_first")
-        );
     }
 
     #[test]

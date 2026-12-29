@@ -15,6 +15,7 @@ struct ExpressionClock {
 #[derive(Clone, Debug)]
 pub struct CouplingClock {
     pub(crate) beat: BeatClock,
+    motion: Option<BeatMotion>,
     #[cfg(feature = "research")]
     pub(crate) research: ResearchCouplingClock,
 }
@@ -24,10 +25,8 @@ pub struct CouplingClock {
 pub(crate) struct ResearchCouplingClock {
     pub(crate) expression: Option<crate::scenario::expression::Expression>,
     expression_clock: Option<ExpressionClock>,
-    motion: Option<BeatMotion>,
 }
 
-#[cfg(feature = "research")]
 #[derive(Clone, Debug)]
 struct BeatMotion {
     own: f64,
@@ -35,11 +34,10 @@ struct BeatMotion {
     carry: f64,
 }
 
-#[cfg(feature = "research")]
 impl CouplingClock {
     pub(super) fn listen_first(&mut self, weight: f32) {
         let own = 1.0 - f64::from(weight);
-        self.research.motion = (weight > 0.0).then_some(BeatMotion {
+        self.motion = (weight > 0.0).then_some(BeatMotion {
             own,
             motion: own,
             carry: 0.0,
@@ -49,7 +47,7 @@ impl CouplingClock {
     /// Both phases refer to the end of the observed hop, including the lead for action.
     pub(crate) fn hear_attack(&mut self, age_sec: f64, beat: crate::core::meter::MeterBand) {
         use crate::core::body_meter::{PUSH, STILL, wrap_half};
-        let Some(movement) = &mut self.research.motion else {
+        let Some(movement) = &mut self.motion else {
             return;
         };
         let attack = age_sec * f64::from(self.beat.intrinsic_rate_hz);
@@ -77,9 +75,7 @@ impl CouplingClock {
         movement.carry =
             1.0 + f64::from(crate::core::onset::REFRACTORY_SEC * self.beat.intrinsic_rate_hz);
     }
-}
 
-impl CouplingClock {
     pub(crate) fn new(
         coupling: f32,
         base_rate_hz: f32,
@@ -88,6 +84,7 @@ impl CouplingClock {
         seed: u64,
     ) -> Self {
         Self {
+            motion: None,
             beat: BeatClock::new(coupling, base_rate_hz, flow_depth, microtiming, seed),
             #[cfg(feature = "research")]
             research: Default::default(),
@@ -142,46 +139,32 @@ impl CouplingClock {
         subdivisions: Option<(u8, &mut Vec<CandidatePoint>)>,
     ) {
         let beat = rhythms.beat;
-        #[cfg(not(feature = "research"))]
-        self.beat
-            .gather_subdivided(fs, interval, beat, out, subdivisions);
-        #[cfg(feature = "research")]
-        {
-            if let Some(movement) = &mut self.research.motion {
-                use crate::core::body_meter::{KEEP_CYCLES, STILL};
-                let cycles = interval.end.saturating_sub(interval.start) as f64
-                    * f64::from(self.beat.intrinsic_rate_hz)
-                    / f64::from(fs);
-                let quiet = cycles - movement.carry;
-                movement.carry = (-quiet).max(0.0);
-                if quiet > 0.0 {
-                    movement.motion = movement.own
-                        + (movement.motion - movement.own) * (-quiet / KEEP_CYCLES).exp();
-                }
-                if movement.motion < STILL {
-                    return;
-                }
+        if let Some(movement) = &mut self.motion {
+            use crate::core::body_meter::{KEEP_CYCLES, STILL};
+            let cycles = interval.end.saturating_sub(interval.start) as f64
+                * f64::from(self.beat.intrinsic_rate_hz)
+                / f64::from(fs);
+            let quiet = cycles - movement.carry;
+            movement.carry = (-quiet).max(0.0);
+            if quiet > 0.0 {
+                movement.motion =
+                    movement.own + (movement.motion - movement.own) * (-quiet / KEEP_CYCLES).exp();
             }
-            let mut subdivisions = subdivisions;
-            let expression = self.research.expression.map(|e| {
+            if movement.motion < STILL {
+                return;
+            }
+        }
+        #[cfg(feature = "research")]
+        if let Some((expression, entry)) = self
+            .research
+            .expression
+            .map(|e| {
                 let entry = (e.start * f64::from(fs)).round() as Tick;
                 (e, entry)
-            });
-            let Some((expression, entry)) = expression.filter(|(_, entry)| interval.end > *entry)
-            else {
-                let cycle = self.beat.phase.floor();
-                let before = out.len();
-                self.beat
-                    .gather_subdivided(fs, interval, beat, out, subdivisions);
-                if self.research.motion.is_some() {
-                    // A heard phase can put a gate exactly at the right edge. The f32
-                    // crossing estimate may round past it while f64 phase reaches it.
-                    // Leave that unissued gate for the start of the next hop.
-                    let next = cycle + (out.len() - before) as f64 + 1.0;
-                    self.beat.phase = self.beat.phase.min(next.next_down());
-                }
-                return;
-            };
+            })
+            .filter(|(_, entry)| interval.end > *entry)
+        {
+            let mut subdivisions = subdivisions;
             if interval.start < entry {
                 self.beat.gather_subdivided(
                     fs,
@@ -274,6 +257,18 @@ impl CouplingClock {
                 .expect("frozen score clock");
             self.beat.phase = clock.phase
                 + clock.rate * (expression.score(end as f64 / f64::from(fs)) - clock.score);
+            return;
+        }
+        let cycle = self.beat.phase.floor();
+        let before = out.len();
+        self.beat
+            .gather_subdivided(fs, interval, beat, out, subdivisions);
+        if self.motion.is_some() {
+            // A heard phase can put a gate exactly at the right edge. The f32
+            // crossing estimate may round past it while f64 phase reaches it.
+            // Leave that unissued gate for the start of the next hop.
+            let next = cycle + (out.len() - before) as f64 + 1.0;
+            self.beat.phase = self.beat.phase.min(next.next_down());
         }
     }
 }
@@ -530,7 +525,7 @@ impl PhonationClock {
     }
 }
 
-#[cfg(all(test, feature = "research"))]
+#[cfg(test)]
 mod motion_tests {
     use super::*;
 

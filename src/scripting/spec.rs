@@ -738,6 +738,10 @@ impl PopulationSpec {
         self.control.pitch.research.tail_roughness_aversion = crate::core::float::sanitize01(value);
     }
 
+    pub(super) fn set_listen_first(&mut self, weight: f32) {
+        self.control.phonation.research.listen_first = weight;
+    }
+
     pub(super) fn set_syncopate(&mut self, amount: f32) {
         self.control.phonation.research.syncopate = if amount.is_finite() && amount >= 0.0 {
             amount

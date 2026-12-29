@@ -59,13 +59,14 @@ const LEAN: f64 = 0.05;
 /// another level.
 const INERTIA: f64 = 0.5;
 /// Motion that one fully supported attack adds.
-const PUSH: f64 = 0.5;
+pub(crate) const PUSH: f64 = 0.5;
 /// Share of a neighbor's motion that a part takes up.
 const CARRY: f64 = 0.5;
 /// Share of the phase error that a moving part corrects at an attack.
 const PHASE_GAIN: f64 = 0.6;
 /// Below this motion a part has no movement of its own to keep.
-const STILL: f64 = 0.1;
+pub(crate) const STILL: f64 = 0.1;
+pub(crate) const KEEP_CYCLES: f64 = 3.0;
 /// Rates within this many octaves are the same level.
 const SAME_OCT: f64 = 0.1;
 /// Index steps between neighboring levels: a ratio of two, and nearly three.
@@ -117,7 +118,7 @@ impl Body {
             .into_iter()
             .map(|(natural_hz, weight)| Part {
                 natural_hz,
-                keep_cycles: 3.0,
+                keep_cycles: KEEP_CYCLES,
                 weight,
             })
             .collect(),
@@ -235,7 +236,7 @@ struct Met {
     kept: bool,
 }
 
-fn wrap_half(cycles: f64) -> f64 {
+pub(crate) fn wrap_half(cycles: f64) -> f64 {
     cycles - cycles.round()
 }
 

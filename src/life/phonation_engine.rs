@@ -350,6 +350,10 @@ impl PhonationEngine {
         generation: u32,
     ) {
         self.felt = FeltVoice::new(control, seed, id, generation);
+        #[cfg(feature = "research")]
+        if let PhonationClock::Coupling(clock) = &mut self.clock {
+            clock.listen_first(control.research.listen_first);
+        }
         if let PhonationClock::Participation(clock) = &mut self.clock {
             let gather = control.gather_moves;
             clock.moving_body = (control.move_along)

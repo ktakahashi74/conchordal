@@ -1239,6 +1239,12 @@ impl ScriptContext {
         };
         #[cfg(feature = "research")]
         {
+            if control.phonation.research.listen_first > 0.0
+                && population_spec.spec.timing != Some(TimingAxis::Metric)
+            {
+                warn_at("listen_first", "listen_first() requires metric(); ignored");
+                control.phonation.research.listen_first = 0.0;
+            }
             if control.phonation.research.syncopate > 0.0
                 && (population_spec.spec.timing != Some(TimingAxis::Metric)
                     || population_spec.spec.microtiming.unwrap_or(0.0) != 0.0)

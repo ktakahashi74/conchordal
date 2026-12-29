@@ -24,6 +24,59 @@ pub struct CouplingClock {
 pub(crate) struct ResearchCouplingClock {
     pub(crate) expression: Option<crate::scenario::expression::Expression>,
     expression_clock: Option<ExpressionClock>,
+    motion: Option<BeatMotion>,
+}
+
+#[cfg(feature = "research")]
+#[derive(Clone, Debug)]
+struct BeatMotion {
+    own: f64,
+    motion: f64,
+    carry: f64,
+}
+
+#[cfg(feature = "research")]
+impl CouplingClock {
+    pub(super) fn listen_first(&mut self, weight: f32) {
+        let own = 1.0 - f64::from(weight);
+        self.research.motion = (weight > 0.0).then_some(BeatMotion {
+            own,
+            motion: own,
+            carry: 0.0,
+        });
+    }
+
+    /// Both phases refer to the end of the observed hop, including the lead for action.
+    pub(crate) fn hear_attack(&mut self, age_sec: f64, beat: crate::core::meter::MeterBand) {
+        use crate::core::body_meter::{PUSH, STILL, wrap_half};
+        let Some(movement) = &mut self.research.motion else {
+            return;
+        };
+        let attack = age_sec * f64::from(self.beat.intrinsic_rate_hz);
+        let heard = f64::from(beat.phase) / std::f64::consts::TAU;
+        let target = attack
+            + f64::from(beat.confidence) * wrap_half(heard - attack)
+            + f64::from(self.beat.microtiming);
+        let error = wrap_half(target - self.beat.phase);
+        let agreement = if movement.motion < STILL {
+            1.0
+        } else {
+            (std::f64::consts::TAU * error).cos().max(0.0)
+        };
+        let free = 1.0 - movement.motion;
+        let placed = self.beat.phase + free * error;
+        // A phase correction cannot consume or replay a moving clock's next gate.
+        let cycle = self.beat.phase.floor();
+        self.beat.phase = if movement.motion < STILL {
+            placed.rem_euclid(1.0)
+        } else {
+            placed.clamp(cycle, (cycle + 1.0).next_down())
+        };
+        movement.motion += PUSH * free * agreement;
+        // Allow the listener's onset window around the next expected attack.
+        movement.carry =
+            1.0 + f64::from(crate::core::onset::REFRACTORY_SEC * self.beat.intrinsic_rate_hz);
+    }
 }
 
 impl CouplingClock {
@@ -94,18 +147,41 @@ impl CouplingClock {
             .gather_subdivided(fs, interval, beat, out, subdivisions);
         #[cfg(feature = "research")]
         {
-            let mut subdivisions = subdivisions;
-            let Some(expression) = self.research.expression else {
-                return self
-                    .beat
-                    .gather_subdivided(fs, interval, beat, out, subdivisions);
-            };
-            let entry = (expression.start * f64::from(fs)).round() as Tick;
-            if interval.end <= entry {
-                return self
-                    .beat
-                    .gather_subdivided(fs, interval, beat, out, subdivisions);
+            if let Some(movement) = &mut self.research.motion {
+                use crate::core::body_meter::{KEEP_CYCLES, STILL};
+                let cycles = interval.end.saturating_sub(interval.start) as f64
+                    * f64::from(self.beat.intrinsic_rate_hz)
+                    / f64::from(fs);
+                let quiet = cycles - movement.carry;
+                movement.carry = (-quiet).max(0.0);
+                if quiet > 0.0 {
+                    movement.motion = movement.own
+                        + (movement.motion - movement.own) * (-quiet / KEEP_CYCLES).exp();
+                }
+                if movement.motion < STILL {
+                    return;
+                }
             }
+            let mut subdivisions = subdivisions;
+            let expression = self.research.expression.map(|e| {
+                let entry = (e.start * f64::from(fs)).round() as Tick;
+                (e, entry)
+            });
+            let Some((expression, entry)) = expression.filter(|(_, entry)| interval.end > *entry)
+            else {
+                let cycle = self.beat.phase.floor();
+                let before = out.len();
+                self.beat
+                    .gather_subdivided(fs, interval, beat, out, subdivisions);
+                if self.research.motion.is_some() {
+                    // A heard phase can put a gate exactly at the right edge. The f32
+                    // crossing estimate may round past it while f64 phase reaches it.
+                    // Leave that unissued gate for the start of the next hop.
+                    let next = cycle + (out.len() - before) as f64 + 1.0;
+                    self.beat.phase = self.beat.phase.min(next.next_down());
+                }
+                return;
+            };
             if interval.start < entry {
                 self.beat.gather_subdivided(
                     fs,
@@ -450,6 +526,65 @@ impl PhonationClock {
                 comparison: Default::default(),
                 gate_index: 0,
             })),
+        }
+    }
+}
+
+#[cfg(all(test, feature = "research"))]
+mod motion_tests {
+    use super::*;
+
+    #[test]
+    fn a_gate_on_the_hop_boundary_belongs_to_the_next_hop() {
+        let rhythms = MeterState::default();
+        let mut clock = CouplingClock::new(0.95, 2.0, 0.0, 0.0, 1);
+        clock.listen_first(0.5);
+        clock.beat.phase = 1.0 - 512.0 / 24_000.0;
+        let mut out = Vec::new();
+        clock.gather_rhythm(48_000.0, 0, 512, &rhythms, &mut out);
+        assert!(out.is_empty());
+        clock.gather_rhythm(48_000.0, 512, 1024, &rhythms, &mut out);
+        assert_eq!(out, [CandidatePoint { tick: 512, gate: 0 }]);
+    }
+
+    #[test]
+    fn hearing_a_nearby_attack_neither_skips_nor_replays_a_gate() {
+        let rhythms = MeterState::default();
+        for (phase, age_sec, count) in [(0.99, 0.02, 1), (0.01, -0.02, 0)] {
+            let mut clock = CouplingClock::new(0.95, 2.0, 0.0, 0.0, 1);
+            clock.listen_first(0.5);
+            clock.beat.phase = phase;
+            clock.hear_attack(age_sec, rhythms.beat);
+            let mut out = Vec::new();
+            clock.gather_rhythm(48_000.0, 0, 4_800, &rhythms, &mut out);
+            assert_eq!(out.len(), count);
+        }
+    }
+
+    #[test]
+    fn still_voice_waits_for_sound_and_keeps_its_offset() {
+        let fs = 48_000.0;
+        let silence = MeterState::default();
+        let mut confident = silence;
+        confident.beat.freq_hz = 2.0;
+        confident.beat.confidence = 1.0;
+        for (offset, expected) in [(0.0, 24_000), (0.5, 12_000)] {
+            let mut clock = CouplingClock::new(0.95, 2.0, 0.0, offset, 1);
+            clock.listen_first(1.0);
+            let mut out = Vec::new();
+            // A confirmed meter alone cannot start the Voice.
+            clock.gather_rhythm(fs, 0, 49_200, &confident, &mut out);
+            assert!(out.is_empty());
+            // At 1.025 s we learn of an attack at 1 s, with no confirmed beat.
+            clock.hear_attack(0.025, silence.beat);
+            clock.gather_rhythm(fs, 49_200, 73_200, &silence, &mut out);
+            assert_eq!(out.len(), 1);
+            assert_eq!(out[0].tick, 48_000 + expected);
+            out.clear();
+            for start in (73_200..553_200).step_by(480) {
+                clock.gather_rhythm(fs, start, start + 480, &silence, &mut out);
+            }
+            assert!(out.last().is_some_and(|point| point.tick < 480_000));
         }
     }
 }

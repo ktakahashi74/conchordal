@@ -139,6 +139,7 @@ impl NumberCheck<'_> {
             | "gather_moves"
             | "articulation_persistence"
             | "entrainment"
+            | "listen_first"
             | "measure_accent"
             | "respawn_min_consonance" => (0.0, 1.0),
             "avoid_neighbors"

@@ -345,6 +345,8 @@ pub(super) fn register_spec_methods(engine: &mut Engine, ctx: &Arc<Mutex<ScriptC
             ("microtiming", PopulationSpec::set_microtiming),
             ("measure_accent", PopulationSpec::set_measure_accent),
             #[cfg(feature = "research")]
+            ("listen_first", PopulationSpec::set_listen_first),
+            #[cfg(feature = "research")]
             ("syncopate", PopulationSpec::set_syncopate),
         ],
     );

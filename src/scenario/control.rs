@@ -416,6 +416,7 @@ pub struct PhonationControl {
 #[cfg(feature = "research")]
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ResearchPhonationControl {
+    pub(crate) listen_first: f32,
     pub(crate) syncopate: f32,
     pub(crate) phrase_boundary: f64,
 }

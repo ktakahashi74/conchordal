@@ -1,7 +1,7 @@
 // Sample 7 — Heartbeat
 // A downbeat Voice marks the pulse; the colony follows the beat it hears.
 
-room("presentation", "maes_howe");
+room("presentation", "st_andrews_lyddington");
 output_gain(-4.0);
 
 // A deep attractor in a ~2 Hz tempo region: the pulse forms readily.

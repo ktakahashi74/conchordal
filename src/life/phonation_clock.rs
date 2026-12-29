@@ -359,7 +359,7 @@ impl ParticipationClock {
         self.comparison.apply(policy);
         let extra = self.adoption_candidate.take();
         #[cfg(feature = "research")]
-        if self.listen_first && !policy.prepare_body_turn(cursor, ctx.frame_end) {
+        if self.listen_first && !policy.prepare_body_entry(cursor, ctx.frame_end) {
             return None;
         }
         let tick = policy.candidate_with_shape(
@@ -393,6 +393,11 @@ impl ParticipationClock {
             .as_mut()
             .expect("selected participation candidate")
             .resolve(tick, sounded);
+        // Gathering can defer entry. Only an actual onset releases the clock.
+        #[cfg(feature = "research")]
+        if sounded {
+            self.listen_first = false;
+        }
         // A scheduled onset is an intention; its acoustic outcome is observed later.
         if let Some(prediction) = self.pending_prediction.take()
             && sounded

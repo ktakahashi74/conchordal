@@ -1863,7 +1863,7 @@ fn span_gap_ready_veto_keeps_target_and_initial_hold_obeys_the_block() {
 
 #[cfg(feature = "research")]
 #[test]
-fn listening_starts_a_hold_on_a_body_turn_and_keeps_it_through_stillness() {
+fn listening_starts_a_hold_on_a_body_turn_then_plays_through_stillness() {
     use crate::core::attack_rhythm::tests::heard;
     use crate::life::rhythm_follower::HeardRhythm;
     use std::sync::Arc;
@@ -1896,7 +1896,6 @@ fn listening_starts_a_hold_on_a_body_turn_and_keeps_it_through_stillness() {
         onset_allowed: true,
     };
     let (mut cmds, mut events, mut onsets) = (Vec::new(), Vec::new(), Vec::new());
-    let mut held = None;
     for now in (0..60 * fs).step_by(512) {
         let ctx = CoreTickCtx {
             now_tick: now,
@@ -1920,12 +1919,14 @@ fn listening_starts_a_hold_on_a_body_turn_and_keeps_it_through_stillness() {
         if now < 4 * fs {
             assert!(onsets.is_empty());
         }
-        if (40 * fs..48 * fs).contains(&now) {
-            let tone = engine.hold.tone_id.expect("a sounding hold");
-            assert_eq!(tone, *held.get_or_insert(tone));
-        }
     }
     assert!(onsets.iter().any(|o| o.onset_tick < 16 * fs));
+    // The part has stopped by now, but the Voice can still take its own turns.
+    assert!(
+        onsets
+            .iter()
+            .any(|o| (40 * fs..48 * fs).contains(&o.onset_tick))
+    );
     assert!(onsets.iter().any(|o| o.onset_tick >= 48 * fs));
 }
 

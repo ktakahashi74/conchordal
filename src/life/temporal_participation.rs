@@ -292,14 +292,13 @@ impl TemporalParticipation {
         body.sized = shared.sized().map(|(tick, _)| tick);
     }
 
-    /// The first attack belongs to the arrival itself. Later attacks retain the
-    /// usual choice among nearby times. A stopped part cancels even a pending plan.
+    /// Wait for the part's arrival, keeping a rounded entry across a hop boundary.
     #[cfg(feature = "research")]
-    pub(crate) fn prepare_body_turn(&mut self, now: u64, end: u64) -> bool {
+    pub(crate) fn prepare_body_entry(&mut self, now: u64, end: u64) -> bool {
         if !self.body_moves(now) {
             return false;
         }
-        if self.last_onset.is_none() && self.planned.is_none() {
+        if self.planned.is_none() {
             self.turn_with_body(now);
             if self.due_frame >= end as f64 {
                 return false;

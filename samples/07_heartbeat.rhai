@@ -1,6 +1,7 @@
 // Sample 7 — Heartbeat
 // A downbeat Voice marks the pulse; the colony follows the beat it hears.
 
+room("presentation", "maes_howe");
 output_gain(-4.0);
 
 // A deep attractor in a ~2 Hz tempo region: the pulse forms readily.
@@ -33,6 +34,7 @@ let downbeat = harmonic()
 let consonant_pulse = harmonic()
     .amp(0.045)
     .metric()
+    .listen_first(1.0)
     .cycles(3)
     .seek_consonance()
     .modes(harmonic_modes().count(6))

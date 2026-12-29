@@ -83,7 +83,7 @@ Samples 7–9 set the three timing verbs side by side.
 
 7. **Heartbeat** (`07_heartbeat.rhai`) — `metric()`: a dedicated downbeat
    Voice supports an explicit synchronization demonstration.
-   `rhythm_role()`, `microtiming()`.
+   `rhythm_role()`, `microtiming()`, `listen_first()`.
 8. **Murmuration** (`08_murmuration.rhai`) — `entrained()`: a flock without a
    conductor; each voice keeps its own pace and leans toward the recurrences
    it hears, and no shared beat is targeted. `entrainment()`.

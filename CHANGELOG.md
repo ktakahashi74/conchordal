@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Line layers its copies half as wide and more softly, with `spread(1/6)` instead of
+  1/3. The few-Hz beating within each note is much weaker.
+
 ## 0.6.8 — 2026-12-29
 
 - Build with the current stable Rust instead of a fixed version, and refresh the

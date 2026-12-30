@@ -13380,3 +13380,46 @@ Only the endpoints are supported. Zero preserves ordinary entry. As in §9.3.163
 In Entrances, seeds 1–8, the original A gave 891 onsets in all, at least 100 per seed. B adds the word to the five later Voices. In stage a they heard only from placement onwards and waited a median 4.301 cycles. With recent attacks in stage b this fell to 1.040 cycles. All 40 entries sounded in each stage, but suppressing turns during stillness even after entry left 713 and 737 onsets respectively. Stage c restored ordinary timing after the first sound. All eight seeds cleared the floor with 867 onsets in all, but high in seed 4 deferred twice and never entered (39/40). The first version of stage d put every deferred turn through ordinary timing selection. Even a moving part could then shift the entry. Ground in seed 1 came 464 frames later. All 40 entries sounded and the total was 879, but seed 5 fell from 101 to 98 as answer fell from nine to six onsets.
 
 Stage d2 keeps the exact arrival until the first sound whenever the part moves. All 40 entries sounded, with a median wait of 1.033 cycles. The eight onset counts were 113, 104, 105, 124, 101, 115, 102 and 108. Only seed 4 differed from c. High and answer entered on their own clocks at 67.353 and 69.766 seconds. In the other seven seeds both the onset sequences and WAV files matched c exactly. The author compared A and c in seed 1 and said “よくなってるきがする” (“I think it sounds better”). That recording of c is identical to d2 for seed 1. The changed seed 4 has not been auditioned by the author. The defaults and bundled Entrances remain unchanged.
+
+<a id="tuned-by-ear-20261230"></a>
+### 9.3.165 2026-12-30: Voices that take a pitch for consonance tune by ear (BEAT-FIX-20261230)
+
+**Request.** The author saw and heard beating of a few Hz in the public demo and asked for a root solution.
+
+**Cause.** A pitch taken from the Consonance Field misses its simple ratio by 1 to 6 cents, and partials meant to coincide then beat at 1 to 3 Hz. In Colony this accounts for about 86 % of the predicted beating. The 12.5-cent grid is only part of it. Partials that share an auditory band shift the field's own peaks: at 1536 bins per octave a peak is within 1.0 cent beside one Voice, and up to 3.0 cents off beside a fifth or a major triad. `consonance().peak()` also added a random offset of up to 6 cents.
+
+**Change (Principle, default).** The field still chooses the interval. The last few cents come from the radiated sound: a spectrum of the last third of a second of the habitat bus gives the partials now sounding, and the Voice takes the pitch where its own partials beat most slowly against them, within one bin (12.5 cents). This applies to `consonance()` placement, `respawn_consonance()` and free moves by `seek_consonance()`. A landing within 1 cent of the held pitch counts as no move. `at()`, `random()`, `dissonance()`, `edge()` and `gap()` are unchanged. An opt-in word, `respawn_in_tune()`, was tried first. The author objected that such a word implies the instrument is out of tune without it, and it was removed before any release.
+
+**Alternatives.** Coinciding partials of Colony births, 8 seeds:
+
+| Pitch taken from | Predicted beating | Within 0.3 cents |
+|---|---|---|
+| field, 96 bins per octave (before) | 3.21 | 20 % |
+| field, 192 bins | 3.05 | 21 % |
+| field, 384 bins | 4.19 | 22 % |
+| parabola through the field peak | 2.44 | 15 % |
+| parabola through the harmonicity peak | 2.69 | 14 % |
+| partials of the sound (adopted) | 0.02 | 99 % |
+
+For moves, leaving out the Voice's own partials or weighting by their strength gave worse landings and was dropped.
+
+**Pieces.** Line layers its copies with `spread(1/6)` instead of 1/3, the author's pick by ear. Colony takes `respawn_spacing(210.0)` instead of 10 and `respawn_settle(consonance(98.0, 824.0))` instead of 68 Hz up, because tuning alone leaves the faster beating between low Voices. The author heard this version in the GUI ("only small beats remain", with more of a just-intonation feel). Regular modulation in the rendered Colony, mean of 24 seeds:
+
+| Version | 1.4–3 Hz | 3–7 Hz | 7–12 Hz |
+|---|---|---|---|
+| before | 0.70 | 0.47 | 0.83 |
+| tuned, same score | 0.28 | 0.49 | 0.98 |
+| tuned, new score | 0.34 | 0.06 | 0.25 |
+
+Colony plays about 1 dB quieter (8 seeds) and its mean lowest pitch rises from 96 to 119 Hz. In Entrances (8 seeds) the share of coinciding partials within 1 cent rises from 34 to 69 %, and moves over 12.5 cents fall from 74 to 68 per minute. In Line the modulation falls from 0.68 to 0.36.
+
+**Cost.** The mean native hop of Entrances is 1.03 ms before and 1.04 ms after.
+
+**Limits.**
+- The modulation measured in the sound of Entrances did not fall (0.66 to 0.68). Its mistuning beats were mostly slower than 1.4 Hz, and most of what is measured has no matching pair of partials.
+- `motion()` moves a sounding Voice off its tuned pitch again.
+- Nothing retunes a Voice between moves when the others change.
+- With `reattack_above(0)`, as in Line, a step of 1 to 25 cents still attacks again, 0.6 times a minute (1.1 before).
+- No phone or tablet has played the new versions.
+
+**Checks.** Unit tests cover the reading of partials, a consonance birth on the ratio beside the bin, and a move that lands in tune and then holds. The reference hashes of the harmonic, modal and habituation scenes were recaptured in both CPU feature groups.

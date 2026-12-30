@@ -10,6 +10,9 @@
   partials that should coincide beat at a few Hz. Existing pieces change slightly.
   `at()`, `random()` and the other placements are unchanged, and `spread()` still adds
   beating on purpose.
+- Colony keeps its newborns at least 210 cents from living Voices instead of 10, and
+  they are born from 98 Hz up instead of 68. Low Voices beat against each other much
+  less.
 
 ## 0.6.8 — 2026-12-29
 

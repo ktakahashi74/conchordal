@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.9 — 2026-12-30
 
 - Line layers its copies half as wide and more softly, with `spread(1/6)` instead of
   1/3. The few-Hz beating within each note is much weaker.
@@ -13,6 +13,12 @@
 - Colony keeps its newborns at least 210 cents from living Voices instead of 10, and
   they are born from 98 Hz up instead of 68. Low Voices beat against each other much
   less.
+- Let Voices listen before they enter. With `listen_first(1)` a `metric()` Voice waits
+  for an attack and enters on the next beat, and an `entrained()` Voice with
+  `follow_rhythm()` and `move_along()` waits for the first arrival of its own part. The
+  word is a candidate and does nothing unless a score calls it.
+- The sample Heartbeat uses `listen_first(1)` and declares the smaller
+  `st_andrews_lyddington` room, so it plays differently and drier.
 
 ## 0.6.8 — 2026-12-29
 

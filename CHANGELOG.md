@@ -4,9 +4,10 @@
 
 - Line layers its copies half as wide and more softly, with `spread(1/6)` instead of
   1/3. The few-Hz beating within each note is much weaker.
-- A Voice born through `consonance()` or `respawn_consonance()` tunes its partials to
-  the ones already sounding. Until now it could miss the simple ratio by several cents,
-  and partials that should coincide beat at a few Hz. Existing pieces change slightly.
+- A Voice that takes a pitch for consonance tunes its partials to the ones already
+  sounding: at birth through `consonance()` or `respawn_consonance()`, and at every move
+  by `seek_consonance()`. Until now it could miss the simple ratio by several cents, and
+  partials that should coincide beat at a few Hz. Existing pieces change slightly.
   `at()`, `random()` and the other placements are unchanged, and `spread()` still adds
   beating on purpose.
 

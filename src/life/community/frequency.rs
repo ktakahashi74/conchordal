@@ -1,8 +1,7 @@
 use super::{Community, Voice};
 use crate::core::float::unit_gaussian;
 use crate::core::landscape::Landscape;
-use crate::core::mode_pattern::DEFAULT_MODE_COUNT;
-use crate::life::sound::BodyKind;
+use crate::life::intonation::Ear;
 use crate::life::voice::SoundBody;
 use crate::life::voice::sound_body::build_sound_body_from_control;
 use crate::scenario::control::VoiceControl;
@@ -521,7 +520,7 @@ impl Community {
     /// The pitch within one bin of `freq_hz` where the partials of a Voice built from `control`
     /// beat most slowly against those now sounding in the habitat. `None` when none is near.
     pub(super) fn tuned_by_ear(
-        &mut self,
+        &self,
         control: &VoiceControl,
         landscape: &Landscape,
         freq_hz: f32,
@@ -535,13 +534,7 @@ impl Community {
             &mut SmallRng::seed_from_u64(0),
         )
         .snapshot();
-        let ratios: Vec<f32> = match (&body.ratios, body.kind) {
-            (Some(ratios), _) => ratios.to_vec(),
-            (None, BodyKind::Sine) => vec![1.0],
-            (None, _) => (1..=DEFAULT_MODE_COUNT).map(|k| k as f32).collect(),
-        };
-        let reach = landscape.acoustic.space.step().exp2();
-        self.recent_sound.partials().tune(freq_hz, &ratios, reach)
+        Ear::new(&self.recent_sound, &body).tune(freq_hz, landscape.acoustic.space.step().exp2())
     }
 
     #[allow(clippy::too_many_arguments)]

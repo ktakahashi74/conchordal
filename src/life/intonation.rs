@@ -1,13 +1,16 @@
-//! Tuning by ear: a Voice born for consonance lands on the partials already sounding.
+//! Tuning by ear: a Voice that takes a pitch for consonance lands on the partials already
+//! sounding, at birth and at every later move.
 //!
 //! The Consonance Field tells which interval to take but not its last few cents. It is sampled
 //! every 12.5 cents, and partials that share an auditory band move its peaks by up to about
 //! 3 cents, so a finer grid would not help. An interval read from it misses its simple ratio,
 //! and partials meant to coincide beat at a few Hz. Beats are heard over time, so the partials
 //! are read here from a stretch of the waveform.
+use super::sound::{BodyKind, BodySnapshot};
+use crate::core::mode_pattern::DEFAULT_MODE_COUNT;
 use realfft::{RealFftPlanner, RealToComplex};
 use std::f32::consts::TAU;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// Length of the stretch: about one entry interval at the fastest shared beat (3 Hz), so the
 /// Voices already sounding are mostly steady within it.
@@ -15,6 +18,40 @@ const LISTEN_SEC: f32 = 1.0 / 3.0;
 /// Quietest partial that counts, relative to the strongest (-40 dB). It keeps spectral leakage
 /// from standing in for a partial where nothing sounds.
 const QUIETEST: f32 = 0.01;
+
+/// How one Voice listens when it takes a pitch: the shared sound and its own partials.
+#[derive(Clone)]
+pub(crate) struct Ear {
+    sound: Arc<Mutex<RecentSound>>,
+    ratios: Arc<[f32]>,
+}
+
+impl std::fmt::Debug for Ear {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Ear").field("ratios", &self.ratios).finish()
+    }
+}
+
+impl Ear {
+    pub(crate) fn new(sound: &Arc<Mutex<RecentSound>>, body: &BodySnapshot) -> Self {
+        let ratios = match (&body.ratios, body.kind) {
+            (Some(ratios), _) => ratios.clone(),
+            (None, BodyKind::Sine) => Arc::from([1.0]),
+            (None, _) => (1..=DEFAULT_MODE_COUNT).map(|k| k as f32).collect(),
+        };
+        Self {
+            sound: Arc::clone(sound),
+            ratios,
+        }
+    }
+
+    /// The pitch within the frequency ratio `reach` of `hz` where this Voice beats most slowly
+    /// against the partials now sounding. `None` when none is near.
+    pub(crate) fn tune(&self, hz: f32, reach: f32) -> Option<f32> {
+        let mut sound = self.sound.lock().unwrap_or_else(PoisonError::into_inner);
+        sound.partials().tune(hz, &self.ratios, reach)
+    }
+}
 
 /// The most recent habitat sound, as radiated.
 pub(crate) struct RecentSound {
@@ -123,12 +160,23 @@ impl HeardPartials {
 }
 
 #[cfg(test)]
+impl Ear {
+    /// An ear with a six-partial harmonic body that has just heard `partials` (Hz, amplitude).
+    pub(crate) fn having_heard(partials: &[(f64, f64)]) -> Self {
+        Self {
+            sound: Arc::new(Mutex::new(tests::heard(partials))),
+            ratios: Arc::from(tests::HARMONIC),
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
-    const HARMONIC: [f32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+    pub(super) const HARMONIC: [f32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
 
-    fn heard(partials: &[(f64, f64)]) -> RecentSound {
+    pub(super) fn heard(partials: &[(f64, f64)]) -> RecentSound {
         let mut sound = RecentSound::new(48_000.0);
         let pcm: Vec<f32> = (0..20_000)
             .map(|i| {

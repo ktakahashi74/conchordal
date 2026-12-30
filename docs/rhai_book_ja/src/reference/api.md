@@ -967,7 +967,7 @@ seek_consonance()
 
 適用対象：`PopulationSpec`のみ。 初期設定専用：`place()`より前に`PopulationSpec`へ設定する。
 
-Free movement toward better field positions; defaults to hill-climb and a 0.30-second glide. With this explicit intent and a final free pitch mode, `at(hz)` sets only the initial position. A later `freq()` or `anchor()` restores the lock; calling `seek_consonance()` after either restores movement. How pitch decisions land is resolved at placement: sustained voices glide, and finite gated voices snap at onsets. Explicit `glide()`, `gate_snap()`, `reattack_above()` and `pitch_core()` choices override their respective defaults in either builder order.
+Free movement toward better field positions; defaults to hill-climb and a 0.30-second glide. With this explicit intent and a final free pitch mode, `at(hz)` sets only the initial position. A later `freq()` or `anchor()` restores the lock; calling `seek_consonance()` after either restores movement. How pitch decisions land is resolved at placement: sustained voices glide, and finite gated voices snap at onsets. Each move tunes the Voice's partials to the ones already sounding near them. Explicit `glide()`, `gate_snap()`, `reattack_above()` and `pitch_core()` choices override their respective defaults in either builder order.
 
 **根拠:** 原理：入力となるH/Rの感覚機能。個々の式・定数の原典一致を認定する札ではない（§9.3.56、§9.3.104）。<br>作者規則：協和の評価と局所探索。重みとglideの既定値を含む（§9.3.98）。
 

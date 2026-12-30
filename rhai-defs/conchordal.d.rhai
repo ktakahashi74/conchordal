@@ -1462,7 +1462,7 @@ fn seed(value: i64);
 fn seed(pattern: ModePattern, value: i64) -> ModePattern;
 
 /// Free movement toward better field positions; defaults to hill-climb and a 0.30-second glide.
-/// With this explicit intent and a final free pitch mode, `at(hz)` sets only the initial position. A later `freq()` or `anchor()` restores the lock; calling `seek_consonance()` after either restores movement. How pitch decisions land is resolved at placement: sustained voices glide, and finite gated voices snap at onsets. Explicit `glide()`, `gate_snap()`, `reattack_above()` and `pitch_core()` choices override their respective defaults in either builder order.
+/// With this explicit intent and a final free pitch mode, `at(hz)` sets only the initial position. A later `freq()` or `anchor()` restores the lock; calling `seek_consonance()` after either restores movement. How pitch decisions land is resolved at placement: sustained voices glide, and finite gated voices snap at onsets. Each move tunes the Voice's partials to the ones already sounding near them. Explicit `glide()`, `gate_snap()`, `reattack_above()` and `pitch_core()` choices override their respective defaults in either builder order.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: consonance valuation and local search, including weights and glide defaults (§9.3.98).
 fn seek_consonance(population_spec: PopulationSpec) -> PopulationSpec;

@@ -2299,7 +2299,7 @@ mod tests {
                         * 0.03
                 })
                 .collect();
-            pop.recent_sound.hear(&pcm);
+            pop.hear(&pcm);
             (respawned, placed, uniform, rng.random::<u64>())
         };
         let cents = |hz: f32| (1200.0 * (hz / fifth).log2()).abs();

@@ -31,9 +31,9 @@ and `.spacing(min_erb)` to separate voices in ERB units (default `1.0` ERB for
 `consonance`).
 
 A Voice placed with `consonance` tunes its partials to the ones already
-sounding, so partials that coincide do not beat. Later moves by
-`seek_consonance()` can still land a few cents off. For beating on purpose, give
-the pitch with `at(hz)` or layer the Voice with `unison()` and `spread()`.
+sounding, and so does every later move by `seek_consonance()`. Partials that
+coincide then hardly beat. For beating on purpose, give the pitch with `at(hz)`
+or layer the Voice with `unison()` and `spread()`.
 
 ```rhai
 let anchor = harmonic()

@@ -75,7 +75,7 @@ pub struct Community {
     /// Last shared opportunity used by an entry.
     shared_entry_tick: Option<u64>,
     /// Kept once a Population tunes its replacements by ear.
-    pub(crate) recent_sound: super::intonation::RecentSound,
+    pub(crate) recent_sound: std::sync::Arc<std::sync::Mutex<super::intonation::RecentSound>>,
     pub(crate) research: ResearchCommunity,
     pub(crate) rest_enabled: bool,
     pub(crate) onset_habituation_config: Option<(crate::core::habituation::HabituationParams, f64)>,
@@ -307,7 +307,9 @@ impl Community {
             harmonic_ticks: Vec::new(),
             pending_entries: std::collections::VecDeque::new(),
             shared_entry_tick: None,
-            recent_sound: super::intonation::RecentSound::new(time.fs),
+            recent_sound: std::sync::Arc::new(std::sync::Mutex::new(
+                super::intonation::RecentSound::new(time.fs),
+            )),
             research: Default::default(),
 
             body_metabolism: Default::default(),
@@ -802,6 +804,10 @@ impl Community {
             Some(landscape),
             self.seed,
         );
+        spawned.pitch_ctl.ear = Some(super::intonation::Ear::new(
+            &self.recent_sound,
+            &spawned.body_snapshot(),
+        ));
         spawned.birth_tick = Some(self.time.frame_start_tick(self.current_frame));
         if let Some(observe) = self.auto_observe {
             spawned.life_accumulator = Some(super::telemetry::LifeAccumulator::new(
@@ -884,6 +890,14 @@ impl Community {
                 spacing_met,
             });
         }
+    }
+
+    /// Takes in the habitat sound radiated this hop, for the Voices that tune to it.
+    pub(crate) fn hear(&self, habitat: &[f32]) {
+        self.recent_sound
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .hear(habitat);
     }
 
     #[inline]

@@ -393,6 +393,7 @@ position, or to state the intent explicitly.",
 the initial position. A later `freq()` or `anchor()` restores the lock; calling \
 `seek_consonance()` after either restores movement. How pitch decisions land is resolved \
 at placement: sustained voices glide, and finite gated voices snap at onsets. \
+Each move tunes the Voice's partials to the ones already sounding near them. \
 Explicit `glide()`, `gate_snap()`, `reattack_above()` and `pitch_core()` choices override their respective defaults in either builder order.",
     },
     FnDoc {

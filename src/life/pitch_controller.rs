@@ -1,5 +1,5 @@
 use super::pitch_core::{AnyPitchCore, PitchCore, fill_occupancy_scan};
-use crate::core::landscape::Landscape;
+use crate::core::landscape::{Landscape, PitchObjectiveMode};
 use crate::core::log2space::Log2Space;
 use crate::core::meter::{MeterBand, MeterState};
 use crate::life::adaptation::{AdaptationContext, FeaturesNow};
@@ -151,6 +151,8 @@ pub struct PitchController {
     pub(crate) harmonic_evaluated: bool,
     #[cfg(feature = "research")]
     pub(crate) research: ResearchPitchController,
+    /// Tunes the landing of a move taken for consonance. `None` outside a Community.
+    pub(crate) ear: Option<crate::life::intonation::Ear>,
     core: AnyPitchCore,
     adaptation: AdaptationContext,
     target_pitch_log2: f32,
@@ -171,6 +173,10 @@ pub struct PitchController {
     /// Reusable buffer for the predictive fundamental-occupancy scan (Stage 1.5).
     occupancy_scan: Vec<f32>,
 }
+
+/// A move that lands this close to the pitch already held is no move. One cent is below any
+/// audible step and above the scatter of the heard partials.
+const SAME_PITCH_CENTS: f32 = 1.0;
 
 /// Subdivisions per beat and the band whose zero phase admits a proposal: the detected
 /// subdivision, otherwise the beat. `None` without a beat.
@@ -327,6 +333,7 @@ impl PitchController {
             harmonic_evaluated: false,
             #[cfg(feature = "research")]
             research: Default::default(),
+            ear: None,
 
             core,
 
@@ -873,6 +880,26 @@ impl PitchController {
             record.changed =
                 record.selected_log2.to_bits() != record.without_melodic_log2.to_bits();
         }
+        // The field chose where to go; the ear settles the last few cents.
+        if should_propose
+            && previous_target > 0.0
+            && target_pitch_log2 != previous_target
+            && pitch.landscape_weight > 0.0
+            && landscape.pitch_objective_mode == PitchObjectiveMode::Consonance
+            && let Some(ear) = &self.ear
+            && let Some(hz) = ear.tune(
+                target_pitch_log2.exp2(),
+                landscape.acoustic.space.step().exp2(),
+            )
+        {
+            let (lo, hi) = if min <= max { (min, max) } else { (fmin, fmax) };
+            let tuned = hz.log2().clamp(lo, hi);
+            target_pitch_log2 = if 1200.0 * (tuned - previous_target).abs() < SAME_PITCH_CENTS {
+                previous_target
+            } else {
+                tuned
+            };
+        }
         self.target_pitch_log2 = target_pitch_log2;
         #[cfg(feature = "research")]
         {
@@ -1395,6 +1422,76 @@ mod respond_tests {
         }
         ctl.dwell_trace_enabled = true;
         ctl
+    }
+
+    #[test]
+    fn a_move_for_consonance_lands_in_tune_and_then_holds() {
+        // One field peak, at the bin nearest a fifth above a sounding harmonic Voice.
+        let mut landscape =
+            Landscape::new(crate::core::log2space::production_space(48_000).unwrap());
+        let fifth = 237.0_f32 * 1.5;
+        let bin = landscape.acoustic.space.nearest_index(fifth);
+        let grid_hz = landscape.acoustic.space.centers_hz[bin];
+        let voice: Vec<_> = (1..=6)
+            .map(|k| (237.0 * f64::from(k), 0.03 / f64::from(k)))
+            .collect();
+        let pitch = PitchControl {
+            mode: PitchMode::Free,
+            freq: 330.0,
+            range_oct: 2.0,
+            temperature: Some(0.0),
+            proposal_interval_sec: Some(1.0),
+            ..Default::default()
+        };
+        let cents = |hz: f32, of: f32| (1200.0 * (hz / of).log2()).abs();
+        assert!(cents(grid_hz, fifth) > 1.0, "the bin already is the ratio");
+        let mut run = |ear: Option<crate::life::intonation::Ear>, mode| {
+            landscape.pitch_objective_mode = mode;
+            let sign = if mode == PitchObjectiveMode::Consonance {
+                1.0
+            } else {
+                -1.0
+            };
+            landscape.acoustic.consonance_field_score_eff.fill(0.0);
+            landscape.acoustic.consonance_field_score_eff[bin] = 50.0 * sign;
+            let mut ctl = controller(&pitch, &landscape.acoustic.space);
+            ctl.force_set_target_pitch_log2(330.0_f32.log2());
+            ctl.ear = ear;
+            let mut step = |from: f32| {
+                let moved = ctl.update_pitch_target(
+                    from,
+                    &MeterState::default(),
+                    1.5,
+                    &landscape,
+                    &pitch,
+                    &[],
+                    &[],
+                    0.0,
+                );
+                (moved, ctl.target_pitch_log2.exp2())
+            };
+            let (moved, first) = step(330.0);
+            assert!(moved);
+            let (again, second) = step(first);
+            assert!(
+                !again,
+                "a held pitch is not a new move: {first} -> {second}"
+            );
+            assert_eq!(first, second);
+            first
+        };
+        let ear = || Some(crate::life::intonation::Ear::having_heard(&voice));
+        let tuned = run(ear(), PitchObjectiveMode::Consonance);
+        assert!(cents(tuned, fifth) < 0.1, "tuned {tuned}");
+        // Without sound, or when the scene seeks dissonance, the field alone decides.
+        let silent = crate::life::intonation::Ear::having_heard(&[]);
+        for (ear, mode) in [
+            (None, PitchObjectiveMode::Consonance),
+            (Some(silent), PitchObjectiveMode::Consonance),
+            (ear(), PitchObjectiveMode::NegativeConsonance),
+        ] {
+            assert!(cents(run(ear, mode), grid_hz) < 0.01);
+        }
     }
 
     fn observe(ctl: &mut PitchController, scan: Option<Arc<[f32]>>, end: u64, known: bool) {

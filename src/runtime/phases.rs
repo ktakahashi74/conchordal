@@ -868,7 +868,7 @@ pub(super) fn render_and_route_audio(
         cfg.exiting.store(true, Ordering::SeqCst);
     }
     let habitat_chunk: Arc<[f32]> = Arc::from(frame.habitat);
-    state.pop.recent_sound.hear(&habitat_chunk);
+    state.pop.hear(&habitat_chunk);
     if state.pop.rest_enabled {
         for source in &state.schedule_renderer.rest_sources {
             if let Some(at) = source.quiet_at

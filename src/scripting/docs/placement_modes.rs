@@ -35,7 +35,8 @@ pub(super) const PLACEMENTS: &[FnDoc] = &[
         summary: "Target consonance maxima. Density cloud by default; `.peak()` for the extremum.",
         details: "`consonance(root)` takes a harmonic window around a root (default 1x-4x, set \
 multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is \
-1.0 ERB. For a Population, chooses founder Voice pitch positions inside the range; for Flora \
+1.0 ERB. For a Population, chooses founder Voice pitch positions inside the range and \
+tunes each founder's partials to the ones already sounding; for Flora \
 or Rain, sets the occupied frequency extent.",
     },
     FnDoc {

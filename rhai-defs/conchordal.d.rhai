@@ -284,37 +284,37 @@ fn brightness(population_spec: PopulationSpec, value: f64) -> PopulationSpec;
 fn brightness(population_spec: PopulationSpec, value: i64) -> PopulationSpec;
 
 /// Target consonance maxima. Density cloud by default; `.peak()` for the extremum.
-/// `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB. For a Population, chooses founder Voice pitch positions inside the range; for Flora or Rain, sets the occupied frequency extent.
+/// `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB. For a Population, chooses founder Voice pitch positions inside the range and tunes each founder's partials to the ones already sounding; for Flora or Rain, sets the occupied frequency extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 fn consonance(root_hz: f64) -> Placement;
 /// Target consonance maxima. Density cloud by default; `.peak()` for the extremum.
-/// `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB. For a Population, chooses founder Voice pitch positions inside the range; for Flora or Rain, sets the occupied frequency extent.
+/// `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB. For a Population, chooses founder Voice pitch positions inside the range and tunes each founder's partials to the ones already sounding; for Flora or Rain, sets the occupied frequency extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 fn consonance(min_hz: f64, max_hz: f64) -> Placement;
 /// Target consonance maxima. Density cloud by default; `.peak()` for the extremum.
-/// `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB. For a Population, chooses founder Voice pitch positions inside the range; for Flora or Rain, sets the occupied frequency extent.
+/// `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB. For a Population, chooses founder Voice pitch positions inside the range and tunes each founder's partials to the ones already sounding; for Flora or Rain, sets the occupied frequency extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 fn consonance(min_hz: f64, max_hz: i64) -> Placement;
 /// Target consonance maxima. Density cloud by default; `.peak()` for the extremum.
-/// `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB. For a Population, chooses founder Voice pitch positions inside the range; for Flora or Rain, sets the occupied frequency extent.
+/// `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB. For a Population, chooses founder Voice pitch positions inside the range and tunes each founder's partials to the ones already sounding; for Flora or Rain, sets the occupied frequency extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 fn consonance(root_hz: i64) -> Placement;
 /// Target consonance maxima. Density cloud by default; `.peak()` for the extremum.
-/// `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB. For a Population, chooses founder Voice pitch positions inside the range; for Flora or Rain, sets the occupied frequency extent.
+/// `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB. For a Population, chooses founder Voice pitch positions inside the range and tunes each founder's partials to the ones already sounding; for Flora or Rain, sets the occupied frequency extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).
 fn consonance(min_hz: i64, max_hz: f64) -> Placement;
 /// Target consonance maxima. Density cloud by default; `.peak()` for the extremum.
-/// `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB. For a Population, chooses founder Voice pitch positions inside the range; for Flora or Rain, sets the occupied frequency extent.
+/// `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB. For a Population, chooses founder Voice pitch positions inside the range and tunes each founder's partials to the ones already sounding; for Flora or Rain, sets the occupied frequency extent.
 /// Evidence: Not a mechanism (placement): reads H/R and the authored Consonance Field valuation; see set_roughness_aversion, set_harmonicity_preference and set_pitch_objective.
 /// Evidence: Principle: auditory H/R functions as input; this does not certify every kernel equation or constant (§9.3.56, §9.3.104).
 /// Evidence: Author rule: extrema, density, spacing or tension-based selection (§9.3.56).

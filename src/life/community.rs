@@ -74,6 +74,8 @@ pub struct Community {
     pending_entries: std::collections::VecDeque<PendingEntry>,
     /// Last shared opportunity used by an entry.
     shared_entry_tick: Option<u64>,
+    /// Kept once a Population tunes its replacements by ear.
+    pub(crate) recent_sound: super::intonation::RecentSound,
     pub(crate) research: ResearchCommunity,
     pub(crate) rest_enabled: bool,
     pub(crate) onset_habituation_config: Option<(crate::core::habituation::HabituationParams, f64)>,
@@ -305,6 +307,7 @@ impl Community {
             harmonic_ticks: Vec::new(),
             pending_entries: std::collections::VecDeque::new(),
             shared_entry_tick: None,
+            recent_sound: super::intonation::RecentSound::new(time.fs),
             research: Default::default(),
 
             body_metabolism: Default::default(),

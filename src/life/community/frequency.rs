@@ -1,11 +1,15 @@
 use super::{Community, Voice};
 use crate::core::float::unit_gaussian;
 use crate::core::landscape::Landscape;
-#[cfg(any(test, feature = "research"))]
+use crate::core::mode_pattern::DEFAULT_MODE_COUNT;
+use crate::life::sound::BodyKind;
 use crate::life::voice::SoundBody;
+use crate::life::voice::sound_body::build_sound_body_from_control;
 use crate::scenario::control::VoiceControl;
 use crate::scenario::{FieldSampling, FieldTarget, SpawnStrategy};
-use rand::{Rng, RngExt, distr::Distribution, distr::weighted::WeightedIndex};
+use rand::{
+    Rng, RngExt, SeedableRng, distr::Distribution, distr::weighted::WeightedIndex, rngs::SmallRng,
+};
 #[cfg(feature = "research")]
 use std::sync::Arc;
 
@@ -97,27 +101,20 @@ pub(crate) fn field_target_mass(
     }
 }
 
-#[cfg(feature = "research")]
 #[derive(Clone, Copy)]
 pub(super) struct SpawnCondition<'a> {
     control: Option<&'a VoiceControl>,
+    #[cfg(feature = "research")]
     temporal: bool,
 }
 
-#[cfg(not(feature = "research"))]
-#[derive(Clone, Copy)]
-pub(super) struct SpawnCondition<'a>(std::marker::PhantomData<&'a VoiceControl>);
-
 impl<'a> SpawnCondition<'a> {
-    #[cfg(feature = "research")]
-    pub(super) fn new(control: Option<&'a VoiceControl>, temporal: bool) -> Self {
-        Self { control, temporal }
-    }
-
-    #[cfg(not(feature = "research"))]
-    #[inline(always)]
-    pub(super) fn new(_: Option<&'a VoiceControl>, _: bool) -> Self {
-        Self(std::marker::PhantomData)
+    pub(super) fn new(control: Option<&'a VoiceControl>, _temporal: bool) -> Self {
+        Self {
+            control,
+            #[cfg(feature = "research")]
+            temporal: _temporal,
+        }
     }
 }
 
@@ -223,7 +220,7 @@ impl Community {
         landscape: &Landscape,
         rng: &mut R,
         reserved: &[f32],
-        _condition: SpawnCondition<'_>,
+        condition: SpawnCondition<'_>,
     ) -> f32 {
         let space = &landscape.acoustic.space;
         let n_bins = space.n_bins();
@@ -243,8 +240,8 @@ impl Community {
                 landscape,
                 rng,
                 reserved,
-                _condition.control,
-                _condition.temporal,
+                condition.control,
+                condition.temporal,
             );
         }
 
@@ -285,7 +282,7 @@ impl Community {
         let idx_max = space.nearest_index(max_freq);
         let bin_freq = |idx| space.freq_of_index(idx).clamp(min_freq, max_freq);
         let _temporal =
-            self.prepare_spawn_relations(landscape, _condition, || (min_freq * max_freq).sqrt());
+            self.prepare_spawn_relations(landscape, condition, || (min_freq * max_freq).sqrt());
 
         // Tension (Consonance only): aim at a metastable step below the strongest
         // peak — target = L_max - tension*(L_max - L_min) in field_score over the
@@ -504,7 +501,47 @@ impl Community {
             SpawnStrategy::Linear { .. } => idx_min,
         };
 
-        jitter_free_bin(pick_idx, rng)
+        let freq_hz = jitter_free_bin(pick_idx, rng);
+        // The jitter stands where nothing near the chosen bin sounds yet.
+        if let SpawnStrategy::Field {
+            target: FieldTarget::Consonance,
+            ..
+        } = strategy
+            && let Some(control) = condition.control
+            && let Some(tuned) = self
+                .tuned_by_ear(control, landscape, bin_freq(pick_idx))
+                .map(|hz| hz.clamp(min_freq, max_freq))
+            && !Self::is_range_occupied_with(&self.voices, tuned, min_dist_erb, reserved)
+        {
+            return tuned;
+        }
+        freq_hz
+    }
+
+    /// The pitch within one bin of `freq_hz` where the partials of a Voice built from `control`
+    /// beat most slowly against those now sounding in the habitat. `None` when none is near.
+    pub(super) fn tuned_by_ear(
+        &mut self,
+        control: &VoiceControl,
+        landscape: &Landscape,
+        freq_hz: f32,
+    ) -> Option<f32> {
+        // The preview body draws from its own stream, never from the ecology's.
+        let body = build_sound_body_from_control(
+            control,
+            freq_hz,
+            self.time.fs,
+            Some(landscape),
+            &mut SmallRng::seed_from_u64(0),
+        )
+        .snapshot();
+        let ratios: Vec<f32> = match (&body.ratios, body.kind) {
+            (Some(ratios), _) => ratios.to_vec(),
+            (None, BodyKind::Sine) => vec![1.0],
+            (None, _) => (1..=DEFAULT_MODE_COUNT).map(|k| k as f32).collect(),
+        };
+        let reach = landscape.acoustic.space.step().exp2();
+        self.recent_sound.partials().tune(freq_hz, &ratios, reach)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1034,7 +1071,7 @@ mod tests {
         }
 
         #[test]
-        fn harmonic_relations_spawn_conditions_peak_density_and_no_birth() {
+        fn harmonic_relations_spawnconditions_peak_density_and_no_birth() {
             use crate::core::harmonic_support::preview::{Observer, Preview};
             use crate::temporal_cognition::harmonic_relations::{Acoustic, Bin, Value, consumer};
             let (mut landscape, pitches) = consumer::test_landscape(1., false);

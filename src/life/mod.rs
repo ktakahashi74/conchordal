@@ -9,6 +9,7 @@ pub(crate) mod energy_window;
 pub(crate) mod flora;
 pub mod gate_clock;
 pub mod generator_model;
+pub(crate) mod intonation;
 pub(crate) mod metabolism_policy;
 pub(crate) mod modal;
 #[cfg(any(test, feature = "research"))]

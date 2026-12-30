@@ -321,7 +321,7 @@ consonance(root_hz) -> Placement
 consonance(min_hz, max_hz) -> Placement
 ```
 
-Target consonance maxima. Density cloud by default; `.peak()` for the extremum. `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB. For a Population, chooses founder Voice pitch positions inside the range; for Flora or Rain, sets the occupied frequency extent.
+Target consonance maxima. Density cloud by default; `.peak()` for the extremum. `consonance(root)` takes a harmonic window around a root (default 1x-4x, set multiples with `range()`); `consonance(min, max)` takes an absolute range. Default spacing is 1.0 ERB. For a Population, chooses founder Voice pitch positions inside the range and tunes each founder's partials to the ones already sounding; for Flora or Rain, sets the occupied frequency extent.
 
 **根拠:** 該当なし（配置）：H/Rと作者が定めたConsonance Fieldの評価を入力とする。set_roughness_aversion、set_harmonicity_preference、set_pitch_objectiveを参照。<br>原理：入力となるH/Rの感覚機能。個々の式・定数の原典一致を認定する札ではない（§9.3.56、§9.3.104）。<br>作者規則：極値・密度・間隔・緊張に基づく選択（§9.3.56）。
 

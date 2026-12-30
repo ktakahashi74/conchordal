@@ -15,6 +15,8 @@ Conchordal の知覚中枢（**Landscape**）は解析バスに流れる音を�
 
 `consonance(root_hz)` は基準音の周囲に倍率窓を取り（`.range(lo, hi)` で指定、既定 `1.0`〜`4.0`）、四つすべてが絶対周波数範囲 `(min_hz, max_hz)` も受け取る。個体数は `.count(n)`、Voice 間の最小距離は ERB 単位の `.spacing(min_erb)`（`consonance` の既定は `1.0` ERB）で指定する。
 
+`consonance` で置いた Voice は、自分の倍音をすでに鳴っている倍音に合わせるので、重なる倍音はうならない。そのあと `seek_consonance()` で動いた先では、まだ数セントずれることがある。うなりを意図して作るときは、`at(hz)` で音高を指定するか、`unison()` と `spread()` で Voice を重ねる。
+
 ```rhai
 let anchor = harmonic()
     .amp(0.06)

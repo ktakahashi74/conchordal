@@ -520,6 +520,11 @@ impl Community {
         } else {
             chosen_freq
         };
+        let chosen_freq = self
+            .tuned_by_ear(&population.template.control, landscape, chosen_freq)
+            .map(|hz| hz.clamp(lo, hi))
+            .filter(|&hz| self.is_clear_of_living_voices(hz, config.min_separation_cents))
+            .unwrap_or(chosen_freq);
 
         if let Some(min_c_level) = population.respawn_min_c_level
             && landscape.evaluate_pitch_level(chosen_freq) < min_c_level
@@ -2208,6 +2213,105 @@ mod tests {
             even > living_hz && odd < living_hz,
             "even={even}, odd={odd}, living={living_hz}"
         );
+    }
+
+    #[test]
+    fn a_consonance_birth_lands_on_the_ratio_beside_the_pitch_bin() {
+        // One field peak, at the bin nearest a fifth above a sounding harmonic Voice.
+        let space = crate::core::log2space::production_space(48000).unwrap();
+        let fifth = 237.0f32 * 1.5;
+        let bin = (0..space.n_bins())
+            .min_by(|&a, &b| {
+                let off = |i: usize| (space.centers_hz[i] / fifth).log2().abs();
+                off(a).total_cmp(&off(b))
+            })
+            .unwrap();
+        let grid_hz = space.centers_hz[bin];
+        let mut landscape = Landscape::new(space);
+        for scan in [
+            &mut landscape.acoustic.consonance_field_score_eff,
+            &mut landscape.acoustic.consonance_field_level_eff,
+        ] {
+            scan.fill(0.0);
+            scan[bin] = 1.0;
+        }
+        let mut pop = test_pop();
+        let mut spec = spawn_spec_with_freq(237.0);
+        spec.control.body.method = crate::scenario::control::BodyMethod::Harmonic;
+        pop.apply_action(
+            Action::Spawn {
+                origin: None,
+                population_id: 1,
+                ids: vec![1].into(),
+                spec: spec.clone(),
+                strategy: None,
+            },
+            &landscape,
+        );
+        pop.apply_action(
+            Action::SetRespawnPolicy {
+                population_id: 1,
+                policy: RespawnPolicy::PeakBiased {
+                    config: RespawnPeakBiasConfig::default(),
+                },
+                settle_strategy: None,
+                capacity: 1,
+                min_c_level: None,
+                background_death_rate_per_sec: 0.0,
+            },
+            &landscape,
+        );
+        let field = |target| SpawnStrategy::Field {
+            target,
+            sampling: crate::scenario::FieldSampling::Peak,
+            min_freq: 300.0,
+            // A simple ratio at the very edge of the range, as in `consonance(root)`.
+            max_freq: fifth,
+            min_dist_erb: 0.0,
+            tension: 0.0,
+        };
+        let mut births = || {
+            let population = pop.populations[&1].clone();
+            let mut rng = SmallRng::seed_from_u64(5);
+            let respawned = pop
+                .pick_respawn_candidate(1, &population, &BTreeMap::new(), &landscape, &mut rng, 0)
+                .unwrap()
+                .0;
+            let mut place = |target| {
+                pop.resolve_strategy_frequency(
+                    &field(target),
+                    &landscape,
+                    &mut rng,
+                    &[],
+                    (0, 1),
+                    SpawnCondition::new(Some(&spec.control), false),
+                )
+            };
+            let placed = place(crate::scenario::FieldTarget::Consonance);
+            let uniform = place(crate::scenario::FieldTarget::Uniform);
+            // Sound lasting a third of a second, heard after the first round of births.
+            let pcm: Vec<f32> = (0..16_000)
+                .map(|i| {
+                    let phase = std::f64::consts::TAU * 237.0 * f64::from(i) / 48_000.0;
+                    (1..=6)
+                        .map(|k| (phase * f64::from(k)).sin() / f64::from(k))
+                        .sum::<f64>() as f32
+                        * 0.03
+                })
+                .collect();
+            pop.recent_sound.hear(&pcm);
+            (respawned, placed, uniform, rng.random::<u64>())
+        };
+        let cents = |hz: f32| (1200.0 * (hz / fifth).log2()).abs();
+        // Before anything sounds, the grid decides.
+        let silent = births();
+        assert!((1200.0 * (silent.0 / grid_hz).log2()).abs() < 0.01);
+        assert!(cents(silent.0) > 1.0 && cents(silent.1) > 0.5);
+        let heard = births();
+        assert!(cents(heard.0) < 0.1, "respawned {}", heard.0);
+        assert!(cents(heard.1) < 0.1, "placed {}", heard.1);
+        // A placement that ignores the field stays where it was drawn, and tuning draws nothing.
+        assert_eq!((silent.2.to_bits(), silent.3), (heard.2.to_bits(), heard.3));
     }
 
     #[test]

@@ -74,7 +74,7 @@ const SAME_OCT: f64 = 0.1;
 /// Index steps between neighboring levels: a ratio of two, and nearly three.
 const STEPS: [usize; 2] = [PER_OCTAVE, 38];
 /// Each step of three in a ladder costs this much: the body groups in twos unless
-/// the sound says three.
+/// the times of the attacks say three. Their sizes do not count here.
 const THREE: f64 = 0.05;
 /// From this agreement on, the sizes of the attacks say where a group begins.
 /// Bodies that hear the same sound then come to the same place, while sizes that

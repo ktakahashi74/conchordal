@@ -47,7 +47,7 @@ corresponding subsystem.
     - `body_meter.rs`: A body of parts from slow to fast that moves with the heard
       attacks (Candidate). Parts take levels a ratio of two or three apart, and the
       felt movement lies mostly in the heaviest moving part. Voices with
-      `move_along()` read one that follows the shared attacks and their sizes
+      `move_along()` read one that follows the shared attacks and their sizes (new loudness, not a share)
       (`attack_rhythm.rs`, `temporal_participation.rs`). The listener of the research build observes with another.
     - `attack_rhythm.rs`: Resonators graded in rate and the landscape of coming attack
       times. The worker lends it to the Voices for one hop and takes it back before

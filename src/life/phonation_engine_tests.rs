@@ -1947,6 +1947,84 @@ fn check_listening_hold(allow_after_sec: u64) {
 }
 
 #[test]
+fn short_notes_gather_where_the_whole_body_arrives() {
+    use crate::core::attack_rhythm::tests::heard;
+    use crate::life::rhythm_follower::HeardRhythm;
+    use std::sync::Arc;
+
+    let fs = 48_000;
+    let attacks = |gather_moves: f32| {
+        let mut engine = PhonationEngine::from_config(
+            &PhonationConfig {
+                mode: PhonationMode::Gated,
+                duration: DurationConfig::FixedGate { length_gates: 1 },
+                clock: PhonationClockConfig::Participation {
+                    coupling: 0.5,
+                    base_rate_hz: 2.0,
+                    flow_depth: 0.0,
+                    steady: false,
+                },
+                onset: OnsetConfig::Always { strength: 1.0 },
+                ..Default::default()
+            },
+            21,
+        );
+        let control = crate::scenario::control::PhonationControl {
+            move_along: Some(1.0),
+            gather_moves,
+            follow_rhythm: 1.0,
+            ..Default::default()
+        };
+        engine.configure_felt_voice(&control, 21, 1, 0);
+        let mut shared = Arc::new(heard([]));
+        let state = CoreState {
+            is_alive: true,
+            onset_allowed: true,
+        };
+        let (mut cmds, mut events, mut onsets) = (Vec::new(), Vec::new(), Vec::new());
+        for now in (0..60 * fs).step_by(512) {
+            let ctx = CoreTickCtx {
+                now_tick: now,
+                frame_end: now + 512,
+                fs: fs as f32,
+                rhythms: MeterState::default(),
+            };
+            let pulses = Arc::get_mut(&mut shared).unwrap();
+            if now % (fs / 2) < 512 {
+                pulses.observe(now - now % (fs / 2));
+            }
+            pulses.move_bodies([1.0].into_iter(), now, 512);
+            engine.set_heard_rhythm(Some(HeardRhythm {
+                shared: shared.clone(),
+                weight: 1.0,
+            }));
+            engine.tick(&ctx, &state, None, &mut cmds, &mut events, &mut onsets);
+            engine.set_heard_rhythm(None);
+        }
+        onsets.iter().map(|o| o.onset_tick).collect::<Vec<_>>()
+    };
+    let (every, gathered) = (attacks(0.0), attacks(1.0));
+    // The first note sounds as before.
+    assert_eq!(every[0], gathered[0]);
+    // The whole body arrives with one pulse in four.
+    let places = |at: &[u64]| {
+        let mut n = [0usize; 4];
+        for &t in at.iter().filter(|&&t| t > 12 * fs) {
+            n[(t as f64 / (0.5 * fs as f64)).round() as usize % 4] += 1;
+        }
+        n
+    };
+    let (every, gathered) = (places(&every), places(&gathered));
+    assert!(every.iter().all(|&n| (22..=25).contains(&n)), "{every:?}");
+    let most = *gathered.iter().max().unwrap();
+    assert!((22..=25).contains(&most), "{gathered:?}");
+    assert!(
+        gathered.iter().sum::<usize>() < 2 * most,
+        "{gathered:?} of {every:?}"
+    );
+}
+
+#[test]
 fn sway_activity_thins_participation_opportunities() {
     let fs = 48_000u64;
     let count = |activity: f32| {

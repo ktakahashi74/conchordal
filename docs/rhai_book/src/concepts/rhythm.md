@@ -54,8 +54,8 @@ Modifiers refine any timing choice independent of builder order
   [Voices of different speeds in one time](#voices-of-different-speeds-in-one-time).
 - `move_along(amount)` — for `entrained()` with `follow_rhythm()` (`[0, 1]`,
   default: no body): gives the Voice a moving body that takes a slow level of the
-  heard rhythm. `gather_moves(weight)` (`[0, 1]`, default `0`) then sounds a moved
-  pitch where more of that body arrives. See
+  heard rhythm. `gather_moves(weight)` (`[0, 1]`, default `0`) then lets the
+  Voice attack where more of that body arrives. See
   [A slow grouping from a moving body](#a-slow-grouping-from-a-moving-body).
 - `sway(octaves)` — lets a Population's participation density drift slowly with
   a shared 1/f fluctuation (`[0, 4]` octaves, default `0`), thinning
@@ -117,6 +117,12 @@ on between sounds. Voices with the same value move alike, whenever they enter: a
 Voice comes in as someone who has been listening, and its groups begin where the
 others' do.
 
+Where some attacks bring more new sound than the rest and keep one place in the
+cycle, the group begins there. A strong downbeat among softer ones therefore sets
+the head for every body that hears it. Loudness decides where a group begins, not
+how long it is: a body groups an even pulse in twos even when every third attack is
+louder.
+
 To let a new Voice listen before it joins, write
 `.entrained().follow_rhythm(1).move_along(1).listen_first(1)` before placement.
 It enters when its part first arrives. If its part never moves enough to arrive, the Voice stays silent.
@@ -129,9 +135,11 @@ If movement resumes sooner, the part leads again. After the first note the
 Voice takes turns as usual. `move_along()` controls how long the body keeps
 moving between sounds. `listen_first()` governs entry.
 
-`gather_moves()` makes the slow level audible. A Voice that has moved to a new
-pitch keeps it for a turn at which more of its body arrives, so the pitch changes
-of the Voices gather a few seconds apart, where the whole body arrives. Each
+`gather_moves()` makes the slow level audible. At each turn a Voice may pass
+instead of attacking, the more surely the less of its body arrives. It passes
+repeats of a pitch as well as new pitches, and keeps a new pitch for a later turn.
+The attacks of the Voices gather a few seconds apart, where the whole body arrives.
+This works for held notes and for notes of a set length, as with `cycles(1)`. Each
 Voice then attacks less often. Raise `move_on()` when the texture should stay
 dense.
 

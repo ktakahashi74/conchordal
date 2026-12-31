@@ -1030,17 +1030,21 @@ impl PhonationEngine {
                 .is_some_and(|rng| rng.random::<f32>() >= self.participation_activity)
     }
 
-    /// A Voice with a moving body keeps a moved pitch for a later turn when little
-    /// of its body arrives with this one. Only a listening Voice gathers its entry.
+    /// A Voice with a moving body passes a turn, and keeps a moved pitch, when little of
+    /// its body arrives with it. Only a listening Voice gathers its entry.
     fn body_holds(&mut self, tick: Tick) -> bool {
         let PhonationClock::Participation(clock) = &mut self.clock else {
             return false;
         };
-        (self.hold.tone_id.is_some() || clock.listen_first)
-            && clock
-                .policy
-                .as_mut()
-                .is_some_and(|policy| policy.body_holds(tick))
+        let Some(policy) = clock.policy.as_mut() else {
+            return false;
+        };
+        let entered = if self.sustain_participation {
+            self.hold.tone_id.is_some()
+        } else {
+            policy.has_sounded()
+        };
+        (entered || clock.listen_first) && policy.body_holds(tick)
     }
 
     #[allow(clippy::too_many_arguments)]

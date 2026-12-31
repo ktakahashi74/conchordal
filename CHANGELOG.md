@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- A louder attack now marks the head of a group for a body from `move_along()`. An
+  attack was sized by its share of what is heard, which after a silence is nearly the
+  same for every attack. It is now sized by the loudness that it adds. In music with a
+  strong downbeat the bodies begin their groups there. Entrances plays differently.
+- `gather_moves()` also works for notes of a set length, as with `cycles(1)`. It did
+  nothing for them, without a warning.
+- The guide says that `gather_moves()` passes repeats of a pitch too, not only moves to
+  a new one. This is how it has worked since 0.6.8.
+
 ## 0.6.10 — 2026-12-31
 
 - Voices with the same `move_along()` value now move alike, whenever they enter. A

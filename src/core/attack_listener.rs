@@ -56,7 +56,7 @@ pub(crate) struct AttackListener {
     rhythm: Option<Arc<AttackRhythm>>,
     /// Before the first follower, only the habitat ear keeps the attack history.
     recent: RecentAttacks,
-    /// The attack that is still growing, with the largest share so far.
+    /// The attack that is still growing, with the most new loudness gathered so far.
     growing: Option<(u64, f32)>,
     /// The latest attack whose size is known.
     #[cfg(feature = "research")]
@@ -220,12 +220,15 @@ impl AttackListener {
         self.gains[self.cursor] = gain;
         self.cursor = (self.cursor + 1) % GATHER;
         // Below a unit of loudness near the floor, a share would mean nothing.
-        self.share = self.gains.iter().sum::<f32>() / total.max(1.0);
+        let gathered = self.gains.iter().sum::<f32>();
+        self.share = gathered / total.max(1.0);
         self.salience = self.salience.max(self.share.min(1.0));
         self.wait = self.wait.saturating_sub(1);
-        // An attack has its size once no new one could begin: the largest share it reached.
+        // An attack has its size once no new one could begin: the most new loudness that it
+        // gathered. After a silence every attack is nearly all that is heard, so its share
+        // would not tell a strong one from a weak one.
         if let Some((tick, size)) = self.growing {
-            let size = size.max(self.share.min(1.0));
+            let size = size.max(gathered);
             self.growing = Some((tick, size));
             if self.wait == 0 {
                 self.growing = None;
@@ -264,7 +267,7 @@ impl AttackListener {
                 }
             }
             self.with_rhythm(|rhythm| rhythm.observe(tick));
-            self.growing = Some((tick, self.share.min(1.0)));
+            self.growing = Some((tick, gathered));
         }
     }
 
@@ -272,8 +275,7 @@ impl AttackListener {
         &self.attacks
     }
 
-    /// The latest attack whose size is known, and that size: the largest share of the
-    /// heard loudness that it added.
+    /// The latest attack whose size is known, and that size: the loudness that it added.
     #[cfg(feature = "research")]
     pub(crate) fn sized(&self) -> Option<(u64, f32)> {
         self.sized
@@ -469,6 +471,53 @@ mod tests {
         assert!(ear.rhythm().recent.front().unwrap().0 > 0);
         ear.process(0, &[0.0; 512]);
         assert!(ear.rhythm().recent.is_empty());
+    }
+
+    #[test]
+    fn a_body_groups_a_struck_pulse_from_its_louder_strikes() {
+        use crate::core::body_meter::{Body, BodyMeter};
+        let fs = 48_000;
+        let times: Vec<f64> = (0..48).map(|k| 0.5 * f64::from(k) + 0.2).collect();
+        let place = |loud: usize| {
+            // Every fourth strike is 12 dB louder. The strikes ring for about 0.25 s.
+            let mut pcm = strikes(fs, &times, 24.0);
+            let ring = strikes(fs, &[0.0], 0.5);
+            for t in times.iter().skip(loud).step_by(4) {
+                let from = (t * fs as f64).round() as usize;
+                for (x, y) in pcm[from..].iter_mut().zip(&ring) {
+                    *x += 3.0 * y;
+                }
+            }
+            let mut ear = AttackListener::for_habitat(fs);
+            ear.process(0, &pcm);
+            let attacks: Vec<_> = ear.rhythm().recent.iter().copied().collect();
+            let mut body = BodyMeter::new(fs, Body::human());
+            let (mut strong, mut weak) = (Vec::new(), Vec::new());
+            for (tick, size) in attacks {
+                let k = ((tick as f64 / fs as f64 - 0.2) / 0.5).round() as usize;
+                let size = f64::from(size.unwrap());
+                if k % 4 == loud {
+                    &mut strong
+                } else {
+                    &mut weak
+                }
+                .push(size);
+                body.observe(tick);
+                body.weigh_attack(tick, size);
+            }
+            let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+            assert!(
+                mean(&strong) > 1.8 * mean(&weak),
+                "{loud}: {strong:?} {weak:?}"
+            );
+            // The last strike has place 3. How many strikes ago did the whole body arrive?
+            let whole = body.parts()[0];
+            assert!((whole.hz - 0.5).abs() < 0.03, "{whole:?}");
+            (3 + 4 - (4.0 * whole.phase).round() as usize % 4) % 4
+        };
+        for loud in 0..4 {
+            assert_eq!(place(loud), loud);
+        }
     }
 
     #[test]

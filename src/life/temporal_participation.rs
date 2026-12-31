@@ -293,7 +293,11 @@ impl TemporalParticipation {
         }
     }
 
-    /// Whether the Voice keeps a moved pitch for a later turn: the less of its body
+    pub(crate) fn has_sounded(&self) -> bool {
+        self.last_onset.is_some()
+    }
+
+    /// Whether the Voice passes this turn and keeps a moved pitch: the less of its body
     /// arrives with this one, the more often. Never without a body.
     pub(crate) fn body_holds(&mut self, tick: u64) -> bool {
         let heard = tick as f64 + self.rhythm.lag();

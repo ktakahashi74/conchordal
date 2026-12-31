@@ -13452,3 +13452,49 @@ The gain is 28 points in the middle (standard error 6) and 23 points from 60 s o
 - One piece was measured. The author has not heard this version, and no phone or tablet has played it.
 
 **Checks.** Unit tests cover a stance that enters late and takes the head of the others, a control in which a body that begins to listen alone puts its head elsewhere, the release of unused stances and the limit of the recent attacks.
+
+<a id="body-on-struck-music-20261231"></a>
+### 9.3.167 2026-12-31: The moving body on music with a clear beat (BODY-BEAT-20261231)
+
+**Question.** The body of §9.3.162 was measured only in Entrances, whose sound is sustained. Does it group struck music with a clear beat, and does a loud downbeat set the head of the group?
+
+**Material.** An assay, not a piece: six struck `entrained()` Voices enter over 14 s and take pitches from the Consonance Field for 60 s. A metric Voice marks 120 BPM, or nothing does, or hits are written every 0.5 s with none, the first or the third of every four 12 dB louder. Conditions: `follow_rhythm(1)` alone, with `move_along(1)`, and with `gather_moves(1)` as well. The measure of a slow cycle is that of §9.3.166.
+
+**Grouping (16 seeds each).** The body groups struck music too, and it does so by passing turns.
+
+| | Windows with a slow cycle | Attacks a minute | Beat confidence of the listener |
+|---|---|---|---|
+| With a marked beat: `follow_rhythm()` alone | 0 % | 384 | 0.32 |
+| and `move_along()` | 0 % | 413 | 0.42 |
+| and `gather_moves()` | 99 % | 260 | 0.48 |
+| Without one: `follow_rhythm()` alone | 0 % | 442 | 0.22 |
+| and `move_along()` | 0 % | 430 | 0.28 |
+| and `gather_moves()` | 94 % | 243 | 0.24 |
+
+The cycle lasts 2.0 to 2.2 s, four beats. About two in three attacks fall within 0.15 cycle of the arrival of the whole body.
+
+**What was wrong.**
+- The size of an attack was the largest share of the heard loudness that it added. After a silence that share is near 1 for every attack. A hit 12 dB louder read only 1.4 to 1.5 times as large as the others, and the body put its head there for 40 to 59 % of the time (chance 25 %).
+- `gather_moves()` did nothing for notes of a set length, such as `cycles(1)`, and gave no warning.
+- The descriptions said that a Voice keeps back only moved pitches. It passes repeats as well.
+
+**Change.** The size of an attack is the new loudness that it gathers in 40 ms, not divided by what is heard (`attack_listener.rs`). Notes of a set length follow the same rule as held ones once the Voice has sounded (`phonation_engine.rs`). The descriptions now state the rule. Holding back only moved pitches was tried and groups nearly as well (95 % of the windows, 289 attacks a minute), so the behavior stays.
+
+| | Before | After |
+|---|---|---|
+| Size of the loud hit over the others | 1.4–1.5 | 2.8 |
+| Head at the loud hit, loud first of four (24 seeds) | 40 % | 87 % |
+| Head at the loud hit, loud third of four (24 seeds) | 59 % | 87 % |
+| Seeds with the head mostly there | 11 and 19 of 24 | 24 and 24 of 24 |
+| Windows with a slow cycle, `cycles(1)` (16 seeds) | 0 % | 98 % |
+
+With four equal hits the head falls on the first for 37 % of the time.
+
+**Entrances (64 seeds, score unchanged).** No performance stays the same. In the middle 69 % of the windows have a slow cycle, before 62 % (difference 7 points, standard error 5). From 60 s on it is 39 %, before 42 % (−3, standard error 6). Attacks stay at 73 a minute. On the author's taps of 2026-12-28 the whole body arrives 0.07 s from the taps of the first take after 11 s, before 0.12 s. It is still half a cycle off in the second take.
+
+**Limits.**
+- An even pulse with every third hit louder is not grouped in threes: 0 % of the time in 24 seeds. The ladder of levels reads the times of the attacks, not their sizes. In a probe that let the sizes support a level, some part of the body moved in threes for 46 % of the time and the whole body for 8 %. It was not adopted.
+- The texture gets thinner, by a third with a marked beat and by almost half without, as each Voice passes turns. `move_on()` adds moves.
+- One assay at one tempo. The author has not heard it or this version of Entrances, and no phone or tablet has played it.
+
+**Checks.** One unit test takes a struck pulse through the ear to the body and finds the head at the louder strike at each of four places. Another finds that short notes gather where the whole body arrives. Both fail on the former code.

@@ -471,7 +471,7 @@ Explicit `glide()`, `gate_snap()`, `reattack_above()` and `pitch_core()` choices
         patch: Patch::Initial,
         usage: &["move_along(w)"],
         summary: "Move along with the heard rhythm in a body of a trunk and limbs (default: no such body).",
-        details: "Initial-only value in [0,1]; needs `entrained()` with `follow_rhythm()`. The Voice gets a body of five parts, from the whole body near 0.4 Hz to the finger near 6.4 Hz, each twice as fast and far lighter than the last. Heard attacks move the parts that they fit, and the heavy parts group the light ones in twos or threes. While the part nearest the Voice's `intrinsic_rate()` moves, the Voice's turn comes when that part arrives. The value is how much the body moves on its own: at 0 it waits for the sound, at 1 its heaviest moving part sways on. Voices with one value move alike, whenever they enter. Bigger attacks mark the head of a group.",
+        details: "Initial-only value in [0,1]; needs `entrained()` with `follow_rhythm()`. The Voice gets a body of five parts, from the whole body near 0.4 Hz to the finger near 6.4 Hz, each twice as fast and far lighter than the last. Heard attacks move the parts that they fit, and the heavy parts group the light ones in twos or threes. While the part nearest the Voice's `intrinsic_rate()` moves, the Voice's turn comes when that part arrives. The value is how much the body moves on its own: at 0 it waits for the sound, at 1 its heaviest moving part sways on. Voices with one value move alike, whenever they enter. Attacks louder than usual mark the head of a group.",
     },
     FnDoc {
         name: "gather_moves",
@@ -481,8 +481,8 @@ Explicit `glide()`, `gate_snap()`, `reattack_above()` and `pitch_core()` choices
         style: Style::Method,
         patch: Patch::Initial,
         usage: &["gather_moves(w)"],
-        summary: "Sound a moved pitch where more of the body arrives (default 0).",
-        details: "Initial-only value in [0,1]; needs `move_along()`. At a turn with a moved pitch waiting, the Voice compares how much of its body arrives with this turn to the average over its turns. With as much as the average or more it sounds the pitch. With less it keeps the pitch for a later turn with a probability of this value times the missing share, so at 1 the moves gather where the whole body arrives. On an `entrained()` Voice with `listen_first(1)`, this can also defer the first attack while its part leads. Voices then attack less often. `move_on()` supplies more moves.",
+        summary: "Attack where more of the body arrives (default 0).",
+        details: "Initial-only value in [0,1]; needs `move_along()`. At each turn the Voice compares how much of its body arrives to the average over its turns. With as much as the average or more it attacks. With less it passes the turn with a probability of this value times the missing share, repeats included, and keeps a moved pitch for a later turn. At 1 the attacks gather where the whole body arrives. On an `entrained()` Voice with `listen_first(1)`, this can also defer the first attack while its part leads. Voices then attack less often. `move_on()` supplies more moves.",
     },
     FnDoc {
         name: "articulation_persistence",

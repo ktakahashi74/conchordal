@@ -59,14 +59,9 @@ impl RhythmFollower {
         self.field = None;
     }
 
-    /// The latest attack that all Voices heard.
-    pub(crate) fn heard(&self) -> Option<u64> {
-        self.field.as_ref().and_then(|f| f.shared.last())
-    }
-
-    /// The latest attack that all Voices heard whose size is known, and that size.
-    pub(crate) fn sized(&self) -> Option<(u64, f32)> {
-        self.field.as_ref().and_then(|f| f.shared.sized())
+    /// The body that moves with what all Voices heard, for the stance `sway`.
+    pub(crate) fn body(&self, sway: f32) -> Option<&crate::core::body_meter::BodyMeter> {
+        self.field.as_ref().and_then(|f| f.shared.body(sway))
     }
 
     /// Frames by which this Voice is heard after its command, as far as learned.
@@ -206,6 +201,11 @@ mod tests {
                     .unwrap()
                     .observe(now - now % 24_000);
             }
+            Arc::get_mut(&mut shared).unwrap().move_bodies(
+                sway.map(|s| s as f32).into_iter(),
+                now,
+                HOP,
+            );
             voice.listen_for_rhythm(Some(&HeardRhythm {
                 shared: shared.clone(),
                 weight: 1.0,
@@ -238,6 +238,9 @@ mod tests {
                     .unwrap()
                     .observe(now - now % 24_000);
             }
+            Arc::get_mut(&mut shared)
+                .unwrap()
+                .move_bodies([1.0].into_iter(), now, HOP);
             voice.listen_for_rhythm(Some(&HeardRhythm {
                 shared: shared.clone(),
                 weight: 1.0,

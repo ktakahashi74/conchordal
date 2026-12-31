@@ -287,7 +287,7 @@ pub(super) const CONTROLS: &[FnDoc] = &[
         patch: Patch::Initial,
         usage: &["listen_first(w)"],
         summary: "Wait for a heard beat or a moving body part before entering (default 0).",
-        details: "Set before placement. Zero leaves entry unchanged. On `metric()`, a weight in [0,1] leaves 1 - w of the clock's initial motion. At 1 the clock takes phase from a heard attack and starts at the center of `temporal_basin()`. On `entrained()`, use `follow_rhythm()` and `move_along()` and choose 0 or 1. At 1 the Voice hears up to 20 seconds of recent attacks and waits for its part to arrive, even with `sustain()`. If the part never arrives, the Voice stays silent. After `gather_moves()` defers entry, a still part lets the Voice enter on its next own turn. If motion returns first, the Voice waits for the arrival again. Give at least one player a way to start.",
+        details: "Set before placement. Zero leaves entry unchanged. On `metric()`, a weight in [0,1] leaves 1 - w of the clock's initial motion. At 1 the clock takes phase from a heard attack and starts at the center of `temporal_basin()`. On `entrained()`, use `follow_rhythm()` and `move_along()` and choose 0 or 1. At 1 the Voice waits for its part to arrive, even with `sustain()`. If the part never arrives, the Voice stays silent. After `gather_moves()` defers entry, a still part lets the Voice enter on its next own turn. If motion returns first, the Voice waits for the arrival again. Give at least one player a way to start.",
     },
     FnDoc {
         name: "entrainment",
@@ -471,7 +471,7 @@ Explicit `glide()`, `gate_snap()`, `reattack_above()` and `pitch_core()` choices
         patch: Patch::Initial,
         usage: &["move_along(w)"],
         summary: "Move along with the heard rhythm in a body of a trunk and limbs (default: no such body).",
-        details: "Initial-only value in [0,1]; needs `entrained()` with `follow_rhythm()`. The Voice gets a body of five parts, from the whole body near 0.4 Hz to the finger near 6.4 Hz, each twice as fast and far lighter than the one before. Heard attacks move the parts that they fit, and the heavy parts group the light ones in twos or threes. While the part nearest the Voice's `intrinsic_rate()` moves, the Voice's turn comes when that part arrives. The value is how much the body keeps moving on its own: at 0 it waits for the sound, at 1 its heaviest moving part sways on. Attacks bigger than the usual mark the head of a group.",
+        details: "Initial-only value in [0,1]; needs `entrained()` with `follow_rhythm()`. The Voice gets a body of five parts, from the whole body near 0.4 Hz to the finger near 6.4 Hz, each twice as fast and far lighter than the last. Heard attacks move the parts that they fit, and the heavy parts group the light ones in twos or threes. While the part nearest the Voice's `intrinsic_rate()` moves, the Voice's turn comes when that part arrives. The value is how much the body moves on its own: at 0 it waits for the sound, at 1 its heaviest moving part sways on. Voices with one value move alike, whenever they enter. Bigger attacks mark the head of a group.",
     },
     FnDoc {
         name: "gather_moves",

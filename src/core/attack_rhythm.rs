@@ -8,6 +8,7 @@
 //! window, the summed landscape and its use are author rules.
 
 use super::attack_listener::HZ;
+use super::body_meter::{Body, BodyMeter, MEMORY_SEC};
 use std::f64::consts::TAU as TURN;
 
 /// Rates of whole cycles from 2 s down to 125 ms.
@@ -61,9 +62,19 @@ pub(crate) struct AttackRhythm {
     resonators: [(f64, Resonator); RATES],
     /// Expected fit from the latest attack onward, read by every Voice.
     ahead: Vec<f32>,
-    /// The latest attack whose size is known, and that size.
-    sized: Option<(u64, f32)>,
     pub(crate) recent: super::attack_listener::RecentAttacks,
+    bodies: Vec<ListeningBody>,
+}
+
+/// A body that has followed the attacks since a Voice first moved with its stance.
+/// Bodies that hear the same sound with the same stance move alike, whenever their
+/// Voices came in, so one stands for all of them.
+#[derive(Debug, Clone)]
+struct ListeningBody {
+    sway: f32,
+    meter: BodyMeter,
+    /// When a Voice last moved with it.
+    used: u64,
 }
 
 impl AttackRhythm {
@@ -76,8 +87,8 @@ impl AttackRhythm {
                 (hz, Resonator::default())
             }),
             ahead: vec![0.0; AHEAD],
-            sized: None,
             recent: Default::default(),
+            bodies: Vec::new(),
         }
     }
 
@@ -88,14 +99,75 @@ impl AttackRhythm {
 
     pub(super) fn clear(&mut self) {
         self.last = None;
-        self.sized = None;
         for (_, r) in &mut self.resonators {
             *r = Resonator::default();
         }
         self.ahead.fill(0.0);
+        self.bodies.clear();
+    }
+
+    /// Move the listening bodies on to `now`, one for each stance in `sways`.
+    ///
+    /// A new stance takes over from the body that has listened longest, and the first
+    /// body hears the recent attacks again. A stance that no Voice has kept for as long
+    /// as attacks are remembered is forgotten.
+    pub(crate) fn move_bodies(&mut self, sways: impl Iterator<Item = f32>, now: u64, hop: u64) {
+        for body in &mut self.bodies {
+            body.meter.advance(now);
+        }
+        for sway in sways {
+            if let Some(body) = self.bodies.iter_mut().find(|b| b.sway == sway) {
+                body.used = now;
+                continue;
+            }
+            let meter = match self.bodies.first() {
+                Some(longest) => longest.meter.clone().swaying(f64::from(sway)),
+                None => self.rehear(sway, now, hop),
+            };
+            self.bodies.push(ListeningBody {
+                sway,
+                meter,
+                used: now,
+            });
+        }
+        let kept = (MEMORY_SEC * self.fs) as u64;
+        self.bodies.retain(|b| now.saturating_sub(b.used) <= kept);
+    }
+
+    /// A body with the stance `sway` that has just heard the recent attacks.
+    fn rehear(&self, sway: f32, now: u64, hop: u64) -> BodyMeter {
+        let mut meter = BodyMeter::new(self.fs as usize, Body::human()).swaying(f64::from(sway));
+        let from = now.saturating_sub((MEMORY_SEC * self.fs).round() as u64);
+        let mut attacks = (self.recent.iter().copied())
+            .skip_while(|(tick, _)| *tick < from)
+            .peekable();
+        if let Some(&(first, _)) = attacks.peek().filter(|(tick, _)| *tick < now) {
+            // Between attacks the parts carry one another at the ordinary hop rate.
+            for remaining in (0..=(now - first) / hop).rev() {
+                let at = now - remaining * hop;
+                while let Some((tick, size)) = attacks.next_if(|(tick, _)| *tick < at) {
+                    meter.observe(tick);
+                    if let Some(size) = size {
+                        meter.weigh_attack(tick, f64::from(size));
+                    }
+                }
+                meter.advance(at);
+            }
+        }
+        meter
+    }
+
+    /// The listening body with the stance `sway`.
+    pub(crate) fn body(&self, sway: f32) -> Option<&BodyMeter> {
+        (self.bodies.iter())
+            .find(|b| b.sway == sway)
+            .map(|b| &b.meter)
     }
 
     pub(crate) fn observe(&mut self, tick: u64) {
+        for body in &mut self.bodies {
+            body.meter.observe(tick);
+        }
         let gap = self.last.map_or(0.0, |t| (tick - t) as f64 / self.fs);
         self.last = Some(tick);
         let (mut best, mut sum) = (0.0_f64, 0.0);
@@ -130,11 +202,9 @@ impl AttackRhythm {
 
     /// The attack at `tick` grew to `size`, a share of the heard loudness.
     pub(super) fn set_sized(&mut self, tick: u64, size: f32) {
-        self.sized = Some((tick, size));
-    }
-
-    pub(crate) fn sized(&self) -> Option<(u64, f32)> {
-        self.sized
+        for body in &mut self.bodies {
+            body.meter.weigh_attack(tick, f64::from(size));
+        }
     }
 
     /// Frames between neighboring points of the landscape.
@@ -192,6 +262,75 @@ pub(crate) mod tests {
         let [on, second, rest, off] = [9.0, 9.5, 9.25, 9.125].map(|t| at(&p, t));
         assert!(on > CLEAR && second > CLEAR, "{on} {second}");
         assert!(on > rest && second > rest && rest > off, "{rest} {off}");
+    }
+
+    /// The rhythm after a pulse of 0.5 s from 0 up to `until`, with a listening body for
+    /// each `(sway, from)` that Voices move with from `from` on.
+    fn moved(stances: &[(f32, f64)], until: f64) -> AttackRhythm {
+        let tick = |sec: f64| (sec * FS as f64) as u64;
+        let mut p = AttackRhythm::new(FS);
+        for now in (0..tick(until)).step_by(512) {
+            if now % 24_000 < 512 {
+                p.observe(now - now % 24_000);
+            }
+            let sways = stances.iter().filter(|(_, from)| now >= tick(*from));
+            p.move_bodies(sways.map(|(sway, _)| *sway), now, 512);
+        }
+        p
+    }
+
+    /// Where the whole body arrives, as a fraction of its cycle of four pulses.
+    fn head(p: &AttackRhythm, sway: f32) -> f64 {
+        let (at, period) = p.body(sway).unwrap().next_arrival(0, 0.0).unwrap();
+        assert!((period / FS as f64 - 2.0).abs() < 0.05, "{period}");
+        (at / FS as f64 / 2.0).rem_euclid(1.0)
+    }
+
+    #[test]
+    fn a_stance_that_comes_in_late_moves_to_the_head_that_the_others_have() {
+        let apart = |a: f64, b: f64| (a - b - (a - b).round()).abs();
+        // An even pulse does not say where a group of four begins. A body that starts to
+        // listen at another pulse therefore puts its head elsewhere.
+        let alone = |from: f64| {
+            let mut late = moved(&[], from);
+            for now in ((from * FS as f64) as u64..40 * FS as u64).step_by(512) {
+                if now % 24_000 < 512 {
+                    late.observe(now - now % 24_000);
+                }
+                late.move_bodies([0.5].into_iter(), now, 512);
+            }
+            head(&late, 0.5)
+        };
+        let first = head(&moved(&[(1.0, 0.0)], 40.0), 1.0);
+        let elsewhere = [30.25, 30.75, 31.25, 31.75].map(|from| apart(alone(from), first));
+        assert!(elsewhere.iter().any(|d| *d > 0.2), "{elsewhere:?}");
+        // With the others already moving, it takes theirs, whenever it comes in.
+        for from in [30.25, 30.75, 31.25, 31.75] {
+            let p = moved(&[(1.0, 0.0), (0.5, from)], 40.0);
+            assert!(apart(head(&p, 0.5), head(&p, 1.0)) < 0.05, "{from}");
+        }
+    }
+
+    #[test]
+    fn a_stance_is_kept_for_as_long_as_attacks_are_remembered() {
+        let mut p = moved(&[(1.0, 0.0)], 10.0);
+        let at = |sec: u64| sec * FS as u64;
+        p.move_bodies(std::iter::empty(), at(29), 512);
+        assert!(p.body(1.0).is_some());
+        p.move_bodies(std::iter::empty(), at(31), 512);
+        assert!(p.body(1.0).is_none());
+    }
+
+    #[test]
+    fn only_recent_attacks_can_start_a_body() {
+        let moving = |sec: u64| {
+            let mut p = heard([]);
+            p.recent.extend((0..16).map(|i| (i * 24_000, Some(0.5))));
+            p.move_bodies([1.0].into_iter(), sec * FS as u64, 512);
+            p.body(1.0).unwrap().next_arrival(1, 0.0).is_some()
+        };
+        assert!(moving(8));
+        assert!(!moving(30));
     }
 
     #[test]

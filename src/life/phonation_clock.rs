@@ -338,11 +338,6 @@ impl ParticipationClock {
             policy.set_flow_depth(self.flow_depth);
             policy.set_steady(self.steady);
             policy.set_body(self.moving_body, self.seed);
-            if self.listen_first
-                && let Some(heard) = &self.rhythm
-            {
-                policy.recall_attacks(&heard.shared, ctx.now_tick, self.hop_frames);
-            }
             policy
         });
         if let Some(at) = self.initial_hold_on.take() {

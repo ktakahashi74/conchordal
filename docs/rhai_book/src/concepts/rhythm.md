@@ -113,12 +113,13 @@ set the parts that fit them moving, and the heavy parts group the light ones in
 twos or threes. While the part nearest a Voice's `intrinsic_rate()` moves, the
 Voice attacks when that part arrives. The value is how much the body keeps moving
 on its own: at `0` it waits for the sound, at `1` its heaviest moving part sways
-on between sounds.
+on between sounds. Voices with the same value move alike, whenever they enter: a new
+Voice comes in as someone who has been listening, and its groups begin where the
+others' do.
 
 To let a new Voice listen before it joins, write
 `.entrained().follow_rhythm(1).move_along(1).listen_first(1)` before placement.
-Its body starts with the attacks heard in the habitat over the preceding
-20 seconds. If its part never moves enough to arrive, the Voice stays silent.
+It enters when its part first arrives. If its part never moves enough to arrive, the Voice stays silent.
 Leave someone free to start.
 
 With `gather_moves()`, an arrival can pass without the first note sounding.

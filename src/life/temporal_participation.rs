@@ -85,17 +85,15 @@ pub(crate) struct MovingBody {
     pub(crate) gather: f32,
 }
 
-/// A Voice's own moving body. Every such Voice has the same kind of body and attacks
-/// with the part that moves nearest its own pace.
+/// How a Voice moves with the listening body of its stance. Every such Voice has the
+/// same kind of body and attacks with the part that moves nearest its own pace.
 struct OwnBody {
-    meter: crate::core::body_meter::BodyMeter,
+    /// The stance, which says which listening body it moves with.
+    sway: f32,
     /// The part it attacks with.
     part: usize,
     /// Whether that part moves and gives the Voice its turns.
     leads: bool,
-    /// The latest shared attack that it took in, and the latest whose size it took in.
-    heard: Option<u64>,
-    sized: Option<u64>,
     /// How surely it keeps a moved pitch for a turn at which more of it arrives.
     gather: f64,
     /// Draws for keeping a moved pitch for a later turn.
@@ -214,21 +212,15 @@ impl TemporalParticipation {
 
     /// Give the Voice a moving body, or take it away.
     pub(crate) fn set_body(&mut self, body: Option<MovingBody>, seed: u64) {
-        use crate::core::body_meter::{Body, BodyMeter};
-        self.body = body.map(|body| {
-            let sway = f64::from(body.sway);
-            let meter = BodyMeter::new(self.fs as usize, Body::human()).swaying(sway);
-            OwnBody {
-                part: meter.part_near(self.fs / self.intrinsic_period_frames),
-                meter,
-                leads: false,
-                heard: None,
-                sized: None,
-                gather: f64::from(body.gather).clamp(0.0, 1.0),
-                // Domain separation is reproducibility bookkeeping, not a musical weight.
-                rng: SmallRng::seed_from_u64(seed ^ 0xB0D7_4D4F_5645_5321),
-                turned: None,
-            }
+        let pace = self.fs / self.intrinsic_period_frames;
+        self.body = body.map(|body| OwnBody {
+            sway: body.sway,
+            part: crate::core::body_meter::Body::human().part_near(pace),
+            leads: false,
+            gather: f64::from(body.gather).clamp(0.0, 1.0),
+            // Domain separation is reproducibility bookkeeping, not a musical weight.
+            rng: SmallRng::seed_from_u64(seed ^ 0xB0D7_4D4F_5645_5321),
+            turned: None,
         });
     }
 
@@ -238,9 +230,11 @@ impl TemporalParticipation {
         voice_id: u64,
         turns: u64,
         now_sec: f64,
+        shared: &crate::core::attack_rhythm::AttackRhythm,
     ) -> Option<VoiceBodySample> {
         let body = self.body.as_ref()?;
-        let part = body.meter.parts()[body.part];
+        let meter = shared.body(body.sway)?;
+        let part = meter.parts()[body.part];
         Some(VoiceBodySample {
             voice_id,
             part: body.part,
@@ -252,43 +246,8 @@ impl TemporalParticipation {
             arriving: self
                 .last_onset
                 .filter(|&at| at >= (now_sec * self.fs).round() as u64)
-                .map(|tick| {
-                    body.meter
-                        .arriving(body.part, tick as f64 + self.rhythm.lag())
-                }),
+                .map(|tick| meter.arriving(body.part, tick as f64 + self.rhythm.lag())),
         })
-    }
-
-    pub(crate) fn recall_attacks(
-        &mut self,
-        shared: &crate::core::attack_rhythm::AttackRhythm,
-        start: u64,
-        hop: u64,
-    ) {
-        let Some(body) = &mut self.body else { return };
-        let span = (crate::core::body_meter::MEMORY_SEC * self.fs).round() as u64;
-        let mut attacks = shared
-            .recent
-            .iter()
-            .copied()
-            .skip_while(|(tick, _)| *tick < start.saturating_sub(span))
-            .peekable();
-        if let Some(&(first, _)) = attacks.peek().filter(|(tick, _)| *tick < start) {
-            // Between attacks the parts carry one another at the ordinary hop rate.
-            for remaining in (0..=(start - first) / hop).rev() {
-                let now = start - remaining * hop;
-                while let Some((tick, size)) = attacks.next_if(|(tick, _)| *tick < now) {
-                    body.meter.observe(tick);
-                    if let Some(size) = size {
-                        body.meter.weigh_attack(tick, f64::from(size));
-                    }
-                }
-                body.meter.advance(now);
-            }
-        }
-        // Resume the live stream without counting its latest observations twice.
-        body.heard = shared.last();
-        body.sized = shared.sized().map(|(tick, _)| tick);
     }
 
     /// While moving, enter on the arrival itself, even after a deferred turn.
@@ -315,8 +274,8 @@ impl TemporalParticipation {
         let Some(body) = &mut self.body else {
             return false;
         };
-        body.meter.advance(now);
-        let moving = body.meter.next_arrival(body.part, now as f64).is_some();
+        let moving = (self.rhythm.body(body.sway))
+            .is_some_and(|meter| meter.next_arrival(body.part, now as f64).is_some());
         // Drop the other clock's plan on a switch, not a rounded arrival at the hop edge.
         if moving != body.leads {
             self.planned = None;
@@ -341,7 +300,8 @@ impl TemporalParticipation {
         let Some(body) = (self.body.as_mut()).filter(|b| b.gather > 0.0 && b.leads) else {
             return false;
         };
-        let with = body.meter.arriving(body.part, heard).min(1.0);
+        let with = (self.rhythm.body(body.sway))
+            .map_or(1.0, |meter| meter.arriving(body.part, heard).min(1.0));
         body.rng.random::<f64>() < body.gather * (1.0 - with)
     }
 
@@ -352,12 +312,12 @@ impl TemporalParticipation {
             return;
         }
         let Some(body) = &mut self.body else { return };
-        body.meter.advance(now);
         // The Voice is heard later than it acts, and the body moves with what is heard.
         let lag = self.rhythm.lag();
         let free = (body.turned).map_or(now as f64, |t| t + 0.5 * self.period_frames);
         let after = free.max(now as f64) + lag;
-        let arrival = body.meter.next_arrival(body.part, after);
+        let arrival =
+            (self.rhythm.body(body.sway)).and_then(|meter| meter.next_arrival(body.part, after));
         body.leads = arrival.is_some();
         if let Some((arrives, period)) = arrival {
             let shortest = self.fs / crate::life::phonation_engine::MAX_ONSET_RATE_HZ as f64;
@@ -894,18 +854,6 @@ impl TemporalParticipation {
         heard: Option<&super::rhythm_follower::HeardRhythm>,
     ) {
         self.rhythm.listen(heard, self.last_onset, self.fs);
-        if let (Some(body), Some(attack)) = (&mut self.body, self.rhythm.heard())
-            && body.heard != Some(attack)
-        {
-            body.heard = Some(attack);
-            body.meter.observe(attack);
-        }
-        if let (Some(body), Some((attack, size))) = (&mut self.body, self.rhythm.sized())
-            && body.sized != Some(attack)
-        {
-            body.sized = Some(attack);
-            body.meter.weigh_attack(attack, f64::from(size));
-        }
     }
 
     pub(crate) fn set_steady(&mut self, enabled: bool) {
@@ -1035,6 +983,8 @@ impl TemporalParticipation {
 
 #[cfg(test)]
 mod tests {
+    use crate::life::rhythm_follower::HeardRhythm;
+
     #[test]
     fn listening_returns_to_an_arrival_before_the_private_turn() {
         let mut shared = crate::core::attack_rhythm::tests::heard([]);
@@ -1050,7 +1000,14 @@ mod tests {
             3,
         );
         let now = 8 * 48_000;
-        voice.recall_attacks(&shared, now, 512);
+        shared.move_bodies([1.0].into_iter(), now, 512);
+        let (arrival, _) = (shared.body(1.0).unwrap())
+            .next_arrival(voice.body.as_ref().unwrap().part, now as f64)
+            .unwrap();
+        voice.listen_for_rhythm(Some(&HeardRhythm {
+            shared: std::sync::Arc::new(shared),
+            weight: 1.0,
+        }));
         // The part is moving again before the previously planned private turn.
         let pending = now + 100;
         voice.planned = Some((pending as f64, None));
@@ -1058,42 +1015,7 @@ mod tests {
         assert!(voice.prepare_body_entry(now, end, true));
         let entry = voice.candidate(now, end, true, None, None).unwrap();
         assert_ne!(entry, pending);
-        let body = voice.body.as_ref().unwrap();
-        let (arrival, _) = body.meter.next_arrival(body.part, now as f64).unwrap();
         assert_eq!(entry, arrival.round() as u64);
-    }
-
-    #[test]
-    fn only_recent_attacks_can_start_a_new_body() {
-        let mut shared = crate::core::attack_rhythm::tests::heard([]);
-        shared
-            .recent
-            .extend((0..16).map(|i| (i * 24_000, Some(0.5))));
-        let mut voice = TemporalParticipation::new(48_000, 0.8, 0.5, 0, 3, 512);
-        let moving = |voice: &mut TemporalParticipation, seconds| {
-            voice.set_body(
-                Some(MovingBody {
-                    sway: 1.0,
-                    gather: 1.0,
-                }),
-                3,
-            );
-            let now = seconds * 48_000_u64;
-            voice.recall_attacks(&shared, now, 512);
-            voice.body_moves(now)
-        };
-        assert!(moving(&mut voice, 8_u64));
-        assert!(!moving(&mut voice, 30_u64));
-        assert!(
-            voice
-                .body
-                .as_ref()
-                .unwrap()
-                .meter
-                .parts()
-                .iter()
-                .all(|p| !p.tuned())
-        );
     }
 
     #[cfg(feature = "research")]

@@ -127,6 +127,14 @@ impl Body {
         }
     }
 
+    /// The part whose natural rate is nearest `hz`.
+    pub(crate) fn part_near(&self, hz: f64) -> usize {
+        let away = |p: &Part| (p.natural_hz / hz).log2().abs();
+        (0..self.parts.len())
+            .min_by(|&a, &b| away(&self.parts[a]).total_cmp(&away(&self.parts[b])))
+            .expect("a body has parts")
+    }
+
     /// The same body with every natural rate multiplied by `rate`.
     #[cfg(test)]
     pub(crate) fn scaled(&self, rate: f64) -> Self {
@@ -335,14 +343,6 @@ impl BodyMeter {
     #[cfg(any(test, feature = "research"))]
     pub(crate) fn parts(&self) -> &[Moving] {
         &self.parts
-    }
-
-    /// The part whose natural rate is nearest `hz`.
-    pub(crate) fn part_near(&self, hz: f64) -> usize {
-        let away = |p: &Part| (p.natural_hz / hz).log2().abs();
-        (0..self.body.parts.len())
-            .min_by(|&a, &b| away(&self.body.parts[a]).total_cmp(&away(&self.body.parts[b])))
-            .expect("a body has parts")
     }
 
     /// When `part` arrives next, at or after `after`, and the length of its cycle,

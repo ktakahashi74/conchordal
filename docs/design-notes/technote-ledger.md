@@ -13423,3 +13423,32 @@ Colony plays about 1 dB quieter (8 seeds) and its mean lowest pitch rises from 9
 - No phone or tablet has played the new versions.
 
 **Checks.** Unit tests cover the reading of partials, a consonance birth on the ratio beside the bin, and a move that lands in tune and then holds. The reference hashes of the harmonic, modal and habituation scenes were recaptured in both CPU feature groups.
+
+<a id="shared-listening-body-20261231"></a>
+### 9.3.166 2026-12-31: Voices with the same stance share one listening body (HEADS-20261231)
+
+**Question.** In Entrances the slow cycle of §9.3.162 stood in only some performances. The demo has no fixed seed, so many listeners would not meet it.
+
+**Cause.** Over 32 seeds the whole bodies of the Voices had the same rate 96 % of the time, but not the same head. When a Voice entered, its whole body arrived together with another Voice's (within 0.15 cycle) in 51 % of the pairs, against 30 % by chance. Agreement between the phases separated the middle windows (22.5 to 60 s) with a slow cycle from those without (0.90 against 0.61, rank correlation 0.75). Period agreement, the number of Voices and the number of attacks did not. A Voice started its body at its entry without having heard what sounded before. An even pulse does not say where a group begins, so the body took a head of its own and kept it. The sizes of the attacks could correct it only where the attacks already gathered at one place.
+
+**Change (Candidate).** Voices with the same `move_along()` value read one body that follows the shared attacks. It starts with the first such Voice, which hears the preceding 20 seconds again. A further value takes over from the body that has listened longest. A value that no Voice has used for 20 seconds is dropped. The body reads the attacks heard in the habitat and their sizes. Each Voice keeps its own part, turns, delay and draws. `listen_first(1)` still decides whether a Voice waits for its part, and no longer needs a history of its own.
+
+**Effect (Entrances, 64 seeds, whole piece, unchanged score).**
+
+| | Before | Hearing 20 s at entry | Shared body |
+|---|---|---|---|
+| Middle windows with a slow cycle | 35 % | 65 % (32 seeds) | 62 % |
+| Windows from 60 s on with a slow cycle | 19 % | 17 % (32 seeds) | 42 % |
+| Seeds with none in the middle | 26 of 64 | 1 of 32 | 5 of 64 |
+| Attacks per minute from 15 s | 73 | 73 | 73 |
+| Attacks within 60 ms of another Voice's | 41 % | 46 % | 51 % |
+
+The gain is 28 points in the middle (standard error 6) and 23 points from 60 s on (standard error 5). A history of 20 seconds fails for Voices that enter late, because the older bodies keep heads that they took before. A probe that replayed the whole piece for each Voice gave 67 %, within the error of the shared body.
+
+**Limits.**
+- The opening, with two or three Voices, still has no slow cycle.
+- The Voices attack together more often. The share in seed 6 of v0.6.8, which the author preferred, was 44 %.
+- Stances that differ share a head only from the entry of the later one.
+- One piece was measured. The author has not heard this version, and no phone or tablet has played it.
+
+**Checks.** Unit tests cover a stance that enters late and takes the head of the others, a control in which a body that begins to listen alone puts its head elsewhere, the release of unused stances and the limit of the recent attacks.

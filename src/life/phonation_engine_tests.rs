@@ -1919,6 +1919,9 @@ fn check_listening_hold(allow_after_sec: u64) {
                 Arc::get_mut(&mut shared).unwrap().observe(now - elapsed);
             }
         }
+        Arc::get_mut(&mut shared)
+            .unwrap()
+            .move_bodies([0.0].into_iter(), now, 512);
         engine.set_heard_rhythm(Some(HeardRhythm {
             shared: shared.clone(),
             weight: 1.0,

@@ -322,7 +322,7 @@ pub(super) fn advance_population(
         state.reporter.is_some(),
     );
     let phonation_count = if !state.lifecycle.finish_begun() && !wet_finish {
-        lend_heard_rhythm(state);
+        lend_heard_rhythm(state, now_tick);
         let count = state.pop.collect_phonation_batches_into(
             &mut state.generator_model,
             &state.current_landscape,
@@ -575,6 +575,8 @@ pub(super) fn emit_hop_reports(
             rhythm_observation,
             #[cfg(feature = "research")]
             &state.pop.voices,
+            #[cfg(feature = "research")]
+            state.temporal.attacks.known_rhythm(),
         )
     });
     let hstate = &state.current_landscape.acoustic.perc_habituation_state_scan;
@@ -1004,15 +1006,19 @@ pub(super) fn participation_outcome(
     })
 }
 
-/// Give every Voice that follows the heard rhythm the same view of it. The rhythm
-/// starts with the first such Voice.
-fn lend_heard_rhythm(state: &mut WorkerState) {
-    let weight =
-        |voice: &crate::life::voice::Voice| voice.effective_control.phonation.follow_rhythm;
+/// Give every Voice that follows the heard rhythm the same view of it, with the bodies
+/// that move with it. The rhythm starts with the first such Voice.
+fn lend_heard_rhythm(state: &mut WorkerState, now_tick: Tick) {
+    use crate::life::voice::Voice;
+    let weight = |voice: &Voice| voice.effective_control.phonation.follow_rhythm;
     if !state.pop.voices.iter().any(|v| weight(v) > 0.0) {
         return;
     }
-    let rhythm = state.temporal.attacks.rhythm();
+    let sways = (state.pop.voices.iter())
+        .filter(|v| weight(v) > 0.0)
+        .filter_map(|v| v.effective_control.phonation.move_along);
+    let hop = state.timebase.hop as u64;
+    let rhythm = (state.temporal.attacks).rhythm_with_bodies(sways, now_tick, hop);
     for voice in &mut state.pop.voices {
         let weight = weight(voice);
         voice

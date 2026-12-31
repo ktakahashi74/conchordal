@@ -31,9 +31,12 @@ corresponding subsystem.
       With `listen_first()`, a metric Voice reads the last confirmed attack and
       the led beat at the same hop boundary. This adjusts phase only. The clock
       keeps the basin's starting rate and withholds gates while still.
-      An entrained Voice with `follow_rhythm()`, `move_along()` and
-      `listen_first(1)` replays up to 20 seconds of habitat attacks into its
-      own body. Only the habitat ear reserves the 335-entry deque. Move it to
+      `AttackRhythm` keeps one listening body for each `move_along()` value in
+      use and moves it on once per hop (`move_bodies`). The first body rehears up
+      to 20 seconds of habitat attacks. A further value takes over from the body
+      that has listened longest. A value unused for 20 seconds is dropped. Voices
+      read the body and keep only their part, their turns and their draws. Only
+      the habitat ear reserves the 335-entry deque of recent attacks. Move it to
       `AttackRhythm` when the first follower arrives and pop before pushing
       at capacity. Never pass another Voice's clock or phase.
       Before the first onset, keep the exact arrival across hop boundaries
@@ -43,9 +46,9 @@ corresponding subsystem.
       per-Voice body report remains opt-in and research-only.
     - `body_meter.rs`: A body of parts from slow to fast that moves with the heard
       attacks (Candidate). Parts take levels a ratio of two or three apart, and the
-      felt movement lies mostly in the heaviest moving part. A Voice has one with
-      `move_along()` (`temporal_participation.rs`) and reads only the shared attacks
-      and their sizes. The listener of the research build observes with another.
+      felt movement lies mostly in the heaviest moving part. Voices with
+      `move_along()` read one that follows the shared attacks and their sizes
+      (`attack_rhythm.rs`, `temporal_participation.rs`). The listener of the research build observes with another.
     - `attack_rhythm.rs`: Resonators graded in rate and the landscape of coming attack
       times. The worker lends it to the Voices for one hop and takes it back before
       listening again.
@@ -271,9 +274,9 @@ Vec/BTreeMap construction if no new death exists. `dying_ids` in
 Preserve reused `Community` buffers (`advance_scratch`, `gate_open_scratch`,
 `dead_id_scratch`), pitch proposal scratch (`src/life/pitch_core.rs`), and
 `PhonationEngine` buffers (`scratch_candidates`, `scratch_merged`, `scratch_grid`
-in `src/life/phonation_engine.rs`). Clear and refill them. A Voice's moving body
-(`BodyMeter`, `src/core/body_meter.rs`) allocates once, when the Voice's participation
-policy is created. Hearing an attack, fitting the levels and advancing do not allocate.
+in `src/life/phonation_engine.rs`). Clear and refill them. A listening body
+(`BodyMeter`, `src/core/body_meter.rs`) allocates once, when the first Voice with its
+`move_along()` value enters. Hearing an attack, fitting the levels and advancing do not allocate.
 
 Flora's own advance/render/capture has zero steady-state allocations, including lane births and retirements; placement, reconfiguration, and reporting may allocate.
 Flora capture allocates one hop buffer at placement and one recycled packet entry

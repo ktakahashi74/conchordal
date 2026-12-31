@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Voices with the same `move_along()` value now move alike, whenever they enter. A
+  Voice used to start its body anew at its entry and often began its groups at
+  another place than the Voices already sounding. Entrances plays differently: its
+  pitch changes gather in more of its performances, and also after the new Voices
+  enter near the end. It attacks about as often as before.
+
 ## 0.6.9 — 2026-12-30
 
 - Line layers its copies half as wide and more softly, with `spread(1/6)` instead of

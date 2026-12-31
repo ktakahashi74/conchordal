@@ -121,6 +121,23 @@ impl AttackListener {
         })
     }
 
+    #[cfg(feature = "research")]
+    pub(crate) fn known_rhythm(&self) -> Option<&AttackRhythm> {
+        self.rhythm.as_deref()
+    }
+
+    /// The rhythm, with a listening body for each stance in `sways` moved on to `now`.
+    pub(crate) fn rhythm_with_bodies(
+        &mut self,
+        sways: impl Iterator<Item = f32>,
+        now: u64,
+        hop: u64,
+    ) -> &Arc<AttackRhythm> {
+        self.rhythm();
+        self.with_rhythm(|rhythm| rhythm.move_bodies(sways, now, hop));
+        self.rhythm()
+    }
+
     fn with_rhythm(&mut self, change: impl FnOnce(&mut AttackRhythm)) {
         if let Some(rhythm) = &mut self.rhythm {
             change(Arc::get_mut(rhythm).expect("Voices let go of the rhythm before listening"));

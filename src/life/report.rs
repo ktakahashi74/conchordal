@@ -851,6 +851,7 @@ impl JsonlReporter {
         &mut self,
         observation: RhythmObservation,
         #[cfg(feature = "research")] voices: &[Voice],
+        #[cfg(feature = "research")] rhythm: Option<&crate::core::attack_rhythm::AttackRhythm>,
     ) -> Result<(), String> {
         self.write_record(&ReportRecord::RhythmObservation {
             time_sec: observation.time_sec,
@@ -879,6 +880,7 @@ impl JsonlReporter {
                             voice.id(),
                             clock.gate_index,
                             observation.time_sec,
+                            rhythm?,
                         )
                     })
                     .collect()

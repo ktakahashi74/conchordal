@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.10 — 2026-12-31
 
 - Voices with the same `move_along()` value now move alike, whenever they enter. A
   Voice used to start its body anew at its entry and often began its groups at

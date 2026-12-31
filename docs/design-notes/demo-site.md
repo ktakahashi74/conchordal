@@ -344,6 +344,7 @@ AudioContext は最初の操作で一つだけ作り、くり返しと曲の切�
 - asset の組み立て（四曲、CI と同じ版 123 の `wasm-opt`）、org の build、smoke（四曲と日本語の page、20 秒）、受け口の検査が通った。blanche の headless Chrome で、Entrances、Rain、Line を同時に全長で鳴らし、どれも自然に終わって音切れ 0 だった。
 - Entrances は既存の曲より重い。一 hop の平均は 8.4 ms で、Rain 5.9 ms、Line 4.9 ms だった（load average 22〜32）。最も重い 30 秒は 10.5 ms で、予算の 10.7 ms に近い。`wasm-opt` をかけず計算機が空いていた回は 6.2、4.0、3.3 ms、最も重い 30 秒は 8.0 ms だった。同じ計算機で試験を重ねた時（load average 78）は、Entrances だけに音切れが出た。遅い端末では、ほかの曲より先に音切れが起きる。公開の前に、軽くするか、実機で確かめる。（12-26 追記：計算を減らし、Entrances の一 hop の平均は同じ負荷で変更前の0.60倍になった。[台帳 §9.3.160](technote-ledger.ja.md)。実機では未確認。）
 - 受け口は曲名を形だけで調べるので、曲の置き換えに配備は要らない。
+- 2026-12-31、作者の指示で Entrances を先頭に置いた。並びは `pieces.json` の順で決まり、ページは先頭の曲を選んだ状態で開く。
 - 実際の音の出力（前面の tab、Firefox、Safari、iPad）は、まだ確かめていない。
 
 **作者の判断**：

@@ -92,7 +92,7 @@ Chapter: [Timeline and Structure](../concepts/timeline.md).
 ## Demo pieces and research assays
 
 `samples/demo/` holds the four pieces performed on the website's demo page:
-Colony, Line, Rain, and Entrances. They are compositions and use controls the
+Entrances, Colony, Line, and Rain. They are compositions and use controls the
 numbered samples leave out: measured rooms, Flora that rests and answers
 onsets, Rain that leans toward the heard beat, replacements paced by
 `harmonic_rhythm()`, and Voices of different speeds that share one time with

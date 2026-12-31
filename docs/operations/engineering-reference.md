@@ -521,6 +521,20 @@ long-silence assays or hot consumers expose them.
   regression guard against reverb or gain drift, not an exhaustive proof over all
   seeds.
 
+## Releasing
+
+1. On a clean checkout of the current `main`, run `cargo update` at the root and in
+   `crates/conchordal-web`, so the native and browser builds take the same versions.
+   Commit both lockfiles on their own, before the version commit. When `wasm-bindgen`
+   moves, install the same version of `wasm-bindgen-cli` for local browser builds.
+2. Run the release checks on the updated tree. The browser demo is part of them,
+   because an update can change its sound or its cost. If one crate breaks a check,
+   hold it back with `cargo update -p <crate> --precise <version>` and record the
+   reason in the commit message.
+3. Commit the version and the CHANGELOG date, push on the author's go-ahead, and tag
+   that commit once CI passes. The demo follows
+   [Release and deployment](../../web/scripts/README.md#release-and-deployment).
+
 ## Architecture Notes for Agents
 
 The instrument has no audio output file option. Keep WAV rendering in

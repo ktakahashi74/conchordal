@@ -90,7 +90,7 @@ Paper figures and manuscript work live outside this repository.
 ## Task references
 
 - [Engineering reference](docs/operations/engineering-reference.md) for module
-  contracts, DSP, numerical acceptance, testing, Rhai and documentation.
+  contracts, DSP, numerical acceptance, testing, releasing, Rhai and documentation.
 - [Mechanisms and composer controls](docs/operations/engineering-reference.md#mechanism-evidence-and-composer-controls)
   for evidence, acceptance, listener profiles and the governing ledger.
 - [Operations](docs/operations/orchestration.md) for multi-session work, timing,

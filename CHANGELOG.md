@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.11 — 2026-12-31
 
 - A louder attack now marks the head of a group for a body from `move_along()`. An
   attack was sized by its share of what is heard, which after a silence is nearly the
@@ -10,6 +10,7 @@
   nothing for them, without a warning.
 - The guide says that `gather_moves()` passes repeats of a pitch too, not only moves to
   a new one. This is how it has worked since 0.6.8.
+- The demo page lists Entrances first and opens with it.
 
 ## 0.6.10 — 2026-12-31
 

@@ -523,10 +523,12 @@ long-silence assays or hot consumers expose them.
 
 ## Releasing
 
-1. On a clean checkout of the current `main`, run `cargo update` at the root and in
-   `crates/conchordal-web`, so the native and browser builds take the same versions.
-   Commit both lockfiles on their own, before the version commit. When `wasm-bindgen`
-   moves, install the same version of `wasm-bindgen-cli` for local browser builds.
+1. On a clean checkout of the current `main`, run `cargo update` at the root, in `gui`
+   and in `crates/conchordal-web`, so the native and browser builds take the same
+   versions. Commit the three lockfiles on their own, before the version commit. All
+   three must name the same `wasm-bindgen`, because one tool processes both browser
+   modules. When it moves, install that version of `wasm-bindgen-cli` for local
+   browser builds.
 2. Run the release checks on the updated tree. The browser demo is part of them,
    because an update can change its sound or its cost. If one crate breaks a check,
    hold it back with `cargo update -p <crate> --precise <version>` and record the

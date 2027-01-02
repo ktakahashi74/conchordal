@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.12 — 2027-01-03
 
 - The browser demo no longer suspends its audio device after a stop. In one record from
   iOS, a piece started about one second after a stop stayed silent. An idle device is

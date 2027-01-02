@@ -220,6 +220,35 @@ try {
     await evaluate("document.getElementById('demo-send').click()");
     if (await evaluate("localStorage.getItem('conchordal-demo-metrics')") !== null) failures.push('enabling counters kept a stored preference');
   }
+  // A device that stops and never comes back: Start begins a silent performance again, and
+  // choosing a piece replaces one that has sounded.
+  const strand = `(() => { const c = window.__audioContexts.at(-1);
+    c.resume = () => new Promise(() => {}); void c.suspend(); return window.__audioContexts.length; })()`;
+  const inState = (name) => until(`document.getElementById('demo-state').dataset.state === '${name}'`, 20000);
+  const recovery = [];
+  for (const [name, sounded, press] of [
+    ['before the first sound', false, "document.getElementById('demo-start').click()"],
+    ['during a performance', true, "document.querySelectorAll('button.piece')[1].click()"],
+  ]) {
+    await evaluate("document.getElementById('demo-start').click()");
+    if (sounded) {
+      await inState('playing');
+      await sleep(1000);
+    } else await until("window.__audioContexts.at(-1).state === 'running'", 5000);
+    const contexts = await evaluate(strand);
+    const held = await inState('interrupted');
+    await evaluate(press);
+    const back = await inState('playing');
+    await sleep(1500);
+    const now = await evaluate(`({ contexts: window.__audioContexts.length, open: window.__audioContexts.filter(c => c.state !== 'closed').length,
+      time: document.getElementById('demo-time').textContent })`);
+    recovery.push({ name, held, back, ...now });
+    if (!held || !back || now.contexts !== contexts + 1 || now.open !== 1 || !/^0:0[1-9]$/.test(now.time)) {
+      failures.push(`stranded device ${name}: ${JSON.stringify(recovery.at(-1))}`);
+    }
+    await evaluate("document.getElementById('demo-stop').click()");
+    await inState('idle');
+  }
   const csp = await evaluate('window.__csp');
   if (csp.length) failures.push(`CSP violations: ${csp}`);
   // Losing the actual display context must close the current audio device and cancel repeat.
@@ -276,7 +305,7 @@ try {
   const foreign = events.filter((m) => m.method === 'Network.requestWillBeSent').map((m) => m.params.request.url)
     .filter((url) => !url.startsWith(origin) && !url.startsWith('data:') && !url.startsWith('blob:'));
   if (foreign.length) failures.push(`cross-origin requests: ${[...new Set(foreign)]}`);
-  const summary = { pass: failures.length === 0, failures, withoutWebGL2, lostWebGL2, browser: (await call('Browser.getVersion')).product,
+  const summary = { pass: failures.length === 0, failures, withoutWebGL2, lostWebGL2, recovery, browser: (await call('Browser.getVersion')).product,
     results: results.map(({ locale, piece, record, posts }) => ({ locale, piece, posts, end: record?.end, frames: record?.frames, durationSec: record?.durationSec,
       underruns: record?.underruns, hop: record?.hop, stages: record?.stages, minBufferMs: record?.buffer?.minMs })) };
   if (out) writeFileSync(out, JSON.stringify({ ...summary, records: results.map((r) => r.record), bodies: posts }, null, 1));

@@ -73,10 +73,13 @@ player は worker の先行の目標を倍にする（上限 8 s）。worklet �
 
 ## AudioContext の扱い
 
-`BrowserPlayer` は AudioContext を一つだけ作り、繰り返しや曲の切り替えでも使い続ける。
+`BrowserPlayer` は、繰り返しや曲の切り替えで続く演奏に、同じ AudioContext を使う。
 Safari と iOS は、利用者の操作の中でしか新しい context を開始しないためである。
-演奏していない間は context を suspend する。閉じるのは、エラーの時と、フェードなしの
-`stop()`（ページを離れる時）である。
+使い続けるのは `running` の context だけで、止まっていれば次の開始で作り直す。
+演奏のないまま 10 秒たつと context を閉じる。エラーの時と、フェードなしの `stop()`
+（ページを離れる時）にも閉じる。player から `suspend()` は呼ばない。v0.6.11 までは停止の
+1 秒後に呼んでいた。iOS で、その頃に始めた演奏が 7 秒たっても鳴らなかった記録がある
+（2027-01-02）。
 
 演奏中に context が `suspended` や `interrupted` になると、演奏は失敗にせず、状態を
 `interrupted` にして止めておく。worker は先行量まで作って待つ。player は 0.5 秒ごとに

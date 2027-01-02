@@ -7,6 +7,8 @@ import { BrowserPlayer as Player } from '../../crates/conchordal-web/www/player.
 // Load the page with controlled assets and the real player's stop/finish ordering.
 let player;
 const starts = [];
+const listeners = {};
+let resumed = 0;
 export class BrowserPlayer extends Player {
   async start({ script }) {
     player = this;
@@ -19,6 +21,7 @@ export class BrowserPlayer extends Player {
     this.update({});
   }
 }
+Player.prototype.resume = () => { resumed++; };
 export default async function init() {}
 export class WebGui {
   start() {}
@@ -50,7 +53,7 @@ test('repeat honors a switch when the old piece ends during its stop fade', asyn
   const getElementById = id => elements[id] ??= element();
   Object.assign(globalThis, {
     document: {
-      getElementById, addEventListener() {},
+      getElementById, addEventListener(type, listener) { (listeners[type] ??= []).push(listener); },
       querySelector: selector => element(selector.includes('entrances') ? 'entrances' : 'colony'),
       querySelectorAll: selector => selector.startsWith('button.') ? buttons : [],
     },
@@ -76,6 +79,29 @@ test('repeat honors a switch when the old piece ends during its stop fade', asyn
   t.mock.timers.tick(1);
   await settle();
   assert.deepEqual(starts, ['colony', 'entrances', 'entrances']);
+
+  // Only a sound that the browser holds is asked for again by a press on the page.
+  const press = () => { for (const listener of listeners.pointerup) listener(); };
+  press();
+  assert.equal(resumed, 0);
+  player.update({ state: 'interrupted' });
+  press();
+  assert.equal(resumed, 1);
+  assert.equal(starts.length, 3);
+
+  // Start continues a performance that has sounded and begins a silent one again.
+  player.update({ playedFrames: 48000 });
+  elements['demo-start'].onclick();
+  await settle();
+  assert.equal(resumed, 2);
+  assert.equal(starts.length, 3);
+  player.update({ playedFrames: undefined });
+  elements['demo-start'].onclick();
+  await settle();
+  t.mock.timers.tick(100);
+  await settle();
+  assert.equal(resumed, 2);
+  assert.deepEqual(starts.slice(3), ['entrances']);
 });
 
 test('rolling worker timings keep their original playback window numbers', async () => {

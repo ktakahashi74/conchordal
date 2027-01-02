@@ -28,7 +28,7 @@ function browser(t) {
       this.become("running");
       return Promise.resolve();
     }
-    async suspend() { this.become("suspended"); }
+    async suspend() { this.suspensions = (this.suspensions ?? 0) + 1; this.become("suspended"); }
     async close() { this.become("closed"); }
     createGain() {
       return { gain: { setValueAtTime() {}, linearRampToValueAtTime() {} }, connect() {},
@@ -94,17 +94,61 @@ test("Repeat and a piece change play on the device the first gesture started", a
   assert.equal(player.result.state, "stopped");
   assert.equal(made.live(), 0);
 
-  // An idle device is suspended, and still plays the next piece.
-  t.mock.timers.tick(1000);
-  assert.equal(made.contexts[0].state, "suspended");
+  // So does a start soon after a stop.
+  t.mock.timers.tick(9000);
   await player.start({ script: "" });
   play(player);
-  t.mock.timers.tick(5000);
+  t.mock.timers.tick(60000);
   assert.equal(player.result.state, "playing");
   assert.equal(player.result.interruptions, 0);
   assert.equal(made.contexts.length, 1);
   assert.equal(made.contexts[0].modules, 1);
   assert.equal(made.contexts[0].disconnected, 2);
+});
+
+test("a start never meets a suspension of the player's own", async (t) => {
+  const made = browser(t);
+  for (const pause of [500, 999, 1000, 1001, 9999, 10000, 10001, 60000]) {
+    const player = new BrowserPlayer();
+    const first = made.contexts.length;
+    await player.start({ script: "" });
+    play(player);
+    const stopping = player.stop(0.08);
+    t.mock.timers.tick(80);
+    await stopping;
+    // The device stays as it is until it closes.
+    t.mock.timers.tick(pause);
+    assert.equal(made.contexts[first].state, pause < 10000 ? "running" : "closed");
+    await player.start({ script: "" });
+    play(player);
+    t.mock.timers.tick(60000);
+    assert.equal(player.result.state, "playing");
+    assert.equal(player.result.interruptions, 0);
+    assert.equal(made.contexts.length - first, pause < 10000 ? 1 : 2);
+    assert.equal(made.contexts.at(-1).suspensions, undefined);
+    await player.stop();
+  }
+  assert.equal(made.live(), 0);
+  assert.ok(made.contexts.every((context) => context.state === "closed"));
+});
+
+test("a device that does not come back is replaced at the next start", async (t) => {
+  const made = browser(t);
+  const player = new BrowserPlayer();
+  await player.start({ script: "" });
+  play(player);
+  made.contexts[0].available = false;
+  made.contexts[0].become("suspended");
+  t.mock.timers.tick(7000);
+  assert.equal(player.result.state, "interrupted");
+
+  await player.stop(0.08);
+  await player.start({ script: "" });
+  play(player);
+  assert.equal(player.result.state, "playing");
+  assert.equal(made.contexts.length, 2);
+  assert.equal(made.contexts[0].state, "closed");
+  await player.stop();
 });
 
 test("a device taken away holds the performance and continues it", async (t) => {

@@ -254,9 +254,16 @@ function stopCurrent(end) {
   return player.stop(STOP_FADE_SEC);
 }
 function begin() {
-  if (player.result.state === 'interrupted') player.resume();
-  else if (!busy && !player.session) start();
+  if (player.result.state === 'interrupted') {
+    // Before its first sound a performance loses nothing by starting again on a new device.
+    if (player.result.playedFrames) player.resume();
+    else start(run?.piece);
+  } else if (!busy && !player.session) start();
 }
+// Any press on the page may bring back a sound that the browser holds.
+document.addEventListener('pointerup', () => {
+  if (player?.result.state === 'interrupted') player.resume();
+}, { capture: true, passive: true });
 function start(id = selected) {
   if (displayLost) return;
   byId('error').hidden = true;
@@ -265,6 +272,8 @@ function start(id = selected) {
   busy = true;
   controls();
   flushPending();
+  // A start that the browser holds may never finish, and the queue would wait for it.
+  if (player.result.state === 'interrupted') void stopCurrent('switch');
   // Serial disposal keeps rapid piece changes from leaving an AudioContext or Worker behind.
   queue = queue.then(async () => {
     await stopCurrent('switch');

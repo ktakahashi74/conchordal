@@ -193,7 +193,7 @@ WP-5／WP-5R の `web/src/pages/demo.astro`、`web/src/components/DemoPage.astro
 - worklet から underrun の知らせを受けたら、worker の `targetFrames` を倍にする（N4）。worker の pump は目標まで作り足す作りなので、ほかの変更は要らない。
 - 状態（とくに `ending`）を page へ知らせる。
 
-AudioContext は最初の操作で一つだけ作り、くり返しと曲の切り替えでも使い続ける。Safari は、操作を伴わずに作った AudioContext を鳴らさないためである。`suspended` か `interrupted` になった時は、演奏を止めたまま再開を試み、鳴り出したら同じ frame から続ける（2026-12-22）。
+くり返しと曲の切り替えでは、動いている AudioContext を使い続ける。Safari は、操作を伴わずに作った AudioContext を鳴らさないためである。止まった AudioContext は次の開始で作り直し、演奏のないまま 10 秒たてば閉じる（2027-01-02）。`suspended` か `interrupted` になった時は、演奏を止めたまま再開を試み、鳴り出したら同じ frame から続ける（2026-12-22）。中断の間は、ページのどこを押しても再開を試みる。まだ一度も鳴っていない演奏は、「開始」で始めからやり直す（2027-01-02）。
 
 性能の数値は、今の player が集める値（`result` と worker の metrics）から、§5.6.1 の項目だけを page が組み立てて送る。計測ページ（`crates/conchordal-web/www/`）の `page.js` は演奏の場に載せない（WP-5 と同じ）。
 

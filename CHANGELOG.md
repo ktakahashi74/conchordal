@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- The browser demo no longer suspends its audio device after a stop. In one record from
+  iOS, a piece started about one second after a stop stayed silent. An idle device is
+  now closed after ten seconds, and one that has stopped is replaced at the next start.
+- While the browser holds the sound back, a press anywhere on the demo page asks for it
+  again. Start begins the piece again if it has not sounded yet.
+
 ## 0.6.11 — 2026-12-31
 
 - A louder attack now marks the head of a group for a body from `move_along()`. An

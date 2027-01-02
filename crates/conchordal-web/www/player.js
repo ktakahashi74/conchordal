@@ -2,7 +2,7 @@
 // suspended or interrupted: by a call, a change of output or the browser itself.
 const GESTURE_GRACE_MS = 2000;
 const RESUME_RETRY_MS = 500;
-const IDLE_SUSPEND_MS = 1000;
+const IDLE_CLOSE_MS = 10000;
 
 export class BrowserPlayer {
   constructor(onUpdate = () => {}, onSnapshot = () => {}) {
@@ -18,11 +18,12 @@ export class BrowserPlayer {
     this.onUpdate(this.result);
   }
 
-  // One audio device serves every performance, so that Repeat and a piece change play
-  // without another gesture.
+  // Performances that follow each other share one audio device, so that Repeat and a piece
+  // change play without another gesture. Only a running device is kept: on iOS one that has
+  // stopped may not come back, and a new one starts from the gesture that asks for it.
   open(sampleRate) {
     clearTimeout(this.idle);
-    if (this.device?.sampleRate !== sampleRate || this.device.context.state === "closed") {
+    if (this.device?.sampleRate !== sampleRate || this.device.context.state !== "running") {
       this.close();
       this.device = { sampleRate, context: new AudioContext({ sampleRate, latencyHint: "interactive" }) };
     }
@@ -192,10 +193,8 @@ export class BrowserPlayer {
     session.gain?.disconnect();
     session.worker?.terminate();
     if (state === "error") this.close();
-    else if (this.device) {
-      const { context } = this.device;
-      this.idle = setTimeout(() => { Promise.resolve(context.suspend()).catch(() => {}); }, IDLE_SUSPEND_MS);
-    }
+    // An idle device is closed, never suspended, so that no start meets a suspension.
+    else if (this.device) this.idle = setTimeout(() => this.close(), IDLE_CLOSE_MS);
     this.update(error === undefined ? { state } : { state, error });
   }
 
